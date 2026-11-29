@@ -33,7 +33,7 @@ function finishHistory(symbol:string,adjust:string,name:string,bars:MarketBar[],
   const old=new Map(prior?.bars.map(b=>[b.date,b]));
   if(bars.some(b=>[b.open,b.high,b.low,b.close].some(x=>x===null)))throw Error('历史日线价格不完整');
   if(prior && prior.asOf>bars.at(-1)!.date)throw Error('历史源落后于本机行情');
-  if(prior && !(symbol.startsWith('hk') && bars.length===2000) && prior.bars[0]!.date<bars[0]!.date){
+  if(prior && bars.length<2000 && prior.bars[0]!.date<bars[0]!.date){
     const overlap=bars.filter(b=>old.has(b.date));
     if(!overlap.length || overlap.some(b=>Math.abs(b.close!-old.get(b.date)!.close!)>(symbol.startsWith('hk')?0.0005:0.011)))throw Error('复权基准无法衔接，已保留原归档');
     bars=[...prior.bars.filter(b=>b.date<bars[0]!.date),...bars].slice(-2000);
@@ -76,7 +76,7 @@ async function eastmoneyWindow(symbol:string,prior:Prior,signal?:AbortSignal){
   const market=hk?116:symbol.startsWith('sh')?1:0;
   const code=symbol.slice(2);
   const url=new URL('/api/qt/stock/kline/get',hk?'https://33.push2his.eastmoney.com':'https://push2his.eastmoney.com');
-  url.search=new URLSearchParams({secid:market+'.'+code,klt:'101',fqt:'1',end:hk?new Date(Date.now()+8*3600000).toISOString().slice(0,10).replaceAll('-',''):'20500101',lmt:hk?'2000':'640',
+  url.search=new URLSearchParams({secid:market+'.'+code,klt:'101',fqt:'1',end:new Date(Date.now()+8*3600000).toISOString().slice(0,10).replaceAll('-',''),lmt:hk || (prior?.bars.length??0)>640?'2000':'640',
     fields1:'f1,f2,f3,f4,f5,f6',fields2:'f51,f52,f53,f54,f55,f56,f57,f58,f59,f60,f61'}).toString();
   const {data}=await json(url,signal);
   if(data?.code!==code || data.market!==market || !data.name || !Array.isArray(data.klines) || !data.klines.length)
