@@ -16,6 +16,9 @@ import {
 const applicationId = 0x57414e41;
 const fields: MarketField[] = ['open', 'high', 'low', 'close', 'volume', 'amount', 'turnoverRate'];
 export const cnSymbol = /^(sh|sz|bj)\d{6}$/;
+export const hkSymbol = /^hk0\d{4}$/;
+export const supportsChart = (symbol:string,adjust:string) =>
+  cnSymbol.test(symbol) ? ['qfq','hfq',''].includes(adjust) : hkSymbol.test(symbol) && adjust==='qfq';
 export type Location = { id: string; path: string };
 type StoredBar = MarketBar & { id: number };
 type Header = { name: string; fetched: string; members: Uint8Array };
@@ -60,11 +63,11 @@ export class MarketDatabase {
     const s = parseMarketSnapshotV1(input);
     if (
       s.period !== 'daily' ||
-      !cnSymbol.test(s.symbol) ||
+      !supportsChart(s.symbol,s.adjust) ||
       s.market !== s.symbol.slice(0, 2) ||
       !fields.every((field) => s.fields.includes(field))
     )
-      throw Error('仅支持完整的 A 股日线快照');
+      throw Error('仅支持完整的 A 股日线或港股前复权日线快照');
     return this.persist(s);
   }
 
@@ -172,7 +175,7 @@ export class MarketDatabase {
     const fetched=Date.parse(snapshot.fetchedAt), time=now.getTime();
     if(!Number.isFinite(fetched) || fetched>time)return false;
     const day=new Date(time+8*3600000).toISOString().slice(0,10);
-    const close=Date.parse(day+'T07:05:00Z');
+    const close=Date.parse(day+(hkSymbol.test(symbol)?'T08:15:00Z':'T07:05:00Z'));
     if(time>=close){
       if(fetched<close)return false;
       if(snapshot.asOf===day && snapshot.quality.missingFields.length===0)return true;
@@ -204,7 +207,7 @@ export class MarketDatabase {
       SELECT s.symbol, s.members,
         (c.fetched>=? AND CASE WHEN json_valid(c.json) THEN json_extract(c.json,'$.finance.status') END IN ('valid','partial')) AS has_finance
       FROM snapshots s LEFT JOIN contexts c ON c.symbol=s.symbol
-      WHERE s.adj='qfq' AND s.last_date=? AND s.fetched>=?
+      WHERE s.symbol NOT GLOB 'hk*' AND s.adj='qfq' AND s.last_date=? AND s.fetched>=?
       ORDER BY s.symbol, s.fetched DESC
     `).all(midnight, day, cutoff);
     const completeBar = this.db.prepare(`
@@ -225,16 +228,16 @@ export class MarketDatabase {
     return {day, prices, complete};
   }
 
-  coverage() {
-    return this.db.prepare("SELECT max(last_date) AS asOf,count(DISTINCT symbol) AS symbols FROM snapshots WHERE adj='qfq'").get();
+  coverage(hk=false) {
+    return this.db.prepare("SELECT max(last_date) AS asOf,count(DISTINCT symbol) AS symbols FROM snapshots WHERE adj='qfq' AND (symbol GLOB 'hk*')=?").get(Number(hk));
   }
 
-  stocks(query: string) {
+  stocks(query: string,hk=false) {
     return this.db
       .prepare(
-        'SELECT symbol,name,substr(symbol,3) AS code,substr(symbol,1,2) AS market FROM snapshots WHERE instr(symbol,?) OR instr(name,?) GROUP BY symbol ORDER BY symbol LIMIT 30',
+        'SELECT symbol,name,substr(symbol,3) AS code,substr(symbol,1,2) AS market FROM snapshots WHERE (substr(symbol,1,2)=\'hk\')=? AND (instr(symbol,?) OR instr(name,?)) GROUP BY symbol ORDER BY symbol LIMIT 30',
       )
-      .all(query, query);
+      .all(Number(hk),query,query);
   }
   close() {
     this.db.close();

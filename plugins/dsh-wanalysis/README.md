@@ -4,6 +4,8 @@
 
 在 DeepSeek Harness（DSH）侧栏打开 **WTT 股票分析**，搜索一只 A 股，把行情同步到本机 SQLite，就能离线切换日线、周线，查看筹码集中度和已归档财报。
 
+切到 **港股 Beta**，搜索并点开腾讯控股（00700）等港元普通股，插件会后台保存前复权日线。已下载的港股可离线查看。
+
 ![平安银行的前复权日线。上方显示库内最新交易日，下方是已选的筹码集中度副图](assets/readme/daily-chart.png)
 
 ## 安装到 DSH
@@ -67,7 +69,7 @@ npm pack --ignore-scripts
 将生成的 `.tgz` 复制到目标电脑。在安装包所在目录执行下方命令（文件名以实际生成的为准）。Web 版将 `desktop` 换为 `web`。
 
 ```sh
-dsh plugin --profile desktop add "$PWD/wtt-dsh-wanalysis-0.5.6.tgz"
+dsh plugin --profile desktop add "$PWD/wtt-dsh-wanalysis-0.5.9.tgz"
 ```
 
 ### 安装后第一次打开

@@ -1,10 +1,14 @@
 import {marketSnapshotId, parseMarketSnapshotV1, type MarketField, type MarketBar} from './contracts';
 
-async function json(url: URL, signal?: AbortSignal) {
+async function request(url: URL, signal?: AbortSignal) {
   const timeout = AbortSignal.timeout(15000);
   const res = await fetch(url, {redirect:'error',signal:signal ? AbortSignal.any([signal,timeout]) : timeout});
   if (!res.ok) throw Object.assign(Error('历史数据源 HTTP '+res.status),{status:res.status});
-  return res.json();
+  return res;
+}
+
+async function json(url:URL,signal?:AbortSignal){
+  return (await request(url,signal)).json();
 }
 
 export async function stockDirectory(signal?: AbortSignal) {
@@ -29,20 +33,50 @@ function finishHistory(symbol:string,adjust:string,name:string,bars:MarketBar[],
   const old=new Map(prior?.bars.map(b=>[b.date,b]));
   if(bars.some(b=>[b.open,b.high,b.low,b.close].some(x=>x===null)))throw Error('历史日线价格不完整');
   if(prior && prior.asOf>bars.at(-1)!.date)throw Error('历史源落后于本机行情');
-  if(prior && prior.bars[0]!.date<bars[0]!.date){
+  if(prior && !(symbol.startsWith('hk') && bars.length===2000) && prior.bars[0]!.date<bars[0]!.date){
     const overlap=bars.filter(b=>old.has(b.date));
-    if(!overlap.length || overlap.some(b=>Math.abs(b.close!-old.get(b.date)!.close!)>0.011))throw Error('复权基准无法衔接，已保留原归档');
+    if(!overlap.length || overlap.some(b=>Math.abs(b.close!-old.get(b.date)!.close!)>(symbol.startsWith('hk')?0.0005:0.011)))throw Error('复权基准无法衔接，已保留原归档');
     bars=[...prior.bars.filter(b=>b.date<bars[0]!.date),...bars].slice(-2000);
   }
   const data={schemaVersion:1,dataSemanticVersion:'market-bars-v1',adjust,period:'daily',basePeriod:'daily',fields,symbol,market:symbol.slice(0,2),code:symbol.slice(2),name,asOf:bars.at(-1)!.date,fetchedAt:new Date().toISOString(),bars,quality:{status:'valid',missingFields:fields.filter(f=>bars.some(b=>b[f]===null))}} as const;
   return parseMarketSnapshotV1({...data,snapshotId:marketSnapshotId(data)});
 }
 
+// Tencent search identifies ordinary shares. The quote supplies the actual trading currency.
+export async function hkStocks(query:string,signal?:AbortSignal){
+  const terms=query.trim().toLowerCase().split(/\s+/);
+  const key=terms[0].replace(/^hk(?=\d)/,'');
+  if(key.length<2)return [];
+  const url=new URL('https://smartbox.gtimg.cn/s3/');
+  url.search=new URLSearchParams({v:'2',t:'all',q:key}).toString();
+  const body=await (await request(url,signal)).text();
+  const value=/^\s*v_hint="([^"]*)";?\s*$/.exec(body);
+  if(!value)throw Error('港股证券目录格式无效');
+  return value[1].split('^').flatMap(row=>{
+    const [market,code,escaped,,type]=row.split('~');
+    if(market!=='hk' || type!=='GP' || !/^0\d{4}$/.test(code) || !escaped)return [];
+    const symbol='hk'+code;
+    const name=escaped.replace(/\\u([\da-f]{4})/gi,(_,n)=>String.fromCharCode(parseInt(n,16)));
+    return terms.slice(1).every(term=>(symbol+' '+name).includes(term)) ? [{market,code,symbol,name}] : [];
+  });
+}
+
+async function checkHkStock(symbol:string,signal?:AbortSignal){
+  const [stocks,response]=await Promise.all([
+    hkStocks(symbol,signal),
+    request(new URL('https://qt.gtimg.cn/q=r_'+symbol),signal),
+  ]);
+  const quote=new TextDecoder('gb18030').decode(await response.arrayBuffer()).split('~');
+  if(!stocks.some(stock=>stock.symbol===symbol) || quote[2]!==symbol.slice(2) || quote[75]!=='HKD')
+    throw Error('未能确认该证券为港元普通股');
+}
+
 async function eastmoneyWindow(symbol:string,prior:Prior,signal?:AbortSignal){
-  const market=symbol.startsWith('sh')?1:0;
+  const hk=symbol.startsWith('hk');
+  const market=hk?116:symbol.startsWith('sh')?1:0;
   const code=symbol.slice(2);
-  const url=new URL('https://push2his.eastmoney.com/api/qt/stock/kline/get');
-  url.search=new URLSearchParams({secid:market+'.'+code,klt:'101',fqt:'1',end:'20500101',lmt:'640',
+  const url=new URL('/api/qt/stock/kline/get',hk?'https://33.push2his.eastmoney.com':'https://push2his.eastmoney.com');
+  url.search=new URLSearchParams({secid:market+'.'+code,klt:'101',fqt:'1',end:hk?new Date(Date.now()+8*3600000).toISOString().slice(0,10).replaceAll('-',''):'20500101',lmt:hk?'2000':'640',
     fields1:'f1,f2,f3,f4,f5,f6',fields2:'f51,f52,f53,f54,f55,f56,f57,f58,f59,f60,f61'}).toString();
   const {data}=await json(url,signal);
   if(data?.code!==code || data.market!==market || !data.name || !Array.isArray(data.klines) || !data.klines.length)
@@ -51,9 +85,11 @@ async function eastmoneyWindow(symbol:string,prior:Prior,signal?:AbortSignal){
   const bars=data.klines.map((line:string)=>{
     const [date,open,close,high,low,volume,amount,,,,turnoverRate]=line.split(',');
     return {date,open:numeric(open),high:numeric(high),low:numeric(low),close:numeric(close),
-      volume:numeric(volume),amount:numeric(amount)??old.get(date)?.amount??null,
-      turnoverRate:numeric(turnoverRate)??old.get(date)?.turnoverRate??null};
+      volume:numeric(volume),amount:numeric(amount)??(hk?null:old.get(date)?.amount??null),
+      turnoverRate:numeric(turnoverRate)??(hk?null:old.get(date)?.turnoverRate??null)};
   });
+  if(hk && bars.some(b=>b.date.replaceAll('-','')>url.searchParams.get('end')! || b.low===null || b.low<=0))
+    throw Error('港股历史日期或复权价格无效，已保留原归档');
   return finishHistory(symbol,'qfq',data.name,bars,prior);
 }
 
@@ -89,6 +125,11 @@ async function tencentWindow(symbol:string, adjust:string, prior:ReturnType<type
 }
 
 export async function historicalWindow(symbol:string,adjust:string,prior:Prior,signal?:AbortSignal){
+  if(symbol.startsWith('hk')){
+    if(adjust!=='qfq' || !/^hk0\d{4}$/.test(symbol))throw Error('仅支持港元普通股前复权日线');
+    await checkHkStock(symbol,signal);
+    return eastmoneyWindow(symbol,prior,signal);
+  }
   let errorMessage='';
   if(adjust==='qfq' && /^(sz|sh)/.test(symbol)){
     try {return await eastmoneyWindow(symbol,prior,signal)}
