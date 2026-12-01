@@ -117,6 +117,19 @@
       },
       "versions": [
         {
+          "version": "0.59.5",
+          "publishTimestamp": 1796098189,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/WaterDJiang/wtt-dsh-plugin",
+            "commit": "bb5551a16292b1a237075b0ad7d74dd44fa4afe4",
+            "path": "plugins/dsh-creation-workbench"
+          },
+          "engines": {
+            "dsh": ">=0.2.1-rc.5 || >=0.2.2-rc.0"
+          }
+        },
+        {
           "version": "0.59.4",
           "publishTimestamp": 1796096173,
           "source": {
@@ -656,6 +669,19 @@
         "sortKeys": {}
       },
       "versions": [
+        {
+          "version": "0.5.17",
+          "publishTimestamp": 1796098189,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/WaterDJiang/wtt-dsh-plugin",
+            "commit": "bb5551a16292b1a237075b0ad7d74dd44fa4afe4",
+            "path": "plugins/dsh-wanalysis"
+          },
+          "engines": {
+            "dsh": ">=0.2.1-rc.5 || >=0.2.2-rc.0"
+          }
+        },
         {
           "version": "0.5.16",
           "publishTimestamp": 1796097546,
