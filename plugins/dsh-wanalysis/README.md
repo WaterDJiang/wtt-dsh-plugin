@@ -25,7 +25,7 @@
 打开 **插件 → 添加插件 → 安装第三方插件**，粘贴整行并确认安装：
 
 ```text
-github:WaterDJiang/wtt-dsh-plugin#path:/plugins/dsh-wanalysis
+github:WaterDJiang/wtt-dsh-plugin#stock-stable&path:/plugins/dsh-wanalysis
 ```
 
 末尾的 `plugins/dsh-wanalysis` 指定股票分析子包。同一个 GitHub 仓库也提供创作工作台。
@@ -49,13 +49,13 @@ https://raw.githubusercontent.com/WaterDJiang/wtt-dsh-plugin/main/market/index.j
 桌面版先打开一次 DeepSeek Harness 以初始化配置，再完全退出应用。执行以下命令后重新打开桌面版：
 
 ```sh
-dsh plugin --profile desktop add 'github:WaterDJiang/wtt-dsh-plugin#path:/plugins/dsh-wanalysis'
+dsh plugin --profile desktop add 'github:WaterDJiang/wtt-dsh-plugin#stock-stable&path:/plugins/dsh-wanalysis'
 ```
 
 使用 DSH Web 版时，安装到 Web 配置：
 
 ```sh
-dsh plugin --profile web add 'github:WaterDJiang/wtt-dsh-plugin#path:/plugins/dsh-wanalysis'
+dsh plugin --profile web add 'github:WaterDJiang/wtt-dsh-plugin#stock-stable&path:/plugins/dsh-wanalysis'
 ```
 
 要精确复现某个版本，可从市场索引的股票分析条目取该版本的 `source.commit`。例如公开版 0.5.2 对应以下安装串，在方式一或 CLI 均可使用：
@@ -77,7 +77,7 @@ npm pack --ignore-scripts
 将生成的 `.tgz` 复制到目标电脑。在安装包所在目录执行下方命令（文件名以实际生成的为准）。Web 版将 `desktop` 换为 `web`。
 
 ```sh
-dsh plugin --profile desktop add "$PWD/wtt-dsh-wanalysis-0.5.16.tgz"
+dsh plugin --profile desktop add "$PWD/wtt-dsh-wanalysis-0.5.17.tgz"
 ```
 
 ### 安装后第一次打开

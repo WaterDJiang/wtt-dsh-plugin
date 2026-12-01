@@ -1,14 +1,15 @@
 # WTT 创作工作台
 
-## 0.59.4 正式版
+## 0.59.5 正式版
 
+创作工作台的长期安装地址使用 `workbench-stable` 分支。
 空画布可点「直接说需求」打开小瓦，也可先导入素材。尚未配置模型时，点创作框的「配置模型」，返回后可沿用原要求与素材；已有任务可原地重试。
 
 小瓦的 Codex 文本报告由 DSH 进程服务启动。它使用本机 Codex 的登录态，在临时目录以只读模式执行。以前仅通过环境变量 API Key 使用 Codex 的用户，可先在本机登录 Codex，或在授权前选用 DSH 模型。普通文档转换和预览使用单独的环境变量白名单。
 
 微信扫码和图片、视频 API 继续集成在同一个工作台插件中。执行这些功能时，工作台会取用相应的微信令牌或媒体服务密钥。早期即梦连接仍兼容本机保存的 sessionId。
 
-侧栏与面板统一使用小瓦标识。当前稳定版为 0.59.4。
+侧栏与面板统一使用小瓦标识。当前稳定版为 0.59.5。
 
 WTT 创作工作台（`@wtt/dsh-creation-workbench`）是 DeepSeek Harness（DSH）的开源 AI 画布，可整理资料、制作 PPT、图片和视频。把跨画布的创作、验收和修订交给 **小瓦 · WTT 项目助手**（Super Agent），也可扫码连接 **微信 Bot**，在手机上向小瓦交代任务、确认计划和查看成果。 [小瓦](#小瓦) · [微信 Bot](#微信连接小瓦) · [安装时的权限提示](#安装时的权限提示)
 
@@ -118,10 +119,10 @@ DSH与宿主SDK最低支持0.2.1-rc.5，schema最低支持schemastery3.18.5；pe
 打开 **插件 → 添加插件 → 安装第三方插件**，粘贴下面的 Git 安装串：
 
 ```text
-github:WaterDJiang/wtt-dsh-plugin#path:/plugins/dsh-creation-workbench
+github:WaterDJiang/wtt-dsh-plugin#workbench-stable&path:/plugins/dsh-creation-workbench
 ```
 
-安装串使用 GitHub 默认分支和插件子目录。要安装指定版本，在 `#` 后加上 [WTT 插件索引](../../market/index.json) 对应版本的 `source.commit`，再加 `&path:/plugins/dsh-creation-workbench`。
+安装串跟随创作工作台稳定分支，只在工作台发布正式版时提示更新。要安装指定版本，在 `#` 后加上 [WTT 插件索引](../../market/index.json) 对应版本的 `source.commit`，再加 `&path:/plugins/dsh-creation-workbench`。
 
 ### 通过「发现」安装
 
@@ -138,7 +139,7 @@ https://raw.githubusercontent.com/WaterDJiang/wtt-dsh-plugin/main/market/index.j
 如果使用 Web profile，可以直接安装：
 
 ```sh
-dsh plugin --profile web add 'github:WaterDJiang/wtt-dsh-plugin#path:/plugins/dsh-creation-workbench'
+dsh plugin --profile web add 'github:WaterDJiang/wtt-dsh-plugin#workbench-stable&path:/plugins/dsh-creation-workbench'
 ```
 
 需要修改源码时，可以自行构建安装：

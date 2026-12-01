@@ -7,17 +7,28 @@
 
 两个插件可以分别安装。[WTT 插件市场索引](market/index.json) · [股票分析安装指南（DSH 桌面入口、发现、社区市场、CLI、本地包）](https://github.com/WaterDJiang/wtt-dsh-plugin/tree/main/plugins/dsh-wanalysis#安装到-dsh)
 
+## 长期安装与更新
+
+两个插件在同一个仓库开发。通过 DSH CLI 安装时，每个插件跟随自己的正式发布分支。之前从默认分支安装的桌面用户，可以用下面一条命令切换来源，保留原项目与行情数据库。
+
+```sh
+dsh plugin --profile desktop add 'github:WaterDJiang/wtt-dsh-plugin#workbench-stable&path:/plugins/dsh-creation-workbench' 'github:WaterDJiang/wtt-dsh-plugin#stock-stable&path:/plugins/dsh-wanalysis'
+```
+
+只使用一个插件时，保留该插件的安装地址即可。DSH「发现」仍从 main 上的市场索引选择版本，每个版本对应一个固定提交。
+
 ## WTT 创作工作台
 
-## 0.59.4 正式版
+## 0.59.5 正式版
 
+创作工作台的长期安装地址使用 `workbench-stable` 分支。
 空画布可点「直接说需求」打开小瓦，也可先导入素材。尚未配置模型时，点创作框的「配置模型」，返回后可沿用原要求与素材；已有任务可原地重试。
 
 小瓦的 Codex 文本报告由 DSH 进程服务启动。它使用本机 Codex 的登录态，在临时目录以只读模式执行。以前仅通过环境变量 API Key 使用 Codex 的用户，可先在本机登录 Codex，或在授权前选用 DSH 模型。普通文档转换和预览使用单独的环境变量白名单。
 
 微信扫码和图片、视频 API 继续集成在同一个工作台插件中。执行这些功能时，工作台会取用相应的微信令牌或媒体服务密钥。早期即梦连接仍兼容本机保存的 sessionId。
 
-侧栏与面板统一使用小瓦标识。当前稳定版为 0.59.4。
+侧栏与面板统一使用小瓦标识。当前稳定版为 0.59.5。
 
 WTT 创作工作台（`@wtt/dsh-creation-workbench`）是 DeepSeek Harness（DSH）的开源 AI 画布，可整理资料、制作 PPT、图片和视频。把跨画布的创作、验收和修订交给 **小瓦 · WTT 项目助手**（Super Agent），也可扫码连接 **微信 Bot**，在手机上向小瓦交代任务、确认计划和查看成果。
 
@@ -91,16 +102,18 @@ WTT 创作工作台（`@wtt/dsh-creation-workbench`）是 DeepSeek Harness（DSH
 在 DSH 中打开 **插件 → 添加插件 → 安装第三方插件**，粘贴以下安装串：
 
 ```text
-github:WaterDJiang/wtt-dsh-plugin#path:/plugins/dsh-creation-workbench
+github:WaterDJiang/wtt-dsh-plugin#workbench-stable&path:/plugins/dsh-creation-workbench
 ```
 
 也可以在「发现」添加 [WTT 插件索引](https://raw.githubusercontent.com/WaterDJiang/wtt-dsh-plugin/main/market/index.json)。需要兼容的 DSH 宿主，具体范围见[插件安装说明](plugins/dsh-creation-workbench/README.md#安装)。
 
 ## 已安装？如何检查更新
 
-当前版本 **0.59.4**。[更新日志](CHANGELOG.md)
+通过上方长期安装命令安装的用户，后续更新可再次运行同一条命令。
 
-保存编辑并等任务结束后，打开 **插件 → 发现 → WTT 创作工作台 → 更新**。看到「新版本已经开始运行」即可回到画布。DSH 明确提示「需要重启」时，再按提示操作。
+当前版本 **0.59.5**。[更新日志](CHANGELOG.md)
+
+通过索引安装的用户，保存编辑并等任务结束后，打开 **插件 → 发现 → WTT 创作工作台 → 更新**。看到「新版本已经开始运行」即可回到画布。DSH 明确提示「需要重启」时，再按提示操作。
 
 从社区市场安装的用户可打开 **插件 → 插件市场 → 已安装**，在工作台条目点 **立即更新**。旧安装串迁移和回退方法见下方。
 
