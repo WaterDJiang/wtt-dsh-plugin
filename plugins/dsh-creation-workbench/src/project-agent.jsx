@@ -1,4 +1,4 @@
-import React,{useCallback,useEffect,useId,useLayoutEffect,useRef,useState} from 'react';
+import React,{useCallback,useEffect,useId,useImperativeHandle,useLayoutEffect,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
 import {PanelHeader,UiButton} from './ui/controls.jsx';
 import {ToolButton} from './canvas-chrome.jsx';
@@ -136,7 +136,7 @@ function Plans({plans,act,locate,busy,focusPlan,models}){
         {p.state!=='stopping'&&<ModeMenu label="委托执行方式" value={p.mode} onChange={mode=>act(p,'mode',{mode})}/>}<UiButton disabled={busy} onClick={()=>act(p,'stop')}>{p.state==='stopping'?'重试停止':'停止委托'}</UiButton></div>}</details>;
   })}</div>;
 }
-export const ProjectAgentFloat=React.memo(function ProjectAgentFloat({notices,project,requirement,selected,request,renderConversation,canvasActions,picking,cardId,
+export const ProjectAgentFloat=React.memo(function ProjectAgentFloat({notices,project,requirement,selected,request,renderConversation,canvasActions,picking,cardId,chatRef,
   nativeModelSeat,modelCatalog,modelLoading,modelError,onRefreshModels,onOpenModelSettings}){
   const key='wtt-project-agent:'+project.id;
   const [tracking,setTracking]=useState(()=>stored(sessionStorage,key+':tracking',false));
@@ -305,6 +305,7 @@ export const ProjectAgentFloat=React.memo(function ProjectAgentFloat({notices,pr
     if(!open&&target){setTab('plans');setFocusPlan(target);updateReturn(null);}
     toggle(!open);
   };
+  useImperativeHandle(chatRef, () => () => { setTab('chat'); toggle(true); }, [key]);
   const pageTo=value=>{setFocusPlan(null);setPage(value);};
   const models={nativeSeat:nativeModelSeat,catalog:modelCatalog,loading:modelLoading,error:modelError,onRefresh:onRefreshModels,onOpenSettings:onOpenModelSettings};
   return <>

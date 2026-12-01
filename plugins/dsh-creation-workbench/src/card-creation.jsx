@@ -10,7 +10,7 @@ import { SkillSettings } from './skill-settings.jsx'
 import { ApiMediaPrompt, mediaJobPending, mediaOptionsFor, mediaSizeLabel } from './media-creation.jsx'
 import { ModelSelection } from './model-selection.jsx'
 import { TaskInputSummary } from './task-input-summary.jsx'
-import { pendingContinueAllowed, pendingLabel, pendingRetryAllowed } from './pending-card-state.mjs'
+import { pendingContinueAllowed, pendingNeedsModel, pendingLabel, pendingRetryAllowed } from './pending-card-state.mjs'
 import { ReferencePromptInput } from './reference-prompt-input.jsx'
 import { cardDisplayTitle } from './card-capabilities.mjs'
 import { reviewDraftFromQuestion, reviewMediaForActiveQuestion } from './conversation-file.mjs'
@@ -276,7 +276,7 @@ export function CardComposer({
   busy = false, error, sendLabel, canSend = true, sendDisabledReason, conversation, conversationVisible = true, onOpenConversation, onPrepareContinuation, onOpenNativeConversation, onTaskControl, actionContent, hideSubmit = false,
   skillCatalog, skillCatalogLoading = false, skillCatalogError, onRefreshSkills, onSaveSkillSettings, onUpdateSkillPreference,
   mediaCapabilities, mediaLoading = false, mediaError, onRefreshMedia, onMediaOptionsChange, onGenerationMethodChange, onMediaProviderChange, onGenerateMedia, onResumeMedia, onNewMedia,
-  nativeModelSeat, modelCatalog, modelSelection, onModelChange, onRefreshModels, onOpenModelSettings, onOpenMediaSettings, modelLoading, modelError,
+  missingModel, nativeModelSeat, modelCatalog, modelSelection, onModelChange, onRefreshModels, onOpenModelSettings, onOpenMediaSettings, modelLoading, modelError,
   handoff, onHandoff, handoffBusy, handoffError,
 }) {
   const id = useId()
@@ -323,7 +323,9 @@ export function CardComposer({
   const budgetPaused = taskMode && context.pendingGeneration?.phase === 'idle' && context.pendingGeneration.budgetStopped
   const reviewingResult = revising && !isMedia && !ACTION_TYPES.has(outputType) && !taskMode && !revisionEditing
   const showInitialInput = !taskMode && !reviewingResult
-  const stageStatus = taskMode ? pendingLabel(context.pendingGeneration) : reviewingResult ? '已保存' : ''
+  const needsSettings = missingModel && !isMedia && !ACTION_TYPES.has(outputType) &&
+    (!taskMode || pendingNeedsModel(context.pendingGeneration))
+  const stageStatus = taskMode && needsSettings ? '等待配置模型' : taskMode ? pendingLabel(context.pendingGeneration) : reviewingResult ? '已保存' : ''
   const mediaOptions = mediaOptionsFor(outputType, activeMediaCapabilities, context?.mediaOptions)
   const mediaModel = activeMediaCapabilities?.models?.find(model => model.type === outputType && model.id === mediaOptions.model)
   const mediaPending = isMedia && mediaJobPending(context?.mediaJob)
@@ -394,10 +396,11 @@ export function CardComposer({
         ? <span title="继续沿用原任务会话">原任务模型</span>
         : <ModelSelection key={`model:${context?.key}`} compact nativeSeat={nativeModelSeat} frozen={inputLocked}
           catalog={modelCatalog} selection={modelSelection} onChange={busy || inputLocked ? undefined : onModelChange}
-          onRefresh={onRefreshModels} onOpenSettings={onOpenModelSettings} loading={modelLoading} error={modelError} />)}
+          onRefresh={onRefreshModels} onOpenSettings={needsSettings ? undefined : onOpenModelSettings} loading={modelLoading} error={modelError} />)}
       {engineSummary && <span className="wcc-creation-engine-summary" aria-label={`PPT制作方式：${engineSummary}`} title={engineDetail}>{engineSummary}</span>}
     </div>}
-    <UiButton variant="custom" type="button" className="wcc-creation-send" disabled={!ready} aria-label={busy ? '提交中…' : mediaPending ? '生成中…' : label} aria-busy={busy} title={`${busy ? '提交中…' : mediaPending ? '生成中…' : label} · ⌘ / Ctrl + Enter`} onClick={submit}><CreationIcon type="send" size={18} /><span className="wcc-send-label">{busy ? '提交中…' : mediaPending ? '生成中…' : label}</span></UiButton>
+    {needsSettings ? <UiButton variant="primary" size="compact" disabled={busy} onClick={onOpenModelSettings}>配置模型</UiButton> :
+    <UiButton variant="custom" type="button" className="wcc-creation-send" disabled={!ready || (!isAction && !isMedia && modelLoading && !modelCatalog)} aria-label={busy ? '提交中…' : mediaPending ? '生成中…' : label} aria-busy={busy} title={`${busy ? '提交中…' : mediaPending ? '生成中…' : label} · ⌘ / Ctrl + Enter`} onClick={submit}><CreationIcon type="send" size={18} /><span className="wcc-send-label">{busy ? '提交中…' : mediaPending ? '生成中…' : label}</span></UiButton>}
   </footer>
 
   useEffect(() => {
@@ -576,6 +579,8 @@ export function CardComposer({
     }
   }
   function submit() {
+    if (needsSettings) { if (!busy) onOpenModelSettings?.(); return }
+    if (!isAction && !isMedia && modelLoading && !modelCatalog) return
     if (!ready || referenceOperations.current.has(context?.key)) return
     if (recoveringMedia) onResumeMedia?.()
     else if (isMedia) onGenerateMedia?.()
@@ -651,7 +656,7 @@ export function CardComposer({
       </div>}
       {canContinue && <div className="wcc-task-stage-actions"><UiButton variant="primary" size="compact" disabled={busy || conversationOpening === conversationScope}
         onClick={() => void toggleConversation(true, true)}>继续任务</UiButton></div>}
-      {taskMode && pendingRetryAllowed(context.pendingGeneration) && <div className="wcc-task-stage-actions"><UiButton variant="primary" disabled={!ready} onClick={submit}>重试原任务</UiButton></div>}
+      {taskMode && pendingRetryAllowed(context.pendingGeneration) && <div className="wcc-task-stage-actions"><UiButton variant="primary" disabled={needsSettings ? busy : !ready} onClick={submit}>{needsSettings ? '配置模型' : '重试原任务'}</UiButton></div>}
       {taskMode && pendingRetryAllowed(context.pendingGeneration) && reason && <p className="wcc-creation-disabled-reason" role="status">{reason}</p>}
       {taskMode && !context?.sessionId && <p className="wcc-creation-execution-note" role="status">{context?.pendingGeneration?.status === 'unknown' ? '提交结果待核对，请从创作任务查看；不要重复发送。' : '尚未连接原任务对话。'}</p>}
     </>}

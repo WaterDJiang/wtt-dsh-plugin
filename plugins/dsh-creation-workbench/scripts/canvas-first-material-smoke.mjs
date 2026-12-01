@@ -17,6 +17,9 @@ export async function checkFirstMaterial(page, workspace, api) {
   await canvas.locator('.wcc-first-material').getByRole('button',{name:'添加素材',exact:true}).waitFor();
   const assistant = action('打开小瓦');
   const emptyPosition = await assistant.boundingBox();
+  await action('直接说需求').click();
+  await canvas.getByRole('button',{name:'收起小瓦'}).waitFor();
+  await action('收起小瓦').click();
   await assistant.click();
   await action('收起小瓦').click();
   assert.equal(await assistant.evaluate(el => el === document.activeElement), true);
@@ -30,6 +33,7 @@ export async function checkFirstMaterial(page, workspace, api) {
   await composer.locator('textarea').first().waitFor();
   assert(await composer.locator('textarea').first().evaluate(el => el === document.activeElement),'导入后输入框应已获得焦点');
   assert.deepEqual(await assistant.boundingBox(), emptyPosition, '首份素材导入后 W 按钮仍在原位');
+  assert.equal(await action('直接说需求').count(),0);
   await composer.locator('textarea').first().fill('整理成三个分镜');
   assert.equal(await page.getByRole('combobox',{name:'当前画布'}).locator('option').count(),1);
   assert.equal(await canvas.getByRole('button',{name:'AI 创作',exact:true}).count(),0);

@@ -4,6 +4,11 @@ const LABELS = {
   idle: '本轮已结束', failed: '生成失败', unknown: '状态待核对', cancelled: '已取消',
 };
 
+export function pendingNeedsModel(pending) {
+  return pendingRetryAllowed(pending) && !pending.mediaJob &&
+    (pending.phase === 'draft' || /尚未配置模型/.test(pending.error || ''));
+}
+
 export function pendingLabel(pending) {
   if (pending?.mediaJob?.status === 'paused') return '已停止本地跟进';
   if (pending?.mediaJob?.status === 'cancelled') return '已取消排队';

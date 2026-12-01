@@ -2368,6 +2368,9 @@ var LABELS = {
   unknown: "\u72B6\u6001\u5F85\u6838\u5BF9",
   cancelled: "\u5DF2\u53D6\u6D88"
 };
+function pendingNeedsModel(pending) {
+  return pendingRetryAllowed(pending) && !pending.mediaJob && (pending.phase === "draft" || /尚未配置模型/.test(pending.error || ""));
+}
 function pendingLabel(pending) {
   if (pending?.mediaJob?.status === "paused") return "\u5DF2\u505C\u6B62\u672C\u5730\u8DDF\u8FDB";
   if (pending?.mediaJob?.status === "cancelled") return "\u5DF2\u53D6\u6D88\u6392\u961F";
@@ -3318,6 +3321,7 @@ function openNativeModelSettings(ctx) {
   const instance = shell.store.create();
   if (typeof instance?.actions?.openSection !== "function") throw unavailable();
   instance.actions.openSection("models");
+  return instance;
 }
 
 // src/session.mjs
@@ -4044,8 +4048,8 @@ async function uploadCanvasMaterial(file, url) {
   if (!response.ok || !result?.material) throw new Error(result?.error?.message || result?.error || `\u7D20\u6750\u5BFC\u5165\u5931\u8D25\uFF08${response.status}\uFF09`);
   return result;
 }
-function CanvasMaterialEntry({ busy, onPick }) {
-  return /* @__PURE__ */ import_react13.default.createElement("div", { className: "wcc-first-material", onDoubleClick: (event) => event.stopPropagation() }, /* @__PURE__ */ import_react13.default.createElement(UiButton, { variant: "primary", disabled: busy, onClick: onPick }, busy ? "\u6B63\u5728\u6DFB\u52A0\u2026" : "\u6DFB\u52A0\u7D20\u6750"), /* @__PURE__ */ import_react13.default.createElement("span", null, "\u6216\u62D6\u5165\u6587\u4EF6"));
+function CanvasMaterialEntry({ busy, onPick, onAsk }) {
+  return /* @__PURE__ */ import_react13.default.createElement("div", { className: "wcc-first-material", onDoubleClick: (event) => event.stopPropagation() }, /* @__PURE__ */ import_react13.default.createElement(UiButton, { variant: "primary", disabled: busy, onClick: onPick }, busy ? "\u6B63\u5728\u6DFB\u52A0\u2026" : "\u6DFB\u52A0\u7D20\u6750"), /* @__PURE__ */ import_react13.default.createElement("span", null, "\u6216\u62D6\u5165\u6587\u4EF6"), /* @__PURE__ */ import_react13.default.createElement(UiButton, { variant: "quiet", disabled: busy, onClick: onAsk }, "\u76F4\u63A5\u8BF4\u9700\u6C42"));
 }
 
 // src/project-agent.jsx
@@ -13963,6 +13967,7 @@ var ProjectAgentFloat = import_react21.default.memo(function ProjectAgentFloat2(
   canvasActions,
   picking,
   cardId,
+  chatRef,
   nativeModelSeat,
   modelCatalog,
   modelLoading,
@@ -14252,6 +14257,10 @@ var ProjectAgentFloat = import_react21.default.memo(function ProjectAgentFloat2(
     }
     toggle(!open);
   };
+  (0, import_react21.useImperativeHandle)(chatRef, () => () => {
+    setTab("chat");
+    toggle(true);
+  }, [key]);
   const pageTo = (value) => {
     setFocusPlan(null);
     setPage(value);
@@ -48562,6 +48571,7 @@ function CardComposer({
   onGenerateMedia,
   onResumeMedia,
   onNewMedia,
+  missingModel,
   nativeModelSeat,
   modelCatalog,
   modelSelection,
@@ -48620,7 +48630,8 @@ function CardComposer({
   const budgetPaused = taskMode && context.pendingGeneration?.phase === "idle" && context.pendingGeneration.budgetStopped;
   const reviewingResult = revising && !isMedia && !ACTION_TYPES.has(outputType) && !taskMode && !revisionEditing;
   const showInitialInput = !taskMode && !reviewingResult;
-  const stageStatus = taskMode ? pendingLabel(context.pendingGeneration) : reviewingResult ? "\u5DF2\u4FDD\u5B58" : "";
+  const needsSettings = missingModel && !isMedia && !ACTION_TYPES.has(outputType) && (!taskMode || pendingNeedsModel(context.pendingGeneration));
+  const stageStatus = taskMode && needsSettings ? "\u7B49\u5F85\u914D\u7F6E\u6A21\u578B" : taskMode ? pendingLabel(context.pendingGeneration) : reviewingResult ? "\u5DF2\u4FDD\u5B58" : "";
   const mediaOptions = mediaOptionsFor(outputType, activeMediaCapabilities, context?.mediaOptions);
   const mediaModel = activeMediaCapabilities?.models?.find((model) => model.type === outputType && model.id === mediaOptions.model);
   const mediaPending = isMedia && mediaJobPending(context?.mediaJob);
@@ -48702,11 +48713,11 @@ function CardComposer({
       selection: modelSelection,
       onChange: busy || inputLocked ? void 0 : onModelChange,
       onRefresh: onRefreshModels,
-      onOpenSettings: onOpenModelSettings,
+      onOpenSettings: needsSettings ? void 0 : onOpenModelSettings,
       loading: modelLoading,
       error: modelError
     }
-  )), engineSummary && /* @__PURE__ */ import_react53.default.createElement("span", { className: "wcc-creation-engine-summary", "aria-label": `PPT\u5236\u4F5C\u65B9\u5F0F\uFF1A${engineSummary}`, title: engineDetail }, engineSummary)), /* @__PURE__ */ import_react53.default.createElement(UiButton, { variant: "custom", type: "button", className: "wcc-creation-send", disabled: !ready, "aria-label": busy ? "\u63D0\u4EA4\u4E2D\u2026" : mediaPending ? "\u751F\u6210\u4E2D\u2026" : label2, "aria-busy": busy, title: `${busy ? "\u63D0\u4EA4\u4E2D\u2026" : mediaPending ? "\u751F\u6210\u4E2D\u2026" : label2} \xB7 \u2318 / Ctrl + Enter`, onClick: submit }, /* @__PURE__ */ import_react53.default.createElement(CreationIcon, { type: "send", size: 18 }), /* @__PURE__ */ import_react53.default.createElement("span", { className: "wcc-send-label" }, busy ? "\u63D0\u4EA4\u4E2D\u2026" : mediaPending ? "\u751F\u6210\u4E2D\u2026" : label2)));
+  )), engineSummary && /* @__PURE__ */ import_react53.default.createElement("span", { className: "wcc-creation-engine-summary", "aria-label": `PPT\u5236\u4F5C\u65B9\u5F0F\uFF1A${engineSummary}`, title: engineDetail }, engineSummary)), needsSettings ? /* @__PURE__ */ import_react53.default.createElement(UiButton, { variant: "primary", size: "compact", disabled: busy, onClick: onOpenModelSettings }, "\u914D\u7F6E\u6A21\u578B") : /* @__PURE__ */ import_react53.default.createElement(UiButton, { variant: "custom", type: "button", className: "wcc-creation-send", disabled: !ready || !isAction && !isMedia && modelLoading && !modelCatalog, "aria-label": busy ? "\u63D0\u4EA4\u4E2D\u2026" : mediaPending ? "\u751F\u6210\u4E2D\u2026" : label2, "aria-busy": busy, title: `${busy ? "\u63D0\u4EA4\u4E2D\u2026" : mediaPending ? "\u751F\u6210\u4E2D\u2026" : label2} \xB7 \u2318 / Ctrl + Enter`, onClick: submit }, /* @__PURE__ */ import_react53.default.createElement(CreationIcon, { type: "send", size: 18 }), /* @__PURE__ */ import_react53.default.createElement("span", { className: "wcc-send-label" }, busy ? "\u63D0\u4EA4\u4E2D\u2026" : mediaPending ? "\u751F\u6210\u4E2D\u2026" : label2)));
   (0, import_react53.useEffect)(() => {
     mounted.current = true;
     return () => {
@@ -48885,6 +48896,11 @@ function CardComposer({
     }
   }
   function submit() {
+    if (needsSettings) {
+      if (!busy) onOpenModelSettings?.();
+      return;
+    }
+    if (!isAction && !isMedia && modelLoading && !modelCatalog) return;
     if (!ready || referenceOperations.current.has(context?.key)) return;
     if (recoveringMedia) onResumeMedia?.();
     else if (isMedia) onGenerateMedia?.();
@@ -48979,7 +48995,7 @@ function CardComposer({
         onClick: () => void toggleConversation(true, true)
       },
       "\u7EE7\u7EED\u4EFB\u52A1"
-    )), taskMode && pendingRetryAllowed(context.pendingGeneration) && /* @__PURE__ */ import_react53.default.createElement("div", { className: "wcc-task-stage-actions" }, /* @__PURE__ */ import_react53.default.createElement(UiButton, { variant: "primary", disabled: !ready, onClick: submit }, "\u91CD\u8BD5\u539F\u4EFB\u52A1")), taskMode && pendingRetryAllowed(context.pendingGeneration) && reason && /* @__PURE__ */ import_react53.default.createElement("p", { className: "wcc-creation-disabled-reason", role: "status" }, reason), taskMode && !context?.sessionId && /* @__PURE__ */ import_react53.default.createElement("p", { className: "wcc-creation-execution-note", role: "status" }, context?.pendingGeneration?.status === "unknown" ? "\u63D0\u4EA4\u7ED3\u679C\u5F85\u6838\u5BF9\uFF0C\u8BF7\u4ECE\u521B\u4F5C\u4EFB\u52A1\u67E5\u770B\uFF1B\u4E0D\u8981\u91CD\u590D\u53D1\u9001\u3002" : "\u5C1A\u672A\u8FDE\u63A5\u539F\u4EFB\u52A1\u5BF9\u8BDD\u3002")), showInitialInput && /* @__PURE__ */ import_react53.default.createElement(import_react53.default.Fragment, null, /* @__PURE__ */ import_react53.default.createElement("div", { id: `${id2}-setup`, className: "wcc-creation-main", hidden: collapsed }, context?.recorded === false && /* @__PURE__ */ import_react53.default.createElement("p", { className: "wcc-creation-history-note", role: "status" }, "\u8FD9\u4EFD\u5386\u53F2\u6587\u4EF6\u6CA1\u6709\u4FDD\u5B58\u63D0\u793A\u8BCD\u3002\u586B\u5199\u4FEE\u6539\u8981\u6C42\uFF0C\u53EF\u751F\u6210\u65B0\u7248\u672C\u3002"), referenceNotes.map((note) => /* @__PURE__ */ import_react53.default.createElement("p", { key: note, className: "wcc-creation-history-note", role: "status" }, note)), context?.selection && /* @__PURE__ */ import_react53.default.createElement("div", { className: "wcc-creation-selection-scope", role: "status" }, /* @__PURE__ */ import_react53.default.createElement("span", null, "\u4EC5\u5F15\u7528\u6240\u9009\u7247\u6BB5 \xB7 ", selectionLabel(context), " \xB7 ", Array.from(context.selection.quote || "").length, " \u4E2A\u5B57\u7B26"), /* @__PURE__ */ import_react53.default.createElement(UiButton, { variant: "custom", type: "button", disabled: busy || inputLocked || !onAction, onClick: () => onAction("whole-source") }, "\u4F7F\u7528\u6574\u4EFD\u539F\u6587")), /* @__PURE__ */ import_react53.default.createElement("section", { ref: referenceArea, className: `wcc-creation-reference-area${references.length ? "" : " is-empty"}`, "aria-label": "\u5F15\u7528\u8D44\u6599" }, !!references.length && /* @__PURE__ */ import_react53.default.createElement(UiButton, { variant: "ghost", size: "compact", className: "wcc-reference-preview-toggle", "aria-label": "\u67E5\u770B\u672C\u6B21\u5F15\u7528\u5185\u5BB9", "aria-expanded": previewOpen, "aria-controls": `${id2}-reference-preview`, onClick: (event) => {
+    )), taskMode && pendingRetryAllowed(context.pendingGeneration) && /* @__PURE__ */ import_react53.default.createElement("div", { className: "wcc-task-stage-actions" }, /* @__PURE__ */ import_react53.default.createElement(UiButton, { variant: "primary", disabled: needsSettings ? busy : !ready, onClick: submit }, needsSettings ? "\u914D\u7F6E\u6A21\u578B" : "\u91CD\u8BD5\u539F\u4EFB\u52A1")), taskMode && pendingRetryAllowed(context.pendingGeneration) && reason && /* @__PURE__ */ import_react53.default.createElement("p", { className: "wcc-creation-disabled-reason", role: "status" }, reason), taskMode && !context?.sessionId && /* @__PURE__ */ import_react53.default.createElement("p", { className: "wcc-creation-execution-note", role: "status" }, context?.pendingGeneration?.status === "unknown" ? "\u63D0\u4EA4\u7ED3\u679C\u5F85\u6838\u5BF9\uFF0C\u8BF7\u4ECE\u521B\u4F5C\u4EFB\u52A1\u67E5\u770B\uFF1B\u4E0D\u8981\u91CD\u590D\u53D1\u9001\u3002" : "\u5C1A\u672A\u8FDE\u63A5\u539F\u4EFB\u52A1\u5BF9\u8BDD\u3002")), showInitialInput && /* @__PURE__ */ import_react53.default.createElement(import_react53.default.Fragment, null, /* @__PURE__ */ import_react53.default.createElement("div", { id: `${id2}-setup`, className: "wcc-creation-main", hidden: collapsed }, context?.recorded === false && /* @__PURE__ */ import_react53.default.createElement("p", { className: "wcc-creation-history-note", role: "status" }, "\u8FD9\u4EFD\u5386\u53F2\u6587\u4EF6\u6CA1\u6709\u4FDD\u5B58\u63D0\u793A\u8BCD\u3002\u586B\u5199\u4FEE\u6539\u8981\u6C42\uFF0C\u53EF\u751F\u6210\u65B0\u7248\u672C\u3002"), referenceNotes.map((note) => /* @__PURE__ */ import_react53.default.createElement("p", { key: note, className: "wcc-creation-history-note", role: "status" }, note)), context?.selection && /* @__PURE__ */ import_react53.default.createElement("div", { className: "wcc-creation-selection-scope", role: "status" }, /* @__PURE__ */ import_react53.default.createElement("span", null, "\u4EC5\u5F15\u7528\u6240\u9009\u7247\u6BB5 \xB7 ", selectionLabel(context), " \xB7 ", Array.from(context.selection.quote || "").length, " \u4E2A\u5B57\u7B26"), /* @__PURE__ */ import_react53.default.createElement(UiButton, { variant: "custom", type: "button", disabled: busy || inputLocked || !onAction, onClick: () => onAction("whole-source") }, "\u4F7F\u7528\u6574\u4EFD\u539F\u6587")), /* @__PURE__ */ import_react53.default.createElement("section", { ref: referenceArea, className: `wcc-creation-reference-area${references.length ? "" : " is-empty"}`, "aria-label": "\u5F15\u7528\u8D44\u6599" }, !!references.length && /* @__PURE__ */ import_react53.default.createElement(UiButton, { variant: "ghost", size: "compact", className: "wcc-reference-preview-toggle", "aria-label": "\u67E5\u770B\u672C\u6B21\u5F15\u7528\u5185\u5BB9", "aria-expanded": previewOpen, "aria-controls": `${id2}-reference-preview`, onClick: (event) => {
       setPreviewTrigger(previewOpen ? null : event.currentTarget);
       setReferencesOpen(false);
     } }, references.length, " \u4EFD\u5F15\u7528", /* @__PURE__ */ import_react53.default.createElement(CreationIcon, { type: previewOpen ? "collapse" : "expand", size: 13 })), /* @__PURE__ */ import_react53.default.createElement("div", { className: "wcc-creation-reference-chips" }, references.map((card) => /* @__PURE__ */ import_react53.default.createElement("span", { key: card.id, className: `wcc-creation-reference-chip${unavailableReason(card) ? " is-unavailable" : ""}`, title: `${cardTitle(card)}${unavailableReason(card) || card.referenceNote ? ` \xB7 ${unavailableReason(card) || card.referenceNote}` : ""}` }, /* @__PURE__ */ import_react53.default.createElement("span", { className: "wcc-reference-format" }, referenceFormat(card)), /* @__PURE__ */ import_react53.default.createElement(UiButton, { variant: "custom", className: "wcc-reference-name", type: "button", "aria-label": `\u67E5\u770B\u5F15\u7528 ${cardTitle(card)}`, "aria-expanded": previewOpen, "aria-controls": `${id2}-reference-preview`, onClick: (event) => {
@@ -51035,6 +51051,7 @@ function stateLabel(card) {
   if (card.kind === "whiteboard") return "\u53EF\u7F16\u8F91\u767D\u677F\u5143\u7D20";
   return "\u80CC\u666F\u8D44\u6599";
 }
+var MissingModelContext = import_react65.default.createContext(null);
 var ContentCard = (0, import_react65.memo)(function ContentCard2({ id: id2, data, selected: selected2, isConnectable }) {
   const [videoError, setVideoError] = (0, import_react65.useState)(false);
   const [openMenu, setOpenMenu] = (0, import_react65.useState)(false);
@@ -51068,7 +51085,9 @@ var ContentCard = (0, import_react65.memo)(function ContentCard2({ id: id2, data
   }
   const documentExtension = (data.importedFile?.name || data.path || "").match(/\.(csv|docx|pdf)$/i)?.[1]?.toUpperCase();
   const execution = data.publishedGeneration || nativePendingState(data.pendingGeneration, data.nativeSessionStatus);
-  const pending = execution?.published && !isActiveTaskPhase(execution.phase) ? void 0 : execution;
+  const openModelSettings = import_react65.default.useContext(MissingModelContext);
+  const waitingForModel = Boolean(openModelSettings && pendingNeedsModel(execution));
+  const pending = waitingForModel ? { ...execution, nativeLabel: "\u7B49\u5F85\u914D\u7F6E\u6A21\u578B", message: "\u914D\u7F6E\u6A21\u578B\u540E\u53EF\u91CD\u8BD5\u539F\u4EFB\u52A1\u3002" } : execution?.published && !isActiveTaskPhase(execution.phase) ? void 0 : execution;
   const format = caps.format;
   const pendingMedia = data.pendingMediaPreview;
   const fileDeck = data.defaultOutcome?.format === "pptx" ? data.defaultOutcome : null;
@@ -51198,12 +51217,13 @@ var ContentCard = (0, import_react65.memo)(function ContentCard2({ id: id2, data
       onClick: (event) => {
         event.stopPropagation();
         data.onOpenPending?.();
+        if (waitingForModel) void openModelSettings();
       },
       title: pending.error || pending.message
     },
     /* @__PURE__ */ import_react65.default.createElement("span", { className: "wcc-generation-indicator", "aria-hidden": "true" }),
     /* @__PURE__ */ import_react65.default.createElement("strong", null, pending.phase === "idle" && !pending.budgetStopped && data.slideProject && !fileDeck ? "\u5DE5\u7A0B\u8349\u7A3F\u5F85\u4FDD\u5B58" : pending.phase === "generating" && data.kind !== "generation" && !pending.published ? "\u65B0\u7248\u751F\u6210\u4E2D" : pendingLabel(pending)),
-    /* @__PURE__ */ import_react65.default.createElement("span", null, data.composition ? "\u586B\u5199\u8981\u6C42 \u2192" : pendingContinueAllowed(pending) ? "\u7EE7\u7EED\u4EFB\u52A1 \u2192" : "\u67E5\u770B\u4EFB\u52A1 \u2192")
+    /* @__PURE__ */ import_react65.default.createElement("span", null, data.composition ? "\u586B\u5199\u8981\u6C42 \u2192" : waitingForModel ? "\u914D\u7F6E\u6A21\u578B \u2192" : pendingContinueAllowed(pending) ? "\u7EE7\u7EED\u4EFB\u52A1 \u2192" : "\u67E5\u770B\u4EFB\u52A1 \u2192")
   ), textDraft ? null : pendingMedia ? /* @__PURE__ */ import_react65.default.createElement(import_react65.default.Fragment, null, pending?.error && /* @__PURE__ */ import_react65.default.createElement("p", { className: "wcc-card-generation-message" }, pending.error), /* @__PURE__ */ import_react65.default.createElement(
     OutputPreview,
     {
@@ -51214,7 +51234,7 @@ var ContentCard = (0, import_react65.memo)(function ContentCard2({ id: id2, data
       src: pendingMedia.src,
       onOpenMedia: () => data.onOpenOutcome?.(pendingMedia.sourceRef)
     }
-  )) : fileDeck ? /* @__PURE__ */ import_react65.default.createElement(OutputPreview, { compact: true, type: "pptx", title: fileDeck.name, status: fileDeck.status, artifactId: fileDeck.artifactId, hash: fileDeck.hash, loadPreview: data.loadDeckPreview, getPageHref: data.getDeckPageHref, onOpenDeck: () => data.onOpenOutcome?.(fileDeck.sourceRef) }) : data.kind === "generation" && data.slideProject ? /* @__PURE__ */ import_react65.default.createElement(SlideDraftCover, { project: data.slideProject, title: data.title, loadCover: data.loadSlideCover, onOpen: data.onOpenDeck, running: pending?.phase === "generating" }) : data.kind === "generation" ? /* @__PURE__ */ import_react65.default.createElement("p", { className: "wcc-card-generation-message" }, pending?.error || (pending?.nativeLabel ? "\u5728\u539F\u4EFB\u52A1\u7684\u300C\u4EFB\u52A1\u5BF9\u8BDD\u300D\u4E2D\u7EE7\u7EED\u3002" : pending?.message) || "\u6210\u679C\u6587\u4EF6\u4FDD\u5B58\u540E\u5C06\u5728\u8FD9\u91CC\u663E\u793A\u3002") : data.outputCard ? /* @__PURE__ */ import_react65.default.createElement(
+  )) : fileDeck ? /* @__PURE__ */ import_react65.default.createElement(OutputPreview, { compact: true, type: "pptx", title: fileDeck.name, status: fileDeck.status, artifactId: fileDeck.artifactId, hash: fileDeck.hash, loadPreview: data.loadDeckPreview, getPageHref: data.getDeckPageHref, onOpenDeck: () => data.onOpenOutcome?.(fileDeck.sourceRef) }) : data.kind === "generation" && data.slideProject ? /* @__PURE__ */ import_react65.default.createElement(SlideDraftCover, { project: data.slideProject, title: data.title, loadCover: data.loadSlideCover, onOpen: data.onOpenDeck, running: pending?.phase === "generating" }) : data.kind === "generation" ? /* @__PURE__ */ import_react65.default.createElement("p", { className: "wcc-card-generation-message" }, pending?.error || (waitingForModel ? pending.message : pending?.nativeLabel ? "\u5728\u539F\u4EFB\u52A1\u7684\u300C\u4EFB\u52A1\u5BF9\u8BDD\u300D\u4E2D\u7EE7\u7EED\u3002" : pending?.message) || "\u6210\u679C\u6587\u4EF6\u4FDD\u5B58\u540E\u5C06\u5728\u8FD9\u91CC\u663E\u793A\u3002") : data.outputCard ? /* @__PURE__ */ import_react65.default.createElement(
     OutputPreview,
     {
       compact: true,
@@ -54977,6 +54997,8 @@ function CanvasContent({
   referenceOptionsRef.current = referenceOptions;
   const referencePicker = pickingReferences ? { options: referenceOptions, onToggle: toggleReferencePick, busy: referencePick.busy } : null;
   const composerVisible = creationVisible && !editingNodeId && !deskVisible && !deckPreview && !assetsOpen && !documentView;
+  const missingModel = Boolean(modelCatalog && !modelError && !modelCatalog.routableProviders.length && !modelCatalog.failures.length);
+  const assistantChat = (0, import_react65.useRef)(null);
   const assistantCardId = active && composerVisible ? creation?.targetCard?.outputCard?.id : null;
   const [assistantStep, setAssistantStep] = (0, import_react65.useState)(null);
   const assistantStepRead = (0, import_react65.useRef)(0);
@@ -55162,7 +55184,7 @@ function CanvasContent({
     }
   }, onDragLeave: (event) => {
     if (!event.currentTarget.contains(event.relatedTarget)) setDraggingFile(false);
-  }, onDrop: dropFiles, onDoubleClick: blankMenu }, loading && !hasLoadedBoard && /* @__PURE__ */ import_react65.default.createElement("div", { className: "wcc-loading", role: "status" }, "\u6B63\u5728\u8BFB\u53D6\u753B\u5E03\u2026"), loadError && !board && /* @__PURE__ */ import_react65.default.createElement("div", { className: "wcc-load-error", role: "alert" }, /* @__PURE__ */ import_react65.default.createElement("strong", null, "\u753B\u5E03\u672A\u80FD\u52A0\u8F7D"), /* @__PURE__ */ import_react65.default.createElement(UserError, { error: loadError, announce: false }), /* @__PURE__ */ import_react65.default.createElement(UiButton, { variant: "quiet", onClick: () => void loadBoard({ initial: true }) }, "\u91CD\u65B0\u52A0\u8F7D")), hasLoadedBoard && /* @__PURE__ */ import_react65.default.createElement(CanvasReferencePickerContext.Provider, { key: requirement.id, value: referencePicker }, /* @__PURE__ */ import_react65.default.createElement(
+  }, onDrop: dropFiles, onDoubleClick: blankMenu }, loading && !hasLoadedBoard && /* @__PURE__ */ import_react65.default.createElement("div", { className: "wcc-loading", role: "status" }, "\u6B63\u5728\u8BFB\u53D6\u753B\u5E03\u2026"), loadError && !board && /* @__PURE__ */ import_react65.default.createElement("div", { className: "wcc-load-error", role: "alert" }, /* @__PURE__ */ import_react65.default.createElement("strong", null, "\u753B\u5E03\u672A\u80FD\u52A0\u8F7D"), /* @__PURE__ */ import_react65.default.createElement(UserError, { error: loadError, announce: false }), /* @__PURE__ */ import_react65.default.createElement(UiButton, { variant: "quiet", onClick: () => void loadBoard({ initial: true }) }, "\u91CD\u65B0\u52A0\u8F7D")), hasLoadedBoard && /* @__PURE__ */ import_react65.default.createElement(MissingModelContext.Provider, { value: missingModel ? onOpenModelSettings : null }, /* @__PURE__ */ import_react65.default.createElement(CanvasReferencePickerContext.Provider, { key: requirement.id, value: referencePicker }, /* @__PURE__ */ import_react65.default.createElement(
     index,
     {
       id: `wtt-flow-${panelId.replace(/:/g, "")}`,
@@ -55201,7 +55223,7 @@ function CanvasContent({
     },
     /* @__PURE__ */ import_react65.default.createElement(Background, { gap: 24, size: 1, color: "var(--wtt-ui-grid, #d4d9e3)" }),
     showMap && /* @__PURE__ */ import_react65.default.createElement(MiniMap, { pannable: true, zoomable: true, position: "bottom-right", nodeColor: (node) => node.type === "whiteboard" ? "var(--wtt-ui-warning, #e6ce8d)" : "var(--wtt-ui-edge, #a6b6d5)" })
-  )), pickingReferences && /* @__PURE__ */ import_react65.default.createElement("div", { className: "wcc-reference-pick-bar", role: "region", "aria-label": "\u9009\u62E9\u753B\u5E03\u5F15\u7528" }, /* @__PURE__ */ import_react65.default.createElement("strong", { "aria-live": "polite" }, referencePick.mode === "conversation" && !referencePick.projectAssistant ? "\u6DFB\u52A0\u5BF9\u8BDD\u9644\u4EF6" : "\u9009\u62E9\u5F15\u7528", " \xB7 ", referencePick.references.length, "/", referencePick.context?.maxReferences ?? 24), /* @__PURE__ */ import_react65.default.createElement(UiButton, { variant: "quiet", disabled: referencePick.busy, onClick: () => finishReferencePick() }, "\u53D6\u6D88"), /* @__PURE__ */ import_react65.default.createElement(UiButton, { ref: referenceDoneButton, variant: "primary", disabled: referencePick.busy, onClick: () => void confirmReferencePick() }, referencePick.busy ? "\u6B63\u5728\u6DFB\u52A0\u2026" : "\u5B8C\u6210"), referencePick.error && /* @__PURE__ */ import_react65.default.createElement(UserError, { error: referencePick.error })), emptyCanvas && !loading && !loadError && !pickingReferences && !creationMenu && !contextMenu && !dockOpen && /* @__PURE__ */ import_react65.default.createElement(CanvasMaterialEntry, { busy: Boolean(busy), onPick: () => materialPicker.current?.click() }), /* @__PURE__ */ import_react65.default.createElement(
+  ))), pickingReferences && /* @__PURE__ */ import_react65.default.createElement("div", { className: "wcc-reference-pick-bar", role: "region", "aria-label": "\u9009\u62E9\u753B\u5E03\u5F15\u7528" }, /* @__PURE__ */ import_react65.default.createElement("strong", { "aria-live": "polite" }, referencePick.mode === "conversation" && !referencePick.projectAssistant ? "\u6DFB\u52A0\u5BF9\u8BDD\u9644\u4EF6" : "\u9009\u62E9\u5F15\u7528", " \xB7 ", referencePick.references.length, "/", referencePick.context?.maxReferences ?? 24), /* @__PURE__ */ import_react65.default.createElement(UiButton, { variant: "quiet", disabled: referencePick.busy, onClick: () => finishReferencePick() }, "\u53D6\u6D88"), /* @__PURE__ */ import_react65.default.createElement(UiButton, { ref: referenceDoneButton, variant: "primary", disabled: referencePick.busy, onClick: () => void confirmReferencePick() }, referencePick.busy ? "\u6B63\u5728\u6DFB\u52A0\u2026" : "\u5B8C\u6210"), referencePick.error && /* @__PURE__ */ import_react65.default.createElement(UserError, { error: referencePick.error })), emptyCanvas && !loading && !loadError && !pickingReferences && !creationMenu && !contextMenu && !dockOpen && /* @__PURE__ */ import_react65.default.createElement(CanvasMaterialEntry, { onAsk: () => assistantChat.current?.(), busy: Boolean(busy), onPick: () => materialPicker.current?.click() }), /* @__PURE__ */ import_react65.default.createElement(
     CanvasChrome,
     {
       empty: emptyCanvas,
@@ -55213,6 +55235,7 @@ function CanvasContent({
       projectAssistant: active && /* @__PURE__ */ import_react65.default.createElement(
         ProjectAgentFloat,
         {
+          chatRef: assistantChat,
           notices: desktopTaskNotices,
           project,
           requirement,
@@ -55305,6 +55328,7 @@ function CanvasContent({
   ), /* @__PURE__ */ import_react65.default.createElement(CanvasViewportLayer, { follow: Boolean(active && composerVisible && creation && !draggingCard) }, (view) => /* @__PURE__ */ import_react65.default.createElement(
     CardComposer,
     {
+      missingModel,
       onPickCanvasReferences: startReferencePick,
       suspended: draggingCard,
       visible: composerVisible && !pickingReferences,
@@ -58191,14 +58215,24 @@ function ProjectWorkbench(props) {
       if (mounted.current && epoch === modelLoadEpoch.current) setModelLoading(false);
     }
   }, [props.onLoadModels]);
+  const settingsSubscription = (0, import_react68.useRef)(null);
   const openModelSettings = (0, import_react68.useCallback)(async () => {
     try {
-      await props.onOpenModelSettings();
+      const shell = await props.onOpenModelSettings();
+      settingsSubscription.current?.();
       setModelError("");
+      if (mounted.current && shell?.subscribe && shell.getSnapshot) {
+        settingsSubscription.current = shell.subscribe(() => {
+          if (shell.getSnapshot().open) return;
+          settingsSubscription.current?.();
+          settingsSubscription.current = null;
+          void loadModels();
+        });
+      }
     } catch (cause) {
       setModelError(messageOf8(cause));
     }
-  }, [props.onOpenModelSettings]);
+  }, [props.onOpenModelSettings, loadModels]);
   async function loadProjects() {
     setLoading(true);
     setError("");
@@ -58222,6 +58256,7 @@ function ProjectWorkbench(props) {
     void loadModels();
     return () => {
       mounted.current = false;
+      settingsSubscription.current?.();
     };
   }, []);
   async function openProject(path) {

@@ -13,13 +13,13 @@ const compiled = { exports: {} };
 new Function('require', 'module', 'exports', bundle.outputFiles[0].text)(createRequire(import.meta.url), compiled, compiled.exports);
 const { CardComposer } = compiled.exports;
 
-function render(outputType, status, { pending = true, sourceStatus, intent } = {}) {
+function render(outputType, status, { pending = true, sourceStatus, intent, missingModel = false } = {}) {
   const references = [{ id: 'requirement:r', kind: 'requirement', title: '原始背景', sourceHash: 'a'.repeat(64), content: '提交时背景', ...(sourceStatus ? { status: sourceStatus } : {}) }];
   const context = { key: 'p:r:pending:card:task', projectName: '验收项目', requirementTitle: '原始背景', outputType,
     anchor: { id: 'output:card', kind: 'generation', title: '尚无成功产物', outputCard: { versions: [], versionId: null } },
     references, instruction: '使用冻结背景制作内容', intent,
     ...(pending ? { pendingTaskId: 'task', taskId: 'task', pendingGeneration: { taskId: 'task', status, phase: status === 'accepted' ? 'failed' : status } } : {}) };
-  return renderToStaticMarkup(React.createElement(CardComposer, { context, references, instruction: context.instruction,
+  return renderToStaticMarkup(React.createElement(CardComposer, { context, references, missingModel, instruction: context.instruction,
     creationTypes: [{ id: outputType, label: outputType, available: false, message: '请先核对已保存来源' }],
     // Even if a caller accidentally permits sending, accepted/unknown must stay blocked internally.
     canSend: true, onSend() {} }));
@@ -86,4 +86,14 @@ for (const outputType of ['image', 'video']) test(`${outputType} defaults to Ski
   assert.match(api, /尚未接入 API 服务/);
   assert.match(sendButton(api), /\sdisabled(?:=|\s|>)/u);
   assert.doesNotMatch(api, /即梦|jimeng|选择技能/);
+});
+
+test('缺模型时新创作与原草稿提供配置入口，已提交任务保持原状态', () => {
+  assert.match(render('text', 'draft', {pending:false, missingModel:true}), />配置模型</);
+  const draft = render('text', 'draft', {missingModel:true});
+  assert.match(draft, /等待配置模型/);
+  assert.match(draft, />配置模型</);
+  assert.doesNotMatch(draft, />重试原任务</);
+  assert.doesNotMatch(render('text', 'accepted', {missingModel:true}), />配置模型</);
+  assert.match(render('text', 'draft'), />重试原任务</);
 });

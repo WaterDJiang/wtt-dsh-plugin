@@ -88,4 +88,5 @@ export function openNativeModelSettings(ctx) {
   const instance = shell.store.create();
   if (typeof instance?.actions?.openSection !== 'function') throw unavailable();
   instance.actions.openSection('models');
+  return instance;
 }

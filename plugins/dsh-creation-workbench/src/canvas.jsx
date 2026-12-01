@@ -43,7 +43,7 @@ import './studio-polish.css'
 import { useDockLayout } from './dock-layout.jsx'
 import { PptEditor } from './ppt-editor.jsx'
 import { BaoyuSlides } from './baoyu-slides.jsx'
-import { createPendingContext, generationStateSignature, isActiveTaskPhase, nativeTaskPollMode, unconfirmedExecution, nativePendingState, pendingCardTitle, pendingContinueAllowed, pendingLabel, pendingRetryAllowed, publishedTaskGeneration } from './pending-card-state.mjs'
+import { createPendingContext, generationStateSignature, isActiveTaskPhase, nativeTaskPollMode, unconfirmedExecution, nativePendingState, pendingNeedsModel, pendingCardTitle, pendingContinueAllowed, pendingLabel, pendingRetryAllowed, publishedTaskGeneration } from './pending-card-state.mjs'
 
 import { taskInteractions, interactionLabel } from './skill-interactions.mjs'
 import { useCanvasTaskNotices } from './canvas-task-notices.mjs'
@@ -101,6 +101,8 @@ function stateLabel(card) {
 }
 
 
+const MissingModelContext = React.createContext(null)
+
 export const ContentCard = memo(function ContentCard({ id, data, selected, isConnectable }) {
   const [videoError, setVideoError] = useState(false)
   const [openMenu, setOpenMenu] = useState(false)
@@ -128,7 +130,9 @@ export const ContentCard = memo(function ContentCard({ id, data, selected, isCon
   }
   const documentExtension = (data.importedFile?.name || data.path || '').match(/\.(csv|docx|pdf)$/i)?.[1]?.toUpperCase()
   const execution = data.publishedGeneration || nativePendingState(data.pendingGeneration, data.nativeSessionStatus)
-  const pending = execution?.published && !isActiveTaskPhase(execution.phase) ? undefined : execution
+  const openModelSettings = React.useContext(MissingModelContext)
+  const waitingForModel = Boolean(openModelSettings && pendingNeedsModel(execution))
+  const pending = waitingForModel ? { ...execution, nativeLabel: '等待配置模型', message: '配置模型后可重试原任务。' } : execution?.published && !isActiveTaskPhase(execution.phase) ? undefined : execution
   const format = caps.format
   const pendingMedia = data.pendingMediaPreview
   const fileDeck = data.defaultOutcome?.format === 'pptx' ? data.defaultOutcome : null
@@ -196,14 +200,14 @@ export const ContentCard = memo(function ContentCard({ id, data, selected, isCon
       </div>}
       {pending && data.onTaskControl && <UiButton variant="quiet" size="compact" className="nodrag nopan" onPointerDown={event => event.stopPropagation()} onClick={event => { event.stopPropagation(); data.onTaskControl() }}>任务控制</UiButton>}
       {pending && !data.skillTodo && !textDraft && <UiButton variant="custom" className={`wcc-card-generation-status nodrag nopan is-${pending.phase || 'unknown'}`} type="button"
-        onPointerDown={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()} onClick={event => { event.stopPropagation(); data.onOpenPending?.() }} title={pending.error || pending.message}>
-        <span className="wcc-generation-indicator" aria-hidden="true" /><strong>{pending.phase === 'idle' && !pending.budgetStopped && data.slideProject && !fileDeck ? '工程草稿待保存' : pending.phase === 'generating' && data.kind !== 'generation' && !pending.published ? '新版生成中' : pendingLabel(pending)}</strong><span>{data.composition ? '填写要求 →' : pendingContinueAllowed(pending) ? '继续任务 →' : '查看任务 →'}</span>
+        onPointerDown={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()} onClick={event => { event.stopPropagation(); data.onOpenPending?.(); if (waitingForModel) void openModelSettings() }} title={pending.error || pending.message}>
+        <span className="wcc-generation-indicator" aria-hidden="true" /><strong>{pending.phase === 'idle' && !pending.budgetStopped && data.slideProject && !fileDeck ? '工程草稿待保存' : pending.phase === 'generating' && data.kind !== 'generation' && !pending.published ? '新版生成中' : pendingLabel(pending)}</strong><span>{data.composition ? '填写要求 →' : waitingForModel ? '配置模型 →' : pendingContinueAllowed(pending) ? '继续任务 →' : '查看任务 →'}</span>
       </UiButton>}
       {textDraft ? null : pendingMedia ? <>
         {pending?.error && <p className="wcc-card-generation-message">{pending.error}</p>}
         <OutputPreview compact type={pendingMedia.type} title={pendingMedia.title} mime={pendingMedia.mime} src={pendingMedia.src}
           onOpenMedia={() => data.onOpenOutcome?.(pendingMedia.sourceRef)} />
-      </> : fileDeck ? <OutputPreview compact type="pptx" title={fileDeck.name} status={fileDeck.status} artifactId={fileDeck.artifactId} hash={fileDeck.hash} loadPreview={data.loadDeckPreview} getPageHref={data.getDeckPageHref} onOpenDeck={()=>data.onOpenOutcome?.(fileDeck.sourceRef)} /> : data.kind === 'generation' && data.slideProject ? <SlideDraftCover project={data.slideProject} title={data.title} loadCover={data.loadSlideCover} onOpen={data.onOpenDeck} running={pending?.phase === 'generating'} /> : data.kind === 'generation' ? <p className="wcc-card-generation-message">{pending?.error || (pending?.nativeLabel ? '在原任务的「任务对话」中继续。' : pending?.message) || '成果文件保存后将在这里显示。'}</p> : data.outputCard ? <OutputPreview compact type={data.outputCard.type} title={data.title} content={data.content || data.excerpt}
+      </> : fileDeck ? <OutputPreview compact type="pptx" title={fileDeck.name} status={fileDeck.status} artifactId={fileDeck.artifactId} hash={fileDeck.hash} loadPreview={data.loadDeckPreview} getPageHref={data.getDeckPageHref} onOpenDeck={()=>data.onOpenOutcome?.(fileDeck.sourceRef)} /> : data.kind === 'generation' && data.slideProject ? <SlideDraftCover project={data.slideProject} title={data.title} loadCover={data.loadSlideCover} onOpen={data.onOpenDeck} running={pending?.phase === 'generating'} /> : data.kind === 'generation' ? <p className="wcc-card-generation-message">{pending?.error || (waitingForModel ? pending.message : pending?.nativeLabel ? '在原任务的「任务对话」中继续。' : pending?.message) || '成果文件保存后将在这里显示。'}</p> : data.outputCard ? <OutputPreview compact type={data.outputCard.type} title={data.title} content={data.content || data.excerpt}
         extracted={data.extracted !== false} mime={data.generatedFile?.mime || data.importedFile?.mime} src={data.videoPreview || data.imagePreview}
         status={data.status || 'ready'} downloadHref={data.downloadHref} artifactId={data.artifactKind === 'pptx' ? data.refId : undefined}
         hash={data.sourceHash} loadPreview={data.loadDeckPreview} getPageHref={data.getDeckPageHref} onOpenDeck={data.onOpenDeck} onOpenMedia={data.onOpenDetails} />
@@ -3305,6 +3309,8 @@ function CanvasContent({ fileRecycleSignal, fileOrganizationSignal, projectFileS
   referenceOptionsRef.current = referenceOptions
   const referencePicker = pickingReferences ? { options: referenceOptions, onToggle: toggleReferencePick, busy: referencePick.busy } : null
   const composerVisible = creationVisible && !editingNodeId && !deskVisible && !deckPreview && !assetsOpen && !documentView
+  const missingModel = Boolean(modelCatalog && !modelError && !modelCatalog.routableProviders.length && !modelCatalog.failures.length)
+  const assistantChat = useRef(null)
   const assistantCardId=active&&composerVisible?creation?.targetCard?.outputCard?.id:null
   const [assistantStep,setAssistantStep]=useState(null)
   const assistantStepRead=useRef(0)
@@ -3429,7 +3435,7 @@ function CanvasContent({ fileRecycleSignal, fileOrganizationSignal, projectFileS
       }} onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget)) setDraggingFile(false) }} onDrop={dropFiles} onDoubleClick={blankMenu}>
         {loading && !hasLoadedBoard && <div className="wcc-loading" role="status">正在读取画布…</div>}
         {loadError && !board && <div className="wcc-load-error" role="alert"><strong>画布未能加载</strong><UserError error={loadError} announce={false} /><UiButton variant="quiet" onClick={() => void loadBoard({ initial: true })}>重新加载</UiButton></div>}
-        {hasLoadedBoard && <CanvasReferencePickerContext.Provider key={requirement.id} value={referencePicker}><ReactFlow id={`wtt-flow-${panelId.replace(/:/g, '')}`}
+        {hasLoadedBoard && <MissingModelContext.Provider value={missingModel ? onOpenModelSettings : null}><CanvasReferencePickerContext.Provider key={requirement.id} value={referencePicker}><ReactFlow id={`wtt-flow-${panelId.replace(/:/g, '')}`}
           key={requirement.id}
           nodes={nodes} edges={visibleEdges} nodeTypes={NODE_TYPES}
           onlyRenderVisibleElements={nodes.length >= LARGE_CANVAS_THRESHOLD && !editingNodeId}
@@ -3449,7 +3455,7 @@ function CanvasContent({ fileRecycleSignal, fileOrganizationSignal, projectFileS
         >
           <Background gap={24} size={1} color="var(--wtt-ui-grid, #d4d9e3)" />
           {showMap && <MiniMap pannable zoomable position="bottom-right" nodeColor={node => node.type === 'whiteboard' ? 'var(--wtt-ui-warning, #e6ce8d)' : 'var(--wtt-ui-edge, #a6b6d5)'} />}
-        </ReactFlow></CanvasReferencePickerContext.Provider>}
+        </ReactFlow></CanvasReferencePickerContext.Provider></MissingModelContext.Provider>}
         {pickingReferences && <div className="wcc-reference-pick-bar" role="region" aria-label="选择画布引用">
           <strong aria-live="polite">{referencePick.mode === 'conversation' && !referencePick.projectAssistant ? '添加对话附件' : '选择引用'} · {referencePick.references.length}/{referencePick.context?.maxReferences ?? 24}</strong>
           <UiButton variant="quiet" disabled={referencePick.busy} onClick={() => finishReferencePick()}>取消</UiButton>
@@ -3457,9 +3463,9 @@ function CanvasContent({ fileRecycleSignal, fileOrganizationSignal, projectFileS
           {referencePick.error && <UserError error={referencePick.error} />}
         </div>}
         {emptyCanvas && !loading && !loadError && !pickingReferences && !creationMenu && !contextMenu && !dockOpen &&
-          <CanvasMaterialEntry busy={Boolean(busy)} onPick={() => materialPicker.current?.click()}/>}
+          <CanvasMaterialEntry onAsk={() => assistantChat.current?.()} busy={Boolean(busy)} onPick={() => materialPicker.current?.click()}/>}
         <CanvasChrome empty={emptyCanvas} pickingReferences={pickingReferences} tool={tool} onTool={setTool} onZoomIn={() => void flow.zoomIn({ duration: 100 })} onZoomOut={() => void flow.zoomOut({ duration: 100 })}
-          projectAssistant={active && <ProjectAgentFloat notices={desktopTaskNotices} project={project} requirement={requirement} selected={agentSelection.current} cardId={assistantCardId}
+          projectAssistant={active && <ProjectAgentFloat chatRef={assistantChat} notices={desktopTaskNotices} project={project} requirement={requirement} selected={agentSelection.current} cardId={assistantCardId}
             nativeModelSeat={nativeModelSeat} modelCatalog={modelCatalog} modelLoading={modelLoading} modelError={modelError} onRefreshModels={onRefreshModels} onOpenModelSettings={onOpenModelSettings}
             request={request} renderConversation={renderEditorConversation} canvasActions={agentActions} picking={pickingReferences && Boolean(referencePick.projectAssistant)}/>}
           onZoom100={zoom100} onFitAll={fitAllCards} onFitSelected={fitSelection}
@@ -3487,7 +3493,7 @@ function CanvasContent({ fileRecycleSignal, fileOrganizationSignal, projectFileS
       query={searchQuery} onQuery={setSearchQuery} nodes={nodes} allRelations={allRelations} onRelations={() => setAllRelations(value => !value)}
       onOpen={() => setSidebar(false)} onSelect={node => { selectCard(node.id); void flow.fitView({ nodes: [node], padding: .4, maxZoom: 1, duration: 160 }) }} />
     <CanvasViewportLayer follow={Boolean(active && composerVisible && creation && !draggingCard)}>{view =>
-    <CardComposer onPickCanvasReferences={startReferencePick} suspended={draggingCard} visible={composerVisible && !pickingReferences} position={composerPosition(view)} context={creation ? { ...creation,
+    <CardComposer missingModel={missingModel} onPickCanvasReferences={startReferencePick} suspended={draggingCard} visible={composerVisible && !pickingReferences} position={composerPosition(view)} context={creation ? { ...creation,
       pendingGeneration: publishedExecution || nativePendingState(creation.pendingGeneration, effectiveStatuses.get(creation.pendingGeneration?.sessionId || creation.sessionId)) } : creation}
       references={creationReferences} availableReferences={availableReferences}
       handoff={handoff} onHandoff={operateHandoff} handoffBusy={handoffBusy} handoffError={handoffError && handoffError.cardId===assistantCardId ? handoffError.message : null}

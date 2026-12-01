@@ -778,10 +778,23 @@ function ProjectWorkbench(props) {
     }
   }, [props.onLoadModels])
 
+  const settingsSubscription = useRef(null)
   const openModelSettings = useCallback(async () => {
-    try { await props.onOpenModelSettings(); setModelError('') }
+    try {
+      const shell = await props.onOpenModelSettings()
+      settingsSubscription.current?.()
+      setModelError('')
+      if (mounted.current && shell?.subscribe && shell.getSnapshot) {
+        settingsSubscription.current = shell.subscribe(() => {
+          if (shell.getSnapshot().open) return
+          settingsSubscription.current?.()
+          settingsSubscription.current = null
+          void loadModels()
+        })
+      }
+    }
     catch (cause) { setModelError(messageOf(cause)) }
-  }, [props.onOpenModelSettings])
+  }, [props.onOpenModelSettings, loadModels])
 
   async function loadProjects() {
     setLoading(true)
@@ -805,7 +818,7 @@ function ProjectWorkbench(props) {
     mounted.current = true
     void loadProjects()
     void loadModels()
-    return () => { mounted.current = false }
+    return () => { mounted.current = false; settingsSubscription.current?.() }
   }, [])
 
   async function openProject(path) {

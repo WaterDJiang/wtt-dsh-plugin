@@ -16,9 +16,10 @@ export async function uploadCanvasMaterial(file, url) {
   return result
 }
 
-export function CanvasMaterialEntry({ busy, onPick }) {
+export function CanvasMaterialEntry({ busy, onPick, onAsk }) {
   return <div className="wcc-first-material" onDoubleClick={event => event.stopPropagation()}>
     <UiButton variant="primary" disabled={busy} onClick={onPick}>{busy ? '正在添加…' : '添加素材'}</UiButton>
     <span>或拖入文件</span>
+    <UiButton variant="quiet" disabled={busy} onClick={onAsk}>直接说需求</UiButton>
   </div>
 }

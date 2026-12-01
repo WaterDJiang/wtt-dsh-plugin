@@ -583,7 +583,7 @@ try {
   const codexBin=loopCheck&&await loopCheck.prepareCodexFixture(temporary);
   const wechatSmoke=scenario==='wechat'?await import('./project-wechat-smoke.mjs'):null;
   const wechatFixture=wechatSmoke&&await wechatSmoke.prepareWechatSmoke(temporary);
-  if(scenario==='agent'||wechatSmoke)agentModel=await (await import('./project-agent-smoke.mjs')).projectAgentModel({...fixture,workspace,wechat:Boolean(wechatSmoke)});
+  if(['agent','first-material','send','all'].includes(scenario)||wechatSmoke)agentModel=await (await import('./project-agent-smoke.mjs')).projectAgentModel({...fixture,workspace,wechat:Boolean(wechatSmoke)});
   const env = { ...process.env,...agentModel?.env, DSH_HOME: path.join(temporary, 'dsh'), WTT_COURSE_WORKSPACE: workspace,
     PATH: [codexBin,path.dirname(process.execPath),process.env.PATH].filter(Boolean).join(path.delimiter), npm_config_offline: 'true',
     npm_config_store_dir: path.join(repo, '.runtime/pnpm-store') };
