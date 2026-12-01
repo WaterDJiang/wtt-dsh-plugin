@@ -71,6 +71,8 @@ async function checkHkStock(symbol:string,signal?:AbortSignal){
     throw Error('未能确认该证券为港元普通股');
 }
 
+class HistorySourceUnavailable extends Error {}
+
 async function eastmoneyWindow(symbol:string,prior:Prior,signal?:AbortSignal){
   const hk=symbol.startsWith('hk');
   const market=hk?116:symbol.startsWith('sh')?1:0;
@@ -78,7 +80,11 @@ async function eastmoneyWindow(symbol:string,prior:Prior,signal?:AbortSignal){
   const url=new URL('/api/qt/stock/kline/get',hk?'https://33.push2his.eastmoney.com':'https://push2his.eastmoney.com');
   url.search=new URLSearchParams({secid:market+'.'+code,klt:'101',fqt:'1',end:new Date(Date.now()+8*3600000).toISOString().slice(0,10).replaceAll('-',''),lmt:hk || (prior?.bars.length??0)>640?'2000':'640',
     fields1:'f1,f2,f3,f4,f5,f6',fields2:'f51,f52,f53,f54,f55,f56,f57,f58,f59,f60,f61'}).toString();
-  const {data}=await json(url,signal);
+  const {data}=await json(url,signal).catch(error=>{
+    if(hk && !signal?.aborted && (!error.status || error.status>=500))
+      throw new HistorySourceUnavailable(error.message);
+    throw error;
+  });
   if(data?.code!==code || data.market!==market || !data.name || !Array.isArray(data.klines) || !data.klines.length)
     throw Error('备用历史源未返回该证券');
   const old=new Map(prior?.bars.map(b=>[b.date,b]));
@@ -91,6 +97,43 @@ async function eastmoneyWindow(symbol:string,prior:Prior,signal?:AbortSignal){
   if(hk && bars.some(b=>b.date.replaceAll('-','')>url.searchParams.get('end')! || b.low===null || b.low<=0))
     throw Error('港股历史日期或复权价格无效，已保留原归档');
   return finishHistory(symbol,'qfq',data.name,bars,prior);
+}
+
+async function tencentHkWindow(symbol:string,prior:Prior,signal?:AbortSignal){
+  const url=new URL('https://web.ifzq.gtimg.cn/appstock/app/hkfqkline/get');
+  const today=new Date(Date.now()+8*3600000).toISOString().slice(0,10);
+  let end=today, name='';
+  let bars:MarketBar[]=[];
+  while(bars.length<2000){
+    // An explicit end date omits the in-progress session on the newest page.
+    url.searchParams.set('param',[symbol,'day','',bars.length ? end : '','640','qfq'].join(','));
+    const stock=(await json(url,signal)).data?.[symbol];
+    const quote=stock?.qt?.[symbol], rows=stock?.qfqday;
+    if(quote?.[2]!==symbol.slice(2) || quote[75]!=='HKD' || !quote[1] || !Array.isArray(rows) || !rows.length || rows.length>640)
+      throw Error('腾讯未返回该港股的港元前复权日线');
+    name=quote[1];
+    const page:MarketBar[]=rows.map(([date,open,close,high,low,volume])=>({
+      date,open:numeric(open),high:numeric(high),low:numeric(low),close:numeric(close),volume:numeric(volume),
+      amount:null,turnoverRate:null,
+    }));
+    if(page.some((b,i)=>!/^\d{4}-\d{2}-\d{2}$/.test(b.date) || b.date>end || (i>0 && b.date<=page[i-1].date) || b.low===null || b.low<=0))
+      throw Error('腾讯港股历史日期或复权价格无效');
+    if(bars.length){
+      const overlap=page.pop()!;
+      if(overlap.date!==end || overlap.close!==bars[0].close)throw Error('港股分页复权基准不一致');
+    }
+    bars=page.concat(bars);
+    if(rows.length<640)break;
+    end=bars[0].date;
+  }
+  const previous=new Map(prior?.bars.map(b=>[b.date,b]));
+  for(const bar of bars){
+    const old=previous.get(bar.date);
+    if(old && old.volume===bar.volume && old.close===bar.close){
+      bar.amount=old.amount;bar.turnoverRate=old.turnoverRate;
+    }
+  }
+  return finishHistory(symbol,'qfq',name,bars.slice(-2000),prior);
 }
 
 async function tencentWindow(symbol:string, adjust:string, prior:ReturnType<typeof parseMarketSnapshotV1>|undefined, signal?:AbortSignal) {
@@ -128,7 +171,15 @@ export async function historicalWindow(symbol:string,adjust:string,prior:Prior,s
   if(symbol.startsWith('hk')){
     if(adjust!=='qfq' || !/^hk0\d{4}$/.test(symbol))throw Error('仅支持港元普通股前复权日线');
     await checkHkStock(symbol,signal);
-    return eastmoneyWindow(symbol,prior,signal);
+    try {return await eastmoneyWindow(symbol,prior,signal)}
+    catch(primary){
+      if(!(primary instanceof HistorySourceUnavailable) || signal?.aborted)throw primary;
+      try{return await tencentHkWindow(symbol,prior,signal)}
+      catch(backup){
+        if(signal?.aborted || backup.status===429)throw backup;
+        throw Error('东方财富：'+primary.message+'；腾讯港股日线：'+backup.message);
+      }
+    }
   }
   let errorMessage='';
   if(adjust==='qfq' && /^(sz|sh)/.test(symbol)){
