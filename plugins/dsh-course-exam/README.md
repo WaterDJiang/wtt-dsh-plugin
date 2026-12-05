@@ -17,11 +17,15 @@
 
 ## 安装
 
-在 DSH 的「插件 → 发现 → 索引源」添加 [WTT 市场索引](https://raw.githubusercontent.com/WaterDJiang/wtt-dsh-plugin/main/market/index.json)，搜索 **WTT 题库** 并安装。也可用 CLI 安装到桌面：
+在 DSH 的「插件 → 发现 → 索引源」添加 [WTT 市场索引（CDN）](https://cdn.jsdelivr.net/gh/WaterDJiang/wtt-dsh-plugin@main/market/index.json) 或 [GitHub 原始索引](https://raw.githubusercontent.com/WaterDJiang/wtt-dsh-plugin/main/market/index.json)。搜索 **WTT 题库**，点「安装」，完成后点「立即启用」。如果没有「发现」标签，先在「插件 → 已安装 → 实验性插件 → 更多」启用「自定义插件市场」，再重新打开插件页。
+
+也可用 CLI 安装到桌面：
 
 ```sh
 dsh plugin --profile desktop add 'github:WaterDJiang/wtt-dsh-plugin#exam-stable&path:/plugins/dsh-course-exam'
 ```
+
+[DSH Market 社区收录进度](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/21314)可在投稿记录中查看。
 
 重新打开 DSH，从侧栏进入「WTT 题库」。首次使用可点「试做内置示例」，直接体验四种题型。AI 出题需要在 DSH 配置文本模型，所选课程段落和样题会交给该模型处理；已有题库可在本地抽卷和答题。
 
