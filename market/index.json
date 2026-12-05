@@ -21,6 +21,12 @@
           "zh": "财经",
           "en": "Finance"
         }
+      },
+      "education": {
+        "title": {
+          "zh": "学习与考试",
+          "en": "Learning & assessment"
+        }
       }
     },
     "labels": {
@@ -46,6 +52,24 @@
         "title": {
           "zh": "微信 Bot",
           "en": "WeChat Bot"
+        }
+      },
+      "question-bank": {
+        "title": {
+          "zh": "课程题库",
+          "en": "Question bank"
+        }
+      },
+      "quiz": {
+        "title": {
+          "zh": "抽卷考试",
+          "en": "Quiz practice"
+        }
+      },
+      "review": {
+        "title": {
+          "zh": "错题强化",
+          "en": "Targeted review"
         }
       }
     },
@@ -840,6 +864,59 @@
         }
       ],
       "icon": "../plugins/dsh-wanalysis/src/assets/wattter-agent.png"
+    },
+    {
+      "name": "@wtt/dsh-course-exam",
+      "title": {
+        "zh": "WTT 题库",
+        "en": "WTT Question Bank"
+      },
+      "description": {
+        "zh": "把课程讲义变成自己的练习题库。上传资料，可选一份考试样题，让 AI 按课程出题；每次从题库抽一套新卷，交题就能看答案、解析和原文，再围绕错题和薄弱知识点继续练。",
+        "en": "Turn course notes into a reusable question bank, draw a fresh quiz for each session, and review answers, source passages and weak topics as you practise."
+      },
+      "author": "Wattter (WTT)",
+      "homepage": "https://github.com/WaterDJiang/wtt-dsh-plugin/tree/main/plugins/dsh-course-exam",
+      "repository": {
+        "url": "https://github.com/WaterDJiang/wtt-dsh-plugin",
+        "directory": "plugins/dsh-course-exam"
+      },
+      "icon": "../plugins/dsh-course-exam/src/wattter-agent.png",
+      "metadata": {
+        "category": "education",
+        "keywords": [
+          "dsh-plugin",
+          "question-bank",
+          "exam-prep",
+          "courseware",
+          "题库",
+          "组卷",
+          "错题集",
+          "知识点强化",
+          "FDE"
+        ],
+        "labels": [
+          "question-bank",
+          "quiz",
+          "review"
+        ],
+        "sortKeys": {}
+      },
+      "versions": [
+        {
+          "version": "0.6.0",
+          "publishTimestamp": 1796493819,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/WaterDJiang/wtt-dsh-plugin",
+            "commit": "4f72e8b1b786b4d7b647c107e1979f9a800c259d",
+            "path": "plugins/dsh-course-exam"
+          },
+          "engines": {
+            "dsh": ">=0.2.1-rc.5"
+          }
+        }
+      ]
     }
   ]
 }
