@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Btn } from './controls.jsx';
 import { BankPanel, ExamStart } from './bank-panel.jsx';
 import { Imports, Composer } from './materials.jsx';
+import { CourseMarkdown } from './markdown.jsx';
 import { Question, Source } from './practice.jsx';
 import { MODEL_BATCH_SIZE, types, progress, roundScore } from './exam.mjs';
 import { Projects, CopyMaterials, ReusePaper } from './projects.jsx';
@@ -675,7 +676,7 @@ function App({ ctx }) {
 function Sample({ version, act }) {
   const [text, setText] = useState('');
   return text ? (
-    <pre>{text}</pre>
+    <CourseMarkdown text={text} />
   ) : (
     <Btn
       onClick={() =>

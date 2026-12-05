@@ -1,6 +1,16 @@
 import { useRef, useState } from 'react';
 import { MAX_PAPER_SIZE, validCounts, types, sections, inferCounts, isImageName } from './exam.mjs';
 import { Btn } from './controls.jsx';
+import { CourseMarkdown } from './markdown.jsx';
+
+function SamplePreview({ markdown }) {
+  const [open, setOpen] = useState(false);
+  return <details onToggle={(event) => setOpen(event.currentTarget.open)}>
+    <summary>查看样题原文</summary>
+    {open && <CourseMarkdown text={markdown} />}
+  </details>;
+}
+
 function encode(file) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -227,38 +237,32 @@ export function Composer({ docs, act, finish, model, refresh }) {
                     />
                     {d.name}
                   </label>
-                  {chosen.includes(d.id) && (
+                  {chosen.includes(d.id) && (role === 'sample' ? <SamplePreview markdown={d.markdown} /> : (
                     <details>
-                      <summary>
-                        {role === 'course' ? '选择段落' : '查看样题原文'}
-                      </summary>
-                      {role === 'sample' ? (
-                        <pre>{d.markdown}</pre>
-                      ) : (
-                        <div className="ex-sections">
-                          {sections(d.markdown).map((s) => {
-                            const id = d.id + '#' + s.index;
-                            return (
-                              <label className="ex-check" key={id}>
-                                <input
-                                  type="checkbox"
-                                  checked={!omit.includes(id)}
-                                  onChange={() =>
-                                    setOmit(
-                                      omit.includes(id)
-                                        ? omit.filter((i) => i !== id)
-                                        : [...omit, id],
-                                    )
-                                  }
-                                />
-                                {s.title} · §{s.index}　{s.text.slice(0, 48)}
-                              </label>
-                            );
-                          })}
-                        </div>
-                      )}
+                      <summary>选择段落</summary>
+                      <div className="ex-sections">
+                        {sections(d.markdown).map((s) => {
+                          const id = d.id + '#' + s.index;
+                          return (
+                            <label className="ex-check" key={id}>
+                              <input
+                                type="checkbox"
+                                checked={!omit.includes(id)}
+                                onChange={() =>
+                                  setOmit(
+                                    omit.includes(id)
+                                      ? omit.filter((i) => i !== id)
+                                      : [...omit, id],
+                                  )
+                                }
+                              />
+                              {s.title} · §{s.index}　{s.text.slice(0, 48)}
+                            </label>
+                          );
+                        })}
+                      </div>
                     </details>
-                  )}
+                  ))}
                 </div>
               ))}
           </div>

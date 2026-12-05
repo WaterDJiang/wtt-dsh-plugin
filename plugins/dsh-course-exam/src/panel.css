@@ -139,6 +139,7 @@
 }
 .ex-stack, .ex-question, .ex-feedback {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   align-content: start;
   gap: 16px;
 }
@@ -323,3 +324,60 @@
 
 .ex-delete { flex-basis: 100%; }
 .wtt-exam .ex-delete .ex-danger { color: var(--dsw-alias-state-error-primary, #aa3232); }
+
+/* Course excerpts use the same Markdown primitive as the DSH document viewer. */
+.ex-source { min-width: 0; border: 1px solid var(--ex-line); border-radius: 10px; background: var(--ex-bg); }
+.wtt-exam .ex-source-toggle {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 10px 14px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--ex-ink);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  text-align: start;
+  cursor: pointer;
+}
+.ex-source-toggle:hover { background: color-mix(in srgb, var(--ex-brand) 5%, transparent); }
+.ex-source-toggle::after {
+  content: '';
+  width: 7px;
+  height: 7px;
+  margin-inline: 4px;
+  border: solid var(--ex-muted);
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg);
+}
+.ex-source-toggle[aria-expanded=true]::after { transform: rotate(225deg); }
+.ex-source-location { color: var(--ex-muted); font-weight: 400; font-size: 13px; }
+.ex-source-reading { border-top: 1px solid var(--ex-line); padding: clamp(12px, 2cqw, 22px); }
+.wtt-exam .ex-source-reading > h4 { margin: 0 0 12px; font-size: 18px; line-height: 1.45; font-weight: 650; }
+.ex-markdown { min-width: 0; max-width: 100%; overflow-x: auto; color: var(--ex-ink); }
+.wtt-exam .ex-markdown table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 15px;
+  color: var(--ex-ink);
+}
+.wtt-exam .ex-markdown table :is(th, td) {
+  padding: 9px 12px;
+  line-height: 1.55;
+  border: 1px solid var(--ex-line);
+}
+.wtt-exam .ex-markdown table th {
+  background: var(--dsw-alias-bg-layer-2, var(--ex-bg));
+  font-weight: 600;
+}
+.wtt-exam .ex-markdown pre { white-space: revert-layer; max-height: none; padding: 0; border: 0; background: transparent; }
+.wtt-exam .ex-markdown blockquote { white-space: normal; max-height: none; }
+@container (max-width: 560px) {
+  .wtt-exam .ex-source-toggle { grid-template-columns: minmax(0, 1fr) auto; gap: 2px 8px; }
+  .ex-source-location { grid-column: 1; }
+  .ex-source-toggle::after { grid-column: 2; grid-row: 1 / 3; }
+}

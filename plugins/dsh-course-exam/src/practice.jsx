@@ -1,34 +1,35 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { types } from './exam.mjs';
 import { Btn } from './controls.jsx';
+import { CourseMarkdown } from './markdown.jsx';
+
 export function Source({ q, act }) {
-  const [data, setData] = useState(null);
+  const regionId = useId();
+  const [section, setSection] = useState(null);
+  const [open, setOpen] = useState(false);
+  function toggle() {
+    if (section) {
+      setOpen(!open);
+      return;
+    }
+    act.run(async () => {
+      const data = await act.call('source', { version: q.source.version, index: q.source.index });
+      setSection(data.section ?? { title: q.source.title, text: q.quote });
+      setOpen(true);
+    });
+  }
   return (
-    <div>
-      <button
-        className="ex-link"
-        type="button"
-        onClick={() =>
-          data
-            ? setData(null)
-            : act.run(async () =>
-                setData(
-                  await act.call('source', {
-                    version: q.source.version,
-                    index: q.source.index,
-                  }),
-                ),
-              )
-        }
-      >
-        {data ? '收起依据' : '查看课程依据'} · {q.source.name} §{q.source.index}
+    <div className="ex-source">
+      <button className="ex-source-toggle" type="button" aria-expanded={open} aria-controls={regionId} onClick={toggle}>
+        <span>{open ? '收起依据' : '查看课程依据'}</span>
+        <span className="ex-source-location">{q.source.name} · §{q.source.index}</span>
       </button>
-      {data && (
-        <blockquote>
-          <b>{q.source.title}</b>
-          <p>{data.section?.text || q.quote}</p>
-        </blockquote>
-      )}
+      <div id={regionId} hidden={!open}>
+        {open && <div className="ex-source-reading">
+          <h4>{section.title || q.source.title}</h4>
+          <CourseMarkdown text={section.text || q.quote} />
+        </div>}
+      </div>
     </div>
   );
 }
