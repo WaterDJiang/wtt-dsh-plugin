@@ -1,0 +1,325 @@
+.wtt-exam {
+  --ex-line: var(--dsw-alias-border-l2, #d4d8df);
+  --ex-bg: var(--dsw-alias-bg-layer-1, #fff);
+  --ex-ink: var(--dsw-alias-label-primary, #202935);
+  --ex-muted: var(--dsw-alias-label-secondary, #586570);
+  --ex-brand: var(--dsw-alias-link, #2765b3);
+  height: 100%;
+  overflow: auto;
+  box-sizing: border-box;
+  padding: clamp(14px, 3vw, 38px);
+  background: var(--dsw-alias-bg-base, #f5f7fa);
+  color: var(--ex-ink);
+  font-family: inherit;
+  font-size: 16px;
+  line-height: 1.7;
+  font-variant-numeric: tabular-nums;
+  container-type: inline-size;
+}
+.wtt-exam *,
+.wtt-exam *::before {
+  box-sizing: border-box;
+}
+.wtt-exam :is(h1, h2, h3, h4, p) {
+  margin: 0;
+}
+.wtt-exam h1 {
+  font-size: 20px;
+  font-weight: 650;
+}
+.wtt-exam h2 {
+  font-size: 24px;
+  font-weight: 650;
+  line-height: 1.45;
+}
+.wtt-exam h3 {
+  font-size: 16px;
+  margin: 6px 0 12px;
+}
+.wtt-exam h4 {
+  font-size: 14px;
+}
+.wtt-exam :is(p, small, summary, label) {
+  line-height: 1.6;
+}
+.wtt-exam small {
+  display: block;
+  color: var(--ex-muted);
+  font-size: 13px;
+}
+.ex-head,
+.ex-body,
+.ex-error,
+.ex-busy {
+  max-width: 1080px;
+  margin: auto;
+}
+.ex-head,
+.ex-row,
+.ex-brand,
+.ex-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.ex-head,
+.ex-row {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.ex-head {
+  margin-bottom: 22px;
+}
+.ex-brand {
+  white-space: nowrap;
+}
+.ex-actions {
+  flex-wrap: wrap;
+}
+.ex-body {
+  border: 0;
+  padding: 0;
+  min-inline-size: 0;
+}
+.ex-body nav {
+  display: flex;
+  gap: 3px;
+  border-bottom: 1px solid var(--ex-line);
+  margin-bottom: 20px;
+  overflow-x: auto;
+}
+.ex-body nav button,
+.ex-link,
+.ex-file button {
+  font: inherit;
+  color: inherit;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+.ex-body nav button {
+  padding: 10px 13px;
+  white-space: nowrap;
+  border-bottom: 2px solid transparent;
+}
+.ex-body nav [aria-current] {
+  color: var(--ex-brand);
+  border-color: var(--ex-brand);
+  font-weight: 600;
+}
+.ex-box {
+  background: var(--ex-bg);
+  border: 1px solid var(--ex-line);
+  border-radius: 12px;
+  padding: clamp(15px, 2vw, 26px);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.ex-box .ex-row {
+  padding: 12px 0;
+  border-bottom: 1px solid var(--ex-line);
+}
+.ex-box .ex-row:last-child {
+  border-bottom: 0;
+}
+.ex-box .ex-row:first-child {
+  padding-top: 0;
+}
+.ex-box p {
+  margin: 9px 0;
+}
+.ex-columns,
+.ex-counts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+.ex-counts {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.ex-stack, .ex-question, .ex-feedback {
+  display: grid;
+  align-content: start;
+  gap: 16px;
+}
+.ex-question { max-width: 780px; margin-inline: auto; }
+.ex-question h2 { font-size: clamp(20px, 3cqw, 25px); line-height: 1.6; }
+.ex-question .ex-option, .ex-feedback p { font-size: 17px; line-height: 1.75; }
+.ex-stack > button, .ex-question > button, .ex-feedback > button { justify-self: start; }
+.wtt-exam
+  :is(
+    input:not([type='checkbox'], [type='radio'], [type='file']),
+    select,
+    textarea
+  ) {
+  background: var(--ex-bg);
+  color: var(--ex-ink);
+  border: 1px solid var(--ex-line);
+  padding: 7px 10px;
+  border-radius: 6px;
+  font: inherit;
+  max-width: 100%;
+}
+.wtt-exam label > input:not([type='checkbox'], [type='radio']),
+.wtt-exam textarea {
+  display: block;
+  width: 100%;
+}
+.wtt-exam textarea {
+  resize: vertical;
+  min-height: 100px;
+}
+.wtt-exam :focus-visible {
+  outline: 2px solid var(--ex-brand);
+  outline-offset: 2px;
+}
+.ex-file {
+  border-top: 1px solid var(--ex-line);
+  padding: 11px 0;
+  margin-top: 9px;
+}
+.ex-file button,
+.ex-link {
+  color: var(--ex-brand);
+  padding: 0;
+  text-align: left;
+}
+.ex-tail {
+  margin-top: 16px;
+}
+.ex-check,
+.ex-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 6px 0;
+  cursor: pointer;
+}
+.ex-option {
+  border: 1px solid var(--ex-line);
+  border-radius: 8px;
+  padding: 12px;
+}
+.ex-option b {
+  margin-left: auto;
+  font-size: 13px;
+}
+.ex-option input,
+.ex-check input {
+  margin-top: 5px;
+  accent-color: var(--ex-brand);
+}
+.ex-right {
+  border-color: var(--dsw-alias-state-success-primary, #428561);
+}
+.ex-wrong,
+.ex-error {
+  border-color: var(--dsw-alias-state-error-primary, #ad524d);
+}
+.ex-score {
+  font-size: 1.4em;
+  font-variant-numeric: tabular-nums;
+}
+.ex-feedback {
+  border-top: 1px solid var(--ex-line);
+  padding-top: 16px;
+}
+.ex-feedback h3,
+.ex-feedback p {
+  margin: 0;
+}
+.wtt-exam details {
+  padding: 10px 0;
+}
+.wtt-exam summary {
+  cursor: pointer;
+}
+.wtt-exam pre,
+.wtt-exam blockquote {
+  white-space: pre-wrap;
+  max-height: 300px;
+  overflow: auto;
+  margin: 8px 0;
+  padding: 12px;
+  background: var(--dsw-alias-bg-layer-2, var(--ex-bg));
+  border-left: 3px solid var(--ex-line);
+}
+.ex-sections {
+  max-height: 180px;
+  overflow: auto;
+}
+.ex-error,
+.ex-busy {
+  padding: 10px 0;
+}
+.ex-error {
+  color: var(--dsw-alias-state-error-primary, #ad524d);
+}
+@container (max-width:560px) {
+  .ex-columns {
+    grid-template-columns: 1fr;
+  }
+  .ex-counts {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .ex-body nav button {
+    padding: 8px;
+  }
+  .ex-head {
+    gap: 14px;
+  }
+}
+.ex-right {
+  border-color: color-mix(
+    in srgb,
+    var(--dsw-alias-state-success-primary, #428561) 42%,
+    var(--ex-line)
+  );
+}
+.ex-wrong {
+  border-color: color-mix(
+    in srgb,
+    var(--dsw-alias-state-error-primary, #ad524d) 55%,
+    var(--ex-line)
+  );
+}
+
+.ex-body nav { gap: 20px; }
+.ex-body nav button { padding-inline: 6px; font-size: 17px; }
+.ex-body nav button:focus-visible { outline-offset: -3px; }
+.ex-box h3 { font-weight: 600; }
+.ex-box .ex-stack > p, .ex-exam-start > p { margin: 0; }
+.ex-box :is(input, select, textarea) { min-width: 0; }
+.wtt-exam :is(select, input[type=number], input[type=search]) { font-size: 15px; }
+.wtt-exam label > :is(input:not([type=checkbox], [type=radio]), select, textarea) { margin-top: 4px; }
+.ex-body .ex-box button:not(.ex-link, .ex-stem), .ex-head button { font-family: inherit; }
+.ex-back, .ex-review-links { margin-block-end: 14px; }
+.ex-review-links button { padding: 4px 8px; }
+.ex-review-links [aria-pressed=false] { color: var(--ex-muted); }
+.ex-review-links [aria-pressed=true] { text-decoration: underline; text-underline-offset: 5px; }
+.ex-switch { display: inline-flex; justify-self: start; flex-wrap: wrap; gap: 3px; padding: 3px; border-radius: 9px; background: var(--dsw-alias-bg-layer-2, var(--ex-bg)); border: 1px solid var(--ex-line); }
+.ex-body > .ex-switch { margin-bottom: 16px; }
+.ex-switch button { font: inherit; font-size: 14px; padding: 5px 12px; border: 0; background: transparent; border-radius: 6px; color: var(--ex-muted); cursor: pointer; }
+.ex-switch [aria-pressed=true] { background: var(--ex-bg); color: var(--ex-ink); font-weight: 650; box-shadow: 0 0 0 1px var(--ex-line); }
+.ex-exam-start { border-inline-start: 3px solid var(--ex-brand); gap: 12px; }
+.ex-metric { color: var(--ex-muted); }
+.ex-metric strong { font-size: 42px; line-height: 1.15; font-weight: 600; color: var(--ex-ink); }
+.ex-stack > details, .ex-question .ex-feedback { border-top: 1px solid var(--ex-line); }
+.wtt-exam details[open] > summary { margin-bottom: 12px; }
+.ex-inset { padding: 16px; border-radius: 8px; background: var(--dsw-alias-bg-layer-2, var(--ex-bg)); }
+.ex-inset :is(input[type=number], select) { max-width: 22rem; }
+.ex-option:has(input:checked:not(:disabled)) { border-color: var(--ex-brand); background: color-mix(in srgb, var(--ex-brand) 8%, var(--ex-bg)); }
+.ex-library .ex-stack { margin-top: 12px; }
+.ex-file > .ex-stem { color: var(--ex-ink); font-weight: 550; line-height: 1.7; }
+.ex-stem:hover { text-decoration: underline; text-underline-offset: 3px; }
+.ex-inset, .ex-file > small { margin-top: 5px; }
+@container (max-width: 560px) {
+  .ex-head { margin-bottom: 12px; }
+  .ex-box { padding: 16px; }
+  .ex-body nav { margin-bottom: 14px; }
+  .ex-question { gap: 12px; }
+  .ex-switch button { padding-inline: 9px; }
+}
+
+.ex-delete { flex-basis: 100%; }
+.wtt-exam .ex-delete .ex-danger { color: var(--dsw-alias-state-error-primary, #aa3232); }

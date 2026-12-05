@@ -1,0 +1,3 @@
+- insert:
+    - id: wtt-course-exam
+      name: '@wtt/dsh-course-exam'

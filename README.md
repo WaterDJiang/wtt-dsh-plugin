@@ -4,15 +4,17 @@
 | --- | --- |
 | [WTT 创作工作台](plugins/dsh-creation-workbench/) | 用 AI 画布组织项目、资料和创作成果 |
 | [WTT 股票分析](plugins/dsh-wanalysis/) | 在本机 SQLite 看 A 股行情、试算指标、查看归档财务 |
+| [WTT 题库](plugins/dsh-course-exam/) | 将课程资料建成题库，按需抽卷、逐题看解析并强化薄弱考点；附 12 篇腾讯 FDE 学习资料。 |
 
-两个插件可以分别安装。[WTT 插件市场索引](market/index.json) · [股票分析安装指南（DSH 桌面入口、发现、社区市场、CLI、本地包）](https://github.com/WaterDJiang/wtt-dsh-plugin/tree/main/plugins/dsh-wanalysis#安装到-dsh)
+三个插件可以分别安装。[WTT 插件市场索引](market/index.json) · [股票分析安装指南（DSH 桌面入口、发现、社区市场、CLI、本地包）](https://github.com/WaterDJiang/wtt-dsh-plugin/tree/main/plugins/dsh-wanalysis#安装到-dsh)
 
 ## 长期安装与更新
 
-两个插件在同一个仓库开发。通过 DSH CLI 安装时，每个插件跟随自己的正式发布分支。之前从默认分支安装的桌面用户，可以用下面一条命令切换来源，保留原项目与行情数据库。
+三个插件在同一个仓库开发。通过 DSH CLI 安装时，每个插件跟随自己的正式发布分支。之前从默认分支安装的桌面用户，可用下面的命令切换来源，保留原项目与行情数据库。
 
 ```sh
 dsh plugin --profile desktop add 'github:WaterDJiang/wtt-dsh-plugin#workbench-stable&path:/plugins/dsh-creation-workbench' 'github:WaterDJiang/wtt-dsh-plugin#stock-stable&path:/plugins/dsh-wanalysis'
+dsh plugin --profile desktop add 'github:WaterDJiang/wtt-dsh-plugin#exam-stable&path:/plugins/dsh-course-exam'
 ```
 
 只使用一个插件时，保留该插件的安装地址即可。DSH「发现」仍从 main 上的市场索引选择版本，每个版本对应一个固定提交。

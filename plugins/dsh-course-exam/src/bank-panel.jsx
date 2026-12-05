@@ -1,0 +1,125 @@
+import { useId, useState } from 'react';
+import { defaultDraw, expansionCounts, inventory } from './bank.mjs';
+import { inferCounts, types, validCounts } from './exam.mjs';
+import { Btn } from './controls.jsx';
+import { Source } from './practice.jsx';
+
+function pattern(sample) {
+  return sample ? expansionCounts([], inferCounts(sample.markdown), 15) : { ...defaultDraw };
+}
+
+function CountFields({ counts, setCounts, stock }) {
+  const id = useId();
+  return <div className="ex-counts">{Object.entries(types).map(([t, label]) =>
+    <label key={t}>{label}
+      <input aria-label={label} aria-describedby={stock ? id + t : undefined} type="number" min="0" max="60" value={counts[t]}
+        onChange={(e) => setCounts({ ...counts, [t]: Number(e.target.value) })} />
+      {stock && <small id={id + t}>可用 {stock[t]} 题</small>}
+    </label>)}</div>;
+}
+
+function initialDraw(course, state, stock) {
+  try {
+    const saved = JSON.parse(localStorage.getItem('wtt-exam-draw-' + course));
+    if (saved && validCounts(saved)) return saved;
+  } catch {}
+  const counts = pattern(state.docs.find((d) => d.role === 'sample' && d.markdown.trim()));
+  if (!state.questions.length) return counts;
+  for (const t of Object.keys(types)) counts[t] = Math.min(stock[t], counts[t]);
+  let remaining = Math.min(15, state.questions.length) - Object.values(counts).reduce((a, b) => a + b, 0);
+  for (const t of Object.keys(types)) {
+    const extra = Math.min(remaining, stock[t] - counts[t]);
+    counts[t] += extra;
+    remaining -= extra;
+  }
+  return counts;
+}
+
+export function ExamStart({ course, state, act, enterRound, finish, setup }) {
+  const stock = inventory(state.questions);
+  const [counts, setCounts] = useState(() => initialDraw(course, state, stock));
+  const total = Object.values(counts).reduce((a, b) => a + b, 0);
+  const missing = Object.keys(types).filter((t) => counts[t] > stock[t]);
+  const ready = validCounts(counts) && !missing.length;
+  const [customize, setCustomize] = useState(!ready);
+  const draw = (startNow) => act.run(async () => {
+    const result = await act.call('drawBank', { counts, startNow });
+    localStorage.setItem('wtt-exam-draw-' + course, JSON.stringify(counts));
+    if (startNow) await enterRound(result.round);
+    else await finish(result.id);
+  });
+  return <section className="ex-box ex-exam-start ex-stack">
+    <h2>抽题考试</h2>
+    {state.questions.length ? <>
+      <p className="ex-metric"><strong>{total}</strong> 题</p>
+      <p>{Object.keys(types).filter((t) => counts[t] > 0).map((t) => types[t] + ' ' + counts[t] + ' 题').join('　·　')}</p>
+      <div><Btn primary disabled={!ready} onClick={() => draw(true)}>开始考试</Btn></div>
+      <details open={customize} onToggle={(e) => setCustomize(e.currentTarget.open)}><summary>自定义组卷</summary>
+        <div className="ex-stack"><CountFields counts={counts} setCounts={setCounts} stock={stock} />
+          <small>{!validCounts(counts) ? '每卷限 1–60 题，请输入非负整数。' : missing.length ? missing.map((t) => types[t] + '缺 ' + (counts[t] - stock[t]) + ' 题').join(' · ') : '优先抽取历次考试中出现较少的题目。'}</small>
+          <div><Btn disabled={!ready} onClick={() => draw(false)}>只生成试卷</Btn></div>
+        </div>
+      </details>
+    </> : <><p>题库暂无题目。</p><div><Btn primary onClick={setup}>{state.docs.some((d) => d.role === 'course' && d.markdown.trim()) ? '去题库生成题目' : '去知识库导入课程'}</Btn></div></>}
+  </section>;
+}
+
+export function BankPanel({ state, act, model, refresh, library }) {
+  const samples = state.docs.filter((d) => d.role === 'sample' && d.markdown.trim());
+  const courses = state.docs.filter((d) => d.role === 'course' && d.markdown.trim());
+  const [sampleVersion, setSample] = useState(samples[0]?.version ?? '');
+  const [counts, setCounts] = useState(() => pattern(samples[0]));
+  const [target, setTarget] = useState(100);
+  const [search, setSearch] = useState('');
+  const [opened, setOpened] = useState(null);
+  const [variantType, setVariantType] = useState('multi');
+  const [expand, setExpand] = useState(false);
+  const [notice, setNotice] = useState('');
+  const { questions } = state;
+  const cited = new Set(questions.map((q) => q.source.version));
+  const query = search.trim().toLocaleLowerCase();
+  const visible = questions.filter((q) => [q.stem, q.topic, types[q.type]].some((s) => s.toLocaleLowerCase().includes(query)));
+  return <section className="ex-box ex-stack">
+    <div className="ex-row"><div><h2>项目题库</h2>
+      <small>{questions.length} 道题 · 已覆盖 {courses.filter((d) => cited.has(d.version)).length} / {courses.length} 份课程</small></div>
+      <Btn primary aria-expanded={expand} onClick={() => setExpand(!expand)}>{expand ? '收起扩充设置' : '扩充题库'}</Btn>
+    </div>
+    {expand && <div className="ex-inset ex-stack">
+      {courses.length ? <>
+        <label>目标总题数<input type="number" min="1" value={target} onChange={(e) => setTarget(Number(e.target.value))} /></label>
+        <details><summary>命题设置</summary><div className="ex-stack">
+          {!!samples.length && <label>样题格式<select value={sampleVersion} onChange={(e) => {
+            const sample = samples.find((d) => d.version === Number(e.target.value));
+            setSample(sample?.version ?? ''); setCounts(pattern(sample));
+          }}><option value="">内置选择题格式</option>{samples.map((d) => <option key={d.version} value={d.version}>{d.name}</option>)}</select></label>}
+          <h4>题型配比</h4><CountFields counts={counts} setCounts={setCounts} />{model}
+        </div></details>
+        <div><Btn primary disabled={!validCounts(counts) || !Number.isSafeInteger(target) || target <= questions.length}
+          onClick={() => act.run(async () => {
+            setNotice('');
+            try {
+              const result = await act.call('fillBank', { target, counts, sampleVersion: sampleVersion || null });
+              setNotice('题库已有 ' + result.count + ' 题'); setExpand(false);
+            } finally { await refresh(); }
+          })}>生成并补入 {Math.max(0, target - questions.length)} 题</Btn></div>
+      </> : <div><Btn onClick={library}>去知识库导入课程</Btn></div>}
+    </div>}
+    {notice && <small role="status">{notice}</small>}
+    {!!questions.length && <input type="search" aria-label="搜索题目" placeholder="搜索题干、知识点或题型" value={search} onChange={(e) => setSearch(e.target.value)} />}
+    <div>{visible.map((q) => <div className="ex-file" key={q.id}>
+      <button className="ex-stem" aria-expanded={opened === q.id} onClick={() => setOpened(opened === q.id ? null : q.id)}>{q.stem}</button>
+      <small>{types[q.type]} · {q.topic} · {q.source.name}</small>
+      {opened === q.id && <div className="ex-inset ex-stack">
+        {q.options.map((o, i) => <span key={i}>{String.fromCharCode(65 + i)}. {o}</span>)}
+        <b>参考答案　{q.reference || q.answer.map((i) => String.fromCharCode(65 + i)).join('、')}</b>
+        <p>{q.explanation}</p><Source q={q} act={act} />
+        <details><summary>出同考点变式</summary><div className="ex-actions"><label>题型 <select value={variantType} onChange={(e) => setVariantType(e.target.value)}>
+          {Object.entries(types).map(([t, label]) => <option value={t} key={t}>{label}</option>)}</select></label>{model}
+          <Btn onClick={() => act.run(async () => {
+            await act.call('bankVariant', { q: q.id, type: variantType }); await refresh();
+            setNotice('已新增「' + q.topic + '」' + types[variantType] + '变式');
+          })}>生成变式</Btn></div></details>
+      </div>}
+    </div>)}{!visible.length && <p>{query ? '没有匹配的题目。' : '暂无题目，可从课程资料扩充题库。'}</p>}</div>
+  </section>;
+}

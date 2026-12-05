@@ -1,0 +1,802 @@
+import manifest from '../package.json' with { type: 'json' };
+import { DatabaseSync } from 'node:sqlite';
+import { randomUUID, createHash } from 'node:crypto';
+import { execFile } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { basename, extname, join } from 'node:path';
+import { mkdirSync } from 'node:fs';
+import {
+  validCounts, MODEL_BATCH_SIZE, norm,
+  isImageName,
+  sections,
+  types,
+  validateQuestions,
+  grade,
+  progress,
+} from './exam.mjs';
+import { expansionCounts, selectFromBank, sourceConfig } from './bank.mjs';
+import { generate } from './model.mjs';
+import { courseText, sampleText, demoRows } from './demo.mjs';
+
+const MAX_BYTES = 12 * 1024 * 1024;
+const json = JSON.stringify;
+function required(value, hint) {
+  if (!value) throw Error(hint);
+  return value;
+}
+function convert(bytes, name) {
+  const ext = extname(name).toLowerCase();
+  if (
+    !isImageName(name) && !['.html', '.htm', '.csv', '.tsv'].includes(ext) &&
+    !bytes.subarray(0, 5).equals(Buffer.from('%PDF-')) &&
+    !bytes.subarray(0, 4).equals(Buffer.from([80, 75, 3, 4]))
+  ) {
+    try {
+      const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+      if (
+        !/[\x00-\x08\x0b\x0e-\x1f]/.test(text) &&
+        !/^\s*<(?:html|!doctype html)\b/i.test(text)
+      ) {
+        if (text.length > 2000000) throw Error('文件正文过长');
+        return Promise.resolve({
+          markdown: text.replace(/\r\n?/g, '\n'),
+          warning: text.trim() ? '' : '正文为空，请补录 Markdown',
+        });
+      }
+    } catch {
+      /* Try the document converter for other encodings. */
+    }
+  }
+  return new Promise((resolve) => {
+    const child = execFile(
+      'python3',
+      ['-I', fileURLToPath(new URL('./convert.py', import.meta.url)), ext],
+      { timeout: 100000, maxBuffer: 12 * 1024 * 1024 },
+      (error, stdout) => {
+        try {
+          if (error) throw error;
+          resolve(JSON.parse(stdout));
+        } catch (e) {
+          resolve({
+            markdown: '',
+            warning: '解析失败，可补录 Markdown。' + e.message.slice(0, 200),
+          });
+        }
+      },
+    );
+    child.stdin.on('error', () => {});
+    child.stdin.end(bytes);
+  });
+}
+export function openStore(dir, ctx) {
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const db = new DatabaseSync(join(dir, 'course-exam.sqlite'));
+  db.exec(`PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000;
+    CREATE TABLE IF NOT EXISTS courses(id TEXT PRIMARY KEY,name TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS project_lifecycle(course TEXT PRIMARY KEY, epoch TEXT NOT NULL, deleted_at INTEGER);
+    CREATE VIEW IF NOT EXISTS active_courses AS SELECT c.*, l.epoch FROM courses c
+      LEFT JOIN project_lifecycle l ON l.course=c.id WHERE l.deleted_at IS NULL;
+    CREATE TABLE IF NOT EXISTS docs(id TEXT PRIMARY KEY,course TEXT,role TEXT,name TEXT,sha TEXT,bytes BLOB);
+    CREATE TABLE IF NOT EXISTS versions(id INTEGER PRIMARY KEY,doc TEXT,markdown TEXT,warning TEXT);
+    CREATE TABLE IF NOT EXISTS questions(id TEXT PRIMARY KEY,course TEXT,data TEXT);
+    CREATE TABLE IF NOT EXISTS papers(id TEXT PRIMARY KEY,course TEXT,title TEXT,ids TEXT,config TEXT);
+    CREATE TABLE IF NOT EXISTS rounds(id TEXT PRIMARY KEY,course TEXT,paper TEXT,title TEXT,mode TEXT,ids TEXT);
+    CREATE TABLE IF NOT EXISTS bank_draws(paper TEXT PRIMARY KEY);
+    CREATE TABLE IF NOT EXISTS paper_origins(paper TEXT PRIMARY KEY,parent TEXT NOT NULL,mode TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS material_copies(target TEXT,source_version INTEGER,doc TEXT NOT NULL,PRIMARY KEY(target,source_version));
+    CREATE TABLE IF NOT EXISTS answers(seq INTEGER PRIMARY KEY,round TEXT,q TEXT,value TEXT,correct INTEGER,checks TEXT,UNIQUE(round,q));`);
+  const one = (sql, ...args) => db.prepare(sql).get(...args);
+  const all = (sql, ...args) => db.prepare(sql).all(...args);
+  const run = (sql, ...args) => db.prepare(sql).run(...args);
+  function transaction(fn) {
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      const value = fn();
+      db.exec('COMMIT');
+      return value;
+    } catch (e) {
+      db.exec('ROLLBACK');
+      throw e;
+    }
+  }
+  const course = (id) =>
+    required(one('SELECT * FROM active_courses WHERE id=?', id), '项目不存在或已删除，请刷新项目列表');
+  const doc = (id, c) =>
+    required(
+      one(
+        'SELECT id,course,name,role FROM docs WHERE id=? AND course=?',
+        id,
+        c,
+      ),
+      '找不到课程材料',
+    );
+  function material(c) {
+    return all(
+      'SELECT d.id,d.role,d.name,d.sha,v.id AS version,v.markdown,v.warning FROM docs d LEFT JOIN versions v ON v.id=(SELECT max(id) FROM versions WHERE doc=d.id) WHERE d.course=? ORDER BY d.rowid',
+      c,
+    ).map((d) => ({
+      ...d,
+      markdown: d.markdown ?? '',
+      warning: d.warning ?? '原件已保存，待解析',
+    }));
+  }
+  function records(c) {
+    const questions = all(
+      'SELECT data FROM questions WHERE course=? ORDER BY rowid',
+      c,
+    ).map((r) => JSON.parse(r.data));
+    const papers = all(
+      'SELECT p.*, o.parent, o.mode AS reuseMode, EXISTS(SELECT 1 FROM bank_draws b WHERE b.paper=p.id) AS fromBank FROM papers p LEFT JOIN paper_origins o ON o.paper=p.id WHERE p.course=? ORDER BY p.rowid DESC',
+      c,
+    ).map((r) => ({
+      ...r,
+      ids: JSON.parse(r.ids),
+      config: JSON.parse(r.config),
+    }));
+    const rounds = all(
+      'SELECT * FROM rounds WHERE course=? ORDER BY rowid DESC',
+      c,
+    ).map((r) => ({ ...r, ids: JSON.parse(r.ids), answers: {} }));
+    const map = new Map(rounds.map((r) => [r.id, r]));
+    for (const a of all(
+      'SELECT a.* FROM answers a JOIN rounds r ON r.id=a.round WHERE r.course=? ORDER BY a.seq',
+      c,
+    )) {
+      map.get(a.round).answers[a.q] = {
+        seq: a.seq,
+        value: JSON.parse(a.value),
+        correct: a.correct === null ? null : !!a.correct,
+        checks: JSON.parse(a.checks ?? 'null'),
+      };
+    }
+    return { questions, papers, rounds, ...progress(questions, rounds) };
+  }
+  function putOriginal(c, role, name, bytes) {
+    if (
+      !['course', 'sample'].includes(role) ||
+      !bytes.length ||
+      bytes.length > MAX_BYTES
+    )
+      throw Error('材料必须在 1 字节至 12 MB 之间，并指定用途');
+    const id = randomUUID();
+    run(
+      'INSERT INTO docs VALUES(?,?,?,?,?,?)',
+      id,
+      c,
+      role,
+      name,
+      createHash('sha256').update(bytes).digest('hex'),
+      bytes,
+    );
+    return id;
+  }
+  const version = (id, markdown, warning) =>
+    Number(
+      run(
+        'INSERT INTO versions(doc,markdown,warning) VALUES(?,?,?)',
+        id,
+        markdown,
+        warning,
+      ).lastInsertRowid,
+    );
+  function contents(c, config) {
+    const sources = [],
+      samples = [];
+    for (const entry of config) {
+      const row = required(
+        one(
+          'SELECT d.name,d.role,v.markdown,v.id FROM versions v JOIN docs d ON d.id=v.doc WHERE v.id=? AND d.course=?',
+          entry.version,
+          c,
+        ),
+        '材料版本不存在',
+      );
+      if (row.role === 'sample') samples.push(row.markdown);
+      else
+        for (const s of sections(row.markdown)) {
+          if (!entry.sections || entry.sections.includes(s.index))
+            sources.push({
+              ...s,
+              version: row.id,
+              key: row.id + '#' + s.index,
+              name: row.name,
+            });
+        }
+    }
+    return { sources, samples: samples.join('\n\n') };
+  }
+  function saveQuestions(c, rows) {
+    return rows.map((q) => {
+      const id = randomUUID();
+      run('INSERT INTO questions VALUES(?,?,?)', id, c, json({ ...q, id }));
+      return id;
+    });
+  }
+  function savePaper(c, title, ids, config) {
+    const id = randomUUID();
+    run(
+      'INSERT INTO papers VALUES(?,?,?,?,?)',
+      id,
+      c,
+      title,
+      json(ids),
+      json(config),
+    );
+    return id;
+  }
+  function start(c, paper, title, mode, ids) {
+    if (!ids.length) throw Error('本轮暂无可练的题目');
+    const id = randomUUID();
+    run(
+      'INSERT INTO rounds VALUES(?,?,?,?,?,?)',
+      id,
+      c,
+      paper,
+      title,
+      mode,
+      json(ids),
+    );
+    return id;
+  }
+  function demo() {
+    if (one('SELECT id FROM active_courses WHERE id=?', 'demo')) return 'demo';
+    if (one('SELECT id FROM courses WHERE id=?', 'demo')) throw Error('示例在「已删除项目」中，可到项目管理恢复');
+    return transaction(() => {
+      run('INSERT INTO courses VALUES(?,?)', 'demo', '项目变更管理 · 示例');
+      run('INSERT INTO project_lifecycle VALUES(?,?,NULL)', 'demo', randomUUID());
+      const config = [
+        [courseText, 'course', '变更管理.md'],
+        [sampleText, 'sample', '考试样题.txt'],
+      ].map(([s, r, n]) => ({
+        version: version(putOriginal('demo', r, n, Buffer.from(s)), s, ''),
+        ...(r === 'course'
+          ? { sections: sections(s).map((x) => x.index) }
+          : {}),
+      }));
+      const { sources } = contents('demo', config),
+        rows = demoRows(sources);
+      const valid = validateQuestions(
+        rows,
+        { single: 3, multi: 1, judge: 1, essay: 1 },
+        sources,
+      );
+      const ids = saveQuestions('demo', valid);
+      savePaper('demo', '变更管理随堂测验', ids.slice(0, 4), config);
+      return 'demo';
+    });
+  }
+  // Keep failed large-paper jobs isolated by project, exact request, model and question-bank snapshot.
+  const unfinished = new Map();
+  async function generatePaper(p, options, signal) {
+    const epoch = course(p.course).epoch;
+    const key = json([p.action, p.course, epoch, p.paper, p.title, p.config, p.counts,
+      p.selection || ctx.get('agentDefaultModel')?.currentSelection(), options.existing.map((q) => q.id)]);
+    const completedBatches = unfinished.get(key) || [];
+    unfinished.delete(key);
+    try {
+      return await generate(ctx, { ...options, completedBatches }, signal);
+    } catch (error) {
+      if (completedBatches.length && one('SELECT epoch FROM active_courses WHERE id=?', p.course)?.epoch === epoch) {
+        unfinished.set(key, completedBatches);
+        if (unfinished.size > 3) unfinished.delete(unfinished.keys().next().value);
+      }
+      throw error;
+    }
+  }
+  const activeBanks = new Set();
+  async function expandBank(c, p, signal, onProgress, commit) {
+    if (!Number.isSafeInteger(p.target) || p.target < 1 || !validCounts(p.counts))
+      throw Error('请填写正整数目标题量，并设置每套卷的题型配比');
+    if (activeBanks.has(c)) throw Error('本项目正在扩充题库');
+    const docs = material(c);
+    const courseDocs = docs.filter((d) => d.role === 'course' && d.markdown.trim());
+    const sample = p.sampleVersion == null ? null : required(docs.find((d) =>
+      d.role === 'sample' && d.version === p.sampleVersion && d.markdown.trim()), '所选样题版本已变化，请刷新');
+    const groups = courseDocs.map((doc) => ({
+      version: doc.version, sources: contents(c, [{ version: doc.version }]).sources,
+    })).filter((g) => g.sources.length);
+    if (!groups.length) throw Error('请先导入有正文的课程资料');
+    activeBanks.add(c);
+    try {
+      for (;;) {
+        signal.throwIfAborted();
+        const existing = records(c).questions;
+        onProgress?.(existing.length, p.target);
+        if (existing.length >= p.target) return { count: existing.length };
+        const byVersion = Map.groupBy(existing, (q) => q.source.version);
+        const used = (g) => byVersion.get(g.version)?.length || 0;
+        const group = groups.reduce((a, b) => used(a) <= used(b) ? a : b);
+        const amount = Math.min(MODEL_BATCH_SIZE, p.target - existing.length,
+          Math.max(1, Math.ceil(p.target / groups.length) - used(group)));
+        const cited = Map.groupBy(byVersion.get(group.version) || [], (q) => q.source.key);
+        const sources = group.sources.map((s) => ({ s, tie: Math.random() }))
+          .sort((a, b) => (cited.get(a.s.key)?.length || 0) - (cited.get(b.s.key)?.length || 0) || a.tie - b.tie)
+          .slice(0, Math.max(24, amount * 8)).map(({ s }) => s);
+        const rows = await generate(ctx, {
+          sources, counts: expansionCounts(existing, p.counts, amount), existing,
+          samples: sample?.markdown || '', selection: p.selection,
+        }, signal);
+        commit(() => {
+          const current = records(c).questions;
+          const stems = new Set(current.map((q) => norm(q.stem)));
+          const remaining = p.target - current.length;
+          if (remaining <= 0) return;
+          const fresh = rows.filter((q) => !stems.has(norm(q.stem))).slice(0, remaining);
+          if (!fresh.length) throw Error('本批题目均已存在，请重试');
+          saveQuestions(c, fresh);
+        });
+      }
+    } finally {
+      activeBanks.delete(c);
+    }
+  }
+  async function dispatch(p, signal = new AbortController().signal, onProgress) {
+    if (p.action === 'models') {
+      const controller = ctx.get('sessionController');
+      if (!controller) throw Error('当前宿主未提供模型目录');
+      const cat = await controller.modelCatalog();
+      return {
+        groups: cat.groups.filter((g) => cat.routableProviders.includes(g.id)),
+        default: cat.default,
+        failures: cat.failures || [],
+      };
+    }
+    if (p.action === 'list') {
+      const projects = all(`SELECT c.id,c.name,l.deleted_at AS deletedAt,
+        (SELECT count(*) FROM docs WHERE course=c.id) AS files,
+        (SELECT count(*) FROM questions WHERE course=c.id) AS questions,
+        (SELECT count(*) FROM papers WHERE course=c.id) AS papers
+        FROM courses c LEFT JOIN project_lifecycle l ON l.course=c.id ORDER BY c.rowid DESC`);
+      return {
+        courses: projects.filter((p) => p.deletedAt == null),
+        deleted: projects.filter((p) => p.deletedAt != null).sort((a,b) => b.deletedAt - a.deletedAt),
+        model: ctx.get('agentDefaultModel')?.currentSelection()?.model || '',
+      };
+    }
+    if (p.action === 'deleteProject' || p.action === 'restoreProject') {
+      return transaction(() => {
+        const project = required(one(`SELECT c.id,c.name,l.deleted_at FROM courses c
+          LEFT JOIN project_lifecycle l ON l.course=c.id WHERE c.id=?`, p.course), '项目不存在，请刷新列表');
+        const c = project.id;
+        if (p.action === 'restoreProject') {
+          if (project.deleted_at == null) throw Error('项目已恢复，请刷新列表');
+          let name = project.name;
+          for (let i = 1; one('SELECT id FROM active_courses WHERE name=? COLLATE NOCASE', name); i++)
+            name = project.name.slice(0, 100) + '（恢复 ' + i + '）';
+          run('UPDATE courses SET name=? WHERE id=?', name, c);
+          run('UPDATE project_lifecycle SET epoch=?,deleted_at=NULL WHERE course=?', randomUUID(), c);
+          return { id: c, name };
+        }
+        if (p.name !== project.name || p.archived !== (project.deleted_at != null) ||
+            !['keep', 'purge'].includes(p.mode) || (p.archived && p.mode !== 'purge'))
+          throw Error('项目或删除选项已变化，请刷新列表后重新确认');
+        if (p.mode === 'keep') {
+          run('INSERT OR REPLACE INTO project_lifecycle VALUES(?,?,?)', c, randomUUID(), Date.now());
+        } else {
+          run('DELETE FROM answers WHERE round IN (SELECT id FROM rounds WHERE course=?)', c);
+          run('DELETE FROM bank_draws WHERE paper IN (SELECT id FROM papers WHERE course=?)', c);
+          run('DELETE FROM paper_origins WHERE paper IN (SELECT id FROM papers WHERE course=?)', c);
+          // Versions use SQLite integer IDs. Drop copy mappings before deleted IDs can be reused.
+          run(`DELETE FROM material_copies WHERE target=? OR source_version IN
+            (SELECT v.id FROM versions v JOIN docs d ON d.id=v.doc WHERE d.course=?)`, c, c);
+          run('DELETE FROM versions WHERE doc IN (SELECT id FROM docs WHERE course=?)', c);
+          for (const table of ['rounds', 'papers', 'questions', 'docs', 'project_lifecycle'])
+            run('DELETE FROM ' + table + ' WHERE course=?', c);
+          run('DELETE FROM courses WHERE id=?', c);
+        }
+        for (const key of unfinished.keys()) if (JSON.parse(key)[1] === c) unfinished.delete(key);
+        return { id: c };
+      });
+    }
+    if (p.action === 'demo') return { id: demo() };
+    if (p.action === 'create' || p.action === 'renameProject') {
+      const name = String(p.name ?? '')
+        .trim()
+        .slice(0, 120);
+      required(name, '请填写项目名称');
+      const id = p.action === 'create' ? randomUUID() : course(p.course).id;
+      return transaction(() => {
+        if (
+          one(
+            'SELECT id FROM active_courses WHERE name=? COLLATE NOCASE AND id<>?',
+            name,
+            id,
+          )
+        )
+          throw Error('已有同名项目，请换一个名称');
+        if (p.action === 'create')
+          run('INSERT INTO courses VALUES(?,?)', id, name);
+        else run('UPDATE courses SET name=? WHERE id=?', name, id);
+        return { id };
+      });
+    }
+    const { id: c, epoch } = course(p.course);
+    // Delayed model and conversion results must not write into a removed or restored project.
+    const commit = (fn) => transaction(() => {
+      if (course(c).epoch !== epoch) throw Error('项目已发生变化，请重新打开');
+      return fn();
+    });
+    switch (p.action) {
+      case 'state':
+        return {
+          hostVersion: manifest.version,
+          docs: material(c),
+          sampleVersions: all(
+            "SELECT v.id FROM versions v JOIN docs d ON d.id=v.doc WHERE d.course=? AND d.role='sample'",
+            c,
+          ).map((row) => row.id),
+          ...records(c),
+        };
+      case 'projectFiles':
+        return {
+          files: all(
+            `SELECT d.name,d.role,v.id AS version FROM docs d JOIN versions v
+          ON v.id=(SELECT max(id) FROM versions WHERE doc=d.id) WHERE d.course=? ORDER BY d.rowid`,
+            course(p.from).id,
+          ),
+        };
+      case 'copyFiles': {
+        const from = course(p.from).id;
+        if (from === c || !Array.isArray(p.versions) || !p.versions.length)
+          throw Error('请选择其他项目的材料');
+        return commit(() => {
+          const ids = [];
+          for (const v of new Set(p.versions)) {
+            const source = required(
+              one(
+                'SELECT d.*,v.markdown,v.warning FROM docs d JOIN versions v ON v.doc=d.id WHERE d.course=? AND v.id=?',
+                from,
+                v,
+              ),
+              '来源项目中找不到该材料版本',
+            );
+            const prior = one(
+              'SELECT doc FROM material_copies WHERE target=? AND source_version=?',
+              c,
+              v,
+            );
+            if (prior) {
+              ids.push(prior.doc);
+              continue;
+            }
+            const id = putOriginal(c, source.role, source.name, source.bytes);
+            version(id, source.markdown, source.warning);
+            run('INSERT INTO material_copies VALUES(?,?,?)', c, v, id);
+            ids.push(id);
+          }
+          return { ids };
+        });
+      }
+      case 'reusePaper': {
+        const state = records(c);
+        const paper = required(
+          state.papers.find((row) => row.id === p.paper),
+          '本项目找不到该试卷',
+        );
+        const title = String(p.title ?? '').trim();
+        if (!title || title.length > 120)
+          throw Error('请输入 1–120 字的新卷名称');
+        let rows;
+        if (p.mode === 'fresh') {
+          rows = await generatePaper(
+            p,
+            {
+              ...contents(c, paper.config),
+              counts: p.counts,
+              onProgress,
+              existing: state.questions,
+              selection: p.selection,
+            },
+            signal,
+          );
+        } else if (
+          p.mode !== 'existing' ||
+          !Array.isArray(p.ids) ||
+          !p.ids.length ||
+          new Set(p.ids).size !== p.ids.length ||
+          p.ids.some((id) => !paper.ids.includes(id))
+        ) {
+          throw Error('请从原卷中选择要另存的题目');
+        }
+        return commit(() => {
+          const ids = rows
+            ? saveQuestions(c, rows)
+            : paper.ids.filter((id) => p.ids.includes(id));
+          const id = savePaper(c, title, ids, paper.config);
+          run('INSERT INTO paper_origins VALUES(?,?,?)', id, paper.id, p.mode);
+          return { id };
+        });
+      }
+      case 'import': {
+        if (typeof p.base64 !== 'string' || p.base64.length > MAX_BYTES * 1.34)
+          throw Error('单份材料限 12 MB');
+        const bytes = Buffer.from(p.base64, 'base64'),
+          name = basename(String(p.name || '材料.txt')).slice(0, 200);
+        const { markdown, warning } = await convert(bytes, name);
+        return commit(() => {
+          const id = putOriginal(c, p.role, name, bytes);
+          version(id, markdown, warning);
+          return { id, warning };
+        });
+      }
+      case 'recognizeImage': {
+        const item = required(one(
+          'SELECT d.name,d.bytes,v.id AS version,v.markdown FROM docs d JOIN versions v ON v.id=(SELECT max(id) FROM versions WHERE doc=d.id) WHERE d.id=? AND d.course=?',
+          p.id, c,
+        ), '找不到图片材料');
+        if (!isImageName(item.name)) throw Error('请选择图片文件');
+        if (item.version !== p.version || item.markdown.trim()) throw Error('材料已有正文或新版本，请刷新');
+        const parsed = await convert(Buffer.from(item.bytes), item.name);
+        if (!parsed.markdown.trim()) throw Error(parsed.warning || '未识别出文字，请补录 Markdown');
+        return commit(() => {
+          const last = one('SELECT max(id) AS id FROM versions WHERE doc=?', p.id).id;
+          if (last !== p.version) throw Error('材料已有新版本，请刷新');
+          return { version: version(p.id, parsed.markdown, parsed.warning), markdown: parsed.markdown };
+        });
+      }
+      case 'original': {
+        const d = doc(p.id, c);
+        return {
+          name: d.name,
+          base64: Buffer.from(
+            one('SELECT bytes FROM docs WHERE id=?', d.id).bytes,
+          ).toString('base64'),
+        };
+      }
+      case 'revise': {
+        doc(p.id, c);
+        if (
+          typeof p.markdown !== 'string' ||
+          !p.markdown.trim() ||
+          p.markdown.length > 2000000
+        )
+          throw Error('请输入有效 Markdown（最多 200 万字）');
+        return commit(() => {
+          const last = one(
+            'SELECT max(id) AS id FROM versions WHERE doc=?',
+            p.id,
+          ).id;
+          if (last !== p.version) throw Error('材料已有新版本，请刷新后重试');
+          return { version: version(p.id, p.markdown, '') };
+        });
+      }
+      case 'source': {
+        const s = one(
+          'SELECT v.markdown,d.name FROM versions v JOIN docs d ON d.id=v.doc WHERE v.id=? AND d.course=?',
+          p.version,
+          c,
+        );
+        required(s, '原文版本不存在');
+        return p.full
+          ? s
+          : {
+              name: s.name,
+              section: sections(s.markdown).find((x) => x.index === p.index),
+            };
+      }
+      case 'fillBank':
+        return expandBank(c, p, signal, onProgress, commit);
+      case 'bankVariant': {
+        const existing = records(c).questions;
+        const base = required(existing.find((q) => q.id === p.q), '本项目找不到该题');
+        if (!Object.hasOwn(types, p.type)) throw Error('请选择变式题型');
+        const counts = Object.fromEntries(Object.keys(types).map((type) => [type, Number(type === p.type)]));
+        const rows = await generate(ctx, {
+          ...contents(c, sourceConfig([base])), counts, focus: base.topic, existing,
+          selection: p.selection,
+        }, signal);
+        return commit(() => {
+          if (records(c).questions.some((q) => norm(q.stem) === norm(rows[0].stem))) throw Error('题干重复，请重试');
+          return { id: saveQuestions(c, rows)[0] };
+        });
+      }
+      case 'drawBank':
+        return commit(() => {
+          const state = records(c);
+          const chosen = selectFromBank(state.questions, state.papers, state.rounds, p.counts);
+          const number = state.papers.filter((paper) => paper.fromBank).length + 1;
+          const title = '题库抽卷 · ' + number;
+          const ids = chosen.map((q) => q.id);
+          const id = savePaper(c, title, ids, sourceConfig(chosen));
+          run('INSERT INTO bank_draws VALUES(?)', id);
+          return p.startNow ? { id, round: start(c, id, title, 'start', ids) } : { id };
+        });
+      case 'generate': {
+        const config = p.config;
+        if (!Array.isArray(config) || !config.length)
+          throw Error('请至少选择一段课程正文');
+        const existing = records(c).questions;
+        const rows = await generatePaper(
+          p,
+          {
+            ...contents(c, config),
+            counts: p.counts,
+            onProgress,
+            existing,
+            selection: p.selection,
+          },
+          signal,
+        );
+        const id = commit(() =>
+          savePaper(
+            c,
+            String(p.title || '课程测验').slice(0, 120),
+            saveQuestions(c, rows),
+            config,
+          ),
+        );
+        return { id };
+      }
+      case 'replace': {
+        const state = records(c);
+        const paper = required(
+          state.papers.find((r) => r.id === p.paper),
+          '试卷不存在',
+        );
+        const q = required(
+          state.questions.find((q) => q.id === p.q && paper.ids.includes(q.id)),
+          '题目不在试卷中',
+        );
+        const content = contents(c, paper.config);
+        const counts = Object.fromEntries(
+          Object.keys(types).map((k) => [k, Number(k === q.type)]),
+        );
+        const rows = await generate(
+          ctx,
+          {
+            ...content,
+            sources: content.sources.filter((s) => s.key === q.source.key),
+            counts,
+            focus: q.topic,
+            existing: state.questions,
+            selection: p.selection,
+          },
+          signal,
+        );
+        return {
+          id: commit(() => {
+            const [id] = saveQuestions(c, rows);
+            return savePaper(
+              c,
+              paper.title + ' · 修订',
+              paper.ids.map((old) => (old === q.id ? id : old)),
+              paper.config,
+            );
+          }),
+        };
+      }
+      case 'start':
+      case 'retry':
+      case 'strengthen': {
+        const state = records(c);
+        const paper = required(
+          state.papers.find((r) => r.id === p.paper) ||
+            (!p.paper && state.papers[0]),
+          '请先生成试卷',
+        );
+        let ids = paper.ids,
+          title = paper.title;
+        if (p.action === 'retry') {
+          ids = state.mistakes
+            .filter((m) => m.pending && (!p.topic || p.topic === m.topic))
+            .map((m) => m.id);
+          title = '错题重练';
+        }
+        if (p.action === 'strengthen') {
+          const topic = p.topic || state.topics[0]?.topic;
+          required(topic, '暂无知识点');
+          title = topic + ' · 强化练习';
+          const done = new Set(
+            state.rounds.flatMap((r) => Object.keys(r.answers)),
+          );
+          ids = state.questions
+            .filter((q) => q.topic === topic && !done.has(q.id))
+            .map((q) => q.id)
+            .slice(0, 3);
+          if (!ids.length) {
+            const base = state.questions.find((q) => q.topic === topic);
+            const originPaper =
+              state.papers.find((s) => s.ids.includes(base?.id)) || paper;
+            const content = contents(c, originPaper.config);
+            const matching = new Set(
+              state.questions
+                .filter((q) => q.topic === topic)
+                .map((q) => q.source.key),
+            );
+            let sources = content.sources.filter((s) => matching.has(s.key));
+            if (!sources.length && base) sources = contents(c, sourceConfig([base])).sources;
+            const rows = await generate(
+              ctx,
+              {
+                ...content,
+                sources,
+                counts: content.samples.trim()
+                  ? { single: 2, multi: 0, judge: 1, essay: 0 }
+                  : { single: 2, multi: 1, judge: 0, essay: 0 },
+                focus: topic,
+                existing: state.questions,
+                selection: p.selection,
+              },
+              signal,
+            );
+            return {
+              id: commit(() =>
+                start(
+                  c,
+                  originPaper.id,
+                  title,
+                  p.action,
+                  saveQuestions(c, rows),
+                ),
+              ),
+            };
+          }
+        }
+        return { id: start(c, paper.id, title, p.action, ids) };
+      }
+      case 'submit':
+      case 'self':
+        return commit(() => {
+          const r = required(
+            one('SELECT ids FROM rounds WHERE id=? AND course=?', p.round, c),
+            '练习不存在',
+          );
+          if (!JSON.parse(r.ids).includes(p.q))
+            throw Error('题目不在本轮练习中');
+          const q = JSON.parse(
+            one('SELECT data FROM questions WHERE id=? AND course=?', p.q, c)
+              .data,
+          );
+          const saved = one(
+            'SELECT correct FROM answers WHERE round=? AND q=?',
+            p.round,
+            p.q,
+          );
+          function receipt() {
+            const a = one(
+              'SELECT * FROM answers WHERE round=? AND q=?',
+              p.round,
+              p.q,
+            );
+            return {
+              seq: a.seq,
+              value: JSON.parse(a.value),
+              correct: a.correct === null ? null : !!a.correct,
+              checks: JSON.parse(a.checks ?? 'null'),
+            };
+          }
+          if (p.action === 'submit') {
+            if (saved) return receipt();
+            const correct = grade(q, p.value);
+            run(
+              'INSERT INTO answers(round,q,value,correct) VALUES(?,?,?,?)',
+              p.round,
+              p.q,
+              json(p.value),
+              correct === null ? null : Number(correct),
+            );
+          } else {
+            if (q.type !== 'essay' || !saved) throw Error('请先提交议论题');
+            if (saved.correct !== null) return receipt();
+            if (
+              !Array.isArray(p.checks) ||
+              p.checks.length !== q.rubric.length ||
+              !p.checks.every((v) => typeof v === 'boolean')
+            )
+              throw Error('请完成要点自评');
+            run(
+              'UPDATE answers SET correct=?,checks=? WHERE round=? AND q=?',
+              Number(p.checks.every(Boolean)),
+              json(p.checks),
+              p.round,
+              p.q,
+            );
+          }
+          return receipt();
+        });
+      default:
+        throw Error('操作不存在');
+    }
+  }
+  return { dispatch, close: () => db.close() };
+}
