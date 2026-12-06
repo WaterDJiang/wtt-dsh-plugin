@@ -50,7 +50,7 @@ async function analyzeSample(llm, route, signal, sample) {
 
 export async function generate(
   ctx,
-  { sources, samples = '', counts = inferCounts(samples), focus = '', existing, selection, onProgress, completedBatches = [], loadRules },
+  { sources, samples = '', counts = inferCounts(samples), focus = '', existing, selection, onProgress, completedBatches = [], loadRules, allowPartial = false },
   signal,
 ) {
   if (!sources.length) throw Error('请至少选择一段课程正文');
@@ -99,7 +99,7 @@ export async function generate(
     const prior = existing.concat(questions);
     const rows = await generateBatch({
       llm, route, signal, system, materials, sources, samples, sampleRules, counts: batch,
-      focus, existing: prior, avoidLimit: 40 + questions.length, batchIndex, batchCount: batches.length,
+      allowPartial, focus, existing: prior, avoidLimit: 40 + questions.length, batchIndex, batchCount: batches.length,
     });
     completedBatches.push(rows);
     questions.push(...rows);
@@ -109,7 +109,7 @@ export async function generate(
 }
 
 async function generateBatch({
-  llm, route, signal, system, materials, sources, samples, sampleRules, counts, focus, existing, avoidLimit, batchIndex, batchCount,
+  llm, route, signal, system, materials, sources, samples, sampleRules, counts, allowPartial, focus, existing, avoidLimit, batchIndex, batchCount,
 }) {
   const prompt = {
     course: [],
@@ -130,7 +130,9 @@ async function generateBatch({
   const shown = prompt.course.map(({ key, text }) => ({ ...originals.get(key), text }));
   const request = (input, instruction = system) => requestJson(llm, route, signal, instruction, input,
     Math.min(16000, 1000 + Object.values(input.counts).reduce((a, b) => a + b, 0) * 850));
-  const rows = await request(prompt);
+  const result = await request(prompt);
+  const body = allowPartial ? result?.questions ?? result?.items ?? result?.question ?? result : result;
+  const rows = allowPartial && !Array.isArray(body) ? [body] : body;
   // A bad citation should not discard other valid questions from this call.
   const invalid = [];
   const repairCounts = { single: 0, multi: 0, judge: 0, essay: 0 };
@@ -152,6 +154,27 @@ async function generateBatch({
         repairCounts[row.type]++;
       }
     });
+  }
+  if (allowPartial) {
+    const missing = { ...counts };
+    const accepted = [];
+    const seen = new Set(existing.map(q => norm(q.stem)));
+    const sampleText = norm(samples);
+    for (const row of rows) {
+      if (!Object.hasOwn(missing, row?.type) || !missing[row.type] || typeof row.stem !== 'string') continue;
+      const stem = norm(row.stem);
+      if (seen.has(stem) || (stem.length > 5 && sampleText.includes(stem))) continue;
+      const one = { single: 0, multi: 0, judge: 0, essay: 0, [row.type]: 1 };
+      try {
+        const [checked] = validateQuestions([row], one, shown, [], focus);
+        accepted.push(checked);
+        seen.add(stem);
+        missing[row.type]--;
+      } catch {
+        // Leave this slot open so bank expansion can request it again.
+      }
+    }
+    return accepted;
   }
   if (invalid.length) {
     const missing = new Set(invalid);

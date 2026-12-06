@@ -244,6 +244,35 @@ function inventory(questions) {
   for (const q of questions) counts[q.type]++;
   return counts;
 }
+function validPattern(pattern2) {
+  if (!pattern2 || Object.keys(pattern2).length !== Object.keys(types).length) return false;
+  const weights = Object.keys(types).map((type) => pattern2[type]);
+  return weights.every((n) => Number.isSafeInteger(n) && n >= 0) && Number.isSafeInteger(weights.reduce((a, b) => a + b, 0)) && weights.some((n) => n > 0);
+}
+function expansionPlan(questions, pattern2, amount) {
+  const stock = inventory(questions);
+  const added = inventory([]);
+  if (!Number.isSafeInteger(amount) || amount <= 0 || !validPattern(pattern2)) return added;
+  let eligible = Object.keys(types).filter((t) => pattern2[t] > 0);
+  let places = amount + eligible.reduce((n, t) => n + stock[t], 0);
+  while (eligible.length) {
+    const weight = eligible.reduce((n, t) => n + pattern2[t], 0);
+    const divisor = BigInt(weight);
+    const shares = Object.fromEntries(eligible.map((t) => [t, BigInt(places) * BigInt(pattern2[t])]));
+    const fixed = eligible.filter((t) => BigInt(stock[t]) * divisor > shares[t]);
+    if (fixed.length) {
+      places -= fixed.reduce((n, t) => n + stock[t], 0);
+      eligible = eligible.filter((t) => !fixed.includes(t));
+      continue;
+    }
+    for (const t of eligible) added[t] = Number(shares[t] / divisor) - stock[t];
+    const extra = amount - Object.values(added).reduce((a, b) => a + b, 0);
+    eligible.sort((a, b) => Number(shares[b] % divisor - shares[a] % divisor));
+    for (const t of eligible.slice(0, extra)) added[t]++;
+    break;
+  }
+  return added;
+}
 function expansionCounts(questions, pattern2, amount) {
   const current = inventory(questions);
   const added = inventory([]);
@@ -422,7 +451,7 @@ function CountFields({ counts, setCounts, stock }) {
         "aria-describedby": stock ? id + t : void 0,
         type: "number",
         min: "0",
-        max: "60",
+        max: stock ? 60 : void 0,
         value: counts[t],
         onChange: (e) => setCounts({ ...counts, [t]: Number(e.target.value) })
       }
@@ -491,14 +520,22 @@ function BankPanel({ state, act, model, refresh, library }) {
   const samples = state.docs.filter((d) => d.role === "sample" && d.markdown.trim());
   const courses = state.docs.filter((d) => d.role === "course" && d.markdown.trim());
   const [sampleVersion, setSample] = (0, import_react2.useState)(samples[0]?.version ?? "");
-  const [counts, setCounts] = (0, import_react2.useState)(() => pattern(samples[0]));
-  const [target, setTarget] = (0, import_react2.useState)(100);
+  const [mode, setMode] = (0, import_react2.useState)(samples.length ? "sample" : "choice");
+  const [custom, setCustom] = (0, import_react2.useState)({ single: 2, multi: 1, judge: 0, essay: 0 });
+  const selectedText = samples.find((d) => d.version === sampleVersion)?.markdown;
+  const sampleCounts = (0, import_react2.useMemo)(() => inferCounts(selectedText), [selectedText]);
+  const counts = mode === "custom" ? custom : mode === "sample" ? sampleCounts : { single: 2, multi: mode === "single" ? 0 : 1, judge: 0, essay: 0 };
+  const [target, setTarget] = (0, import_react2.useState)(() => (Math.floor(state.questions.length / 100) + 1) * 100);
   const [search, setSearch] = (0, import_react2.useState)("");
   const [opened, setOpened] = (0, import_react2.useState)(null);
   const [variantType, setVariantType] = (0, import_react2.useState)("multi");
   const [expand, setExpand] = (0, import_react2.useState)(false);
   const [notice, setNotice] = (0, import_react2.useState)("");
   const { questions } = state;
+  const amount = Number.isSafeInteger(target) ? Math.max(0, target - questions.length) : 0;
+  const valid = validPattern(counts);
+  const plan = expansionPlan(questions, counts, amount);
+  const preview = Object.keys(types).filter((t) => plan[t]).map((t) => types[t] + " " + plan[t] + " \u9053").join("\u3001");
   const cited = new Set(questions.map((q) => q.source.version));
   const query = search.trim().toLocaleLowerCase();
   const visible = questions.filter((q) => [q.stem, q.topic, types[q.type]].some((s) => s.toLocaleLowerCase().includes(query)));
@@ -522,22 +559,38 @@ function BankPanel({ state, act, model, refresh, library }) {
         "\u76EE\u6807\u603B\u9898\u6570",
         /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("input", { type: "number", min: "1", value: target, onChange: (e) => setTarget(Number(e.target.value)) })
       ] }),
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("label", { children: [
+        "\u6574\u5E93\u9898\u578B\u6BD4\u4F8B",
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("select", { value: mode, onChange: (e) => {
+          if (e.target.value === "custom") setCustom({ ...counts });
+          setMode(e.target.value);
+        }, children: [
+          !!sampleVersion && /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("option", { value: "sample", children: "\u6309\u6240\u9009\u6837\u9898" }),
+          /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("option", { value: "choice", children: "\u5355\u9009\u548C\u591A\u9009\uFF082\u22361\uFF09" }),
+          /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("option", { value: "single", children: "\u4EC5\u5355\u9009" }),
+          /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("option", { value: "custom", children: "\u81EA\u5B9A\u4E49\u6BD4\u4F8B" })
+        ] })
+      ] }),
+      mode === "custom" && /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { children: [
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(CountFields, { counts: custom, setCounts: setCustom }),
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("small", { children: "\u586B\u76F8\u5BF9\u4EFD\u6570\uFF0C\u4F8B\u5982\u5355\u9009 4\u3001\u591A\u9009 2 \u8868\u793A 2\u22361\u3002\u586B 0 \u7684\u9898\u578B\u4E0D\u65B0\u589E\u3002" })
+      ] }),
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("small", { "aria-live": "polite", children: !valid ? "\u5404\u9879\u586B\u5199\u975E\u8D1F\u6574\u6570\uFF0C\u81F3\u5C11\u4E00\u9879\u5927\u4E8E 0\u3002" : !amount ? "\u76EE\u6807\u603B\u9898\u6570\u987B\u4E3A\u5927\u4E8E\u73B0\u6709 " + questions.length + " \u7684\u6574\u6570\u3002" : "\u9884\u8BA1\u65B0\u589E " + amount + " \u9053\uFF1A" + preview }),
       /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("details", { children: [
         /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("summary", { children: "\u547D\u9898\u8BBE\u7F6E" }),
         /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "ex-stack", children: [
           !!samples.length && /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("label", { children: [
             "\u6837\u9898\u683C\u5F0F",
             /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("select", { value: sampleVersion, onChange: (e) => {
-              const sample = samples.find((d) => d.version === Number(e.target.value));
-              setSample(sample?.version ?? "");
-              setCounts(pattern(sample));
+              const version = Number(e.target.value) || "";
+              setSample(version);
+              if (!version && mode === "sample") setMode("choice");
+              if (version && !sampleVersion && mode === "choice") setMode("sample");
             }, children: [
               /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("option", { value: "", children: "\u5185\u7F6E\u9009\u62E9\u9898\u683C\u5F0F" }),
               samples.map((d) => /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("option", { value: d.version, children: d.name }, d.version))
             ] })
           ] }),
-          /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("h4", { children: "\u9898\u578B\u914D\u6BD4" }),
-          /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(CountFields, { counts, setCounts }),
           model
         ] })
       ] }),
@@ -545,7 +598,7 @@ function BankPanel({ state, act, model, refresh, library }) {
         Btn,
         {
           primary: true,
-          disabled: !validCounts(counts) || !Number.isSafeInteger(target) || target <= questions.length,
+          disabled: !valid || !amount,
           onClick: () => act.run(async () => {
             setNotice("");
             try {
@@ -558,7 +611,7 @@ function BankPanel({ state, act, model, refresh, library }) {
           }),
           children: [
             "\u751F\u6210\u5E76\u8865\u5165 ",
-            Math.max(0, target - questions.length),
+            amount,
             " \u9898"
           ]
         }
@@ -1267,7 +1320,7 @@ function ModelControl({ ctx, selection, defaultModel, choose, load }) {
 // package.json
 var package_default = {
   name: "@wtt/dsh-course-exam",
-  version: "0.7.0",
+  version: "0.7.1",
   private: true,
   description: "\u628A\u8BFE\u7A0B\u8BB2\u4E49\u53D8\u6210\u81EA\u5DF1\u7684\u7EC3\u4E60\u9898\u5E93\u3002\u4E0A\u4F20\u8D44\u6599\uFF0C\u53EF\u9009\u4E00\u4EFD\u8003\u8BD5\u6837\u9898\uFF0C\u8BA9 AI \u6309\u8BFE\u7A0B\u51FA\u9898\uFF1B\u6BCF\u6B21\u4ECE\u9898\u5E93\u62BD\u4E00\u5957\u65B0\u5377\uFF0C\u4EA4\u9898\u5C31\u80FD\u770B\u7B54\u6848\u3001\u89E3\u6790\u548C\u539F\u6587\uFF0C\u518D\u56F4\u7ED5\u9519\u9898\u548C\u8584\u5F31\u77E5\u8BC6\u70B9\u7EE7\u7EED\u7EC3\u3002",
   type: "module",

@@ -726,3 +726,49 @@ test('样题规则随项目和版本保存，命卷、扩题、变式、补题�
   await other.act('generate',{config:other.config,counts});
   assert.equal(analyses,4);
 });
+
+test('扩库按库存补缺，等价权重、零权重和已超配题型', async () => {
+  const { validPattern, expansionPlan } = await import('../src/bank.mjs');
+  const stock = [...Array(221).fill({type:'single'}), ...Array(110).fill({type:'multi'})];
+  for (const [single,multi] of [[2,1],[4,2],[80,40]]) {
+    const pattern = {single,multi,judge:0,essay:0};
+    assert.ok(validPattern(pattern));
+    assert.deepEqual(expansionPlan(stock,pattern,69), {single:46,multi:23,judge:0,essay:0});
+  }
+  assert.deepEqual(expansionPlan(stock,{single:1,multi:0,judge:0,essay:0},69), {single:69,multi:0,judge:0,essay:0});
+  assert.deepEqual(expansionPlan(stock,{single:1,multi:5,judge:0,essay:0},10), {single:0,multi:10,judge:0,essay:0});
+  assert.equal(validPattern({single:0,multi:0,judge:0,essay:0}),false);
+});
+
+test('扩库保留合格题、过滤超额和重复，三次后报告缺口并可续补', async t => {
+  let obstruct = true, serial = 0;
+  const requests = [];
+  const {call,reopen} = fixture(t, ({counts,course}) => {
+    requests.push({...counts});
+    const row = type => ({
+      type, stem:'入库题 ' + ++serial, topic:'归档', source:course[0].key, quote:course[0].text,
+      options:['记录','核验','忽略'], answer:type === 'multi' ? [0,1] : [0], explanation:'依课程登记。'
+    });
+    if (obstruct && requests.length === 1) {
+      const first = row('single');
+      return {questions:[row('essay'), first, first, {...row('single'),answer:[8]}, row('single'), row('single'), row('single'), row('single')]};
+    }
+    if (obstruct) return [];
+    return {items:Object.entries(counts).flatMap(([type,n]) => Array.from({length:n},()=>row(type)))};
+  });
+  const {id:course} = await call('create',{name:'增量验收'});
+  const act = (action,fields) => call(action,{course,...fields});
+  await act('import',{name:'讲义.md',role:'course',base64:Buffer.from('归档时要登记和核验。').toString('base64')});
+  const run = () => act('fillBank',{target:6,counts:{single:80,multi:40,judge:0,essay:0}});
+  await assert.rejects(run(),/多选 2 道。已入库 4 \/ 6 道/);
+  assert.deepEqual(requests.map(c=>[c.single,c.multi]),[[4,2],[0,2],[0,2]]);
+  const {questions} = await act('state');
+  assert.equal(questions.length,4);
+  assert.equal(new Set(questions.map(q=>q.stem)).size,4);
+  reopen(); obstruct=false;
+  await run();
+  assert.deepEqual(requests.at(-1),{single:0,multi:2,judge:0,essay:0});
+  const final = (await act('state')).questions;
+  assert.deepEqual(final.slice(0,4).map(q=>q.id),questions.map(q=>q.id));
+  assert.equal(final.filter(q=>q.type==='multi').length,2);
+});

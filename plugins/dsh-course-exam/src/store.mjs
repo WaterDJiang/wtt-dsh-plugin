@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { basename, extname, join } from 'node:path';
 import { mkdirSync } from 'node:fs';
 import {
-  validCounts, MODEL_BATCH_SIZE, norm,
+  MODEL_BATCH_SIZE, norm,
   isImageName,
   sections,
   types,
@@ -14,7 +14,7 @@ import {
   grade,
   progress,
 } from './exam.mjs';
-import { expansionCounts, selectFromBank, sourceConfig } from './bank.mjs';
+import { expansionCounts, expansionPlan, validPattern, selectFromBank, sourceConfig } from './bank.mjs';
 import { generate as generateQuestions } from './model.mjs';
 import { courseText, sampleText, demoRows } from './demo.mjs';
 
@@ -316,8 +316,8 @@ export function openStore(dir, ctx) {
   }
   const activeBanks = new Set();
   async function expandBank(c, p, signal, onProgress, commit) {
-    if (!Number.isSafeInteger(p.target) || p.target < 1 || !validCounts(p.counts))
-      throw Error('请填写正整数目标题量，并设置每套卷的题型配比');
+    if (!Number.isSafeInteger(p.target) || p.target < 1) throw Error('目标总题数须为正整数');
+    if (!validPattern(p.counts)) throw Error('题型比例须为非负整数，至少一种大于 0');
     if (activeBanks.has(c)) throw Error('本项目正在扩充题库');
     const docs = material(c);
     const courseDocs = docs.filter((d) => d.role === 'course' && d.markdown.trim());
@@ -343,19 +343,34 @@ export function openStore(dir, ctx) {
         const sources = group.sources.map((s) => ({ s, tie: Math.random() }))
           .sort((a, b) => (cited.get(a.s.key)?.length || 0) - (cited.get(b.s.key)?.length || 0) || a.tie - b.tie)
           .slice(0, Math.max(24, amount * 8)).map(({ s }) => s);
-        const rows = await generate(c, {
-          sources, counts: expansionCounts(existing, p.counts, amount), existing,
-          samples: sample?.markdown || '', sampleVersions: sample ? [sample.version] : [], selection: p.selection,
-        }, signal);
-        commit(() => {
-          const current = records(c).questions;
-          const stems = new Set(current.map((q) => norm(q.stem)));
-          const remaining = p.target - current.length;
-          if (remaining <= 0) return;
-          const fresh = rows.filter((q) => !stems.has(norm(q.stem))).slice(0, remaining);
-          if (!fresh.length) throw Error('本批题目均已存在，请重试');
-          saveQuestions(c, fresh);
-        });
+        const plan = expansionPlan(existing, p.counts, p.target - existing.length);
+        const missing = expansionCounts([], plan, amount);
+        let prior = existing;
+        for (let attempt = 0; attempt < 3; attempt++) {
+          const rows = await generate(c, {
+            sources, counts: missing, existing: prior, allowPartial: true,
+            samples: sample?.markdown || '', sampleVersions: sample ? [sample.version] : [], selection: p.selection,
+          }, signal);
+          signal.throwIfAborted();
+          const size = commit(() => {
+            const current = records(c).questions;
+            const stems = new Set(current.map(q => norm(q.stem)));
+            const room = Math.max(0, p.target - current.length);
+            const fresh = rows.filter(q => !stems.has(norm(q.stem))).slice(0, room);
+            for (const q of fresh) missing[q.type]--;
+            saveQuestions(c, fresh);
+            prior = current.concat(fresh);
+            return prior.length;
+          });
+          onProgress?.(size, p.target);
+          if (size >= p.target) return { count: size };
+          const gaps = Object.keys(types).filter(t => missing[t] > 0);
+          if (!gaps.length) break;
+          if (attempt === 2) {
+            const detail = gaps.map(t => types[t] + ' ' + missing[t] + ' 道').join('、');
+            throw Error('模型连续三次未补齐本批题目，仍缺' + detail + '。已入库 ' + size + ' / ' + p.target + ' 道，可继续扩充。');
+          }
+        }
       }
     } finally {
       activeBanks.delete(c);

@@ -5,7 +5,7 @@ import { homedir } from "node:os";
 // package.json
 var package_default = {
   name: "@wtt/dsh-course-exam",
-  version: "0.7.0",
+  version: "0.7.1",
   private: true,
   description: "\u628A\u8BFE\u7A0B\u8BB2\u4E49\u53D8\u6210\u81EA\u5DF1\u7684\u7EC3\u4E60\u9898\u5E93\u3002\u4E0A\u4F20\u8D44\u6599\uFF0C\u53EF\u9009\u4E00\u4EFD\u8003\u8BD5\u6837\u9898\uFF0C\u8BA9 AI \u6309\u8BFE\u7A0B\u51FA\u9898\uFF1B\u6BCF\u6B21\u4ECE\u9898\u5E93\u62BD\u4E00\u5957\u65B0\u5377\uFF0C\u4EA4\u9898\u5C31\u80FD\u770B\u7B54\u6848\u3001\u89E3\u6790\u548C\u539F\u6587\uFF0C\u518D\u56F4\u7ED5\u9519\u9898\u548C\u8584\u5F31\u77E5\u8BC6\u70B9\u7EE7\u7EED\u7EC3\u3002",
   type: "module",
@@ -335,6 +335,35 @@ function inventory(questions) {
   for (const q of questions) counts[q.type]++;
   return counts;
 }
+function validPattern(pattern) {
+  if (!pattern || Object.keys(pattern).length !== Object.keys(types).length) return false;
+  const weights = Object.keys(types).map((type) => pattern[type]);
+  return weights.every((n) => Number.isSafeInteger(n) && n >= 0) && Number.isSafeInteger(weights.reduce((a, b) => a + b, 0)) && weights.some((n) => n > 0);
+}
+function expansionPlan(questions, pattern, amount) {
+  const stock = inventory(questions);
+  const added = inventory([]);
+  if (!Number.isSafeInteger(amount) || amount <= 0 || !validPattern(pattern)) return added;
+  let eligible = Object.keys(types).filter((t) => pattern[t] > 0);
+  let places = amount + eligible.reduce((n, t) => n + stock[t], 0);
+  while (eligible.length) {
+    const weight = eligible.reduce((n, t) => n + pattern[t], 0);
+    const divisor = BigInt(weight);
+    const shares = Object.fromEntries(eligible.map((t) => [t, BigInt(places) * BigInt(pattern[t])]));
+    const fixed = eligible.filter((t) => BigInt(stock[t]) * divisor > shares[t]);
+    if (fixed.length) {
+      places -= fixed.reduce((n, t) => n + stock[t], 0);
+      eligible = eligible.filter((t) => !fixed.includes(t));
+      continue;
+    }
+    for (const t of eligible) added[t] = Number(shares[t] / divisor) - stock[t];
+    const extra = amount - Object.values(added).reduce((a, b) => a + b, 0);
+    eligible.sort((a, b) => Number(shares[b] % divisor - shares[a] % divisor));
+    for (const t of eligible.slice(0, extra)) added[t]++;
+    break;
+  }
+  return added;
+}
 function expansionCounts(questions, pattern, amount) {
   const current = inventory(questions);
   const added = inventory([]);
@@ -419,7 +448,7 @@ async function analyzeSample(llm, route, signal, sample) {
     throw Error("\u6837\u9898\u5206\u6790\u672A\u8FD4\u56DE\u5B8C\u6574\u7684\u547D\u9898\u89C4\u5219\uFF0C\u8BF7\u91CD\u8BD5\u6216\u6539\u7528\u5185\u7F6E\u89C4\u5219");
   return Object.fromEntries(ruleFields.map((key) => [key, result[key].trim()]));
 }
-async function generate(ctx, { sources, samples = "", counts = inferCounts(samples), focus = "", existing, selection, onProgress, completedBatches = [], loadRules }, signal) {
+async function generate(ctx, { sources, samples = "", counts = inferCounts(samples), focus = "", existing, selection, onProgress, completedBatches = [], loadRules, allowPartial = false }, signal) {
   if (!sources.length) throw Error("\u8BF7\u81F3\u5C11\u9009\u62E9\u4E00\u6BB5\u8BFE\u7A0B\u6B63\u6587");
   if (!validCounts(counts)) throw Error(`\u5404\u9898\u578B\u987B\u4E3A\u975E\u8D1F\u6574\u6570\uFF0C\u6BCF\u4EFD\u8BD5\u5377\u5171 1\u2013${MAX_PAPER_SIZE} \u9898`);
   let route = ctx.get("agentDefaultModel")?.currentSelection();
@@ -465,6 +494,7 @@ async function generate(ctx, { sources, samples = "", counts = inferCounts(sampl
       samples,
       sampleRules,
       counts: batch,
+      allowPartial,
       focus,
       existing: prior,
       avoidLimit: 40 + questions.length,
@@ -487,6 +517,7 @@ async function generateBatch({
   samples,
   sampleRules,
   counts,
+  allowPartial,
   focus,
   existing,
   avoidLimit,
@@ -515,7 +546,9 @@ async function generateBatch({
     input,
     Math.min(16e3, 1e3 + Object.values(input.counts).reduce((a, b) => a + b, 0) * 850)
   );
-  const rows = await request(prompt);
+  const result = await request(prompt);
+  const body = allowPartial ? result?.questions ?? result?.items ?? result?.question ?? result : result;
+  const rows = allowPartial && !Array.isArray(body) ? [body] : body;
   const invalid = [];
   const repairCounts = { single: 0, multi: 0, judge: 0, essay: 0 };
   if (Array.isArray(rows)) {
@@ -534,6 +567,26 @@ async function generateBatch({
       }
     });
   }
+  if (allowPartial) {
+    const missing = { ...counts };
+    const accepted = [];
+    const seen = new Set(existing.map((q) => norm(q.stem)));
+    const sampleText2 = norm(samples);
+    for (const row of rows) {
+      if (!Object.hasOwn(missing, row?.type) || !missing[row.type] || typeof row.stem !== "string") continue;
+      const stem = norm(row.stem);
+      if (seen.has(stem) || stem.length > 5 && sampleText2.includes(stem)) continue;
+      const one = { single: 0, multi: 0, judge: 0, essay: 0, [row.type]: 1 };
+      try {
+        const [checked] = validateQuestions([row], one, shown, [], focus);
+        accepted.push(checked);
+        seen.add(stem);
+        missing[row.type]--;
+      } catch {
+      }
+    }
+    return accepted;
+  }
   if (invalid.length) {
     const missing = new Set(invalid);
     const accepted = rows.filter((_, i) => !missing.has(i));
@@ -547,7 +600,7 @@ async function generateBatch({
       const source = pool.find((s) => s.key === rows[i].source) ?? pool[Math.floor((i + 0.5) * pool.length / rows.length)];
       const excerpt = { key: source.key, title: source.title, text: source.text.trim().slice(0, 800) };
       const one = { single: 0, multi: 0, judge: 0, essay: 0, [type]: 1 };
-      const result = await request({
+      const result2 = await request({
         course: [excerpt],
         sample: samples,
         sampleRules,
@@ -557,8 +610,8 @@ async function generateBatch({
         avoidStems,
         assignedSource: excerpt.key
       }, (sampleRules ? sampleFormat : builtinFormat) + "\u6839\u636E course \u552F\u4E00\u7ED9\u51FA\u7684\u539F\u6587\u5199\u4E00\u9053\u4E2D\u6587\u8003\u8BD5\u9898\u3002\u53EA\u8F93\u51FA\u4E00\u4E2A JSON \u5BF9\u8C61\u3002requestedType \u662F\u6307\u5B9A\u9898\u578B\uFF0C\u5FC5\u987B\u6309\u6B64\u4F5C\u7B54\u3002\u4E0D\u8981\u8FD4\u56DE\u9898\u5E93\u3001\u547D\u9898\u8BF4\u660E\u6216 Markdown\u3002\u5B57\u6BB5\u4E3A type\u3001stem\u3001topic\u3001options\uFF08\u9009\u9879\u6587\u5B57\u6570\u7EC4\uFF09\u3001answer\uFF08\u4ECE\u96F6\u5F00\u59CB\u7684\u6574\u6570\u4E0B\u6807\u6570\u7EC4\uFF09\u3001explanation\u3002single \u53EA\u9009\u4E00\u9879\uFF0Cmulti \u81F3\u5C11\u9009\u4E24\u9879\uFF0Cjudge \u4F7F\u7528\u5BF9\u548C\u9519\u4E24\u4E2A\u9009\u9879\uFF0Cessay \u53E6\u9700 reference \u548C rubric \u5B57\u7B26\u4E32\u6570\u7EC4\u3002\u82E5 requiredTopic \u975E\u7A7A\u987B\u7528\u8BE5\u540D\u79F0\u3002\u907F\u514D avoidStems \u4E2D\u7684\u9898\u5E72\u3002\u4EE5\u8BFE\u7A0B\u4E3A\u552F\u4E00\u4E8B\u5B9E\u4F9D\u636E\u3002\u7CFB\u7EDF\u5C06\u81EA\u52A8\u9644\u4E0A\u7ED9\u5B9A\u539F\u6587\u3002");
-      const body = result?.questions ?? result?.items ?? result?.question ?? result;
-      const candidates = Array.isArray(body) ? body : [body];
+      const body2 = result2?.questions ?? result2?.items ?? result2?.question ?? result2;
+      const candidates = Array.isArray(body2) ? body2 : [body2];
       const q = candidates.find((item) => item && typeof item.stem === "string" && (type === "essay" ? typeof item.reference === "string" : Array.isArray(item.answer) && (type === "multi" ? item.answer.length >= 2 : item.answer.length === 1)));
       if (!q) {
         const keys = Object.keys(candidates[0] ?? {}).slice(0, 12).join("\u3001");
@@ -968,8 +1021,8 @@ function openStore(dir, ctx) {
   }
   const activeBanks = /* @__PURE__ */ new Set();
   async function expandBank(c, p, signal, onProgress, commit) {
-    if (!Number.isSafeInteger(p.target) || p.target < 1 || !validCounts(p.counts))
-      throw Error("\u8BF7\u586B\u5199\u6B63\u6574\u6570\u76EE\u6807\u9898\u91CF\uFF0C\u5E76\u8BBE\u7F6E\u6BCF\u5957\u5377\u7684\u9898\u578B\u914D\u6BD4");
+    if (!Number.isSafeInteger(p.target) || p.target < 1) throw Error("\u76EE\u6807\u603B\u9898\u6570\u987B\u4E3A\u6B63\u6574\u6570");
+    if (!validPattern(p.counts)) throw Error("\u9898\u578B\u6BD4\u4F8B\u987B\u4E3A\u975E\u8D1F\u6574\u6570\uFF0C\u81F3\u5C11\u4E00\u79CD\u5927\u4E8E 0");
     if (activeBanks.has(c)) throw Error("\u672C\u9879\u76EE\u6B63\u5728\u6269\u5145\u9898\u5E93");
     const docs = material(c);
     const courseDocs = docs.filter((d) => d.role === "course" && d.markdown.trim());
@@ -996,23 +1049,39 @@ function openStore(dir, ctx) {
         );
         const cited = Map.groupBy(byVersion.get(group.version) || [], (q) => q.source.key);
         const sources = group.sources.map((s) => ({ s, tie: Math.random() })).sort((a, b) => (cited.get(a.s.key)?.length || 0) - (cited.get(b.s.key)?.length || 0) || a.tie - b.tie).slice(0, Math.max(24, amount * 8)).map(({ s }) => s);
-        const rows = await generate2(c, {
-          sources,
-          counts: expansionCounts(existing, p.counts, amount),
-          existing,
-          samples: sample?.markdown || "",
-          sampleVersions: sample ? [sample.version] : [],
-          selection: p.selection
-        }, signal);
-        commit(() => {
-          const current = records(c).questions;
-          const stems = new Set(current.map((q) => norm(q.stem)));
-          const remaining = p.target - current.length;
-          if (remaining <= 0) return;
-          const fresh = rows.filter((q) => !stems.has(norm(q.stem))).slice(0, remaining);
-          if (!fresh.length) throw Error("\u672C\u6279\u9898\u76EE\u5747\u5DF2\u5B58\u5728\uFF0C\u8BF7\u91CD\u8BD5");
-          saveQuestions(c, fresh);
-        });
+        const plan = expansionPlan(existing, p.counts, p.target - existing.length);
+        const missing = expansionCounts([], plan, amount);
+        let prior = existing;
+        for (let attempt = 0; attempt < 3; attempt++) {
+          const rows = await generate2(c, {
+            sources,
+            counts: missing,
+            existing: prior,
+            allowPartial: true,
+            samples: sample?.markdown || "",
+            sampleVersions: sample ? [sample.version] : [],
+            selection: p.selection
+          }, signal);
+          signal.throwIfAborted();
+          const size = commit(() => {
+            const current = records(c).questions;
+            const stems = new Set(current.map((q) => norm(q.stem)));
+            const room = Math.max(0, p.target - current.length);
+            const fresh = rows.filter((q) => !stems.has(norm(q.stem))).slice(0, room);
+            for (const q of fresh) missing[q.type]--;
+            saveQuestions(c, fresh);
+            prior = current.concat(fresh);
+            return prior.length;
+          });
+          onProgress?.(size, p.target);
+          if (size >= p.target) return { count: size };
+          const gaps = Object.keys(types).filter((t) => missing[t] > 0);
+          if (!gaps.length) break;
+          if (attempt === 2) {
+            const detail = gaps.map((t) => types[t] + " " + missing[t] + " \u9053").join("\u3001");
+            throw Error("\u6A21\u578B\u8FDE\u7EED\u4E09\u6B21\u672A\u8865\u9F50\u672C\u6279\u9898\u76EE\uFF0C\u4ECD\u7F3A" + detail + "\u3002\u5DF2\u5165\u5E93 " + size + " / " + p.target + " \u9053\uFF0C\u53EF\u7EE7\u7EED\u6269\u5145\u3002");
+          }
+        }
       }
     } finally {
       activeBanks.delete(c);

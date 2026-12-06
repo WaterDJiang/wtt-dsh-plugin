@@ -8,6 +8,39 @@ export function inventory(questions) {
   return counts;
 }
 
+export function validPattern(pattern) {
+  if (!pattern || Object.keys(pattern).length !== Object.keys(types).length) return false;
+  const weights = Object.keys(types).map(type => pattern[type]);
+  return weights.every(n => Number.isSafeInteger(n) && n >= 0)
+    && Number.isSafeInteger(weights.reduce((a, b) => a + b, 0)) && weights.some(n => n > 0);
+}
+
+// Keep overrepresented stock. Divide the remaining places among eligible types.
+export function expansionPlan(questions, pattern, amount) {
+  const stock = inventory(questions);
+  const added = inventory([]);
+  if (!Number.isSafeInteger(amount) || amount <= 0 || !validPattern(pattern)) return added;
+  let eligible = Object.keys(types).filter(t => pattern[t] > 0);
+  let places = amount + eligible.reduce((n, t) => n + stock[t], 0);
+  while (eligible.length) {
+    const weight = eligible.reduce((n, t) => n + pattern[t], 0);
+    const divisor = BigInt(weight);
+    const shares = Object.fromEntries(eligible.map(t => [t, BigInt(places) * BigInt(pattern[t])]));
+    const fixed = eligible.filter(t => BigInt(stock[t]) * divisor > shares[t]);
+    if (fixed.length) {
+      places -= fixed.reduce((n, t) => n + stock[t], 0);
+      eligible = eligible.filter(t => !fixed.includes(t));
+      continue;
+    }
+    for (const t of eligible) added[t] = Number(shares[t] / divisor) - stock[t];
+    const extra = amount - Object.values(added).reduce((a, b) => a + b, 0);
+    eligible.sort((a, b) => Number(shares[b] % divisor - shares[a] % divisor));
+    for (const t of eligible.slice(0, extra)) added[t]++;
+    break;
+  }
+  return added;
+}
+
 // Add the types furthest below the desired proportions in the whole bank.
 export function expansionCounts(questions, pattern, amount) {
   const current = inventory(questions);

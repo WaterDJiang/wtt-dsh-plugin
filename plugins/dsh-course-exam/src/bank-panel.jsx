@@ -1,5 +1,5 @@
-import { useId, useState } from 'react';
-import { defaultDraw, expansionCounts, inventory } from './bank.mjs';
+import { useId, useMemo, useState } from 'react';
+import { defaultDraw, expansionCounts, expansionPlan, validPattern, inventory } from './bank.mjs';
 import { inferCounts, types, validCounts } from './exam.mjs';
 import { Btn } from './controls.jsx';
 import { Source } from './practice.jsx';
@@ -12,7 +12,7 @@ function CountFields({ counts, setCounts, stock }) {
   const id = useId();
   return <div className="ex-counts">{Object.entries(types).map(([t, label]) =>
     <label key={t}>{label}
-      <input aria-label={label} aria-describedby={stock ? id + t : undefined} type="number" min="0" max="60" value={counts[t]}
+      <input aria-label={label} aria-describedby={stock ? id + t : undefined} type="number" min="0" max={stock ? 60 : undefined} value={counts[t]}
         onChange={(e) => setCounts({ ...counts, [t]: Number(e.target.value) })} />
       {stock && <small id={id + t}>可用 {stock[t]} 题</small>}
     </label>)}</div>;
@@ -68,14 +68,24 @@ export function BankPanel({ state, act, model, refresh, library }) {
   const samples = state.docs.filter((d) => d.role === 'sample' && d.markdown.trim());
   const courses = state.docs.filter((d) => d.role === 'course' && d.markdown.trim());
   const [sampleVersion, setSample] = useState(samples[0]?.version ?? '');
-  const [counts, setCounts] = useState(() => pattern(samples[0]));
-  const [target, setTarget] = useState(100);
+  const [mode, setMode] = useState(samples.length ? 'sample' : 'choice');
+  const [custom, setCustom] = useState({ single: 2, multi: 1, judge: 0, essay: 0 });
+  const selectedText = samples.find(d => d.version === sampleVersion)?.markdown;
+  const sampleCounts = useMemo(() => inferCounts(selectedText), [selectedText]);
+  const counts = mode === 'custom' ? custom
+    : mode === 'sample' ? sampleCounts
+    : { single: 2, multi: mode === 'single' ? 0 : 1, judge: 0, essay: 0 };
+  const [target, setTarget] = useState(() => (Math.floor(state.questions.length / 100) + 1) * 100);
   const [search, setSearch] = useState('');
   const [opened, setOpened] = useState(null);
   const [variantType, setVariantType] = useState('multi');
   const [expand, setExpand] = useState(false);
   const [notice, setNotice] = useState('');
   const { questions } = state;
+  const amount = Number.isSafeInteger(target) ? Math.max(0, target - questions.length) : 0;
+  const valid = validPattern(counts);
+  const plan = expansionPlan(questions, counts, amount);
+  const preview = Object.keys(types).filter(t => plan[t]).map(t => types[t] + ' ' + plan[t] + ' 道').join('、');
   const cited = new Set(questions.map((q) => q.source.version));
   const query = search.trim().toLocaleLowerCase();
   const visible = questions.filter((q) => [q.stem, q.topic, types[q.type]].some((s) => s.toLocaleLowerCase().includes(query)));
@@ -87,21 +97,37 @@ export function BankPanel({ state, act, model, refresh, library }) {
     {expand && <div className="ex-inset ex-stack">
       {courses.length ? <>
         <label>目标总题数<input type="number" min="1" value={target} onChange={(e) => setTarget(Number(e.target.value))} /></label>
+        <label>整库题型比例<select value={mode} onChange={(e) => {
+          if (e.target.value === 'custom') setCustom({ ...counts });
+          setMode(e.target.value);
+        }}>
+          {!!sampleVersion && <option value="sample">按所选样题</option>}
+          <option value="choice">单选和多选（2∶1）</option>
+          <option value="single">仅单选</option>
+          <option value="custom">自定义比例</option>
+        </select></label>
+        {mode === 'custom' && <div><CountFields counts={custom} setCounts={setCustom} />
+          <small>填相对份数，例如单选 4、多选 2 表示 2∶1。填 0 的题型不新增。</small></div>}
+        <small aria-live="polite">{!valid ? '各项填写非负整数，至少一项大于 0。'
+          : !amount ? '目标总题数须为大于现有 ' + questions.length + ' 的整数。'
+          : '预计新增 ' + amount + ' 道：' + preview}</small>
         <details><summary>命题设置</summary><div className="ex-stack">
           {!!samples.length && <label>样题格式<select value={sampleVersion} onChange={(e) => {
-            const sample = samples.find((d) => d.version === Number(e.target.value));
-            setSample(sample?.version ?? ''); setCounts(pattern(sample));
+            const version = Number(e.target.value) || '';
+            setSample(version);
+            if (!version && mode === 'sample') setMode('choice');
+            if (version && !sampleVersion && mode === 'choice') setMode('sample');
           }}><option value="">内置选择题格式</option>{samples.map((d) => <option key={d.version} value={d.version}>{d.name}</option>)}</select></label>}
-          <h4>题型配比</h4><CountFields counts={counts} setCounts={setCounts} />{model}
+          {model}
         </div></details>
-        <div><Btn primary disabled={!validCounts(counts) || !Number.isSafeInteger(target) || target <= questions.length}
+        <div><Btn primary disabled={!valid || !amount}
           onClick={() => act.run(async () => {
             setNotice('');
             try {
               const result = await act.call('fillBank', { target, counts, sampleVersion: sampleVersion || null });
               setNotice('题库已有 ' + result.count + ' 题'); setExpand(false);
             } finally { await refresh(); }
-          })}>生成并补入 {Math.max(0, target - questions.length)} 题</Btn></div>
+          })}>生成并补入 {amount} 题</Btn></div>
       </> : <div><Btn onClick={library}>去知识库导入课程</Btn></div>}
     </div>}
     {notice && <small role="status">{notice}</small>}
