@@ -1,10 +1,10 @@
 const shortcuts = {
-  帮助: 'home', 项目: 'project', 切换项目: 'project', 画布: 'canvas', 切换画布: 'canvas',
+  菜单: 'home', 帮助: 'home', 项目: 'project', 切换项目: 'project', 画布: 'canvas', 切换画布: 'canvas',
   新建项目: 'new-project', 新建画布: 'new-canvas', 进度: 'progress', 确认: 'code',
 };
 
 export function wechatOptionNumber(text) {
-  const match = text.normalize('NFKC').trim().match(/^(?:就)?(?:选)?(?:第)?([一二两三四五六七八九十]|\d{1,2})(?:个|项|号)?(?:吧|好了)?[。！!]?$/u);
+  const match = text.normalize('NFKC').trim().match(/^(?:就)?(?:选)?(?:第)?([一二两三四五六七八九十]|\d{1,2})(?:个|项|号|张)?(?:吧|好了)?[。！!]?$/u);
   if (!match) return null;
   const values = {一:1,二:2,两:2,三:3,四:4,五:5,六:6,七:7,八:8,九:9,十:10};
   return values[match[1]] ?? Number(match[1]);
@@ -27,7 +27,7 @@ export function wechatGivenName(text) {
 export function wechatIntent(text) {
   const value = text.trim().replace(/[。！？?!，,\s]+$/u,'')
     .replace(/^(?:\s*(?:请(?:你)?|帮我|给我|麻烦(?:你)?|能不能|我想(?:要)?|我要))+\s*/u,'');
-  const legacy = value.match(/^\/?(帮助|新建项目|新建画布|切换项目|切换画布|项目|画布|进度|确认)(?:\s+|[：:]\s*|$)([\s\S]*)$/u);
+  const legacy = value.match(/^\/?(菜单|帮助|新建项目|新建画布|切换项目|切换画布|项目|画布|进度|确认)(?:\s+|[：:]\s*|$)([\s\S]*)$/u);
   if (legacy) return {kind:shortcuts[legacy[1]],value:name(legacy[2])};
   if (/^(?:你好|您好|嗨|哈喽|在吗|hi|hello|怎么用|我现在在哪(?:个(?:项目|画布)|里|儿)?|现在在哪(?:个(?:项目|画布)|里|儿)?|当前(?:项目|画布))$/iu.test(value))
     return {kind:'home'};

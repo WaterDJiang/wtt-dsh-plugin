@@ -59,13 +59,32 @@ export class ProjectWeChat {
     return current?.ref===account.ref&&!current.expired;
   }
 
+  targetStatus(account,pair) {
+    if(!account&&!pair)return {};
+    // A renewed login can return a different owner. Resolve that owner's target after confirmation.
+    if(account&&pair)return {};
+    try{
+      let project,canvas;
+      if(account){
+        ({project,canvas}=this.dispatch.selection(account));
+      }else{
+        project=this.projects.records.get(pair.projectId);
+        const canvases=this.projects.get(pair.projectId).store.listCanvasTitles();
+        canvas=canvases.find(item=>item.id===pair.canvasId)||canvases[0];
+      }
+      return {target:{projectId:project.id,projectName:project.name,canvasId:canvas?.id??null,canvasTitle:canvas?.title??null}};
+    }catch(error){
+      return {targetError:'无法读取微信工作位置：'+error.message};
+    }
+  }
+
   status(defaultProjectId) {
     const account=this.state?.binding(), pair=this.pairing;
     const choices=this.projects.list().projects.map(({id,name,path:pathName})=>({id,name,path:pathName}));
     return {
       phase:pair?.phase||(account?.expired?'expired':account?(this.connection||'connecting'):'unbound'),
       bound:Boolean(account),parentProjectId:pair?.parentProjectId||account?.parentProjectId||defaultProjectId||this.projects.defaultProjectId,
-      projects:choices,...(pair?.content?{qr:pair.content,pairingId:pair.id}:{}),
+      projects:choices,...this.targetStatus(account,pair),...(pair?.content?{qr:pair.content,pairingId:pair.id}:{}),
       ...(this.error?{error:this.error}:{}),...(account?this.state.status(account.key):{}),
     };
   }

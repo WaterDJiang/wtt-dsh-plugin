@@ -1095,6 +1095,31 @@
   margin: var(--wtt-space-3) auto;
   image-rendering: pixelated;
 }
+.wtt-wechat-target {
+  padding: var(--wtt-space-3);
+  border: 1px solid var(--wtt-ui-line);
+  border-radius: var(--wtt-radius-md,8px);
+}
+.wtt-wechat-target h3 {
+  margin: 0 0 var(--wtt-space-2);
+  font-size: inherit;
+}
+.wtt-wechat-target dl {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--wtt-space-1) var(--wtt-space-3);
+  margin: 0;
+}
+.wtt-wechat-target dt {
+  color: var(--wtt-ui-muted);
+}
+.wtt-wechat-target dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.wtt-wechat-guide {
+  line-height: 1.55;
+}
 .wtt-wechat-dialog select {
   width: 100%;
 }

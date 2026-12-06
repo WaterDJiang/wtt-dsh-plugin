@@ -13957,6 +13957,7 @@ function Plans({ plans, act, locate, busy, focusPlan, models }) {
   }));
 }
 var ProjectAgentFloat = import_react21.default.memo(function ProjectAgentFloat2({
+  onOpenWeChat,
   notices,
   project,
   requirement,
@@ -14297,7 +14298,7 @@ var ProjectAgentFloat = import_react21.default.memo(function ProjectAgentFloat2(
       toggle(false);
       launcher.current?.focus({ preventScroll: true });
     }, closeLabel: "\u6536\u8D77" + projectAgentName })),
-    /* @__PURE__ */ import_react21.default.createElement("nav", { className: "wtt-agent-nav", "aria-label": projectAgentName + "\u89C6\u56FE" }, /* @__PURE__ */ import_react21.default.createElement(UiButton, { variant: "ghost", size: "compact", "aria-pressed": tab === "chat", onClick: () => setTab("chat") }, "\u5BF9\u8BDD"), /* @__PURE__ */ import_react21.default.createElement(UiButton, { variant: "ghost", size: "compact", "aria-pressed": tab === "plans", "aria-label": "\u59D4\u6258", onClick: () => setTab("plans") }, "\u59D4\u6258", waiting2 > 0 && /* @__PURE__ */ import_react21.default.createElement("span", { className: "wtt-agent-tab-count", title: waiting2 + " \u9879\u5F85\u786E\u8BA4" }, waiting2)), /* @__PURE__ */ import_react21.default.createElement(UiButton, { variant: "ghost", size: "compact", "aria-pressed": tab === "memory", onClick: () => setTab("memory") }, "\u9879\u76EE\u8BB0\u5FC6", state?.suggestions.length > 0 && /* @__PURE__ */ import_react21.default.createElement("span", { className: "wtt-agent-tab-count" }, state.suggestions.length)), /* @__PURE__ */ import_react21.default.createElement("div", { className: "wtt-agent-mode-anchor" }, /* @__PURE__ */ import_react21.default.createElement(UiButton, { variant: "ghost", size: "compact", disabled: !session || starting || busy || state?.running, onClick: newConversation }, starting ? "\u6B63\u5728\u65B0\u5EFA\u2026" : "\u65B0\u5EFA\u5BF9\u8BDD"), tab === "chat" && /* @__PURE__ */ import_react21.default.createElement(ModeMenu, { value: mode, onChange: (v2) => {
+    /* @__PURE__ */ import_react21.default.createElement("nav", { className: "wtt-agent-nav", "aria-label": projectAgentName + "\u89C6\u56FE" }, /* @__PURE__ */ import_react21.default.createElement(UiButton, { variant: "ghost", size: "compact", "aria-pressed": tab === "chat", onClick: () => setTab("chat") }, "\u5BF9\u8BDD"), /* @__PURE__ */ import_react21.default.createElement(UiButton, { variant: "ghost", size: "compact", "aria-pressed": tab === "plans", "aria-label": "\u59D4\u6258", onClick: () => setTab("plans") }, "\u59D4\u6258", waiting2 > 0 && /* @__PURE__ */ import_react21.default.createElement("span", { className: "wtt-agent-tab-count", title: waiting2 + " \u9879\u5F85\u786E\u8BA4" }, waiting2)), /* @__PURE__ */ import_react21.default.createElement(UiButton, { variant: "ghost", size: "compact", "aria-pressed": tab === "memory", onClick: () => setTab("memory") }, "\u9879\u76EE\u8BB0\u5FC6", state?.suggestions.length > 0 && /* @__PURE__ */ import_react21.default.createElement("span", { className: "wtt-agent-tab-count" }, state.suggestions.length)), /* @__PURE__ */ import_react21.default.createElement(UiButton, { variant: "ghost", size: "compact", onClick: onOpenWeChat }, "\u5FAE\u4FE1\u8FDE\u63A5"), /* @__PURE__ */ import_react21.default.createElement("div", { className: "wtt-agent-mode-anchor" }, /* @__PURE__ */ import_react21.default.createElement(UiButton, { variant: "ghost", size: "compact", disabled: !session || starting || busy || state?.running, onClick: newConversation }, starting ? "\u6B63\u5728\u65B0\u5EFA\u2026" : "\u65B0\u5EFA\u5BF9\u8BDD"), tab === "chat" && /* @__PURE__ */ import_react21.default.createElement(ModeMenu, { value: mode, onChange: (v2) => {
       setMode(v2);
       persist(localStorage, key + ":mode", v2);
     } }))),
@@ -51442,6 +51443,7 @@ function CanvasContent({
   onCloseRecycle,
   onFilesChanged,
   projectBar,
+  onOpenWeChat,
   project,
   projectId,
   dependencies,
@@ -55234,6 +55236,7 @@ function CanvasContent({
       projectAssistant: active && /* @__PURE__ */ import_react65.default.createElement(
         ProjectAgentFloat,
         {
+          onOpenWeChat,
           chatRef: assistantChat,
           notices: desktopTaskNotices,
           project,
@@ -57366,30 +57369,31 @@ function ProjectWeChatDialog({ projectId, canvasId, request, onClose }) {
   const titleId = (0, import_react67.useId)(), dialog = (0, import_react67.useRef)(null), busyRef = (0, import_react67.useRef)(false), epoch = (0, import_react67.useRef)(0);
   const openingCanvas = (0, import_react67.useRef)(canvasId);
   const [state, setState] = (0, import_react67.useState)(null), [parent, setParent] = (0, import_react67.useState)("");
+  const [readError, setReadError] = (0, import_react67.useState)("");
   const [pin, setPin] = (0, import_react67.useState)(""), [busy, setBusy] = (0, import_react67.useState)(false), [error, setError] = (0, import_react67.useState)("");
   (0, import_react67.useEffect)(() => {
     dialog.current?.showModal();
     const controller = new AbortController();
-    let ready = false;
+    let reading = false;
     async function read(action, data = {}) {
-      if (busyRef.current) return;
+      if (busyRef.current || reading) return;
+      reading = true;
       const version2 = epoch.current;
       try {
         const result = await request("project-wechat-" + action, data, projectId, void 0, controller.signal);
         if (!controller.signal.aborted && version2 === epoch.current) {
+          setReadError("");
           setState(result);
           setParent((current) => current || result.parentProjectId || "");
         }
       } catch (cause) {
-        if (!controller.signal.aborted && version2 === epoch.current) setError(cause.message);
+        if (!controller.signal.aborted && version2 === epoch.current) setReadError(cause.message);
+      } finally {
+        reading = false;
       }
     }
-    void read("connect", { canvasId: openingCanvas.current }).finally(() => {
-      ready = true;
-    });
-    const timer2 = setInterval(() => {
-      if (ready) void read("status");
-    }, 1300);
+    void read("connect", { canvasId: openingCanvas.current });
+    const timer2 = setInterval(() => void read("status"), 1300);
     return () => {
       epoch.current++;
       clearInterval(timer2);
@@ -57409,6 +57413,7 @@ function ProjectWeChatDialog({ projectId, canvasId, request, onClose }) {
     busyRef.current = true;
     setBusy(true);
     setError("");
+    setReadError("");
     const version2 = ++epoch.current;
     try {
       const result = await request("project-wechat-" + action, data, projectId);
@@ -57429,16 +57434,16 @@ function ProjectWeChatDialog({ projectId, canvasId, request, onClose }) {
   const phase = state?.phase;
   const pairing = ["preparing", "scan", "scanned", "pin"].includes(phase);
   const selected2 = state?.projects.find((item) => item.id === parent);
-  const canPair = phase === "unbound" || phase === "expired" || Boolean(qr.error) || !state && Boolean(error);
+  const canPair = phase === "unbound" || phase === "expired" || Boolean(qr.error) || !state && Boolean(error || readError);
   const canSave = state?.bound && !pairing && parent && parent !== state.parentProjectId;
-  const visibleError = error || qr.error || state?.error;
+  const visibleError = error || readError || qr.error || state?.error;
   return /* @__PURE__ */ import_react67.default.createElement("dialog", { ref: dialog, className: "wtt-dialog wtt-wechat-dialog", "aria-labelledby": titleId, onCancel: (event) => {
     event.preventDefault();
     onClose();
   } }, /* @__PURE__ */ import_react67.default.createElement("form", { onSubmit: (event) => {
     event.preventDefault();
     if (phase === "pin" && pin) void change("pin", { pairingId: state.pairingId, pin });
-  } }, /* @__PURE__ */ import_react67.default.createElement(DialogHeader, { title: projectAgentWeChatTitle, titleId, onClose }), /* @__PURE__ */ import_react67.default.createElement(DialogBody, null, /* @__PURE__ */ import_react67.default.createElement("p", { className: phase === "scan" ? "wtt-wechat-scan" : void 0, role: "status" }, labels2[phase] || (error ? "\u65E0\u6CD5\u83B7\u53D6\u4E8C\u7EF4\u7801" : "\u6B63\u5728\u83B7\u53D6\u4E8C\u7EF4\u7801\u2026")), qr.image && /* @__PURE__ */ import_react67.default.createElement("img", { className: "wtt-wechat-qr", src: qr.image, alt: "\u5FAE\u4FE1\u626B\u7801\u7ED1\u5B9A\u4E8C\u7EF4\u7801" }), phase === "pin" && /* @__PURE__ */ import_react67.default.createElement("label", { className: "wtt-field" }, /* @__PURE__ */ import_react67.default.createElement("span", null, "\u624B\u673A\u5FAE\u4FE1\u6821\u9A8C\u7801"), /* @__PURE__ */ import_react67.default.createElement(
+  } }, /* @__PURE__ */ import_react67.default.createElement(DialogHeader, { title: projectAgentWeChatTitle, titleId, onClose }), /* @__PURE__ */ import_react67.default.createElement(DialogBody, null, /* @__PURE__ */ import_react67.default.createElement("p", { className: phase === "scan" ? "wtt-wechat-scan" : void 0, role: "status" }, labels2[phase] || (visibleError ? "\u65E0\u6CD5\u83B7\u53D6\u4E8C\u7EF4\u7801" : "\u6B63\u5728\u83B7\u53D6\u4E8C\u7EF4\u7801\u2026")), qr.image && /* @__PURE__ */ import_react67.default.createElement("img", { className: "wtt-wechat-qr", src: qr.image, alt: "\u5FAE\u4FE1\u626B\u7801\u7ED1\u5B9A\u4E8C\u7EF4\u7801" }), phase === "pin" && /* @__PURE__ */ import_react67.default.createElement("label", { className: "wtt-field" }, /* @__PURE__ */ import_react67.default.createElement("span", null, "\u624B\u673A\u5FAE\u4FE1\u6821\u9A8C\u7801"), /* @__PURE__ */ import_react67.default.createElement(
     "input",
     {
       autoFocus: true,
@@ -57450,7 +57455,7 @@ function ProjectWeChatDialog({ projectId, canvasId, request, onClose }) {
       onChange: (event) => setPin(event.target.value.replace(/[^0-9]/g, "")),
       disabled: busy
     }
-  )), (phase === "connecting" || phase === "online") && /* @__PURE__ */ import_react67.default.createElement("p", { className: "wtt-muted" }, "\u5728\u5FAE\u4FE1\u91CC\u6253\u5F00 ClawBot\uFF0C\u8BF4\u4E00\u53E5\u300C", projectAgentName, "\uFF0C\u4F60\u597D\u300D\u3002"), visibleError && /* @__PURE__ */ import_react67.default.createElement(UserError, { error: visibleError }), state?.bound && !pairing && /* @__PURE__ */ import_react67.default.createElement("details", { className: "wtt-wechat-settings" }, /* @__PURE__ */ import_react67.default.createElement("summary", null, "\u8FDE\u63A5\u8BBE\u7F6E"), /* @__PURE__ */ import_react67.default.createElement("label", { className: "wtt-field" }, /* @__PURE__ */ import_react67.default.createElement("span", null, "\u5FAE\u4FE1\u65B0\u5EFA\u9879\u76EE\u7684\u5B58\u653E\u76EE\u5F55"), /* @__PURE__ */ import_react67.default.createElement("select", { className: "wtt-select", value: parent, disabled: busy, onChange: (event) => setParent(event.target.value) }, state.projects.map((project) => /* @__PURE__ */ import_react67.default.createElement("option", { key: project.id, value: project.id }, project.name))), selected2 && /* @__PURE__ */ import_react67.default.createElement("small", { className: "wtt-muted wtt-wechat-path", title: selected2.path }, selected2.path)), /* @__PURE__ */ import_react67.default.createElement("div", { className: "wtt-wechat-actions" }, /* @__PURE__ */ import_react67.default.createElement(UiButton, { disabled: busy, onClick: () => void change("disconnect", {}) }, "\u65AD\u5F00\u5FAE\u4FE1"), canSave && /* @__PURE__ */ import_react67.default.createElement(UiButton, { variant: "primary", disabled: busy, onClick: () => void change("parent", { parentProjectId: parent }) }, "\u4FDD\u5B58\u76EE\u5F55")))), (canPair || phase === "pin") && /* @__PURE__ */ import_react67.default.createElement(DialogFooter, null, canPair && /* @__PURE__ */ import_react67.default.createElement(UiButton, { variant: "primary", disabled: busy, onClick: () => void change("pair", { canvasId: openingCanvas.current, refresh: Boolean(qr.error) }) }, busy ? "\u6B63\u5728\u83B7\u53D6\u2026" : "\u83B7\u53D6\u4E8C\u7EF4\u7801"), phase === "pin" && /* @__PURE__ */ import_react67.default.createElement(UiButton, { type: "submit", variant: "primary", disabled: busy || !pin }, "\u63D0\u4EA4\u6821\u9A8C\u7801"))));
+  )), state?.target && /* @__PURE__ */ import_react67.default.createElement("section", { className: "wtt-wechat-target" }, /* @__PURE__ */ import_react67.default.createElement("h3", null, pairing ? "\u9996\u6B21\u626B\u7801\u7684\u8D77\u59CB\u4F4D\u7F6E" : "\u5FAE\u4FE1\u5F53\u524D\u5DE5\u4F5C\u4F4D\u7F6E"), /* @__PURE__ */ import_react67.default.createElement("dl", null, /* @__PURE__ */ import_react67.default.createElement("dt", null, "\u9879\u76EE"), /* @__PURE__ */ import_react67.default.createElement("dd", null, state.target.projectName), /* @__PURE__ */ import_react67.default.createElement("dt", null, "\u753B\u5E03"), /* @__PURE__ */ import_react67.default.createElement("dd", null, state.target.canvasTitle || "\u6682\u65E0\u753B\u5E03"))), state?.targetError && /* @__PURE__ */ import_react67.default.createElement(UserError, { error: state.targetError }), state?.bound && !pairing && phase !== "expired" && /* @__PURE__ */ import_react67.default.createElement("p", { className: "wtt-wechat-guide" }, "\u5728\u5FAE\u4FE1 ClawBot \u79C1\u804A\u53D1\u9001", /* @__PURE__ */ import_react67.default.createElement("strong", null, "\u300C\u83DC\u5355\u300D"), "\uFF0C\u6309\u7F16\u53F7\u5207\u6362\u753B\u5E03\u3001\u65B0\u5EFA\u753B\u5E03\u6216\u5207\u6362\u9879\u76EE\u3002"), visibleError && /* @__PURE__ */ import_react67.default.createElement(UserError, { error: visibleError }), state?.bound && !pairing && /* @__PURE__ */ import_react67.default.createElement("details", { className: "wtt-wechat-settings" }, /* @__PURE__ */ import_react67.default.createElement("summary", null, "\u8FDE\u63A5\u8BBE\u7F6E"), /* @__PURE__ */ import_react67.default.createElement("label", { className: "wtt-field" }, /* @__PURE__ */ import_react67.default.createElement("span", null, "\u5FAE\u4FE1\u65B0\u5EFA\u9879\u76EE\u7684\u5B58\u653E\u76EE\u5F55"), /* @__PURE__ */ import_react67.default.createElement("select", { className: "wtt-select", value: parent, disabled: busy, onChange: (event) => setParent(event.target.value) }, state.projects.map((project) => /* @__PURE__ */ import_react67.default.createElement("option", { key: project.id, value: project.id }, project.name))), selected2 && /* @__PURE__ */ import_react67.default.createElement("small", { className: "wtt-muted wtt-wechat-path", title: selected2.path }, selected2.path)), /* @__PURE__ */ import_react67.default.createElement("div", { className: "wtt-wechat-actions" }, /* @__PURE__ */ import_react67.default.createElement(UiButton, { disabled: busy, onClick: () => void change("disconnect", {}) }, "\u65AD\u5F00\u5FAE\u4FE1"), canSave && /* @__PURE__ */ import_react67.default.createElement(UiButton, { variant: "primary", disabled: busy, onClick: () => void change("parent", { parentProjectId: parent }) }, "\u4FDD\u5B58\u76EE\u5F55")))), (canPair || phase === "pin") && /* @__PURE__ */ import_react67.default.createElement(DialogFooter, null, canPair && /* @__PURE__ */ import_react67.default.createElement(UiButton, { variant: "primary", disabled: busy, onClick: () => void change("pair", { canvasId: openingCanvas.current, refresh: Boolean(qr.error) }) }, busy ? "\u6B63\u5728\u83B7\u53D6\u2026" : "\u83B7\u53D6\u4E8C\u7EF4\u7801"), phase === "pin" && /* @__PURE__ */ import_react67.default.createElement(UiButton, { type: "submit", variant: "primary", disabled: busy || !pin }, "\u63D0\u4EA4\u6821\u9A8C\u7801"))));
 }
 
 // src/client.jsx
@@ -58133,6 +58138,7 @@ function WorkbenchPage({
       onAddProjectFile: addProjectFile,
       fileAddRequest,
       projectBar,
+      onOpenWeChat: () => setShowWeChat(true),
       project,
       projectId: project.id,
       dependencies: workspace.dependencies,

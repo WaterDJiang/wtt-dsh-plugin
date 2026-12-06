@@ -57,6 +57,8 @@ export async function checkProjectWechat(page,canvas,api,fixture,workspace,mock)
   await openWechat();
   const qr=dialog.getByRole('img',{name:'微信扫码绑定二维码'});
   await qr.waitFor();
+  await dialog.getByRole('heading',{name:'首次扫码的起始位置'}).waitFor();
+  await dialog.getByText('冒烟验收画布',{exact:true}).waitFor();
   const image=await qr.getAttribute('src');
   assert.match(image,/^data:image\/gif;base64,/);
   assert.equal(await dialog.getByRole('combobox').count(),0);
@@ -76,7 +78,8 @@ export async function checkProjectWechat(page,canvas,api,fixture,workspace,mock)
     await dialog.getByRole('button',{name:'提交校验码'}).click();
   }
   await dialog.getByText('微信已连接',{exact:true}).waitFor();
-  await dialog.getByText('在微信里打开 ClawBot，说一句「小瓦，你好」。').waitFor();
+  await dialog.getByRole('heading',{name:'微信当前工作位置'}).waitFor();
+  await dialog.getByText('「菜单」',{exact:true}).waitFor();
   assert.equal(await dialog.getByLabel('手机微信校验码').count(),0);
   assert.equal(await dialog.getByRole('combobox').count(),0);
   if(artifacts)await dialog.screenshot({path:path.join(artifacts,'cw130-微信已连接.png')});
@@ -112,11 +115,26 @@ export async function checkProjectWechat(page,canvas,api,fixture,workspace,mock)
   assert(number);
   await input('第'+number+'个');
   await reply(message=>message.text.includes('已切到「乙验收项目 / 乙原画布」'));
+  await openWechat();
+  await dialog.getByText('乙原画布',{exact:true}).waitFor();
+  await input('菜单','canvas-menu');
+  await reply(message=>message.token==='context-canvas-menu'&&message.text.includes('2. 新建画布'));
+  await input('2');
+  await reply(message=>message.text.includes('新画布叫什么')&&message.text.includes('乙验收项目'));
+  await input('微信建画布','canvas-unique');
+  await input('微信建画布','canvas-unique');
+  await reply(message=>message.text.includes('建好了。现在在「乙验收项目 / 微信建画布」'));
+  await dialog.getByText('微信建画布',{exact:true}).waitFor();
+  if(artifacts){
+    await dialog.screenshot({path:path.join(artifacts,'微信当前工作位置.png')});
+    await page.setViewportSize({width:390,height:844});
+    await dialog.screenshot({path:path.join(artifacts,'微信当前工作位置-窄屏.png')});
+    assert(await dialog.evaluate(el=>el.getBoundingClientRect().width<=innerWidth&&el.scrollWidth<=el.clientWidth));
+    await page.setViewportSize({width:1320,height:940});
+  }
+  await dialog.getByRole('button',{name:'关闭窗口'}).click();
   await input('这是一条普通问答');
   await reply(message=>message.text==='已核对工作台回执。');
-  await input('帮我建一张叫微信建画布的画布','canvas-unique');
-  await input('帮我建一张叫微信建画布的画布','canvas-unique');
-  await reply(message=>message.text.includes('建好了。现在在「乙验收项目 / 微信建画布」'));
   await input('新建个项目');
   await reply(message=>message.text.includes('新项目叫什么'));
   await input('微信建项目');
@@ -152,6 +170,9 @@ export async function checkProjectWechat(page,canvas,api,fixture,workspace,mock)
   await canvas.getByRole('button',{name:'打开小瓦'}).click();
   const panel=canvas.locator('.wtt-agent-float.is-open');
   await panel.getByRole('heading',{name:'小瓦',exact:true}).waitFor();
+  await panel.getByRole('button',{name:'微信连接',exact:true}).click();
+  await dialog.getByText('微信建项目',{exact:true}).first().waitFor();
+  await dialog.getByRole('button',{name:'关闭窗口'}).click();
   await panel.getByRole('button',{name:'委托',exact:true}).click();
   await panel.getByText('微信验收委托',{exact:true}).click();
   await panel.getByRole('button',{name:'定位 V1',exact:true}).waitFor();

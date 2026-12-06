@@ -19,10 +19,12 @@ function filterChoices(items,value) {
   return exact.length?exact:items.filter(item=>labelOf(item).normalize('NFKC').toLowerCase().includes(key));
 }
 
-function choiceList(kind,items,current,projectId,query) {
+function choiceList(kind,items,current,projectId,query='',page=0,projectName='') {
   const title=kind==='project'?'项目':'画布';
-  if(!items.length)return query?'我没找到「'+query+'」。可以说「换'+(kind==='project'?'个项目':'张画布')+'」看看。':'这里还没有可选的'+title+'。可以告诉我想新建的名字。';
-  const shown=items.slice(0,6);
+  if(query&&!items.length)return '没找到「'+query+'」。发「'+title+'」查看列表，或发「新建'+title+' 名称」。';
+  const pages=Math.max(1,Math.ceil(items.length/6));
+  page=Math.max(0,Math.min(page,pages-1));
+  const shown=items.slice(page*6,page*6+6);
   const rows=shown.map((item,index)=>{
     const label=labelOf(item);
     const parent=kind==='project'&&items.some(other=>other.id!==item.id&&labelOf(other)===label)
@@ -30,9 +32,17 @@ function choiceList(kind,items,current,projectId,query) {
     return (index+1)+'. '+label+parent+(item.id===current?' · 当前':'');
   });
   const heading=query?'这几个'+title+'的名字很像，想选哪个？':kind==='project'?'想去哪一个项目？':'想去哪张画布？';
-  if(items.length>shown.length)rows.push('还有 '+(items.length-shown.length)+' 个。');
-  return {text:[heading,...rows,'回名字，或说「第一个」。'].join('\n'),
-    dialog:{kind:'choice',target:kind,projectId,ids:shown.map(item=>item.id)}};
+  const lines=[heading];
+  if(projectName)lines.push('项目 · '+projectName);
+  if(pages>1)lines.push('第 '+(page+1)+' / '+pages+' 页');
+  lines.push(...rows);
+  if(!rows.length)lines.push('还没有'+title+'。');
+  lines.push('0. 新建'+title);
+  if(page>0)lines.push('发「上一页」查看前面的'+title+'。');
+  if(page+1<pages)lines.push('发「下一页」查看更多'+title+'。');
+  lines.push('回复编号或名称。');
+  return {text:lines.join('\n'),
+    dialog:{kind:'choice',target:kind,projectId,ids:shown.map(item=>item.id),query,page,canCreate:true}};
 }
 
 function needsApproval(plan) {
@@ -68,14 +78,16 @@ export class ProjectWeChatDispatch {
     const project=this.projects.records.get(requested)||this.projects.records.get(account.parentProjectId)||
       this.projects.records.get(this.projects.defaultProjectId);
     const service=this.projects.get(project.id);
-    const canvases=service.store.listCanvases();
-    const canvas=canvases.find(item=>item.id===this.state.canvas(account.key,project.id))||canvases[0];
+    const canvases=service.store.listCanvasTitles();
+    const canvasId=this.state.canvas(account.key,project.id);
+    const canvas=canvases.find(item=>item.id===canvasId)||canvases[0];
     return {project,service,canvas,canvases};
   }
 
   home(account) {
     const {project,canvas}=this.selection(account);
-    return '我是'+projectAgentName+'。现在在'+location(project,canvas)+'。\n直接告诉我想做什么。想换地方，说「换个项目」或「换张画布」。';
+    return {text:['我是'+projectAgentName+'。现在在'+location(project,canvas)+'。',...(!canvas?['当前项目还没有画布。']:[]),
+      '1. 切换画布','2. 新建画布','3. 切换项目','回复编号，或直接告诉我想做什么。'].join('\n'),dialog:{kind:'menu'}};
   }
 
   chooseProject(account,query) {
@@ -84,16 +96,17 @@ export class ProjectWeChatDispatch {
     const choices=filterChoices(projects,query);
     if(!query||choices.length!==1)return choiceList('project',choices,current,null,query);
     const project=choices[0],service=this.projects.get(project.id);
-    const canvases=service.store.listCanvases();
-    const canvas=canvases.find(item=>item.id===this.state.canvas(account.key,project.id))||canvases[0];
+    const canvases=service.store.listCanvasTitles();
+    const canvasId=this.state.canvas(account.key,project.id);
+    const canvas=canvases.find(item=>item.id===canvasId)||canvases[0];
     this.state.select(account.key,project.id,canvas?.id);
-    return '已切到'+location(project,canvas)+'。'+(canvas?'':'给新画布起个名字就能开始。');
+    return '已切到'+location(project,canvas)+'。'+(canvas?'':'发「新建画布」并回复名称即可开始。');
   }
 
   chooseCanvas(account,query) {
     const {project,canvas,canvases}=this.selection(account);
     const choices=filterChoices(canvases,query);
-    if(!query||choices.length!==1)return choiceList('canvas',choices,canvas?.id,project.id,query);
+    if(!query||choices.length!==1)return choiceList('canvas',choices,canvas?.id,project.id,query,0,project.name);
     this.state.select(account.key,project.id,choices[0].id);
     return '已切到'+location(project,choices[0])+'。';
   }
@@ -118,22 +131,26 @@ export class ProjectWeChatDispatch {
   create(account,kind,value,row) {
     if(value)return kind==='new-project'?this.newProject(account,value):this.newCanvas(account,value,row.request_id);
     const projectId=kind==='new-project'?account.parentProjectId:this.selection(account).project.id;
-    return {text:(kind==='new-project'?'新项目':'新画布')+'叫什么？回个名字就行。',
+    const at=this.projects.records.get(projectId);
+    return {text:(kind==='new-project'?'新项目':'新画布')+'叫什么？回个名字就行。'+(at?'\n创建位置 · '+at.name:''),
       dialog:{kind:'name',target:kind,projectId}};
   }
 
-  continueChoice(account,dialog,text) {
+  continueChoice(account,dialog,text,row) {
     const {target,projectId,ids}=dialog;
     const selected=target==='canvas'?this.selection(account):null;
     if(selected&&selected.project.id!==projectId)return '这里已经换了项目。可以说「换张画布」看看。';
     const items=selected?selected.canvases:this.projects.list().projects;
     const choose=query=>selected?this.chooseCanvas(account,query):this.chooseProject(account,query);
     const number=wechatOptionNumber(text);
+    const showPage=page=>choiceList(target,filterChoices(items,dialog.query),selected?selected.canvas?.id:this.state.peer(account.key).project_id,
+      projectId,dialog.query,page,selected?.project.name);
+    if(text==='下一页'||text==='上一页')return showPage((dialog.page||0)+(text==='下一页'?1:-1));
+    if(number===0&&dialog.canCreate)return this.create(account,selected?'new-canvas':'new-project','',row);
     if(number!==null) {
       const id=ids[number-1];
       if(items.some(item=>item.id===id))return choose(id);
-      const retry=choiceList(target,ids.map(id=>items.find(item=>item.id===id)).filter(Boolean),
-        selected?.canvas?.id??this.state.peer(account.key).project_id,projectId);
+      const retry=showPage(dialog.page||0);
       return typeof retry==='string'?retry:{...retry,text:'这个选项找不到了。\n'+retry.text};
     }
     const value=wechatGivenName(text);
@@ -247,7 +264,14 @@ export class ProjectWeChatDispatch {
       case 'cancel':if(dialog)return '好，先放着。';break;
     }
 
-    if(dialog?.kind==='choice')return this.continueChoice(account,dialog,text);
+    const number=wechatOptionNumber(text);
+    if(dialog?.kind==='menu'&&number!==null){
+      if(number===1)return this.chooseCanvas(account,'');
+      if(number===2)return this.create(account,'new-canvas','',row);
+      if(number===3)return this.chooseProject(account,'');
+      return this.home(account);
+    }
+    if(dialog?.kind==='choice')return this.continueChoice(account,dialog,text,row);
     if(dialog?.kind==='name'){
       const name=wechatGivenName(text);
       if(!name)return;
@@ -255,8 +279,8 @@ export class ProjectWeChatDispatch {
       if(current!==dialog.projectId)return '新建的位置变了。可以再说一次要在哪里建。';
       return this.create(account,dialog.target,name,row);
     }
-    if(/^(?:就)?第/u.test(text)&&wechatOptionNumber(text)!==null)
-      return '刚才的选项不在了。可以说「换个项目」或「换张画布」再看看。';
+    if(number!==null||text==='下一页'||text==='上一页')
+      return '刚才的选项不在了。发「菜单」重新选择。';
   }
 
   async process(row,account,active) {
@@ -270,7 +294,7 @@ export class ProjectWeChatDispatch {
       return;
     }
     const {project,canvas,service}=this.selection(account);
-    if(!canvas){this.state.finish(row,'这个项目还没有画布。给新画布起个名字就能开始。');return;}
+    if(!canvas){this.state.finish(row,'这个项目还没有画布。发「新建画布」并回复名称即可开始。');return;}
     // Record the selection before resolving the session. Later mobile selections affect only new input.
     this.state.select(account.key,project.id,canvas.id);
     const {sessionId}=await this.coordinators.get(service).session();

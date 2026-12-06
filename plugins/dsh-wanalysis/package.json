@@ -1,6 +1,6 @@
 {
   "name": "@wtt/dsh-wanalysis",
-  "version": "0.5.17",
+  "version": "0.5.18",
   "description": "在 DeepSeek Harness 查看 A 股日周线、港股前复权日线、指标和归档财务，将单股或全市场行情同步到本机 SQLite。",
   "type": "module",
   "engines": {
@@ -9,12 +9,14 @@
   },
   "exports": {
     ".": "./dist/host.mjs",
-    "./client": "./dist/client.js"
+    "./client": "./dist/client.js",
+    "./icon": "./src/assets/wattter-agent.png"
   },
   "files": [
     "dist",
     "cordis.patch.yml",
     "THIRD_PARTY_NOTICES.md",
+    "src/assets/wattter-agent.png",
     "README.md",
     "CHANGELOG.md",
     "docs/first-chart.md",
@@ -24,7 +26,6 @@
     "assets/readme/indicator-library.png",
     "assets/readme/database-sync.png",
     "assets/readme/financial-summary.png",
-    "src/assets/wattter-agent.png",
     "screenshots.json"
   ],
   "dsh": {

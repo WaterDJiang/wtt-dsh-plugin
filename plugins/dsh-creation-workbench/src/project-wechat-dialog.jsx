@@ -2,7 +2,7 @@ import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import qrcode from 'qrcode-generator';
 import { DialogBody, DialogFooter, DialogHeader, UiButton } from './ui/controls.jsx';
 import { UserError } from './user-feedback.jsx';
-import { projectAgentName, projectAgentWeChatTitle } from './project-agent-name.mjs';
+import { projectAgentWeChatTitle } from './project-agent-name.mjs';
 
 const labels={unbound:'微信未连接',preparing:'正在获取二维码…',scan:'用微信扫一扫',scanned:'请在手机微信上确认',
   pin:'微信需要验证',connecting:'微信已绑定',online:'微信已连接',expired:'微信授权已过期',
@@ -20,23 +20,26 @@ export function ProjectWeChatDialog({ projectId, canvasId, request, onClose }) {
   const titleId=useId(),dialog=useRef(null),busyRef=useRef(false),epoch=useRef(0);
   const openingCanvas=useRef(canvasId);
   const [state,setState]=useState(null),[parent,setParent]=useState('');
+  const [readError,setReadError]=useState('');
   const [pin,setPin]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState('');
   useEffect(()=>{
     dialog.current?.showModal();
     const controller=new AbortController();
-    let ready=false;
+    let reading=false;
     async function read(action,data={}){
-      if(busyRef.current)return;
+      if(busyRef.current||reading)return;
+      reading=true;
       const version=epoch.current;
       try{
         const result=await request('project-wechat-'+action,data,projectId,undefined,controller.signal);
         if(!controller.signal.aborted&&version===epoch.current){
-          setState(result);setParent(current=>current||result.parentProjectId||'');
+          setReadError('');setState(result);setParent(current=>current||result.parentProjectId||'');
         }
-      }catch(cause){if(!controller.signal.aborted&&version===epoch.current)setError(cause.message);}
+      }catch(cause){if(!controller.signal.aborted&&version===epoch.current)setReadError(cause.message);}
+      finally{reading=false;}
     }
-    void read('connect',{canvasId:openingCanvas.current}).finally(()=>{ready=true;});
-    const timer=setInterval(()=>{if(ready)void read('status');},1300);
+    void read('connect',{canvasId:openingCanvas.current});
+    const timer=setInterval(()=>void read('status'),1300);
     return ()=>{epoch.current++;clearInterval(timer);controller.abort();};
   },[projectId,request]);
 
@@ -47,7 +50,7 @@ export function ProjectWeChatDialog({ projectId, canvasId, request, onClose }) {
 
   async function change(action,data) {
     if(busyRef.current)return;
-    busyRef.current=true;setBusy(true);setError('');
+    busyRef.current=true;setBusy(true);setError('');setReadError('');
     const version=++epoch.current;
     try{
       const result=await request('project-wechat-'+action,data,projectId);
@@ -62,9 +65,9 @@ export function ProjectWeChatDialog({ projectId, canvasId, request, onClose }) {
   const phase=state?.phase;
   const pairing=['preparing','scan','scanned','pin'].includes(phase);
   const selected=state?.projects.find(item=>item.id===parent);
-  const canPair=phase==='unbound'||phase==='expired'||Boolean(qr.error)||(!state&&Boolean(error));
+  const canPair=phase==='unbound'||phase==='expired'||Boolean(qr.error)||(!state&&Boolean(error||readError));
   const canSave=state?.bound&&!pairing&&parent&&parent!==state.parentProjectId;
-  const visibleError=error||qr.error||state?.error;
+  const visibleError=error||readError||qr.error||state?.error;
   return <dialog ref={dialog} className="wtt-dialog wtt-wechat-dialog" aria-labelledby={titleId} onCancel={event=>{
     event.preventDefault();onClose();
   }}>
@@ -72,14 +75,22 @@ export function ProjectWeChatDialog({ projectId, canvasId, request, onClose }) {
       <DialogHeader title={projectAgentWeChatTitle} titleId={titleId} onClose={onClose}/>
       <DialogBody>
         <p className={phase==='scan'?'wtt-wechat-scan':undefined} role="status">
-          {labels[phase]||(error?'无法获取二维码':'正在获取二维码…')}
+          {labels[phase]||(visibleError?'无法获取二维码':'正在获取二维码…')}
         </p>
         {qr.image&&<img className="wtt-wechat-qr" src={qr.image} alt="微信扫码绑定二维码"/>}
         {phase==='pin'&&<label className="wtt-field"><span>手机微信校验码</span>
           <input autoFocus type="password" inputMode="numeric" autoComplete="one-time-code" maxLength={10} value={pin}
             onChange={event=>setPin(event.target.value.replace(/[^0-9]/g,''))} disabled={busy}/>
         </label>}
-        {(phase==='connecting'||phase==='online')&&<p className="wtt-muted">在微信里打开 ClawBot，说一句「{projectAgentName}，你好」。</p>}
+        {state?.target&&<section className="wtt-wechat-target">
+          <h3>{pairing?'首次扫码的起始位置':'微信当前工作位置'}</h3>
+          <dl><dt>项目</dt><dd>{state.target.projectName}</dd>
+            <dt>画布</dt><dd>{state.target.canvasTitle||'暂无画布'}</dd></dl>
+        </section>}
+        {state?.targetError&&<UserError error={state.targetError}/>}
+        {state?.bound&&!pairing&&phase!=='expired'&&<p className="wtt-wechat-guide">
+          在微信 ClawBot 私聊发送<strong>「菜单」</strong>，按编号切换画布、新建画布或切换项目。
+        </p>}
         {visibleError&&<UserError error={visibleError}/>}
         {state?.bound&&!pairing&&<details className="wtt-wechat-settings">
           <summary>连接设置</summary>

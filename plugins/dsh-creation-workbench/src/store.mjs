@@ -149,6 +149,9 @@ export class WorkbenchStore {
 
   getCanvas(id) { return this.getRequirement(id); }
   listCanvases() { return this.listRequirements(); }
+  listCanvasTitles() {
+    return this.db.prepare('SELECT id, title FROM requirements ORDER BY updated_at DESC, id').all();
+  }
   renameCanvas(input) { return this.renameRequirement({ ...input, requirementId: input.canvasId }); }
 
   saveCanvasBackground(input) {
