@@ -1,3 +1,4 @@
+import {defaultAdjustment,isIndex} from './lib/securities';
 import { DatabaseSync } from 'node:sqlite';
 import { closeSync, openSync, realpathSync, unlinkSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
@@ -16,9 +17,9 @@ import {
 const applicationId = 0x57414e41;
 const fields: MarketField[] = ['open', 'high', 'low', 'close', 'volume', 'amount', 'turnoverRate'];
 export const cnSymbol = /^(sh|sz|bj)\d{6}$/;
-export const hkSymbol = /^hk0\d{4}$/;
+export const hkSymbol = /^hk(?:0\d{4}|[A-Z][A-Z0-9]{0,15})$/;
 export const supportsChart = (symbol:string,adjust:string) =>
-  cnSymbol.test(symbol) ? ['qfq','hfq',''].includes(adjust) : hkSymbol.test(symbol) && adjust==='qfq';
+  isIndex(symbol) ? adjust==='' : cnSymbol.test(symbol) ? ['qfq','hfq',''].includes(adjust) : hkSymbol.test(symbol) && ['qfq',''].includes(adjust);
 export type Location = { id: string; path: string };
 type StoredBar = MarketBar & { id: number };
 type Header = { name: string; fetched: string; members: Uint8Array };
@@ -148,6 +149,26 @@ export class MarketDatabase {
     return { ...base, snapshotId: marketSnapshotId(base) };
   }
 
+  readHourly(symbol:string,adjust:Adjustment) {
+    if(!this.db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='hourly_snapshots'").get())return null;
+    const row=this.db.prepare('SELECT payload FROM hourly_snapshots WHERE symbol=? AND adj=?').get(symbol,adjust);
+    if(!row)return null;
+    const data=parseMarketSnapshotV1(JSON.parse(String(row.payload)));
+    if(data.period!=='hourly' || data.symbol!==symbol || data.adjust!==adjust)throw Error('本机 60 分钟行情与所选证券或复权方式不符');
+    return data;
+  }
+
+  saveHourly(input:unknown,requestedAt:number) {
+    const data=parseMarketSnapshotV1(input);
+    if(data.period!=='hourly' || !supportsChart(data.symbol,data.adjust))throw Error('60 分钟行情身份无效');
+    this.db.exec('CREATE TABLE IF NOT EXISTS hourly_snapshots(symbol TEXT,adj TEXT,asof TEXT,requested INTEGER,payload TEXT,PRIMARY KEY(symbol,adj)) WITHOUT ROWID');
+    this.db.prepare(`INSERT INTO hourly_snapshots VALUES(?,?,?,?,?) ON CONFLICT(symbol,adj) DO UPDATE SET
+      asof=excluded.asof,requested=excluded.requested,payload=excluded.payload
+      WHERE (excluded.asof,excluded.requested)>=(hourly_snapshots.asof,hourly_snapshots.requested)`)
+      .run(data.symbol,data.adjust,data.asOf,requestedAt,JSON.stringify(data));
+    return this.readHourly(data.symbol,data.adjust);
+  }
+
   saveContext(context: StockContextResponse) {
     const value = parseStockContext(context, context.symbol);
     if (value.status === 'unavailable') return false;
@@ -185,7 +206,8 @@ export class MarketDatabase {
 
   watchQuotes(symbols:string[]){
     return symbols.flatMap(symbol=>{
-      const snapshot=this.read(symbol,'qfq',2);
+      const mode=defaultAdjustment(symbol);
+      const snapshot=this.read(symbol,mode,2) ?? (hkSymbol.test(symbol) && !isIndex(symbol) ? this.read(symbol,mode ? '' : 'qfq',2) : undefined);
       if(!snapshot)return [];
       const last=snapshot.bars.at(-1)!,previous=snapshot.bars.at(-2)?.close;
       const change=last.close!=null && previous!=null ? last.close-previous : null;
@@ -229,13 +251,13 @@ export class MarketDatabase {
   }
 
   coverage(hk=false) {
-    return this.db.prepare("SELECT max(last_date) AS asOf,count(DISTINCT symbol) AS symbols FROM snapshots WHERE adj='qfq' AND (symbol GLOB 'hk*')=?").get(Number(hk));
+    return this.db.prepare("SELECT max(last_date) AS asOf,count(DISTINCT symbol) AS symbols FROM snapshots WHERE (symbol GLOB 'hk*')=?").get(Number(hk));
   }
 
   stocks(query: string,hk=false) {
     return this.db
       .prepare(
-        'SELECT symbol,name,substr(symbol,3) AS code,substr(symbol,1,2) AS market FROM snapshots WHERE (substr(symbol,1,2)=\'hk\')=? AND (instr(symbol,?) OR instr(name,?)) GROUP BY symbol ORDER BY symbol LIMIT 30',
+        'SELECT symbol,name,substr(symbol,3) AS code,substr(symbol,1,2) AS market FROM snapshots WHERE (substr(symbol,1,2)=\'hk\')=? AND (instr(lower(symbol),?) OR instr(name,?)) GROUP BY symbol ORDER BY symbol LIMIT 30',
       )
       .all(Number(hk),query,query);
   }
