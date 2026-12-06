@@ -94,7 +94,7 @@ export function Imports({ docs, role, act, refresh }) {
           </Btn>
         </div>
       )}
-      {!rows.length && !paste && <p>{role === 'course' ? '导入课程文件或粘贴正文，原件和 Markdown 会一并保存。' : '样题选填，可导入文件、题目截图或粘贴文本。'}</p>}
+      {!rows.length && !paste && <p>{role === 'course' ? '导入课程文件或粘贴正文，原件和 Markdown 会一并保存。' : '可导入旧题、截图或粘贴题目。首次使用这份样题出题时，模型会分析命题规则并存入当前项目。'}</p>}
       {rows.map((item) => (
         <div className="ex-file" key={item.id}>
           <button

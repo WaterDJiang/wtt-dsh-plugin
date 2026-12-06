@@ -19,3 +19,9 @@
 - [ ] 打开 GitHub、README 和市场入口，复核实际文案、版本和安装链接。
 - [ ] 有插件版本更新时，在隔离 DSH 配置装上一公开版，保持 Host 运行，从「插件 → 发现」更新到新版本。记录 DSH 版本、插件版本和宿主提示。热更新成功后复核 Host 未重启、原画布和卡片可打开。宿主要求重启时记录原因，并验证重启后可用。
 - [ ] 社区目录分别记录 PR 已提交、已合并和各镜像已同步的状态。 [国际区目录](https://awesome-dsh-plugin.com/plugins.json) · [中国区目录包](https://registry.npmmirror.com/dsh-plugin-catalog/latest)
+
+## 社区市场桌面更新
+
+每个新插件登记独立稳定分支和仓内子目录，长期安装使用 `github:WaterDJiang/wtt-dsh-plugin#<稳定分支>&path:/plugins/<子包>`。发布新版时，在隔离配置从上一正式版进入社区「插件市场 → 已安装」，逐行点「更新」。记录市场和宿主版本，核对原分支、锁文件提交、子目录、相邻插件和已有数据；刷新后应显示已是最新。各仓索引固定本仓正式包提交。
+
+dshmarket 1.86.1 的官方桌面适配器会拒绝上述分支子目录更新，随后可能恢复旧版。记录补丁验收与正式市场发版状态，保留同源 CLI 更新指引。[市场修复记录](https://github.com/dsh-market/dsh-market/pull/1362)

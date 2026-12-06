@@ -48,57 +48,79 @@ export function* questionBatches(counts, sample) {
 
 export const isImageName = (name) => /\.(?:png|jpe?g|webp|tiff?|bmp)$/i.test(name);
 
+const questionNumber = /^(?:第\s*\d+\s*题|\d+\s*[.、)])\s*/;
+const answerLabel = /(?:【(?:参考答案|正确答案|答案)】\s*:?|(?:参考答案|正确答案|答案)\s*[:：])\s*/;
+
+function unlabelledType(text) {
+  const [stem, answer = ''] = text.split(answerLabel);
+  if (/^(?:正确|错误|对|错|[√×✓✗])(?:[\s。.,，]|$)/.test(answer.trim())) return 'judge';
+  if (/(?:^|\s)A[.、):\s]+(?:正确|对)\s+(?:B[.、):\s]+)(?:错误|错)(?:\s|$)/i.test(stem)) return 'judge';
+  const letters = answer.trim().match(/^([A-J](?:[\s、,，和及]*[A-J])*)(?=[\s。.;；(（]|$)/i);
+  if (letters) return new Set(letters[1].toUpperCase().match(/[A-J]/g)).size > 1 ? 'multi' : 'single';
+  const options = [...stem.matchAll(/(?:^|\s)([A-J])(?:[.、):]\s*|\s+)/gim)];
+  if (new Set(options.map(m => m[1].toUpperCase())).size >= 2) {
+    return /多选|哪些|哪几|选出所有/.test(stem.split(/(?:^|\s)A[.、):\s]/i)[0]) ? 'multi' : 'single';
+  }
+  if (/简述|论述|请说明|请解释|说明理由/.test(stem)) return 'essay';
+  return null;
+}
+
 export function inferCounts(sample = '') {
-  if (!sample.trim()) return { single: 3, multi: 2, judge: 0, essay: 0 };
-  const result = {};
-  const itemCounts = {};
-  // A screenshot may repeat a numbered type badge on every question.
-  const badge = /^#*\s*(?:第\s*)?\d+[\s\p{P}]*?(单项选择|多项选择|单选|多选|判断|是非|议论|论述|简答)题?\s*(?:\d+\s*[/／]\s*\d+)?\s*$/u;
-  let inItem = false;
-  let section = '',
-    numbered = 0;
-  for (const raw of sample.split(/\n/)) {
-    const line = raw.trim();
+  const defaults = { single: 3, multi: 2, judge: 0, essay: 0 };
+  const counts = { single: 0, multi: 0, judge: 0, essay: 0 };
+  const typeName = '(单项选择|多项选择|单选|多选|判断|是非|议论|论述|简答)';
+  const badge = new RegExp('^(?:第\\s*)?\\d+[\\s\\p{P}]*?' + typeName + '题?\\s*(?:\\d+\\s*/\\s*\\d+)?\\s*$', 'u');
+  const heading = new RegExp('^(?:[一二三四五六七八九十0-9]+[、.）)]\\s*)?(?:【|\\[)?' + typeName + '题?(?=$|[\\s(【:，,\\]】])');
+  let section = null, declared = 0, seen = 0, lines = [];
+  let badgeItem = false, answerOnNextLine = false;
+  function finishQuestion() {
+    if (!lines.length) return;
+    if (section) seen++;
+    else {
+      const type = unlabelledType(lines.join('\n'));
+      if (type) counts[type]++;
+    }
+    lines = [];
+  }
+  function finishSection() {
+    finishQuestion();
+    if (section) counts[section] += Math.max(declared, seen, 1);
+    seen = declared = 0;
+    section = null;
+  }
+  for (const raw of sample.normalize('NFKC').split(/\r?\n/)) {
+    const line = raw.trim().replace(/^#+\s*|\*\*/g, '');
+    if (!line) continue;
     const item = line.match(badge);
     if (item) {
-      const type = Object.keys(labels).find((key) => new RegExp(labels[key]).test(item[1]));
-      itemCounts[type] = (itemCounts[type] || 0) + 1;
-      inItem = true;
-      section = '';
+      const type = Object.keys(labels).find(key => new RegExp(labels[key]).test(item[1]));
+      if (section !== type) finishSection();
+      section = type;
+      seen++;
+      badgeItem = true;
       continue;
     }
-    if (inItem && !/^(?:#{1,6}\s*|[一二三四五六七八九十]+[、.．]\s*)?(?:单项选择|多项选择|单选|多选|判断|是非|议论|论述|简答)题?(?:$|[（(：:\s])/.test(line)) continue;
-    if (line) inItem = false;
-    const type = Object.keys(labels).find((key) =>
-      new RegExp(labels[key]).test(line.slice(0, 24)),
-    );
-    if (type) {
-      section = type;
-      const amount = line.match(/(?:共\s*)?(\d+)\s*(?:道|题)(?![号目])/);
-      if (amount) result[type] = Number(amount[1]);
-      else result[type] ??= 0;
-      numbered = 0;
-    }
-    if (
-      section &&
-      /^(?:#{1,6}\s*)?(?:第\s*\d+\s*题|\d+\s*[.、．)）])/.test(line)
-    ) {
-      result[section] = Math.max(result[section], ++numbered);
+    const match = line.match(heading);
+    if (match) {
+      answerOnNextLine = false;
+      finishSection();
+      badgeItem = false;
+      section = Object.keys(labels).find(k => new RegExp(labels[k]).test(match[1]));
+      declared = Number(line.match(/(\d+)\s*(?:道|题)(?![号目])/)?.[1] ?? 0);
+    } else if (!badgeItem) {
+      if (questionNumber.test(line)) {
+        finishQuestion();
+        answerOnNextLine = false;
+      }
+      lines.push(line);
+      if (!section && (answerOnNextLine || answerLabel.test(line))) {
+        answerOnNextLine = !answerOnNextLine && !line.split(answerLabel)[1]?.trim();
+        if (!answerOnNextLine) finishQuestion();
+      }
     }
   }
-  for (const [type, count] of Object.entries(itemCounts)) {
-    result[type] = Math.max(result[type] || 0, count);
-  }
-  return Object.fromEntries(
-    Object.keys(types).map((k) => [
-      k,
-      Object.hasOwn(result, k)
-        ? result[k] || 1
-        : Object.keys(result).length
-          ? 0
-          : 1,
-    ]),
-  );
+  finishSection();
+  return Object.values(counts).some(Boolean) ? counts : defaults;
 }
 export function sections(markdown) {
   const out = [];

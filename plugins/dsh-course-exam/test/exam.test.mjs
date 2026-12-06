@@ -8,7 +8,9 @@ import { createHash } from 'node:crypto';
 import { inferCounts, grade, sections } from '../src/exam.mjs';
 import { openStore } from '../src/store.mjs';
 
-function fixture(t, make) {
+const sampleRuleFixture = { skills: '应用', difficulty: '单步决策', stemStyle: '案例问首选动作', distractors: '步骤错序' };
+
+function fixture(t, make, analyze = () => sampleRuleFixture) {
   const dir = mkdtempSync(join(tmpdir(), 'wtt-exam-test-'));
   const ctx = {
     get(name) {
@@ -22,7 +24,7 @@ function fixture(t, make) {
             config: {},
             async *stream({ messages }) {
               const prompt = JSON.parse(messages[0].content[0].text);
-              yield { type: 'text-delta', text: JSON.stringify(make(prompt)) };
+              yield { type: 'text-delta', text: JSON.stringify(prompt.task === 'analyzeSample' ? analyze(prompt) : make(prompt)) };
             },
           }),
         };
@@ -532,6 +534,7 @@ test('长截图连续题型标签计数，题干中的判断一词不增加判�
     (i+1) + ' ”' + (i < 10 ? '单选' : '多选') + '  ' + (i+1) + '/15\n请判断下列步骤。\nA 核验\nB 登记'
   ).join('\n');
   assert.deepEqual(inferCounts(sample), { single: 10, multi: 5, judge: 0, essay: 0 });
+  assert.deepEqual(inferCounts('单选题（共10题）\n' + sample), { single: 10, multi: 5, judge: 0, essay: 0 });
 });
 
 test('项目题库增量至百题，分批恢复、原文变式、抽卷轮换与轮次隔离', async (t) => {
@@ -653,4 +656,73 @@ test('已删除项目可永久清空，进行中的导入不能写回已删除�
   await call('deleteProject', { course, name, mode: 'purge', archived: true });
   assert.deepEqual((await call('list')).deleted, []);
   await assert.rejects(call('restoreProject', { course }), /不存在/);
+});
+
+test('按无标签旧题的选项与答案识别题量，缺少证据时使用内置配比', () => {
+  const single = '1. 遇到需求变更时，第一步是什么？\nA. 登记\nB. 执行\n答案：A';
+  const multi = '2. 需要哪些材料？\nＡ．登记单\nＢ．估算表\nＣ．草稿\n正确答案：Ａ、Ｂ';
+  const judge = '3. 变更可直接执行。\n答案：错';
+  const essay = '4. 请说明变更流程并说明理由。\n参考答案：先登记，再评估。';
+  assert.deepEqual(inferCounts(single), { single: 1, multi: 0, judge: 0, essay: 0 });
+  assert.deepEqual(inferCounts([single, multi, judge, essay].join('\n')), { single: 1, multi: 1, judge: 1, essay: 1 });
+  assert.deepEqual(inferCounts('1. 选出正确的步骤。\nA. 登记\nB. 核验\n【答案】\nAB'), { single: 0, multi: 1, judge: 0, essay: 0 });
+  assert.deepEqual(inferCounts('1. 先核验后归档。\nA. 正确\nB. 错误\n答案：A'), { single: 0, multi: 0, judge: 1, essay: 0 });
+  assert.deepEqual(inferCounts('只有封面和课程名称'), inferCounts(''));
+});
+
+test('样题规则随项目和版本保存，命卷、扩题、变式、补题及旧卷复用', async t => {
+  let analyses = 0, serial = 0, failAnalysis = true, breakCitation = false;
+  const inputs = [];
+  const { call, reopen } = fixture(t, prompt => {
+    inputs.push(prompt);
+    return Object.entries(prompt.counts).flatMap(([type, n]) => Array.from({length: n}, () => ({
+      type, topic: '变更', stem: '情境 ' + ++serial + ' 如何审批？', options: ['登记','执行'], answer: [0],
+      source: prompt.course[0].key, quote: breakCitation && !prompt.assignedSource ? '找不到的测试引文' : prompt.course[0].text,
+      explanation: '先登记后核验。'
+    })));
+  }, prompt => {
+    assert.deepEqual(Object.keys(prompt).sort(), ['sample','task']);
+    analyses++;
+    if (failAnalysis) return {};
+    return { ...sampleRuleFixture, stemStyle: prompt.sample.includes('新版') ? '新版设问' : '案例问首选动作' };
+  });
+  async function project(name) {
+    const { id: course } = await call('create', {name});
+    const act = (action, props = {}) => call(action, {course, ...props});
+    for (const [role, text] of [['course','审批前应先登记变更请求并核验。'],['sample','1. 先做什么？\nA. 登记\nB. 执行\n答案：A']]) {
+      await act('import', {role, name: role + '.md', base64: Buffer.from(text).toString('base64')});
+    }
+    const { docs } = await act('state');
+    return {act, docs, config: docs.map(d => ({version:d.version}))};
+  }
+  const counts = {single:1,multi:0,judge:0,essay:0};
+  const {act, docs, config} = await project('FDE');
+  await assert.rejects(act('generate', {config, counts}), /样题分析/);
+  assert.equal(inputs.length, 0);
+  assert.deepEqual((await act('state')).sampleRules, {});
+  failAnalysis = false;
+  const {id:paper} = await act('generate', {config, counts});
+  assert.deepEqual(inputs.at(-1).sampleRules, sampleRuleFixture);
+  reopen();
+  await act('fillBank', {target:2, counts, sampleVersion:docs[1].version});
+  const base = (await act('state')).questions.at(-1);
+  await act('bankVariant', {q:base.id, type:'single'});
+  breakCitation = true;
+  await act('replace',{paper,q:(await act('state')).papers[0].ids[0]});
+  assert.ok(inputs.at(-1).assignedSource);
+  breakCitation = false;
+  assert.equal(analyses, 2);
+  assert.ok(inputs.every(p => p.sampleRules.stemStyle === '案例问首选动作'));
+  const {version} = await act('revise',{id:docs[1].id,version:docs[1].version,markdown:'新版单选题'});
+  await act('generate', {config:[config[0],{version}], counts});
+  assert.equal(inputs.at(-1).sampleRules.stemStyle, '新版设问');
+  await act('reusePaper', {paper,mode:'fresh',title:'旧版再练',counts});
+  assert.deepEqual(inputs.at(-1).sampleRules, sampleRuleFixture);
+  assert.equal(analyses,3);
+  await act('generate',{config:[config[0]],counts});
+  assert.equal(inputs.at(-1).sampleRules, undefined);
+  assert.equal(analyses,3);
+  const other = await project('OPC');
+  await other.act('generate',{config:other.config,counts});
+  assert.equal(analyses,4);
 });

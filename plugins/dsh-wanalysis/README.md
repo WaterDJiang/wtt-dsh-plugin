@@ -77,7 +77,7 @@ npm pack --ignore-scripts
 将生成的 `.tgz` 复制到目标电脑。在安装包所在目录执行下方命令（文件名以实际生成的为准）。Web 版将 `desktop` 换为 `web`。
 
 ```sh
-dsh plugin --profile desktop add "$PWD/wtt-dsh-wanalysis-0.5.18.tgz"
+dsh plugin --profile desktop add "$PWD/wtt-dsh-wanalysis-0.5.19.tgz"
 ```
 
 ### 安装后第一次打开
@@ -102,3 +102,11 @@ dsh plugin --profile desktop add "$PWD/wtt-dsh-wanalysis-0.5.18.tgz"
 0.5.1 调整了桌面指标面板的高度，让短列表的操作按钮紧跟指标；补齐公开版图解和市场预览。包名为 `@wtt/dsh-wanalysis`，兼容宿主范围见 package.json。
 
 [版本记录](CHANGELOG.md) · [第三方组件与声明](THIRD_PARTY_NOTICES.md)
+
+## 桌面市场更新
+
+社区市场 1.86.1 能提示新版，但桌面「更新」会拒绝分支加子目录的地址。遇到这个错误时，退出 DSH，在原桌面配置运行以下命令，再打开 DSH。后续仍跟踪本插件的正式分支。[市场修复进度](https://github.com/dsh-market/dsh-market/pull/1362)
+
+```sh
+dsh plugin --profile desktop add 'github:WaterDJiang/wtt-dsh-plugin#stock-stable&path:/plugins/dsh-wanalysis'
+```

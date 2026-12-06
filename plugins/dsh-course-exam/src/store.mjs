@@ -15,7 +15,7 @@ import {
   progress,
 } from './exam.mjs';
 import { expansionCounts, selectFromBank, sourceConfig } from './bank.mjs';
-import { generate } from './model.mjs';
+import { generate as generateQuestions } from './model.mjs';
 import { courseText, sampleText, demoRows } from './demo.mjs';
 
 const MAX_BYTES = 12 * 1024 * 1024;
@@ -78,6 +78,7 @@ export function openStore(dir, ctx) {
       LEFT JOIN project_lifecycle l ON l.course=c.id WHERE l.deleted_at IS NULL;
     CREATE TABLE IF NOT EXISTS docs(id TEXT PRIMARY KEY,course TEXT,role TEXT,name TEXT,sha TEXT,bytes BLOB);
     CREATE TABLE IF NOT EXISTS versions(id INTEGER PRIMARY KEY,doc TEXT,markdown TEXT,warning TEXT);
+    CREATE TABLE IF NOT EXISTS sample_rules(course TEXT,versions TEXT,rules TEXT NOT NULL,PRIMARY KEY(course,versions));
     CREATE TABLE IF NOT EXISTS questions(id TEXT PRIMARY KEY,course TEXT,data TEXT);
     CREATE TABLE IF NOT EXISTS papers(id TEXT PRIMARY KEY,course TEXT,title TEXT,ids TEXT,config TEXT);
     CREATE TABLE IF NOT EXISTS rounds(id TEXT PRIMARY KEY,course TEXT,paper TEXT,title TEXT,mode TEXT,ids TEXT);
@@ -181,7 +182,7 @@ export function openStore(dir, ctx) {
     );
   function contents(c, config) {
     const sources = [],
-      samples = [];
+      samples = [], sampleVersions = [];
     for (const entry of config) {
       const row = required(
         one(
@@ -191,7 +192,10 @@ export function openStore(dir, ctx) {
         ),
         '材料版本不存在',
       );
-      if (row.role === 'sample') samples.push(row.markdown);
+      if (row.role === 'sample') {
+        samples.push(row.markdown);
+        sampleVersions.push(row.id);
+      }
       else
         for (const s of sections(row.markdown)) {
           if (!entry.sections || entry.sections.includes(s.index))
@@ -203,7 +207,34 @@ export function openStore(dir, ctx) {
             });
         }
     }
-    return { sources, samples: samples.join('\n\n') };
+    return { sources, samples: samples.join('\n\n'), sampleVersions };
+  }
+  function questionContent(c, question, fallback) {
+    const content = contents(c, fallback);
+    if (question.sampleVersions && json(question.sampleVersions) !== json(content.sampleVersions)) {
+      const { samples, sampleVersions } = contents(c, question.sampleVersions.map(version => ({ version })));
+      return { ...content, samples, sampleVersions };
+    }
+    return content;
+  }
+  async function generate(c, options, signal) {
+    const versions = options.sampleVersions ?? [];
+    const key = json(versions);
+    const epoch = course(c).epoch;
+    const read = () => one('SELECT rules FROM sample_rules WHERE course=? AND versions=?', c, key);
+    async function loadRules(analyze) {
+      const cached = read();
+      if (cached) return JSON.parse(cached.rules);
+      const rules = await analyze();
+      signal.throwIfAborted();
+      return transaction(() => {
+        if (course(c).epoch !== epoch) throw Error('项目已发生变化，请重新打开');
+        run('INSERT OR IGNORE INTO sample_rules VALUES(?,?,?)', c, key, json(rules));
+        return JSON.parse(read().rules);
+      });
+    }
+    const rows = await generateQuestions(ctx, { ...options, loadRules }, signal);
+    return rows.map(q => ({ ...q, sampleVersions: versions }));
   }
   function saveQuestions(c, rows) {
     return rows.map((q) => {
@@ -274,7 +305,7 @@ export function openStore(dir, ctx) {
     const completedBatches = unfinished.get(key) || [];
     unfinished.delete(key);
     try {
-      return await generate(ctx, { ...options, completedBatches }, signal);
+      return await generate(p.course, { ...options, completedBatches }, signal);
     } catch (error) {
       if (completedBatches.length && one('SELECT epoch FROM active_courses WHERE id=?', p.course)?.epoch === epoch) {
         unfinished.set(key, completedBatches);
@@ -312,9 +343,9 @@ export function openStore(dir, ctx) {
         const sources = group.sources.map((s) => ({ s, tie: Math.random() }))
           .sort((a, b) => (cited.get(a.s.key)?.length || 0) - (cited.get(b.s.key)?.length || 0) || a.tie - b.tie)
           .slice(0, Math.max(24, amount * 8)).map(({ s }) => s);
-        const rows = await generate(ctx, {
+        const rows = await generate(c, {
           sources, counts: expansionCounts(existing, p.counts, amount), existing,
-          samples: sample?.markdown || '', selection: p.selection,
+          samples: sample?.markdown || '', sampleVersions: sample ? [sample.version] : [], selection: p.selection,
         }, signal);
         commit(() => {
           const current = records(c).questions;
@@ -380,7 +411,7 @@ export function openStore(dir, ctx) {
           run(`DELETE FROM material_copies WHERE target=? OR source_version IN
             (SELECT v.id FROM versions v JOIN docs d ON d.id=v.doc WHERE d.course=?)`, c, c);
           run('DELETE FROM versions WHERE doc IN (SELECT id FROM docs WHERE course=?)', c);
-          for (const table of ['rounds', 'papers', 'questions', 'docs', 'project_lifecycle'])
+          for (const table of ['rounds', 'papers', 'questions', 'docs', 'sample_rules', 'project_lifecycle'])
             run('DELETE FROM ' + table + ' WHERE course=?', c);
           run('DELETE FROM courses WHERE id=?', c);
         }
@@ -421,6 +452,8 @@ export function openStore(dir, ctx) {
         return {
           hostVersion: manifest.version,
           docs: material(c),
+          sampleRules: Object.fromEntries(all('SELECT versions,rules FROM sample_rules WHERE course=?', c)
+            .map(row => [row.versions, JSON.parse(row.rules)])),
           sampleVersions: all(
             "SELECT v.id FROM versions v JOIN docs d ON d.id=v.doc WHERE d.course=? AND d.role='sample'",
             c,
@@ -581,8 +614,8 @@ export function openStore(dir, ctx) {
         const base = required(existing.find((q) => q.id === p.q), '本项目找不到该题');
         if (!Object.hasOwn(types, p.type)) throw Error('请选择变式题型');
         const counts = Object.fromEntries(Object.keys(types).map((type) => [type, Number(type === p.type)]));
-        const rows = await generate(ctx, {
-          ...contents(c, sourceConfig([base])), counts, focus: base.topic, existing,
+        const rows = await generate(c, {
+          ...questionContent(c, base, sourceConfig([base])), counts, focus: base.topic, existing,
           selection: p.selection,
         }, signal);
         return commit(() => {
@@ -637,12 +670,12 @@ export function openStore(dir, ctx) {
           state.questions.find((q) => q.id === p.q && paper.ids.includes(q.id)),
           '题目不在试卷中',
         );
-        const content = contents(c, paper.config);
+        const content = questionContent(c, q, paper.config);
         const counts = Object.fromEntries(
           Object.keys(types).map((k) => [k, Number(k === q.type)]),
         );
         const rows = await generate(
-          ctx,
+          c,
           {
             ...content,
             sources: content.sources.filter((s) => s.key === q.source.key),
@@ -697,7 +730,7 @@ export function openStore(dir, ctx) {
             const base = state.questions.find((q) => q.topic === topic);
             const originPaper =
               state.papers.find((s) => s.ids.includes(base?.id)) || paper;
-            const content = contents(c, originPaper.config);
+            const content = base ? questionContent(c, base, originPaper.config) : contents(c, originPaper.config);
             const matching = new Set(
               state.questions
                 .filter((q) => q.topic === topic)
@@ -706,7 +739,7 @@ export function openStore(dir, ctx) {
             let sources = content.sources.filter((s) => matching.has(s.key));
             if (!sources.length && base) sources = contents(c, sourceConfig([base])).sources;
             const rows = await generate(
-              ctx,
+              c,
               {
                 ...content,
                 sources,

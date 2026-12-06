@@ -136,6 +136,7 @@ function App({ ctx }) {
   const round = state?.rounds.find((r) => r.id === rid),
     paper = state?.papers.find((p) => p.id === paperId);
   const sampleConfigs = paper?.config.filter((c) => (state.sampleVersions ?? []).includes(c.version));
+  const sampleRules = state?.sampleRules?.[JSON.stringify(sampleConfigs?.map(c => c.version))];
   const scores = new Map();
   const lastPaperScore = new Map();
   for (const r of state?.rounds ?? []) {
@@ -426,6 +427,10 @@ function App({ ctx }) {
                 {!!sampleConfigs.length && (
                   <details>
                     <summary>对照样题格式</summary>
+                    {sampleRules && <dl>
+                      {Object.entries({ skills: '考查方式', difficulty: '难度', stemStyle: '设问结构', distractors: '干扰项设计' }).map(([key, label]) =>
+                        <React.Fragment key={key}><dt>{label}</dt><dd>{sampleRules[key]}</dd></React.Fragment>)}
+                    </dl>}
                     {sampleConfigs.map((c) => (
                       <Sample key={c.version} version={c.version} act={act} />
                     ))}

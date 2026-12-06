@@ -76,48 +76,77 @@ var labels = {
   essay: "\u8BAE\u8BBA|\u8BBA\u8FF0|\u7B80\u7B54"
 };
 var isImageName = (name2) => /\.(?:png|jpe?g|webp|tiff?|bmp)$/i.test(name2);
+var questionNumber = /^(?:第\s*\d+\s*题|\d+\s*[.、)])\s*/;
+var answerLabel = /(?:【(?:参考答案|正确答案|答案)】\s*:?|(?:参考答案|正确答案|答案)\s*[:：])\s*/;
+function unlabelledType(text) {
+  const [stem, answer = ""] = text.split(answerLabel);
+  if (/^(?:正确|错误|对|错|[√×✓✗])(?:[\s。.,，]|$)/.test(answer.trim())) return "judge";
+  if (/(?:^|\s)A[.、):\s]+(?:正确|对)\s+(?:B[.、):\s]+)(?:错误|错)(?:\s|$)/i.test(stem)) return "judge";
+  const letters = answer.trim().match(/^([A-J](?:[\s、,，和及]*[A-J])*)(?=[\s。.;；(（]|$)/i);
+  if (letters) return new Set(letters[1].toUpperCase().match(/[A-J]/g)).size > 1 ? "multi" : "single";
+  const options = [...stem.matchAll(/(?:^|\s)([A-J])(?:[.、):]\s*|\s+)/gim)];
+  if (new Set(options.map((m) => m[1].toUpperCase())).size >= 2) {
+    return /多选|哪些|哪几|选出所有/.test(stem.split(/(?:^|\s)A[.、):\s]/i)[0]) ? "multi" : "single";
+  }
+  if (/简述|论述|请说明|请解释|说明理由/.test(stem)) return "essay";
+  return null;
+}
 function inferCounts(sample = "") {
-  if (!sample.trim()) return { single: 3, multi: 2, judge: 0, essay: 0 };
-  const result = {};
-  const itemCounts = {};
-  const badge = /^#*\s*(?:第\s*)?\d+[\s\p{P}]*?(单项选择|多项选择|单选|多选|判断|是非|议论|论述|简答)题?\s*(?:\d+\s*[/／]\s*\d+)?\s*$/u;
-  let inItem = false;
-  let section = "", numbered = 0;
-  for (const raw of sample.split(/\n/)) {
-    const line = raw.trim();
+  const defaults = { single: 3, multi: 2, judge: 0, essay: 0 };
+  const counts = { single: 0, multi: 0, judge: 0, essay: 0 };
+  const typeName = "(\u5355\u9879\u9009\u62E9|\u591A\u9879\u9009\u62E9|\u5355\u9009|\u591A\u9009|\u5224\u65AD|\u662F\u975E|\u8BAE\u8BBA|\u8BBA\u8FF0|\u7B80\u7B54)";
+  const badge = new RegExp("^(?:\u7B2C\\s*)?\\d+[\\s\\p{P}]*?" + typeName + "\u9898?\\s*(?:\\d+\\s*/\\s*\\d+)?\\s*$", "u");
+  const heading = new RegExp("^(?:[\u4E00\u4E8C\u4E09\u56DB\u4E94\u516D\u4E03\u516B\u4E5D\u53410-9]+[\u3001.\uFF09)]\\s*)?(?:\u3010|\\[)?" + typeName + "\u9898?(?=$|[\\s(\u3010:\uFF0C,\\]\u3011])");
+  let section = null, declared = 0, seen = 0, lines = [];
+  let badgeItem = false, answerOnNextLine = false;
+  function finishQuestion() {
+    if (!lines.length) return;
+    if (section) seen++;
+    else {
+      const type = unlabelledType(lines.join("\n"));
+      if (type) counts[type]++;
+    }
+    lines = [];
+  }
+  function finishSection() {
+    finishQuestion();
+    if (section) counts[section] += Math.max(declared, seen, 1);
+    seen = declared = 0;
+    section = null;
+  }
+  for (const raw of sample.normalize("NFKC").split(/\r?\n/)) {
+    const line = raw.trim().replace(/^#+\s*|\*\*/g, "");
+    if (!line) continue;
     const item = line.match(badge);
     if (item) {
-      const type2 = Object.keys(labels).find((key) => new RegExp(labels[key]).test(item[1]));
-      itemCounts[type2] = (itemCounts[type2] || 0) + 1;
-      inItem = true;
-      section = "";
+      const type = Object.keys(labels).find((key) => new RegExp(labels[key]).test(item[1]));
+      if (section !== type) finishSection();
+      section = type;
+      seen++;
+      badgeItem = true;
       continue;
     }
-    if (inItem && !/^(?:#{1,6}\s*|[一二三四五六七八九十]+[、.．]\s*)?(?:单项选择|多项选择|单选|多选|判断|是非|议论|论述|简答)题?(?:$|[（(：:\s])/.test(line)) continue;
-    if (line) inItem = false;
-    const type = Object.keys(labels).find(
-      (key) => new RegExp(labels[key]).test(line.slice(0, 24))
-    );
-    if (type) {
-      section = type;
-      const amount = line.match(/(?:共\s*)?(\d+)\s*(?:道|题)(?![号目])/);
-      if (amount) result[type] = Number(amount[1]);
-      else result[type] ??= 0;
-      numbered = 0;
-    }
-    if (section && /^(?:#{1,6}\s*)?(?:第\s*\d+\s*题|\d+\s*[.、．)）])/.test(line)) {
-      result[section] = Math.max(result[section], ++numbered);
+    const match = line.match(heading);
+    if (match) {
+      answerOnNextLine = false;
+      finishSection();
+      badgeItem = false;
+      section = Object.keys(labels).find((k) => new RegExp(labels[k]).test(match[1]));
+      declared = Number(line.match(/(\d+)\s*(?:道|题)(?![号目])/)?.[1] ?? 0);
+    } else if (!badgeItem) {
+      if (questionNumber.test(line)) {
+        finishQuestion();
+        answerOnNextLine = false;
+      }
+      lines.push(line);
+      if (!section && (answerOnNextLine || answerLabel.test(line))) {
+        answerOnNextLine = !answerOnNextLine && !line.split(answerLabel)[1]?.trim();
+        if (!answerOnNextLine) finishQuestion();
+      }
     }
   }
-  for (const [type, count] of Object.entries(itemCounts)) {
-    result[type] = Math.max(result[type] || 0, count);
-  }
-  return Object.fromEntries(
-    Object.keys(types).map((k) => [
-      k,
-      Object.hasOwn(result, k) ? result[k] || 1 : Object.keys(result).length ? 0 : 1
-    ])
-  );
+  finishSection();
+  return Object.values(counts).some(Boolean) ? counts : defaults;
 }
 function sections(markdown) {
   const out = [];
@@ -673,7 +702,7 @@ function Imports({ docs, role, act, refresh }) {
         }
       )
     ] }),
-    !rows.length && !paste && /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("p", { children: role === "course" ? "\u5BFC\u5165\u8BFE\u7A0B\u6587\u4EF6\u6216\u7C98\u8D34\u6B63\u6587\uFF0C\u539F\u4EF6\u548C Markdown \u4F1A\u4E00\u5E76\u4FDD\u5B58\u3002" : "\u6837\u9898\u9009\u586B\uFF0C\u53EF\u5BFC\u5165\u6587\u4EF6\u3001\u9898\u76EE\u622A\u56FE\u6216\u7C98\u8D34\u6587\u672C\u3002" }),
+    !rows.length && !paste && /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("p", { children: role === "course" ? "\u5BFC\u5165\u8BFE\u7A0B\u6587\u4EF6\u6216\u7C98\u8D34\u6B63\u6587\uFF0C\u539F\u4EF6\u548C Markdown \u4F1A\u4E00\u5E76\u4FDD\u5B58\u3002" : "\u53EF\u5BFC\u5165\u65E7\u9898\u3001\u622A\u56FE\u6216\u7C98\u8D34\u9898\u76EE\u3002\u9996\u6B21\u4F7F\u7528\u8FD9\u4EFD\u6837\u9898\u51FA\u9898\u65F6\uFF0C\u6A21\u578B\u4F1A\u5206\u6790\u547D\u9898\u89C4\u5219\u5E76\u5B58\u5165\u5F53\u524D\u9879\u76EE\u3002" }),
     rows.map((item) => /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "ex-file", children: [
       /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
         "button",
@@ -1238,7 +1267,7 @@ function ModelControl({ ctx, selection, defaultModel, choose, load }) {
 // package.json
 var package_default = {
   name: "@wtt/dsh-course-exam",
-  version: "0.6.1",
+  version: "0.7.0",
   private: true,
   description: "\u628A\u8BFE\u7A0B\u8BB2\u4E49\u53D8\u6210\u81EA\u5DF1\u7684\u7EC3\u4E60\u9898\u5E93\u3002\u4E0A\u4F20\u8D44\u6599\uFF0C\u53EF\u9009\u4E00\u4EFD\u8003\u8BD5\u6837\u9898\uFF0C\u8BA9 AI \u6309\u8BFE\u7A0B\u51FA\u9898\uFF1B\u6BCF\u6B21\u4ECE\u9898\u5E93\u62BD\u4E00\u5957\u65B0\u5377\uFF0C\u4EA4\u9898\u5C31\u80FD\u770B\u7B54\u6848\u3001\u89E3\u6790\u548C\u539F\u6587\uFF0C\u518D\u56F4\u7ED5\u9519\u9898\u548C\u8584\u5F31\u77E5\u8BC6\u70B9\u7EE7\u7EED\u7EC3\u3002",
   type: "module",
@@ -1418,6 +1447,7 @@ function App({ ctx }) {
   const qs = new Map(state?.questions.map((q) => [q.id, q]));
   const round = state?.rounds.find((r) => r.id === rid), paper = state?.papers.find((p) => p.id === paperId);
   const sampleConfigs = paper?.config.filter((c) => (state.sampleVersions ?? []).includes(c.version));
+  const sampleRules = state?.sampleRules?.[JSON.stringify(sampleConfigs?.map((c) => c.version))];
   const scores = /* @__PURE__ */ new Map();
   const lastPaperScore = /* @__PURE__ */ new Map();
   for (const r of state?.rounds ?? []) {
@@ -1693,6 +1723,10 @@ function App({ ctx }) {
           ] }),
           !!sampleConfigs.length && /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("details", { children: [
             /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("summary", { children: "\u5BF9\u7167\u6837\u9898\u683C\u5F0F" }),
+            sampleRules && /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("dl", { children: Object.entries({ skills: "\u8003\u67E5\u65B9\u5F0F", difficulty: "\u96BE\u5EA6", stemStyle: "\u8BBE\u95EE\u7ED3\u6784", distractors: "\u5E72\u6270\u9879\u8BBE\u8BA1" }).map(([key, label]) => /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)(import_react6.default.Fragment, { children: [
+              /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("dt", { children: label }),
+              /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("dd", { children: sampleRules[key] })
+            ] }, key)) }),
             sampleConfigs.map((c) => /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(Sample, { version: c.version, act }, c.version))
           ] }),
           paper.ids.map((id, i) => {
