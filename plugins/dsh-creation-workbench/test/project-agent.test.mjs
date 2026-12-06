@@ -591,3 +591,36 @@ test('旧项目升级短词索引后可查跨月旧日志、过滤卡片并重�
   f.agent.memory.event('later','复核','雪','已归档');
   assert.equal(f.agent.memory.search('雪')[0].id,'later');
 });
+
+test('步骤设置使旧审批失效；人工关口在重启、暂停、换版与重复确认后仍只派发一次',async t=>{
+  const f=await fixture(t);
+  f.propose();
+  const plan=f.agent.plans()[0],id=plan.id,stepId=plan.steps[0].id;
+  const configure={command:'configure-step',id,stepId,scopeToken:plan.scopeToken,instruction:'按审片要求输出',selectedSkills:['wtt-example'],confirmVersion:true};
+  await f.agent.control(configure);
+  await assert.rejects(f.agent.control(configure),/计划已更新/);
+  await assert.rejects(f.agent.control({id,command:'approve-plan',scopeToken:plan.scopeToken}),/批准范围已变化/);
+  const draft=f.agent.plans()[0];
+  assert.deepEqual(draft.steps[0].selectedSkills,['wtt-example']);
+  await f.agent.control({id,command:'approve-plan',scopeToken:draft.scopeToken});
+  await assert.rejects(f.agent.control({...configure,scopeToken:draft.scopeToken}),/已授权/);
+  await f.agent.tick();await f.publish(0,{primary:true});await f.agent.tick();
+  const versions=()=>f.agent.plans()[0].steps[0].receipts.map(({cardId,versionId,hash})=>({cardId,versionId,hash}));
+  const taskId=f.sent[0].prepared.taskId;
+  const confirm={id,stepId,taskId,command:'confirm-versions',scopeToken:draft.scopeToken,versions:versions()};
+  assert.equal(f.agent.steps(id)[0].state,'awaiting-version');
+  await f.agent.control({id,command:'pause'});
+  await assert.rejects(f.agent.control(confirm),/待确认的成果已变化/);
+  f.restart();await f.agent.control({id,command:'resume'});
+  const v2=await uploadRevision(f,taskId,2);
+  await assert.rejects(f.agent.control(confirm),/选择版本/);
+  await f.agent.control({id,stepId,command:'use-version',requirementId:f.b,cardId:confirm.versions[0].cardId,versionId:v2.version.id});
+  await f.agent.tick();assert.equal(f.sent.length,1);
+  await assert.rejects(f.agent.control(confirm),/待确认的成果已变化/);
+  const selected={...confirm,versions:versions()};
+  await f.agent.control(selected);
+  await assert.rejects(f.agent.control(selected),/待确认的成果已变化/);
+  f.restart();await f.agent.tick();await f.agent.tick();
+  assert.equal(f.sent.length,2);
+  assert.equal(f.service.tasks.get(f.sent[1].prepared.taskId).input.sources[0].versionId,v2.version.id);
+});

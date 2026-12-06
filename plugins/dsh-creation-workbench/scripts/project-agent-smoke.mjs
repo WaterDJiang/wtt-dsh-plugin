@@ -51,6 +51,10 @@ export async function projectAgentModel(fixture){
           input={requirementId:canvas[1],taskId:task[1],primary:true,markdown:'# 微信验收采访稿',operationId:randomUUID()};
         }
       }
+      if(process.env.WTT_AGENT_FILM==='1'){
+        const {filmReply}=await import('./project-film-smoke.mjs');
+        ({name,input}=await filmReply({workspace:fixture.workspace,text,turn,task,canvas,ended}));
+      }
       if(loop){
         const review=text.match(/\[工作台成果验收\] (\{[^\n]+\})/gu)?.at(-1);
         name=null;

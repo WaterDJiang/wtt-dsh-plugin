@@ -32,10 +32,11 @@ export function UiLink({variant='ghost',size='normal',iconOnly=false,className='
  return <a data-ui-variant={variant} data-ui-size={size} className={`wtt-ui-button${iconOnly?' is-icon-only':''}${className?' '+className:''}`} {...props}>{children}</a>
 }
 
-export function PanelHeader({title,titleId,subtitle,subtitleId,format,downloadHref,downloadLabel='下载当前文件',expanded=false,onToggleWidth,expandLabel='展开侧栏',restoreLabel='还原侧栏宽度',onClose,closeLabel='关闭预览',closeDisabled=false,className=''}) {
+export function PanelHeader({children,title,titleId,subtitle,subtitleId,format,downloadHref,downloadLabel='下载当前文件',expanded=false,onToggleWidth,expandLabel='展开侧栏',restoreLabel='还原侧栏宽度',onClose,closeLabel='关闭预览',closeDisabled=false,className=''}) {
  return <header className={`wtt-ui-panel-header${className?' '+className:''}`}>
   <div className="wtt-ui-panel-heading"><div><h2 id={titleId} title={title}>{title}</h2>{format&&<span className="wtt-ui-format">{format}</span>}</div>{subtitle&&<p id={subtitleId} title={typeof subtitle==='string'?subtitle:undefined}>{subtitle}</p>}</div>
   <div className="wtt-ui-panel-actions" role="toolbar" aria-label="窗口操作">
+   {children}
    {downloadHref&&<UiLink iconOnly href={downloadHref} download aria-label={downloadLabel} title={downloadLabel} data-panel-action="download"><UiIcon name="download"/></UiLink>}
    {onToggleWidth&&<UiButton variant="ghost" iconOnly aria-label={expanded?restoreLabel:expandLabel} title={expanded?restoreLabel:expandLabel} aria-pressed={expanded} onClick={onToggleWidth} data-panel-action="expand"><UiIcon name={expanded?'restore':'expand'}/></UiButton>}
    {onClose&&<UiButton variant="ghost" iconOnly disabled={closeDisabled} aria-label={closeLabel} title={closeLabel} onClick={onClose} data-panel-action="close"><UiIcon name="close"/></UiButton>}

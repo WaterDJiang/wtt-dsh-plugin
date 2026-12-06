@@ -78,7 +78,7 @@ export function projectAgents(ctx,projects,{catalogReady,verifyTaskSkills,taskCo
       if(!sessionId)throw Error('DSH 未返回会话编号');return sessionId;
     },
     async createTask(service,input,sources,settings,authorized,title,sessionId,executor){
-      const names=extractSkillNames(input.instruction);
+      const names=[...new Set([...(input.selectedSkills||[]),...extractSkillNames(input.instruction)])];
       const scope=names.length&&sessionId?await skillScope(sessionId):undefined;
       const skillRefs=names.length?await (await catalogReady).resolve(service.workspaceRoot,names,scope):[];
       if(!authorized())return null;

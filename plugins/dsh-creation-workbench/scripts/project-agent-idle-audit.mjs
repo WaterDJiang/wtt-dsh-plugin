@@ -51,10 +51,10 @@ export async function checkProjectAgentStop(page,canvas,api,model){
   const panel=canvas.locator('.wtt-agent-float.is-open');
   const input=panel.locator('[contenteditable=true]').last();
   await input.click();await input.press('End');await page.keyboard.insertText('从采访写脚本和分镜');await input.press('Enter');
-  await panel.getByRole('button',{name:'委托',exact:true}).click();
-  await panel.getByRole('button',{name:'授权并执行',exact:true}).click({timeout:26000});
+  await panel.getByRole('button',{name:'任务进度',exact:true}).click();
+  await panel.getByRole('button',{name:'确认并开始',exact:true}).click({timeout:26000});
   await panel.getByText('原任务待确认',{exact:true}).waitFor({timeout:20000});
-  await panel.getByRole('button',{name:'停止委托',exact:true}).click();
+  await panel.getByRole('button',{name:'停止任务',exact:true}).click();
   await panel.locator('.wtt-agent-plan').filter({hasText:'浏览器跨画布委托'})
     .locator(':scope > summary').getByText('已停止',{exact:true}).waitFor({timeout:20000});
   await sleep(2400);
@@ -70,13 +70,13 @@ export async function checkProjectAgentPages(canvas){
   const launcher=canvas.getByRole('button',{name:'打开小瓦'});
   await launcher.click();
   const panel=canvas.locator('.wtt-agent-float.is-open');
-  await panel.getByRole('button',{name:'委托',exact:true}).click();
+  await panel.getByRole('button',{name:'任务进度',exact:true}).click();
   for(let page=1;page<6;page++){
     await panel.getByText(page+' / 6',{exact:true}).waitFor();
     await panel.getByRole('button',{name:'下一页'}).click();
   }
   const oldest=panel.locator('.wtt-agent-plan').filter({has:panel.page().getByText('待办 1',{exact:true})});
-  await oldest.getByRole('button',{name:'停止委托'}).click();
+  await oldest.getByRole('button',{name:'停止任务'}).click();
   await oldest.getByText('已停止',{exact:true}).waitFor();
   await panel.getByRole('button',{name:'收起小瓦'}).click();
   const badge=launcher.getByText('100',{exact:true});

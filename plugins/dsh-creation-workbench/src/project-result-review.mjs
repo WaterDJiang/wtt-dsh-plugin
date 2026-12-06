@@ -50,11 +50,11 @@ export class ProjectResultReview {
     const sources = this.runner.freezeByCanvas(saved, step.data.requirementId);
     const receipts = saved.map((card, index) => ({...card, title: sources[index].title, hash: sources[index].hash}));
     this.transaction(() => {
-      const current = this.db.prepare("SELECT * FROM pa_steps WHERE id=? AND task_id=? AND handoff=0 AND state NOT IN ('done','checking','review-waiting')").get(step.id,task.id);
+      const current = this.db.prepare("SELECT * FROM pa_steps WHERE id=? AND task_id=? AND handoff=0 AND state NOT IN ('done','checking','review-waiting','awaiting-version')").get(step.id,task.id);
       if (!current) return;
       const reviewId = step.data.acceptance ? this.enqueue(current, step.data) : null;
       this.db.prepare('UPDATE pa_steps SET state=?,receipt=?,artifact_set=?,result_review_id=?,revision_task=NULL,error=NULL WHERE id=?')
-        .run(reviewId ? 'checking' : 'done', JSON.stringify(receipts[0]), JSON.stringify(receipts), reviewId, step.id);
+        .run(reviewId ? 'checking' : step.data.confirmVersion?'awaiting-version':'done', JSON.stringify(receipts[0]), JSON.stringify(receipts), reviewId, step.id);
     });
   }
 
@@ -174,8 +174,8 @@ export class ProjectResultReview {
     if (!row || this.evidence(row,{allowKept:true}).length<step.data.acceptance.minCards) throw Error('正式成果张数未达到验收要求');
     this.transaction(() => {
       const reason = '用户已核对并确认采用成果';
-      if(!this.db.prepare(`UPDATE pa_steps SET state='done',error=NULL WHERE id=? AND result_review_id=? AND state='review-waiting'
-        AND handoff=0 AND EXISTS (SELECT 1 FROM pa_plans p WHERE p.id=pa_steps.plan_id AND p.state='running')`).run(step.id,row.id).changes)
+      if(!this.db.prepare(`UPDATE pa_steps SET state=?,error=NULL WHERE id=? AND result_review_id=? AND state='review-waiting'
+        AND handoff=0 AND EXISTS (SELECT 1 FROM pa_plans p WHERE p.id=pa_steps.plan_id AND p.state='running')`).run(step.data.confirmVersion?'awaiting-version':'done',step.id,row.id).changes)
         throw Error('本次验收已变化，请刷新后重新核对');
       this.db.prepare("UPDATE pa_result_reviews SET state='applied',decision='accept',reason=? WHERE id=?").run(reason,row.id);
       this.runner.memory.event('manual-review-'+row.id,'成果验收',step.data.title,reason,{planId:plan.id,taskId:row.task_id});
@@ -196,7 +196,7 @@ export class ProjectResultReview {
       const target = evidence.find(card => card.cardId===cardId && card.versionId===versionId);
       if (!target || typeof instruction!=='string' || !instruction.trim() || instruction.length>2800)
         throw Error('请选择此次验收的准确卡片、版本和修订要求');
-      const allowedSkills = extractSkillNames(data.instruction);
+      const allowedSkills = [...(data.selectedSkills||[]),...extractSkillNames(data.instruction)];
       if (extractSkillNames(instruction).some(skill=>!allowedSkills.includes(skill)))
         throw Error('新增 Skill 需要重新授权，请提交需要用户处理的决定');
       if (data.executor==='codex' && target.kind!=='artifact') throw Error('当前外部路线只支持文本报告的修订');
@@ -219,7 +219,7 @@ export class ProjectResultReview {
           .run(randomUUID(),JSON.stringify(revision),row.step_id);
       } else {
         this.db.prepare('UPDATE pa_steps SET state=?,error=? WHERE id=?')
-          .run(decision==='ask' ? 'review-waiting' : 'done',decision==='ask' ? reason : null,row.step_id);
+          .run(decision==='ask' ? 'review-waiting' : data.confirmVersion?'awaiting-version':'done',decision==='ask' ? reason : null,row.step_id);
       }
       this.runner.memory.event('result-review-'+reviewId,'成果验收',data.title,reason,
         {planId:row.plan_id,taskId:row.task_id,cardId,versionId});

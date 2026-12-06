@@ -1085,8 +1085,25 @@
 .wtt-course-workbench .wtt-wechat-dialog {
   max-width: 430px;
 }
-.wtt-wechat-dialog .wtt-wechat-scan {
+.wtt-wechat-dialog .wtt-ui-dialog-body {
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+}
+.wtt-wechat-dialog .wtt-wechat-status {
+  margin: 0;
+}
+.wtt-wechat-status[data-phase=scan] {
   text-align: center;
+}
+.wtt-wechat-status[data-phase=online]::before {
+  content: "";
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-inline-end: var(--wtt-space-2);
+  border-radius: 50%;
+  background: var(--wtt-ui-success);
+  vertical-align: middle;
 }
 .wtt-wechat-dialog .wtt-wechat-qr {
   display: block;
@@ -1117,26 +1134,52 @@
   margin: 0;
   overflow-wrap: anywhere;
 }
-.wtt-wechat-guide {
+.wtt-wechat-dialog .wtt-wechat-guide {
+  margin: 0;
+  color: var(--wtt-ui-text);
+  font-size: var(--wtt-text-sm);
   line-height: 1.55;
 }
-.wtt-wechat-dialog select {
+.wtt-wechat-settings {
+  min-width: 0;
+  border-top: 1px solid var(--wtt-ui-line);
+  padding-top: var(--wtt-space-3);
+}
+.wtt-wechat-settings label {
+  font-size: var(--wtt-text-sm);
+  color: var(--wtt-ui-text);
+}
+.wtt-wechat-settings select {
+  box-sizing: border-box;
   width: 100%;
+  min-width: 0;
+  min-height: var(--wtt-control-h);
+  padding: 0 var(--wtt-space-2);
+  border: 1px solid var(--wtt-ui-control-line);
+  border-radius: var(--wtt-radius-control);
+  background: var(--wtt-ui-surface);
+  color: var(--wtt-ui-ink);
+  font: inherit;
+  text-overflow: ellipsis;
 }
 .wtt-wechat-path {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  color: var(--wtt-ui-muted);
+  font-size: var(--wtt-text-xs);
+  line-height: 1.5;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  user-select: text;
 }
 .wtt-wechat-settings summary {
   cursor: pointer;
   width: fit-content;
 }
 .wtt-wechat-settings[open] .wtt-field {
-  margin-top: var(--wtt-space-2);
+  margin-block: var(--wtt-space-3);
 }
 .wtt-wechat-actions {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: var(--wtt-space-2);
 }
@@ -2271,12 +2314,13 @@ html:not([data-ds-theme-source]) body[data-ds-dark-theme] .wtt-project-workbench
   padding: var(--wtt-space-1) var(--wtt-space-3);
   border-bottom: 1px solid var(--wtt-ui-line);
 }
-.wtt-agent-mode-anchor {
+.wtt-agent-chat-tools {
   display: flex;
-  align-items: center;
   flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
   gap: var(--wtt-space-1);
-  margin-inline-start: auto;
+  padding: var(--wtt-space-1) var(--wtt-space-3);
 }
 .wtt-agent-tab-count {
   min-width: 1.5em;
@@ -2330,6 +2374,38 @@ html:not([data-ds-theme-source]) body[data-ds-dark-theme] .wtt-project-workbench
   display: flex;
   flex-direction: column;
   gap: var(--wtt-space-2);
+}
+.wtt-agent-plans .wtt-agent-list-heading {
+  margin: var(--wtt-space-2) 0 0;
+  color: var(--wtt-ui-text);
+  font-size: var(--wtt-text-sm);
+  font-weight: 600;
+}
+.wtt-agent-plan-context,
+.wtt-agent-plan-next {
+  display: block;
+  margin-top: var(--wtt-space-1);
+  color: var(--wtt-ui-muted);
+  font-size: var(--wtt-text-sm);
+}
+.wtt-agent-plan[open] > summary .wtt-agent-plan-next {
+  display: none;
+}
+.wtt-agent-step-number {
+  margin-inline-end: var(--wtt-space-2);
+  color: var(--wtt-ui-muted);
+  font-size: var(--wtt-text-xs);
+  white-space: nowrap;
+}
+.wtt-agent-step-status {
+  color: var(--wtt-ui-text);
+  font-size: var(--wtt-text-xs);
+}
+.wtt-agent-step .wtt-agent-step-results {
+  flex-basis: 100%;
+}
+.wtt-agent-queue .wtt-agent-step-details summary {
+  overflow-wrap: anywhere;
 }
 .wtt-agent-plan {
   border: 1px solid var(--wtt-ui-line);
@@ -2637,6 +2713,24 @@ html:not([data-ds-theme-source]) body[data-ds-dark-theme] .wtt-project-workbench
 }
 .wcc-creation-scroll-body > .wtt-agent-handoff {
   padding: var(--wtt-space-2,8px) var(--wtt-space-3,12px);
+}
+.wtt-step-settings .wtt-ui-dialog-body {
+  grid-template-columns: minmax(0, 1fr);
+}
+.wtt-step-settings label {
+  display: grid;
+  gap: var(--wtt-space-1);
+}
+.wtt-step-settings select {
+  box-sizing: border-box;
+  min-width: 0;
+  width: 100%;
+  min-height: var(--wtt-control-h);
+  background: var(--wtt-ui-surface);
+  color: var(--wtt-ui-ink);
+  border: 1px solid var(--wtt-ui-control-line);
+  border-radius: var(--wtt-radius-control);
+  font: inherit;
 }
 
 /* src/canvas-reference-picker.css */

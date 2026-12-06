@@ -566,7 +566,7 @@ try {
   const fixture = scenario === 'first-material' ? {} : await seed(workspace);
   const pptPreview = scenario==='preview' ? await seedPptPreview(workspace, fixture.id) : null;
   const invalidPreviewFonts = Boolean(pptPreview && process.env.WTT_SMOKE_INVALID_PREVIEW_FONTS==='1');
-  if(fixture.referenceId){
+  if(fixture.referenceId||process.env.WTT_AGENT_FILM==='1'){
     const skillDir=path.join(workspace,'.agents','skills','wtt-qa-layout');
     await mkdir(skillDir,{recursive:true});
     await writeFile(path.join(skillDir,'SKILL.md'),'---\nname: wtt-qa-layout\ndescription: Isolated browser fixture\n---\n\nUse the QA marker WTT-SKILL-CONTENT-VERIFIED.\n');
@@ -596,7 +596,7 @@ try {
     await readFile(path.join(candidate, file)), await readFile(path.join(env.DSH_HOME, 'profiles/web/node_modules/@wtt/dsh-creation-workbench', file)), `安装文件不一致：${file}`);
   const overlay = path.join(temporary, 'preview-fonts.json');
   const noNativeSkillMenu=process.env.WTT_AGENT_SMOKE_NO_NATIVE_SKILL_MENU==='1';
-  const patches=[...(invalidPreviewFonts?[{id:'wtt-creation-workbench',config:{fontDirectories:[]}}]:[]),
+  const patches=[...(process.env.WTT_AGENT_FILM==='1'?[{id:'wtt-creation-workbench',config:{skillDirectories:[path.join(workspace,'.agents','skills')]}}]:[]),...(invalidPreviewFonts?[{id:'wtt-creation-workbench',config:{fontDirectories:[]}}]:[]),
     ...(noNativeSkillMenu?[{id:'ui-skill',disabled:true}]:[])];
   if(patches.length)await writeFile(overlay,JSON.stringify(patches));
   const hostEnv=wechatSmoke?{...env,WTT_WECHAT_FIXTURE_DIR:wechatFixture.dir,
@@ -628,7 +628,10 @@ try {
       await checkFirstMaterial(page, workspace, api);
     }
     if (pptPreview) await checkPptPreview(page, canvas, api, pptPreview, invalidPreviewFonts);
-    if(scenario==='agent' && process.env.WTT_AGENT_AUDIT_STOP==='1'){
+    if(scenario==='agent' && process.env.WTT_AGENT_FILM==='1'){
+      const {checkFilm}=await import('./project-film-smoke.mjs');
+      await checkFilm(page,canvas,api,workspace,agentModel);
+    } else if(scenario==='agent' && process.env.WTT_AGENT_AUDIT_STOP==='1'){
       const {checkProjectAgentStop}=await import('./project-agent-idle-audit.mjs');
       await checkProjectAgentStop(page,canvas,api,agentModel);
     } else if(scenario==='agent' && process.env.WTT_AGENT_AUDIT_PAGES==='1'){
@@ -685,8 +688,8 @@ try {
       await panel.locator('.wtt-native-editor-conversation [contenteditable=true]').first().waitFor({timeout:20000}).catch(async e=>{throw Error(e.message+' · '+await panel.innerText());});
       await panel.getByText('已选 2 张').waitFor();
       const bound=(await state()).sessionId;assert(bound);
-      const plansTab=panel.getByRole('button',{name:'委托',exact:true});
-      const chatTab=panel.getByRole('button',{name:'对话',exact:true});
+      const plansTab=panel.getByRole('button',{name:'任务进度',exact:true});
+      const chatTab=panel.getByRole('button',{name:'聊天',exact:true});
       const mode=process.env.WTT_AGENT_SMOKE_MODE||'plan';
       const modeLabel={auto:'全自动',step:'逐项确认',plan:'先规划后执行'}[mode];
       if(mode!=='plan'){
@@ -820,7 +823,7 @@ try {
       }
       if(mode==='auto')await panel.getByText('浏览器跨画布委托',{exact:false}).first().waitFor({timeout:26000});
       else {
-        const approve=review.getByRole('button',{name:mode==='plan'?'授权并执行':'执行此项',exact:true});
+        const approve=review.getByRole('button',{name:mode==='plan'?'确认并开始':'执行此项',exact:true});
         await approve.waitFor({timeout:26000}).catch(async e=>{throw Error(e.message+' · '+JSON.stringify(agentModel.calls)+' · '+await panel.innerText());});
         assert.equal(await chatTab.getAttribute('aria-pressed'),'true','同一对话页内完成授权');
         if(mode==='plan'){
@@ -883,7 +886,7 @@ try {
         assert(result.ok(),await result.text());
         adoptedVersion=(await result.json()).versionId;
         await page.getByRole('button',{name:'交回助手 · V2',exact:true}).click();
-        await launcher.click();await plansTab.click();await panel.getByRole('button',{name:'定位 V2',exact:true}).waitFor();
+        await launcher.click();await plansTab.click();await panel.getByRole('button',{name:'查看成果 V2',exact:true}).waitFor();
         assert.equal((await state()).plans[0].steps[1].taskId,null);
         await panel.getByRole('button',{name:'继续剩余步骤',exact:true}).click();
         await panel.getByRole('button',{name:'收起小瓦'}).click();
@@ -917,12 +920,25 @@ try {
         console.log('PASS 暂停同步、卡片接管与交回 V2、继续后仅派发一次并冻结对应版本和哈希');
       }
       await launcher.click();
-      await plansTab.click();await panel.getByText('完成 2/2',{exact:true}).waitFor();
-      await panel.getByRole('button',{name:'项目记忆',exact:true}).click();
-      await panel.getByRole('button',{name:'新增设定'}).click();
-      await panel.getByLabel('设定名称').fill('画幅');await panel.getByLabel('设定原文').fill('横屏 16:9');
-      await panel.getByRole('button',{name:'保存设定'}).click();await panel.getByRole('button',{name:'画幅 · 项目'}).waitFor();
-      await panel.getByLabel('查项目日志').fill('横屏');await panel.getByText(/画幅/).first().waitFor();
+      await plansTab.click();await panel.getByText('已完成 · 共 2 步',{exact:true}).waitFor();
+      await panel.getByRole('heading',{name:'历史任务',exact:true}).waitFor();
+      const historyPlan=panel.locator('.wtt-agent-plan').filter({hasText:'已完成 · 共 2 步'}).first();
+      if(!await historyPlan.evaluate(el=>el.open))await historyPlan.locator(':scope > summary').click();
+      assert.deepEqual(await historyPlan.locator('.wtt-agent-step-number').allTextContents(),['第 1 步','第 2 步']);
+      assert.deepEqual(await historyPlan.locator('.wtt-agent-step-status').allTextContents(),['已完成','已完成']);
+      if(process.env.WTT_SMOKE_ARTIFACTS)await panel.screenshot({path:path.join(process.env.WTT_SMOKE_ARTIFACTS,'历史任务与步骤.png')});
+      const historyViewport=page.viewportSize();
+      await page.setViewportSize({width:390,height:844});
+      assert(await historyPlan.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+      await historyPlan.locator('.wtt-agent-step-details > summary').last().click();
+      await historyPlan.locator('.wtt-agent-step-details[open] p').waitFor();
+      if(process.env.WTT_SMOKE_ARTIFACTS)await panel.screenshot({path:path.join(process.env.WTT_SMOKE_ARTIFACTS,'窄屏步骤详情.png')});
+      await page.setViewportSize(historyViewport);
+      await panel.getByRole('button',{name:'项目笔记',exact:true}).click();
+      await panel.getByRole('button',{name:'添加要求'}).click();
+      await panel.getByLabel('要求名称').fill('画幅');await panel.getByLabel('具体要求').fill('横屏 16:9');
+      await panel.getByRole('button',{name:'保存要求'}).click();await panel.getByRole('button',{name:'画幅 · 项目'}).waitFor();
+      await panel.getByLabel('搜索工作记录').fill('横屏');await panel.getByText(/画幅/).first().waitFor();
       const select=page.getByRole('combobox',{name:'当前画布',exact:true});
       if(await select.inputValue()===fixture.other)await select.selectOption(fixture.id);else await select.selectOption(fixture.other);
       const currentCanvas=await select.inputValue();

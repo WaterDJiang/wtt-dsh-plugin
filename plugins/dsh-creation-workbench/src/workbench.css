@@ -150,19 +150,24 @@
 .wtt-course-workbench .wtt-dialog { width: min(620px, calc(100vw - 40px)); max-height: calc(100vh - 48px); overflow: auto; padding: 25px 27px; border: 1px solid var(--wtt-line); border-radius: 10px; color: var(--wtt-ink); background: var(--wtt-ui-surface, #fff); box-shadow: 0 18px 75px var(--wtt-ui-shadow, #11182724); }
 .wtt-course-workbench .wtt-dialog::backdrop { background: var(--wtt-ui-scrim, #11182755); }
 .wtt-course-workbench .wtt-wechat-dialog { max-width: 430px; }
-.wtt-wechat-dialog .wtt-wechat-scan { text-align:center; }
+.wtt-wechat-dialog .wtt-ui-dialog-body { grid-template-columns:minmax(0,1fr); overflow-wrap:anywhere; }
+.wtt-wechat-dialog .wtt-wechat-status { margin:0; }
+.wtt-wechat-status[data-phase="scan"] { text-align:center; }
+.wtt-wechat-status[data-phase="online"]::before { content:""; display:inline-block; width:8px; height:8px; margin-inline-end:var(--wtt-space-2); border-radius:50%; background:var(--wtt-ui-success); vertical-align:middle; }
 .wtt-wechat-dialog .wtt-wechat-qr { display:block; width:min(190px,100%); height:auto; margin:var(--wtt-space-3) auto; image-rendering:pixelated; }
 .wtt-wechat-target { padding:var(--wtt-space-3); border:1px solid var(--wtt-ui-line); border-radius:var(--wtt-radius-md,8px); }
 .wtt-wechat-target h3 { margin:0 0 var(--wtt-space-2); font-size:inherit; }
 .wtt-wechat-target dl { display:grid; grid-template-columns:auto minmax(0,1fr); gap:var(--wtt-space-1) var(--wtt-space-3); margin:0; }
 .wtt-wechat-target dt { color:var(--wtt-ui-muted); }
 .wtt-wechat-target dd { margin:0; overflow-wrap:anywhere; }
-.wtt-wechat-guide { line-height:1.55; }
-.wtt-wechat-dialog select { width:100%; }
-.wtt-wechat-path { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.wtt-wechat-dialog .wtt-wechat-guide { margin:0; color:var(--wtt-ui-text); font-size:var(--wtt-text-sm); line-height:1.55; }
+.wtt-wechat-settings { min-width:0; border-top:1px solid var(--wtt-ui-line); padding-top:var(--wtt-space-3); }
+.wtt-wechat-settings label { font-size:var(--wtt-text-sm); color:var(--wtt-ui-text); }
+.wtt-wechat-settings select { box-sizing:border-box; width:100%; min-width:0; min-height:var(--wtt-control-h); padding:0 var(--wtt-space-2); border:1px solid var(--wtt-ui-control-line); border-radius:var(--wtt-radius-control); background:var(--wtt-ui-surface); color:var(--wtt-ui-ink); font:inherit; text-overflow:ellipsis; }
+.wtt-wechat-path { color:var(--wtt-ui-muted); font-size:var(--wtt-text-xs); line-height:1.5; white-space:normal; overflow-wrap:anywhere; user-select:text; }
 .wtt-wechat-settings summary { cursor:pointer; width:fit-content; }
-.wtt-wechat-settings[open] .wtt-field { margin-top:var(--wtt-space-2); }
-.wtt-wechat-actions { display:flex; justify-content:flex-end; gap:var(--wtt-space-2); }
+.wtt-wechat-settings[open] .wtt-field { margin-block:var(--wtt-space-3); }
+.wtt-wechat-actions { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:var(--wtt-space-2); }
 .wtt-course-workbench .wtt-dialog-heading { margin-bottom: 20px; }
 .wtt-course-workbench .wtt-dialog-heading h2 { font-size:var(--wtt-text-xl); font-weight: 600; }
 .wtt-course-workbench .wtt-field { display: flex; flex-direction: column; gap: 7px; margin-bottom: 16px; min-width: 0; }

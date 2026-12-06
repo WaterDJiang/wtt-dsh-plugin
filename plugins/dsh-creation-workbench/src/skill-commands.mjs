@@ -6,6 +6,10 @@ export function extractSkillNames(text) {
   return [...new Set([...text.matchAll(SKILL_TOKEN)].map(match => match[2]))];
 }
 
+export function removeSkillCommand(text,name) {
+  return text.replace(SKILL_TOKEN,(token,space,skill)=>skill===name?space:token).trim();
+}
+
 /** Explicit production Skills override the canvas's default engine hint. */
 export function pptEngineForSelection({ pptEngine, selectedSkills = [] }) {
   const names = selectedSkills.map(name => name.replace(/-builtin$/, ''));

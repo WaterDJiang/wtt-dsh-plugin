@@ -6,8 +6,9 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { WorkbenchService } from '../src/service.mjs';
 
 export async function prepareWechatSmoke(temporary) {
-  const dir=path.join(temporary,'wechat-fixture'), projectB=path.join(temporary,'乙验收项目');
-  await mkdir(dir);await mkdir(projectB);
+  const dir=path.join(temporary,'wechat-fixture');
+  const projectB=path.join(temporary,'视频制作与归档','production-workspace-with-a-long-unbroken-directory-name-for-layout-verification','乙验收项目');
+  await mkdir(dir);await mkdir(projectB,{recursive:true});
   await writeFile(path.join(dir,'inbox.json'),'[]');
   await writeFile(path.join(dir,'sent.jsonl'),'');
   await writeFile(path.join(dir,'scan-mode'),'waiting');
@@ -51,6 +52,7 @@ export async function checkProjectWechat(page,canvas,api,fixture,workspace,mock)
   const reply=predicate=>until(async()=> (await deliveries()).find(predicate));
   const dialog=page.getByRole('dialog',{name:'微信连接小瓦'});
   async function openWechat(){
+    if(!await canvas.isVisible())await page.getByRole('button',{name:'WTT 创作工作台',exact:true}).click();
     await canvas.getByRole('button',{name:'画布菜单'}).click();
     await canvas.getByRole('menuitem',{name:'微信连接小瓦'}).click();
   }
@@ -94,6 +96,24 @@ export async function checkProjectWechat(page,canvas,api,fixture,workspace,mock)
   await dialog.getByText('连接设置',{exact:true}).click();
   const folder=dialog.getByRole('combobox',{name:'微信新建项目的存放目录'});
   await folder.selectOption(second.id);
+  const desktop=page.viewportSize();
+  for(const [viewport,scheme] of [[desktop,'light'],[{width:390,height:844},'dark']]){
+    await page.setViewportSize(viewport);
+    await page.emulateMedia({colorScheme:scheme});
+    const pathText=dialog.locator('.wtt-wechat-path');
+    assert.equal(await pathText.textContent(),second.path);
+    assert(await pathText.evaluate(el=>el.clientHeight>parseFloat(getComputedStyle(el).lineHeight)
+      &&el.scrollWidth<=el.clientWidth&&el.scrollHeight<=el.clientHeight+1),'目录完整换行');
+    assert(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth),'展开设置后弹窗无水平溢出');
+    for(const control of [folder,dialog.getByRole('button',{name:'保存目录'}),dialog.getByRole('button',{name:'断开微信'})]){
+      assert(await control.isEnabled());
+      const box=await control.boundingBox(),bounds=await dialog.boundingBox();
+      assert(box&&bounds&&box.x>=bounds.x&&box.x+box.width<=bounds.x+bounds.width,'控件完整可见');
+    }
+    if(artifacts)await dialog.screenshot({path:path.join(artifacts,'连接设置-'+viewport.width+'.png')});
+  }
+  await page.setViewportSize(desktop);
+  await page.emulateMedia({colorScheme:null});
   await dialog.getByRole('button',{name:'保存目录'}).click();
   await until(async()=> (await post('project-wechat-status')).parentProjectId===second.id);
   await folder.selectOption(first);
@@ -170,12 +190,25 @@ export async function checkProjectWechat(page,canvas,api,fixture,workspace,mock)
   await canvas.getByRole('button',{name:'打开小瓦'}).click();
   const panel=canvas.locator('.wtt-agent-float.is-open');
   await panel.getByRole('heading',{name:'小瓦',exact:true}).waitFor();
-  await panel.getByRole('button',{name:'微信连接',exact:true}).click();
+  const navigation=panel.getByRole('navigation',{name:'小瓦视图'});
+  assert.deepEqual(await navigation.getByRole('button').allTextContents(),['聊天','任务进度','项目笔记']);
+  await panel.getByRole('button',{name:'新建对话',exact:true}).waitFor();
+  await panel.getByRole('toolbar',{name:'窗口操作'}).getByRole('button',{name:'用微信找小瓦',exact:true}).click();
   await dialog.getByText('微信建项目',{exact:true}).first().waitFor();
   await dialog.getByRole('button',{name:'关闭窗口'}).click();
-  await panel.getByRole('button',{name:'委托',exact:true}).click();
+  await navigation.getByRole('button',{name:'项目笔记',exact:true}).click();
+  await panel.getByText('项目要求',{exact:true}).waitFor();
+  await panel.getByLabel('搜索工作记录').waitFor();
+  await navigation.getByRole('button',{name:'任务进度',exact:true}).click();
+  assert.equal(await panel.getByRole('button',{name:'新建对话',exact:true}).count(),0);
+  await panel.getByText('已完成 · 共 1 步',{exact:true}).waitFor();
+  assert.equal(await panel.getByRole('progressbar').count(),0);
+  await page.setViewportSize({width:390,height:844});
+  assert(await navigation.evaluate(el=>el.scrollWidth<=el.clientWidth));
+  if(artifacts)await panel.screenshot({path:path.join(artifacts,'小瓦任务进度-窄屏.png')});
+  await page.setViewportSize(desktop);
   await panel.getByText('微信验收委托',{exact:true}).click();
-  await panel.getByRole('button',{name:'定位 V1',exact:true}).waitFor();
+  await panel.getByRole('button',{name:'查看成果 V1',exact:true}).waitFor();
   if(artifacts)await panel.screenshot({path:path.join(artifacts,'cw130-微信委托已保存.png')});
   await canvas.getByRole('button',{name:'打开文件栏 · workspace'}).click();
   await page.getByRole('button',{name:'项目：workspace'}).click();

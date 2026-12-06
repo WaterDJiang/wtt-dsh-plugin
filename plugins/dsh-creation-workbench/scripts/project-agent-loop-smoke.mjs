@@ -67,7 +67,7 @@ export async function checkProjectAgentLoop(page,canvas,api,fixture,model) {
   const files=process.env.WTT_SMOKE_ARTIFACTS;
   if(files)await mkdir(files,{recursive:true});
   const approval=panel.getByRole('region',{name:'对话授权'});
-  await approval.getByText('计划已生成 · 待授权',{exact:true}).waitFor({timeout:25000});
+  await approval.getByText('计划已写好，等你确认',{exact:true}).waitFor({timeout:25000});
   await approval.getByText(/本地 CLI 核验 · .* · Codex/u).click();
   await approval.getByText('执行者 · Codex CLI',{exact:true}).waitFor();
   const pendingPlan=(await call()).plans[0];
@@ -97,20 +97,20 @@ export async function checkProjectAgentLoop(page,canvas,api,fixture,model) {
     await nativeMenu.waitFor({state:'hidden'});
   }
   const collapse=panel.getByRole('button',{name:'收起小瓦'});
-  const chatTab=panel.getByRole('button',{name:'对话',exact:true});
-  const plansTab=panel.getByRole('button',{name:'委托',exact:true});
+  const chatTab=panel.getByRole('button',{name:'聊天',exact:true});
+  const plansTab=panel.getByRole('button',{name:'任务进度',exact:true});
   await pickModel(nativeTrigger(approval,'脚本与配套表'),firstModel,/^(Max|最高|最大)$/iu,'cw132-model-menu.png');
   await state(value=>value.plans[0]?.steps[0].modelSelection?.reasoningEffort===firstModel.reasoningEffort);
   await plansTab.click();
-  const plans=panel.getByRole('region',{name:'项目委托'});
+  const plans=panel.getByRole('region',{name:'项目任务进度'});
   const viewport=page.viewportSize();
   await page.setViewportSize({width:390,height:750});
   const nativeSidebar=page.getByRole('button',{name:/^(收起侧边栏|Collapse sidebar)$/u});
   if(await nativeSidebar.isVisible())await nativeSidebar.click();
-  await plans.getByText(/归档摘要 · /u).click();
+  await plans.locator('.wtt-agent-step-details > summary').filter({hasText:'归档摘要'}).click();
   await plans.getByRole('button',{name:'恢复默认模型',exact:true}).click();
   await state(value=>value.plans[0]?.steps[2].modelSelection===null);
-  await plans.getByText(/归档摘要 · /u).click();
+  await plans.locator('.wtt-agent-step-details > summary').filter({hasText:'归档摘要'}).click();
   const lastTrigger=nativeTrigger(plans,'归档摘要');
   const modelBounds=await lastTrigger.evaluate(button=>{
     const list=button.closest('.wtt-agent-queue'), row=button.closest('.wtt-agent-step');
@@ -136,7 +136,7 @@ export async function checkProjectAgentLoop(page,canvas,api,fixture,model) {
   assert.deepEqual(saved.steps.filter(step=>step.executor==='dsh').map(step=>step.modelSelection),[firstModel,lastModel]);
   assert(saved.steps.every(step=>!step.taskId));
   if(files)await panel.screenshot({path:path.join(files,'cw132-plan-selected.png')});
-  await approval.getByRole('button',{name:'授权并执行'}).click();
+  await approval.getByRole('button',{name:'确认并开始'}).click();
   await collapse.click();
   await panel.waitFor({state:'hidden'});
   const pending=await state(value=>value.plans[0]?.steps[0].state==='checking'&&model.reviews.length===1);
@@ -145,9 +145,9 @@ export async function checkProjectAgentLoop(page,canvas,api,fixture,model) {
   assert.equal(unchanged.number,1);
   assert.equal(pending.plans[0].steps[1].taskId,null);
   await launcher.click();
-  await panel.getByRole('button',{name:'委托',exact:true}).click();
+  await panel.getByRole('button',{name:'任务进度',exact:true}).click();
   await panel.getByText('待验收',{exact:true}).first().waitFor();
-  await panel.getByRole('button',{name:unchanged.title+' · V1',exact:true}).waitFor();
+  await panel.getByRole('button',{name:'查看'+unchanged.title+' · V1',exact:true}).waitFor();
   if(files)await panel.screenshot({path:path.join(files,'cw127-review.png')});
   await collapse.click();
   model.releaseReview();
@@ -174,9 +174,9 @@ export async function checkProjectAgentLoop(page,canvas,api,fixture,model) {
   assert.equal(report.receipt.number,1);
   assert.equal(archive.receipt.number,1);
   await launcher.click();
-  await panel.getByRole('button',{name:'委托',exact:true}).click();
+  await panel.getByRole('button',{name:'任务进度',exact:true}).click();
   const summary=panel.getByText('成果验收委托',{exact:true});
-  const link=panel.getByRole('button',{name:first.receipts[0].title+' · V2',exact:true});
+  const link=panel.getByRole('button',{name:'查看'+first.receipts[0].title+' · V2',exact:true});
   await summary.waitFor();
   if(!await link.isVisible())await summary.click();
   await link.waitFor();
@@ -186,11 +186,11 @@ export async function checkProjectAgentLoop(page,canvas,api,fixture,model) {
   const selector=page.getByRole('combobox',{name:'当前画布',exact:true});
   await page.waitForFunction(id=>document.querySelector('select[aria-label="当前画布"]')?.value===id,fixture.other);
   assert.equal(await selector.inputValue(),fixture.other);
-  assert.match(await launcher.getAttribute('title'),/返回委托/u);
+  assert.match(await launcher.getAttribute('title'),/返回任务/u);
   assert(await launcher.locator('.wtt-agent-return').isVisible());
   await launcher.click();
   await link.waitFor();
-  assert.equal(await panel.getByRole('button',{name:'委托',exact:true}).getAttribute('aria-pressed'),'true');
+  assert.equal(await panel.getByRole('button',{name:'任务进度',exact:true}).getAttribute('aria-pressed'),'true');
   await page.setViewportSize({width:440,height:680});
   if(await nativeSidebar.isVisible())await nativeSidebar.click();
   await page.waitForFunction(()=>{
@@ -201,6 +201,7 @@ export async function checkProjectAgentLoop(page,canvas,api,fixture,model) {
     return box.width<440&&box.left>=0&&box.right<=440&&assistant.contains(document.elementFromPoint(label.left+8,label.top+6));
   });
   if(files)await page.screenshot({path:path.join(files,'cw127-return-narrow.png')});
+  await chatTab.click();
   await panel.getByRole('button',{name:'新建对话',exact:true}).click();
   const fresh=await state(value=>value.sessionId!==completed.sessionId);
   assert(fresh.sessionId);

@@ -18,6 +18,7 @@ function qrImage(text) {
 
 export function ProjectWeChatDialog({ projectId, canvasId, request, onClose }) {
   const titleId=useId(),dialog=useRef(null),busyRef=useRef(false),epoch=useRef(0);
+  const folderId=useId(),pathId=useId();
   const openingCanvas=useRef(canvasId);
   const [state,setState]=useState(null),[parent,setParent]=useState('');
   const [readError,setReadError]=useState('');
@@ -74,7 +75,7 @@ export function ProjectWeChatDialog({ projectId, canvasId, request, onClose }) {
     <form onSubmit={event=>{event.preventDefault();if(phase==='pin'&&pin)void change('pin',{pairingId:state.pairingId,pin});}}>
       <DialogHeader title={projectAgentWeChatTitle} titleId={titleId} onClose={onClose}/>
       <DialogBody>
-        <p className={phase==='scan'?'wtt-wechat-scan':undefined} role="status">
+        <p className="wtt-wechat-status" data-phase={phase} role="status">
           {labels[phase]||(visibleError?'无法获取二维码':'正在获取二维码…')}
         </p>
         {qr.image&&<img className="wtt-wechat-qr" src={qr.image} alt="微信扫码绑定二维码"/>}
@@ -89,17 +90,18 @@ export function ProjectWeChatDialog({ projectId, canvasId, request, onClose }) {
         </section>}
         {state?.targetError&&<UserError error={state.targetError}/>}
         {state?.bound&&!pairing&&phase!=='expired'&&<p className="wtt-wechat-guide">
-          在微信 ClawBot 私聊发送<strong>「菜单」</strong>，按编号切换画布、新建画布或切换项目。
+          在微信 ClawBot 私聊发送<strong>「菜单」</strong>，可切换项目、切换或新建画布。
         </p>}
         {visibleError&&<UserError error={visibleError}/>}
         {state?.bound&&!pairing&&<details className="wtt-wechat-settings">
           <summary>连接设置</summary>
-          <label className="wtt-field"><span>微信新建项目的存放目录</span>
-            <select className="wtt-select" value={parent} disabled={busy} onChange={event=>setParent(event.target.value)}>
+          <div className="wtt-field">
+            <label htmlFor={folderId}>微信新建项目的存放目录</label>
+            <select id={folderId} aria-describedby={selected?pathId:undefined} value={parent} disabled={busy} onChange={event=>setParent(event.target.value)}>
               {state.projects.map(project=><option key={project.id} value={project.id}>{project.name}</option>)}
             </select>
-            {selected&&<small className="wtt-muted wtt-wechat-path" title={selected.path}>{selected.path}</small>}
-          </label>
+            {selected&&<small id={pathId} className="wtt-wechat-path">{selected.path}</small>}
+          </div>
           <div className="wtt-wechat-actions">
             <UiButton disabled={busy} onClick={()=>void change('disconnect',{})}>断开微信</UiButton>
             {canSave&&<UiButton variant="primary" disabled={busy} onClick={()=>void change('parent',{parentProjectId:parent})}>保存目录</UiButton>}

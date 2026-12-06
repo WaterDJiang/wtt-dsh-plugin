@@ -61,6 +61,7 @@ function describePlan(plan) {
   if(current&&plan.state==='running'){
     if(current.interaction)summary.push('原 DSH 任务待确认');
     else if(current.handoff)summary.push('等待你交回成果');
+    else if(current.state==='awaiting-version')summary.push('请在工作台「任务进度」确认成果版本：'+current.title);
     else if(current.error)summary.push(current.error);
     else if(current.state==='checking')summary.push('正在验收 '+current.title);
     else if(current.revising)summary.push('正在修订 '+current.title);
