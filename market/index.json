@@ -141,6 +141,19 @@
       },
       "versions": [
         {
+          "version": "0.59.7",
+          "publishTimestamp": 1796539238,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/WaterDJiang/wtt-dsh-plugin",
+            "commit": "743e6d6c341bad331a3df1564c9f1d496e6fdb6f",
+            "path": "plugins/dsh-creation-workbench"
+          },
+          "engines": {
+            "dsh": ">=0.2.1-rc.5 || >=0.2.2-rc.0"
+          }
+        },
+        {
           "version": "0.59.6",
           "publishTimestamp": 1796537277,
           "source": {
@@ -707,6 +720,19 @@
       },
       "versions": [
         {
+          "version": "0.5.19",
+          "publishTimestamp": 1796539238,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/WaterDJiang/wtt-dsh-plugin",
+            "commit": "743e6d6c341bad331a3df1564c9f1d496e6fdb6f",
+            "path": "plugins/dsh-wanalysis"
+          },
+          "engines": {
+            "dsh": ">=0.2.1-rc.5 || >=0.2.2-rc.0"
+          }
+        },
+        {
           "version": "0.5.18",
           "publishTimestamp": 1796537277,
           "source": {
@@ -929,6 +955,19 @@
         "sortKeys": {}
       },
       "versions": [
+        {
+          "version": "0.7.0",
+          "publishTimestamp": 1796539238,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/WaterDJiang/wtt-dsh-plugin",
+            "commit": "743e6d6c341bad331a3df1564c9f1d496e6fdb6f",
+            "path": "plugins/dsh-course-exam"
+          },
+          "engines": {
+            "dsh": ">=0.2.1-rc.5"
+          }
+        },
         {
           "version": "0.6.1",
           "publishTimestamp": 1796495130,
