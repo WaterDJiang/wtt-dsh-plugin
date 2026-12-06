@@ -34,8 +34,8 @@ function PlanStepDetails({step,locate,plan,act,models,busy,changeIndex,stepNumbe
   });
   return <>
     <div className="wtt-agent-step-main">
-      <details className="wtt-agent-step-details"><summary title={step.title+' · '+step.target}>{stepNumber
-        ?<><span className="wtt-agent-step-number">第 {stepNumber} 步</span>{step.title}</>
+      <details className="wtt-agent-step-details"><summary title={step.title+' · '+step.target} aria-label={stepNumber ? '第 '+stepNumber+' 步 '+step.title : undefined}>{stepNumber
+        ?<><span className="wtt-agent-step-number" aria-hidden="true">{stepNumber}</span><span className="wtt-agent-step-title">{step.title}</span></>
         :step.title+' · '+step.target+(step.executor==='codex'?' · Codex':'')}</summary>
         {showCanvas&&<div className="wtt-agent-step-note">画布 · {step.target}</div>}
         <p>{step.instruction}</p>
@@ -116,17 +116,17 @@ function Plans({plans,act,locate,busy,focusPlan,models}){
     return <React.Fragment key={p.id}>
       {(index===0||endedPlan(plans[index-1])!==ended)&&<h3 className="wtt-agent-list-heading">{ended?'历史任务':'当前任务'}</h3>}
       <details className="wtt-agent-plan" open={focusPlan===p.id||!focusPlan&&!ended&&index===0||undefined}>
-      <summary><span>{p.title}</span><small>{status}{p.state==='done'&&' · 共 '+p.steps.length+' 步'}</small>
+      <summary><strong>{p.title}</strong><small>{status}{p.state==='done'&&' · 共 '+p.steps.length+' 步'}</small>
         <span className="wtt-agent-plan-context">{canvasLabel}</span>
         {!ended&&next&&<span className="wtt-agent-plan-next">第 {nextIndex} 步 · {next.title}</span>}
         {!ended&&<span className="wtt-agent-plan-progress"><progress value={completed} max={p.steps.length||1} aria-label={p.title+'进度'}/><span>已完成 {completed}/{p.steps.length} 步</span></span>}
       </summary>
-      {p.steps.map((s,i)=>{
+      <ol className="wtt-agent-plan-steps" aria-label="任务步骤">{p.steps.map((s,i)=>{
         const receipts=s.receipts||[s.receipt].filter(Boolean);
         const currentTarget=s.choice?.cardId||s.outputCardId;
         const context=s.choice?{...s,receipt:receipts.find(card=>card.cardId===s.choice.cardId)||s.receipt}:s;
         const canDecide=p.state==='running'&&s.id===next?.id&&s.state==='review-waiting'&&!s.handoff&&s.resultReviewId;
-        return <div key={s.id} className="wtt-agent-step">
+        return <li key={s.id} className="wtt-agent-step">
           <PlanStepDetails step={s} stepNumber={i+1} showCanvas={targets.size>1} locate={target} plan={p} act={act} models={models} busy={busy}/>
           <small className="wtt-agent-step-status" role={s.id===next?.id?'status':undefined}>{s.handoff?'你正在处理':s.interaction?'等你确认':s.revising&&s.state==='ready'&&s.authorized?'待修订':stepStatus(s)}</small>
           {s.error&&<div className="wtt-agent-step-note">{s.error}</div>}
@@ -147,8 +147,8 @@ function Plans({plans,act,locate,busy,focusPlan,models}){
             {!s.choice&&<UiButton size="compact" disabled={busy} onClick={()=>act(p,'review-again',{stepId:s.id,resultReviewId:s.resultReviewId})}>重新验收</UiButton>}
           </div>}
           {s.id===next?.id&&p.state==='running'&&s.state==='ready'&&!s.authorized&&!s.handoff&&<UiButton disabled={busy} size="compact" onClick={()=>act(p,'approve-step',{stepId:s.id})}>执行此项</UiButton>}
-        </div>;
-      })}
+        </li>;
+      })}</ol>
       {!ended&&p.state!=='stopping'&&p.change&&<div><strong>范围变更 · 从第 {p.change.start} 项起</strong>
         {p.change.steps.map((s,i)=><PlanStepDetails key={p.change.id+':'+i} step={s} locate={target} plan={p} act={act} models={models} busy={busy} changeIndex={i}/>)}
         <ReviewActions kind="change" plan={p} act={act} busy={busy}/></div>}

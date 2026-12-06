@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 
 export async function checkProjectAgentIdle(page, canvas, api, model) {
@@ -75,9 +76,29 @@ export async function checkProjectAgentPages(canvas){
     await panel.getByText(page+' / 6',{exact:true}).waitFor();
     await panel.getByRole('button',{name:'下一页'}).click();
   }
-  const oldest=panel.locator('.wtt-agent-plan').filter({has:panel.page().getByText('待办 1',{exact:true})});
+  const oldest=panel.locator('.wtt-agent-plan').filter({has:panel.page().locator('summary strong').filter({hasText:'新增测试文本卡片'})});
   await oldest.getByRole('button',{name:'停止任务'}).click();
-  await oldest.getByText('已停止',{exact:true}).waitFor();
+  await oldest.locator(':scope > summary').getByText('已停止',{exact:true}).waitFor();
+  if(!await oldest.evaluate(el=>el.open))await oldest.locator(':scope > summary').press('Enter');
+  const step=oldest.getByRole('listitem');
+  assert.equal(await step.count(),1);
+  const disclosure=step.locator('.wtt-agent-step-details > summary');
+  const title=await oldest.locator(':scope > summary strong').innerText();
+  assert.equal(await disclosure.getAttribute('aria-label'),'第 1 步 '+title);
+  assert.equal(await step.locator('.wtt-agent-step-status').innerText(),'已停止');
+  const page=panel.page(), viewport=page.viewportSize();
+  await page.setViewportSize({width:390,height:844});
+  await page.evaluate(()=>{
+    document.documentElement.dataset.dsThemeSource='dark';
+    document.documentElement.style.colorScheme='dark';
+    document.body.setAttribute('data-ds-dark-theme','');
+  });
+  assert.equal(await panel.evaluate(el=>getComputedStyle(el).colorScheme),'dark');
+  assert(await oldest.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+  await disclosure.press('Enter');
+  await step.getByText('制作脚本',{exact:true}).waitFor();
+  if(process.env.WTT_SMOKE_ARTIFACTS)await oldest.screenshot({path:path.join(process.env.WTT_SMOKE_ARTIFACTS,'同名任务和步骤.png')});
+  await page.setViewportSize(viewport);
   await panel.getByRole('button',{name:'收起小瓦'}).click();
   const badge=launcher.getByText('100',{exact:true});
   await badge.waitFor();

@@ -58,7 +58,8 @@ async function seed(workspace) {
       for(let i=1;i<=101;i++){
         const turnId=randomUUID(),turn={mode:'plan',requirementId:id,sources:[],text:'审批样本'};
         agent.db.prepare('INSERT INTO pa_turns VALUES(?,?,?)').run(turnId,'archived',JSON.stringify(turn));
-        agent.proposal(turnId,{title:'待办 '+i,steps:[{title:'脚本',instruction:'制作脚本',type:'text'}]},turn);
+        const title=i===1?'新增测试文本卡片：整理短片的脚本、分镜和审片意见':'待办 '+i;
+        agent.proposal(turnId,{title,steps:[{title:i===1?title:'脚本',instruction:'制作脚本',type:'text'}]},turn);
       }
     }
     return { id, nodeId, other, referenceId:reference&&'material:'+reference.id };
@@ -924,13 +925,21 @@ try {
       await panel.getByRole('heading',{name:'历史任务',exact:true}).waitFor();
       const historyPlan=panel.locator('.wtt-agent-plan').filter({hasText:'已完成 · 共 2 步'}).first();
       if(!await historyPlan.evaluate(el=>el.open))await historyPlan.locator(':scope > summary').click();
-      assert.deepEqual(await historyPlan.locator('.wtt-agent-step-number').allTextContents(),['第 1 步','第 2 步']);
+      assert.deepEqual(await historyPlan.locator('.wtt-agent-step-number').allTextContents(),['1','2']);
+      const historySteps=historyPlan.getByRole('list',{name:'任务步骤'});
+      assert.equal(await historySteps.getByRole('listitem').count(),2);
+      const taskHeading=await historyPlan.locator(':scope > summary strong').boundingBox();
+      const stepBadge=await historySteps.locator('.wtt-agent-step-number').first().boundingBox();
+      const stepTitle=await historySteps.locator('.wtt-agent-step-title').first().boundingBox();
+      const resultButton=await historySteps.getByRole('button',{name:/查看成果 V/}).first().boundingBox();
+      assert(stepBadge.x>taskHeading.x && stepTitle.x>stepBadge.x+stepBadge.width);
+      assert(Math.abs(resultButton.x-stepTitle.x)<2,'成果紧随所属步骤正文对齐');
       assert.deepEqual(await historyPlan.locator('.wtt-agent-step-status').allTextContents(),['已完成','已完成']);
       if(process.env.WTT_SMOKE_ARTIFACTS)await panel.screenshot({path:path.join(process.env.WTT_SMOKE_ARTIFACTS,'历史任务与步骤.png')});
       const historyViewport=page.viewportSize();
       await page.setViewportSize({width:390,height:844});
       assert(await historyPlan.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
-      await historyPlan.locator('.wtt-agent-step-details > summary').last().click();
+      await historyPlan.locator('.wtt-agent-step-details > summary').last().press('Enter');
       await historyPlan.locator('.wtt-agent-step-details[open] p').waitFor();
       if(process.env.WTT_SMOKE_ARTIFACTS)await panel.screenshot({path:path.join(process.env.WTT_SMOKE_ARTIFACTS,'窄屏步骤详情.png')});
       await page.setViewportSize(historyViewport);
