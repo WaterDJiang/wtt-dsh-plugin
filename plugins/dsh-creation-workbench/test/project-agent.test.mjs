@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import {WorkbenchService} from '../src/service.mjs';
 import {ProjectAgent} from '../src/project-agent.mjs';
+import {planTemplates} from '../src/project-plan-templates.mjs';
 import {ProjectCodexExecutor} from '../src/project-codex-executor.mjs';
 
 const localHost = await Promise.all([
@@ -623,4 +624,70 @@ test('步骤设置使旧审批失效；人工关口在重启、暂停、换版�
   f.restart();await f.agent.tick();await f.agent.tick();
   assert.equal(f.sent.length,2);
   assert.equal(f.service.tasks.get(f.sent[1].prepared.taskId).input.sources[0].versionId,v2.version.id);
+});
+
+test('历史计划保存为项目模板，新要求和素材绑定新实例，关口及配置保留',async t=>{
+  const f=await fixture(t);
+  const model={provider:'fixture',model:'pro'};
+  Object.assign(f.plan.steps[0],{modelSelection:model,selectedSkills:['qa-layout'],confirmVersion:true,acceptance:{minCards:1,criteria:['字迹清晰']}});
+  f.propose();
+  const src=f.agent.plans()[0];
+  await f.agent.control({id:src.id,command:'stop'});
+  const {templateId}=await f.agent.control({id:src.id,scopeToken:src.scopeToken,command:'save-template',name:'采访模板'});
+  await assert.rejects(f.agent.control({id:src.id,scopeToken:src.scopeToken,command:'save-template',name:'采访模板'}),/同名/);
+  f.restart();
+  const material=f.service.canvas.addMaterial({requirementId:f.b,title:'新素材',content:'第二次采访',operationId:randomUUID()}).material;
+  const input={command:'use-template',requestId:randomUUID(),templateId,requirementId:f.b,sessionId:f.session,
+    refs:[{cardId:'material:'+material.id}],title:'新的采访',brief:'为周末活动写稿'};
+  const {planId}=await f.agent.control(input);
+  assert.equal((await f.agent.control(input)).planId,planId);
+  const instance=f.agent.plans().find(p=>p.id===planId);
+  assert.equal(instance.state,'approval');
+  assert(instance.steps.every(s=>!s.authorized&&!s.taskId&&!s.receipt&&s.requirementId===f.b));
+  assert.deepEqual(instance.steps[0].modelSelection,model);
+  assert.deepEqual(instance.steps[0].selectedSkills,['qa-layout']);
+  assert(instance.steps[0].confirmVersion);
+  assert.deepEqual(instance.steps[0].acceptance,f.plan.steps[0].acceptance);
+  assert.equal(instance.steps[0].refs[0].title,'新素材');assert.equal(instance.steps[1].refs.length,0);
+  assert.deepEqual(instance.steps[1].deps,[1]);
+  await f.agent.control({command:'configure-step',id:planId,stepId:instance.steps[0].id,scopeToken:instance.scopeToken,instruction:'换个写法',selectedSkills:[],confirmVersion:false});
+  const second=await f.agent.control({...input,requestId:randomUUID(),brief:'另一场活动'});
+  const secondPlan=f.agent.plans().find(p=>p.id===second.planId);
+  assert.equal(secondPlan.steps[0].instruction,'写脚本');assert(secondPlan.steps[0].confirmVersion);
+  assert.equal(f.agent.plans().find(p=>p.id===src.id).steps[0].refs[0].title,'采访甲');
+  const newTurn=JSON.parse(f.agent.db.prepare('SELECT data FROM pa_turns WHERE id=?').get(planId).data);
+  assert.equal(newTurn.brief,input.brief);
+  await f.agent.control({command:'approve-plan',id:planId,scopeToken:f.agent.approvalToken(planId)});
+  await f.agent.tick();const task=f.service.tasks.get(f.agent.steps(planId)[0].task_id);
+  assert.match(JSON.stringify(task.input),/为周末活动写稿/);
+  const oldToken=planTemplates(f.agent)[0].token;
+  const update={command:'save-template',id:planId,scopeToken:f.agent.approvalToken(planId),replaceId:templateId,expectedToken:oldToken};
+  await f.agent.control(update);
+  await assert.rejects(f.agent.control(update),/模板已更新/);
+  await assert.rejects(f.agent.control({...input,requestId:randomUUID(),expectedToken:oldToken}),/模板已更新/);
+  const revised=await f.agent.control({...input,requestId:randomUUID(),expectedToken:planTemplates(f.agent)[0].token});
+  assert.equal(f.agent.steps(revised.planId)[0].data.instruction,'换个写法');
+  assert.equal(f.agent.steps(second.planId)[0].data.instruction,'写脚本');
+});
+
+test('调整计划中间步骤修正依赖，过期提交失效，执行中只变更未派发的后缀',async t=>{
+  const f=await fixture(t);f.propose();const id=f.turn.id;
+  const edit=(position,operation,token=f.agent.approvalToken(id))=>f.agent.control({command:'edit-order',id,position,operation,scopeToken:token,
+    step:{title:'审片',instruction:'检查画面',type:'image'}});
+  const original=f.agent.approvalToken(id);
+  await edit(2,'insert');assert.deepEqual(f.agent.steps(id).map(s=>s.data.deps),[[],[1],[1,2]]);
+  await assert.rejects(edit(2,'remove',original),/计划已变化/);
+  await edit(2,'remove');assert.deepEqual(f.agent.steps(id).map(s=>s.data.deps),[[],[1]]);
+  await f.agent.control({id,command:'approve-plan',scopeToken:f.agent.approvalToken(id)});
+  await f.agent.tick();
+  const first=f.agent.steps(id)[0];
+  await assert.rejects(edit(1,'remove'),/未开始/);
+  await edit(2,'insert');const change=f.agent.change(id);
+  assert.equal(f.agent.steps(id).length,2);assert.equal(change.data[0].title,'审片');
+  await f.agent.control({id,command:'accept-change',changeId:change.id,scopeToken:f.agent.approvalToken(id)});
+  assert.equal(f.agent.steps(id)[0].task_id,first.task_id);assert.deepEqual(f.agent.steps(id).map(s=>s.data.deps),[[],[1],[1,2]]);
+  await edit(3,'remove');const end=f.agent.change(id);
+  assert.deepEqual(end.data,[]);
+  await f.agent.control({id,command:'accept-change',changeId:end.id,scopeToken:f.agent.approvalToken(id)});
+  assert.equal(f.agent.steps(id).length,2);
 });

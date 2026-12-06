@@ -943,6 +943,10 @@ try {
       await historyPlan.locator('.wtt-agent-step-details[open] p').waitFor();
       if(process.env.WTT_SMOKE_ARTIFACTS)await panel.screenshot({path:path.join(process.env.WTT_SMOKE_ARTIFACTS,'窄屏步骤详情.png')});
       await page.setViewportSize(historyViewport);
+      if(process.env.WTT_AGENT_TEMPLATES==='1'){
+        const {checkPlanTemplates}=await import('./project-plan-template-smoke.mjs');
+        await checkPlanTemplates(page,panel,historyPlan);
+      }
       await panel.getByRole('button',{name:'项目笔记',exact:true}).click();
       await panel.getByRole('button',{name:'添加要求'}).click();
       await panel.getByLabel('要求名称').fill('画幅');await panel.getByLabel('具体要求').fill('横屏 16:9');
@@ -959,7 +963,7 @@ try {
       await panel.locator('.wtt-native-editor-conversation [contenteditable=true]').first().waitFor();
       assert.notEqual((await state()).sessionId,bound);
       assert.equal(await panel.getByText(/已选 \d+ 张/).count(),0,'新对话不带入旧引用');
-      assert.equal((await state()).plans[0].state,'done','新建对话保留项目委托');
+      assert.equal((await state()).plans.find(plan=>plan.id===live.plans[0].id)?.state,'done','新建对话保留原有的已完成任务');
       assert.doesNotMatch(await panel.locator('[contenteditable=true]').last().innerText(),/保留这段草稿/);
       const nextInput=panel.locator('[contenteditable=true]').last();await nextInput.click();await nextInput.press('End');await page.keyboard.insertText('回忆验收，查画幅和脚本');await nextInput.press('Enter');
       const until=Date.now()+18000;while(!agentModel.evidence.length&&Date.now()<until)await new Promise(r=>setTimeout(r,250));

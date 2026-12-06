@@ -1,0 +1,42 @@
+import assert from 'node:assert/strict';
+import path from 'node:path';
+
+export async function checkPlanTemplates(page,panel,historyPlan){
+  const button=(root,name)=>root.getByRole('button',{name,exact:true});
+  const dialog=name=>page.getByRole('dialog',{name,exact:true});
+  await button(historyPlan,'存为模板').click();
+  const save=dialog('存为模板');
+  await save.getByLabel('模板名称').fill('采访分镜模板');
+  await button(save,'保存模板').click();
+  await save.waitFor({state:'hidden'});
+  await button(panel,'从模板新建任务').click();
+  const use=dialog('从模板新建任务');
+  await use.getByLabel('选择模板').waitFor();
+  await use.getByLabel('任务名称').fill('五月采访短片');
+  await use.getByLabel('本次要求').fill('根据本次采访制作五月短片');
+  await button(use,'生成待确认计划').click();
+  await use.waitFor({state:'hidden'});
+  const plan=panel.locator('.wtt-agent-plan').filter({has:page.locator('summary strong').filter({hasText:'五月采访短片'})});
+  await plan.getByText('等你确认计划',{exact:true}).waitFor();
+  await button(plan,'调整步骤').click();
+  const edit=dialog('调整步骤');
+  await edit.getByLabel('插入位置').selectOption('2');
+  await edit.getByLabel('步骤名称').fill('审片');
+  await edit.getByLabel('成果类型').selectOption('image');
+  await edit.getByLabel('这一步怎么做').fill('将脚本整理成四帧审片图');
+  if(process.env.WTT_SMOKE_ARTIFACTS)await edit.screenshot({path:path.join(process.env.WTT_SMOKE_ARTIFACTS,'调整步骤.png')});
+  await button(edit,'保存调整').click();await edit.waitFor({state:'hidden'});
+  assert.deepEqual(await plan.locator('.wtt-agent-step-title').allTextContents(),['脚本','审片','分镜']);
+  await button(plan,'存为模板').click();
+  await save.getByLabel('保存方式').selectOption('replace');await button(save,'更新模板').click();
+  await save.waitFor({state:'hidden'});
+  await button(panel,'从模板新建任务').click();
+  await use.getByRole('list',{name:'模板步骤'}).getByText('审片',{exact:true}).waitFor();
+  await button(use,'取消').click();
+  await button(plan,'调整步骤').click();await edit.getByLabel('怎么调整').selectOption('remove');
+  await edit.getByLabel('要移除的步骤').selectOption('2');
+  await button(edit,'保存调整').click();await edit.waitFor({state:'hidden'});
+  assert.deepEqual(await plan.locator('.wtt-agent-step-title').allTextContents(),['脚本','分镜']);
+  await button(plan,'停止任务').click();
+  console.log('PASS 历史任务保存模板、从模板生成待确认计划、在中间插入和移除步骤');
+}

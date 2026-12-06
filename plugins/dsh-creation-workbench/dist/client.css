@@ -2789,6 +2789,17 @@ html:not([data-ds-theme-source]) body[data-ds-dark-theme] .wtt-project-workbench
   border-radius: var(--wtt-radius-control);
   font: inherit;
 }
+.wtt-plan-dialog .wtt-ui-dialog-body {
+  overflow-wrap: anywhere;
+}
+.wtt-plan-dialog ol {
+  margin-block: var(--wtt-space-1);
+  padding-inline-start: 1.6em;
+}
+.wtt-plan-dialog li small {
+  display: block;
+  color: var(--wtt-ui-muted);
+}
 
 /* src/canvas-reference-picker.css */
 .wtt-course-canvas .wcc-reference-pick-bar {

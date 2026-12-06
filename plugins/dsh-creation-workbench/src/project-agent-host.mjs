@@ -3,6 +3,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { lstatSync } from 'node:fs';
 import path from 'node:path';
 import { freezeMessage } from '@deepseek-ai/dsh-llm';
+import {planTemplates} from './project-plan-templates.mjs';
 import { ProjectAgent } from './project-agent.mjs';
 import { resultReviewSource } from './project-result-review.mjs';
 import { findCodex, ProjectCodexExecutor } from './project-codex-executor.mjs';
@@ -250,6 +251,7 @@ export function projectAgents(ctx,projects,{catalogReady,verifyTaskSkills,taskCo
       if(action==='card')return {card:runners.get(service)?.cardHandoff(data)??null};
       const agent=get(service);
       switch(action){
+        case 'templates':return planTemplates(agent);
         case 'attention':return agent.attention();
         case 'session':{const bound=await agent.session(data.replace);host.bound(service,bound.sessionId);return bound;}
         case 'turn':return agent.turn(data);

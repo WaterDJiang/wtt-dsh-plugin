@@ -5,6 +5,8 @@ import { ProjectResultReview, readReceipts } from './project-result-review.mjs';
 import { normalizeModelSelection } from './model-selection.mjs';
 import { extractSkillNames } from './skill-commands.mjs';
 
+import {saveTemplate,useTemplate,editPlanOrder} from './project-plan-templates.mjs';
+
 export const modes = ['plan','auto','step'];
 const supported = ['text','pptx','image','video'];
 const checkText = (v,n) => typeof v === 'string' && !!v.trim() && v.length <= n;
@@ -50,6 +52,7 @@ export class ProjectAgent {
   constructor(service,host) {
     this.service=service; this.host=host; this.db=service.store.db; this.activeTurns=new Set(); this.stops=new Map();
     this.db.exec(`CREATE TABLE IF NOT EXISTS pa_session(singleton INTEGER PRIMARY KEY CHECK(singleton=1),session_id TEXT);
+      CREATE TABLE IF NOT EXISTS pa_templates(id TEXT PRIMARY KEY,name TEXT NOT NULL UNIQUE,steps TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS pa_owned_sessions(id TEXT PRIMARY KEY);
       INSERT OR IGNORE INTO pa_owned_sessions SELECT session_id FROM pa_session WHERE session_id IS NOT NULL;
       CREATE TABLE IF NOT EXISTS pa_turns(id TEXT PRIMARY KEY,session_id TEXT NOT NULL,data TEXT NOT NULL);
@@ -268,7 +271,7 @@ export class ProjectAgent {
   approvalToken(id,steps=this.steps(id),change=this.change(id)){
     const scope=steps.map(({id,data})=>({id,...(data.modelSelection&&{modelSelection:data.modelSelection}),...(data.configRevision&&{configRevision:data.configRevision})}));
     const proposedModels=change?.data.map(step=>step.configRevision?[step.modelSelection??null,step.configRevision]:step.modelSelection??null);
-    return hashScope(proposedModels?.some(Boolean) ? [scope,change.id,proposedModels] : scope);
+    return hashScope(change ? [scope,change.id,proposedModels] : scope);
   }
   pendingEvents(){
     const rows=this.db.prepare(`SELECT p.id AS planId,p.state AS planState,s.id,s.state,s.authorized,s.interaction,s.task_id AS taskId,s.error,s.handoff
@@ -333,7 +336,8 @@ export class ProjectAgent {
       executor:d.executor||'dsh',modelSelection:d.modelSelection,selectedSkills:d.selectedSkills||[],confirmVersion:!!d.confirmVersion,acceptance:d.acceptance});
     const change=this.change(plan.id),steps=this.steps(plan.id);
     const active=!['done','stopped','stopping'].includes(plan.state);
-    return {...plan,scopeToken:this.approvalToken(plan.id,steps,change),change:change&&{id:change.id,start:change.start,
+    const lastLocked=active&&!change?steps.findLastIndex(s=>s.state!=='ready'||s.handoff||s.revision_task||this.started(s)):-1;
+    return {...plan,editableFrom:active&&!change&&(steps.length<20||lastLocked<steps.length-1)?lastLocked+2:null,brief:steps.find(s=>s.data.brief)?.data.brief,scopeToken:this.approvalToken(plan.id,steps,change),change:change&&{id:change.id,start:change.start,summary:change.summary,
       steps:change.data.map(step=>({...describe(step),settingsEditable:active,modelEditable:active&&step.executor!=='codex'}))},
       steps:steps.map(s=>{
         const binding=s.task_id?this.service.cards.binding(s.task_id):null;
@@ -376,11 +380,11 @@ export class ProjectAgent {
         acceptance={criteria,minCards};
       }
       const revisions=this.memory.effective([requirementId,scope].filter(Boolean)).map(s=>[s.id,s.revision]);
-      return {title:step.title,type:step.type,...stepSettings(step,executor),requirementId,revisions,deps:[...new Set(deps)],sources:limitSourceContent([...sources.values()]),scope,review:step.review===true,sessionId:turn.sessionId,executor,modelSelection,acceptance};
+      return {title:step.title,type:step.type,useSelection:step.useSelection!==false,...(turn.brief&&{brief:turn.brief}),...stepSettings(step,executor),requirementId,revisions,deps:[...new Set(deps)],sources:limitSourceContent([...sources.values()]),scope,review:step.review===true,sessionId:turn.sessionId,executor,modelSelection,acceptance};
     });
   }
   change(planId){
-    const row=this.db.prepare("SELECT * FROM pa_changes WHERE plan_id=? AND state='pending'").get(planId);
+    const row=this.db.prepare("SELECT c.*,json_extract(t.data,'$.orderSummary') AS summary FROM pa_changes c JOIN pa_turns t ON t.id=c.id WHERE c.plan_id=? AND c.state='pending'").get(planId);
     return row && {...row,data:parse(row.data)};
   }
   started(step){
@@ -452,15 +456,18 @@ export class ProjectAgent {
       this.db.exec('COMMIT');
     }catch(e){this.db.exec('ROLLBACK');throw e;}
   }
+  recordPlan(turnId,title,mode,steps){
+    this.db.prepare('INSERT INTO pa_plans VALUES(?,?,?,?)').run(turnId,title,mode,mode==='plan'?'approval':'running');
+    steps.forEach((s,i)=>this.db.prepare('INSERT INTO pa_steps(id,plan_id,seq,data,authorized) VALUES(?,?,?,?,?)').run(randomUUID(),turnId,i+1,json(s),Number(mode==='auto'&&!s.review&&s.executor!=='codex')));
+    this.memory.event('plan-'+turnId,'委托',title,steps.map(s=>s.title).join(' → '),{planId:turnId});
+  }
   proposal(turnId,data,turn) {
     if (this.db.prepare('SELECT 1 FROM pa_plans WHERE id=?').get(turnId))return {planId:turnId,alreadyRecorded:true};
     if(!checkText(data.title,120)||!Array.isArray(data.steps)||!data.steps.length||data.steps.length>20)throw Error('计划需有标题和 1–20 项交付');
     const steps=this.normalizeSteps(data,turn);
     this.db.exec('BEGIN IMMEDIATE');
     try {
-      this.db.prepare('INSERT INTO pa_plans VALUES(?,?,?,?)').run(turnId,data.title,turn.mode,turn.mode==='plan'?'approval':'running');
-      steps.forEach((s,i)=>this.db.prepare('INSERT INTO pa_steps(id,plan_id,seq,data,authorized) VALUES(?,?,?,?,?)').run(randomUUID(),turnId,i+1,json(s),Number(turn.mode==='auto'&&!s.review&&s.executor!=='codex')));
-      this.memory.event('plan-'+turnId,'委托',data.title,steps.map(s=>s.title).join(' → '),{planId:turnId});
+      this.recordPlan(turnId,data.title,turn.mode,steps);
       this.db.exec('COMMIT');
     } catch(e){this.db.exec('ROLLBACK');throw e;}
     return {planId:turnId,mode:turn.mode,steps:steps.map(s=>s.title)};
@@ -542,6 +549,9 @@ export class ProjectAgent {
       return current;
     }
     if(['use-version','keep-version'].includes(command))return this.chooseVersion(input);
+    if(command==='save-template')return saveTemplate(this,input);
+    if(command==='use-template')return useTemplate(this,input);
+    if(command==='edit-order')return editPlanOrder(this,input);
     if(command==='select-step-model'||command==='configure-step')return this.editStep(input);
     const plan=this.db.prepare('SELECT * FROM pa_plans WHERE id=?').get(id);
     if(!plan||['done','stopped'].includes(plan.state))throw Error('委托已结束或不存在');
@@ -705,7 +715,7 @@ export class ProjectAgent {
       }
       const origin=d.sessionId||this.db.prepare('SELECT session_id AS id FROM pa_turns WHERE id=?').get(id)?.id;
       const generation=revision?{mode:'revise',cardId:revision.cardId,baseVersionId:revision.versionId}:{mode:'new'};
-      const instruction=revision?d.instruction+'\n\n本次修订要求：'+revision.instruction:d.instruction;
+      const instruction=[d.instruction,d.brief&&'本次任务要求：'+d.brief,revision&&'本次修订要求：'+revision.instruction].filter(Boolean).join('\n\n');
       if(revision)this.verifyRevisionBase(s,revision);
       if(external)await this.host.externalPreflight();
       const created=await this.host.createTask(this.service,{requirementId:d.requirementId,operationId:s.operation_id||s.id,selectedCardIds:[],generation,outputType:d.type,instruction,selectedSkills:d.selectedSkills||[],modelSelection:d.modelSelection??undefined},limitSourceContent([...new Map(sources.map(r=>[r.cardId,r])).values()]),settings,allowed,d.title,origin,d.executor);

@@ -5,6 +5,7 @@ import {ToolButton} from './canvas-chrome.jsx';
 import {CanvasPopover} from './ui/canvas-popover.jsx';
 import {ProjectInputContext} from './conversation-references.jsx';
 import {ProjectMemoryPanel} from './project-agent-memory.jsx';
+import {PlanActions,PlanDialog} from './project-plan-dialog.jsx';
 import {StepSettings} from './project-step-settings.jsx';
 import {StepHandoff} from './project-agent-handoff.jsx';
 import {creationSource, usableCreationSource} from './creation-context.mjs';
@@ -71,15 +72,16 @@ function ReviewActions({kind,plan,stepId,act,busy}){
     {kind==='plan'?reviewLabel:'执行此项'}
   </UiButton>;
 }
-function ChatReview({review,act,locate,busy,onPage,models}){
+function ChatReview({review,act,locate,busy,onPage,models,onPlanDialog}){
   if(!review?.item)return null;
   const {plan,kind,stepId}=review.item;
   const steps=kind==='change'?plan.change.steps:kind==='plan'?plan.steps:plan.steps.filter(step=>step.id===stepId);
   return <section className="wtt-agent-review" aria-label="对话授权">
     <div className="wtt-agent-review-heading">
       <strong title={plan.title}>{plan.title}</strong>
-      <small role="status">{kind==='change'?('范围变更 · 从第 '+plan.change.start+' 项起'):kind==='step'?'待确认步骤':'计划已写好，等你确认'}</small>
+      <small role="status">{kind==='change'?(plan.change.summary||'范围变更 · 从第 '+plan.change.start+' 项起'):kind==='step'?'待确认步骤':'计划已写好，等你确认'}</small>
     </div>
+    {plan.brief&&<p className="wtt-agent-step-note">本次要求 · {plan.brief}</p>}
     <div className="wtt-agent-review-steps" key={plan.id+':'+kind+':'+(stepId||plan.change?.id||'')}>
       {steps.map((step,index)=><div key={step.id||index}>
         <PlanStepDetails step={step} locate={ref=>locate(ref,plan.id)} plan={plan} act={act} models={models} busy={busy}
@@ -88,6 +90,7 @@ function ChatReview({review,act,locate,busy,onPage,models}){
       </div>)}
     </div>
     <div className="wtt-agent-actions">
+      {kind==='plan'&&<PlanActions plan={plan} onOpen={onPlanDialog} busy={busy}/>}
       <ReviewActions kind={kind} plan={plan} stepId={stepId} act={act} busy={busy}/>
       {review.total>1&&<div className="wtt-agent-review-pager" aria-label="对话待授权分页">
         <UiButton size="compact" disabled={busy||review.page===0} onClick={()=>onPage(review.page-1)}>上一项</UiButton>
@@ -98,7 +101,7 @@ function ChatReview({review,act,locate,busy,onPage,models}){
   </section>;
 }
 function endedPlan(plan){return plan.state==='done'||plan.state==='stopped';}
-function Plans({plans,act,locate,busy,focusPlan,models}){
+function Plans({plans,act,locate,busy,focusPlan,models,onPlanDialog}){
   if(!plans?.length)return null;
   return <div className="wtt-agent-plans">{plans.map((p,index)=>{
     const next=p.steps.find(s=>s.state!=='done'||s.handoff),ended=endedPlan(p);
@@ -121,6 +124,7 @@ function Plans({plans,act,locate,busy,focusPlan,models}){
         {!ended&&next&&<span className="wtt-agent-plan-next">第 {nextIndex} 步 · {next.title}</span>}
         {!ended&&<span className="wtt-agent-plan-progress"><progress value={completed} max={p.steps.length||1} aria-label={p.title+'进度'}/><span>已完成 {completed}/{p.steps.length} 步</span></span>}
       </summary>
+      {p.brief&&<p className="wtt-agent-step-note">本次要求 · {p.brief}</p>}
       <ol className="wtt-agent-plan-steps" aria-label="任务步骤">{p.steps.map((s,i)=>{
         const receipts=s.receipts||[s.receipt].filter(Boolean);
         const currentTarget=s.choice?.cardId||s.outputCardId;
@@ -149,9 +153,11 @@ function Plans({plans,act,locate,busy,focusPlan,models}){
           {s.id===next?.id&&p.state==='running'&&s.state==='ready'&&!s.authorized&&!s.handoff&&<UiButton disabled={busy} size="compact" onClick={()=>act(p,'approve-step',{stepId:s.id})}>执行此项</UiButton>}
         </li>;
       })}</ol>
-      {!ended&&p.state!=='stopping'&&p.change&&<div><strong>范围变更 · 从第 {p.change.start} 项起</strong>
+      {!ended&&p.state!=='stopping'&&p.change&&<div><strong>{p.change.summary||'范围变更 · 从第 '+p.change.start+' 项起'}</strong>
+        {!p.change.summary&&!p.change.steps.length&&<p>移除第 {p.change.start} 步及之后的步骤</p>}
         {p.change.steps.map((s,i)=><PlanStepDetails key={p.change.id+':'+i} step={s} locate={target} plan={p} act={act} models={models} busy={busy} changeIndex={i}/>)}
         <ReviewActions kind="change" plan={p} act={act} busy={busy}/></div>}
+      <div className="wtt-agent-actions"><PlanActions plan={p} onOpen={onPlanDialog} busy={busy}/></div>
       {!ended&&<div className="wtt-agent-actions">{p.state==='approval'&&<ReviewActions kind="plan" plan={p} act={act} busy={busy}/>}
         {['running','paused'].includes(p.state)&&<UiButton disabled={busy} onClick={()=>act(p,p.state==='paused'?'resume':'pause')}>{p.state==='paused'?'继续剩余步骤':'暂停'}</UiButton>}
         {p.state!=='stopping'&&<ModeMenu label="委托执行方式" value={p.mode} onChange={mode=>act(p,'mode',{mode})}/>}<UiButton disabled={busy} onClick={()=>act(p,'stop')}>{p.state==='stopping'?'重试停止':'停止任务'}</UiButton></div>}</details></React.Fragment>;
@@ -174,6 +180,8 @@ export const ProjectAgentFloat=React.memo(function ProjectAgentFloat({skillCatal
   const [page,setPage]=useState(0),[reviewPage,setReviewPage]=useState(0),[waiting,setWaiting]=useState(0);
   const [returnPlan,setReturnPlan]=useState(()=>stored(sessionStorage,key+':return-plan',null));
   const [focusPlan,setFocusPlan]=useState(null);
+  const [planDialog,setPlanDialog]=useState(null);
+  const openPlanDialog=(kind,plan)=>setPlanDialog({kind,plan});
   const [starting,setStarting]=useState(false),startPending=useRef(false);
   const readEpoch=useRef(0),sendEpoch=useRef(0),sending=useRef(0);
   const view=useRef({tab,page,reviewPage,focusPlan});
@@ -300,6 +308,16 @@ export const ProjectAgentFloat=React.memo(function ProjectAgentFloat({skillCatal
     setPinned(value);
     persist(sessionStorage,key+':references',value);
   }
+  async function submitPlanDialog(kind,plan,data){
+    if(kind==='use'){
+      const result=await call('control',{command:'use-template',...data,sessionId:session,requirementId:requirement.id,
+        refs:references.map(({cardId,requirementId,versionId,hash})=>({cardId,requirementId,versionId,hash}))});
+      setFocusPlan(result.planId);setPage(0);setTab('plans');
+    }else{
+      await call('control',{command:kind==='save'?'save-template':'edit-order',id:plan.id,scopeToken:plan.scopeToken,...data});
+    }
+    await refresh();
+  }
   const owner={
     references,requirementId:requirement.id,showError:setError,chatActive:tab==='chat'&&!picking&&!starting,switching:starting,
     addReferences(cards){
@@ -350,16 +368,18 @@ export const ProjectAgentFloat=React.memo(function ProjectAgentFloat({skillCatal
     {error&&<div className="wtt-agent-feedback" role="alert"><span>{error}</span><UiButton size="compact" onClick={()=>setError('')}>关闭提示</UiButton></div>}
     <section className="wtt-agent-chat" aria-label={assistantName+'对话'} hidden={tab!=='chat'}>
       {tab==='chat'&&<div className="wtt-agent-chat-tools">
+        <UiButton size="compact" disabled={!session} onClick={()=>openPlanDialog('use')}>从模板新建任务</UiButton>
         <ModeMenu value={mode} onChange={v=>{setMode(v);persist(localStorage,key+':mode',v);}}/>
         <UiButton variant="ghost" size="compact" disabled={!session||starting||busy||state?.running} onClick={newConversation}>{starting?'正在新建…':'新建对话'}</UiButton>
       </div>}
-      {tab==='chat'&&state?.sessionId===session&&<ChatReview review={state?.review} act={act} locate={locate} models={models} busy={busy||starting} onPage={setReviewPage}/>}
+      {tab==='chat'&&state?.sessionId===session&&<ChatReview onPlanDialog={openPlanDialog} review={state?.review} act={act} locate={locate} models={models} busy={busy||starting} onPage={setReviewPage}/>}
       {session?<ProjectInputContext.Provider key={session} value={owner}>{renderConversation({identity:'project-agent:'+session,sessionId:session,label:assistantName,editing:false,onSettled:()=>refresh().catch(e=>setError(e.message))})}</ProjectInputContext.Provider>
         :!error&&<p className="wtt-agent-empty" role="status">正在打开对话…</p>}
     </section>
     {tab==='plans'&&<section className="wtt-agent-queue" aria-label="项目任务进度">
+      <div className="wtt-agent-actions"><UiButton size="compact" disabled={!session} onClick={()=>openPlanDialog('use')}>从模板新建任务</UiButton></div>
       {!state?.plans?.length&&<p className="wtt-agent-empty">{state?.view==='plans'?'还没有任务。去聊天，告诉小瓦你想做什么。':'正在读取任务…'}</p>}
-      <Plans plans={state?.plans} act={act} locate={locate} models={models} busy={busy} focusPlan={focusPlan}/>
+      <Plans onPlanDialog={openPlanDialog} plans={state?.plans} act={act} locate={locate} models={models} busy={busy} focusPlan={focusPlan}/>
       {state?.total>20&&<div className="wtt-agent-actions" aria-label="任务分页">
         <UiButton size="compact" disabled={page===0} onClick={()=>pageTo(page-1)}>上一页</UiButton>
         <span>{page+1} / {Math.ceil(state.total/20)}</span>
@@ -367,6 +387,7 @@ export const ProjectAgentFloat=React.memo(function ProjectAgentFloat({skillCatal
     </section>}
     {tab==='memory'&&<><ProjectMemoryPanel call={call} onChanged={()=>refresh().catch(e=>setError(e.message))} suggestions={state?.suggestions} onLocate={locate}/>
       {session&&<div className="wtt-agent-footer"><UiButton size="compact" disabled={starting||busy||state?.running} onClick={newConversation}>带上项目笔记开始聊天</UiButton></div>}</>}
+    {planDialog&&<PlanDialog {...planDialog} call={call} onSubmit={submitPlanDialog} canvasTitle={requirement.title} onClose={()=>setPlanDialog(null)}/>}
     <UiButton variant="custom" className="wtt-agent-resize" aria-label="调整浮窗大小" title="拖动调整浮窗大小" {...resizeGrip}/>
   </div></div>,canvas)}
   </>;

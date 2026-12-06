@@ -23,7 +23,9 @@ dsh plugin --profile desktop add 'github:WaterDJiang/wtt-dsh-plugin#exam-stable&
 
 ## WTT 创作工作台
 
-## 0.60.1 正式版
+## 0.61.0 正式版
+
+展开计划或历史任务，点「存为模板」，即可保留每步的模型、技能、提示词和成果确认方式。同一项目的画布可通过「从模板新建任务」填写本次要求，生成待确认计划。「调整步骤」可在中间插入或移除步骤，并预览新的顺序和依赖。
 
 在小瓦的「任务进度」中展开任务，按编号查看各步。步骤向右缩进，成果按钮与所属步骤对齐。
 
@@ -38,7 +40,7 @@ dsh plugin --profile desktop add 'github:WaterDJiang/wtt-dsh-plugin#exam-stable&
 
 微信扫码和图片、视频 API 继续集成在同一个工作台插件中。执行这些功能时，工作台会取用相应的微信令牌或媒体服务密钥。早期即梦连接仍兼容本机保存的 sessionId。
 
-侧栏与面板统一使用小瓦标识。当前稳定版为 0.60.1。
+侧栏与面板统一使用小瓦标识。当前稳定版为 0.61.0。
 
 WTT 创作工作台（`@wtt/dsh-creation-workbench`）是 DeepSeek Harness（DSH）的开源 AI 画布，可整理资料、制作 PPT、图片和视频。把跨画布的创作、验收和修订交给 **小瓦 · WTT 项目助手**（Super Agent），也可扫码连接 **微信 Bot**，在手机上向小瓦交代任务、确认计划和查看成果。
 
@@ -121,7 +123,7 @@ github:WaterDJiang/wtt-dsh-plugin#workbench-stable&path:/plugins/dsh-creation-wo
 
 通过上方长期安装命令安装的用户，后续更新可再次运行同一条命令。
 
-当前版本 **0.60.1**。[更新日志](CHANGELOG.md)
+当前版本 **0.61.0**。[更新日志](CHANGELOG.md)
 
 通过索引安装的用户，保存编辑并等任务结束后，打开 **插件 → 发现 → WTT 创作工作台 → 更新**。看到「新版本已经开始运行」即可回到画布。DSH 明确提示「需要重启」时，再按提示操作。
 
