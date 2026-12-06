@@ -20,6 +20,8 @@
 
 ![平安银行的前复权日线。上方显示库内最新交易日，下方是已选的筹码集中度副图](assets/readme/daily-chart.png)
 
+新建指标时，在描述里点名要参考的指标，或点「参考指标」从本机选择。生成前可移除任一参考。空白新建默认独立，保存后即使关闭参考指标也能运行。
+
 ## 安装到 DSH
 
 第一次安装，直接使用 **方式一**。已经在 DSH 添加过 WTT 创作工作台索引的用户，可以直接用 **方式二** 搜索股票分析。两者安装同一个公开插件，任选一种即可。
@@ -81,7 +83,7 @@ npm pack --ignore-scripts
 将生成的 `.tgz` 复制到目标电脑。在安装包所在目录执行下方命令（文件名以实际生成的为准）。Web 版将 `desktop` 换为 `web`。
 
 ```sh
-dsh plugin --profile desktop add "$PWD/wtt-dsh-wanalysis-0.5.21.tgz"
+dsh plugin --profile desktop add "$PWD/wtt-dsh-wanalysis-0.5.22.tgz"
 ```
 
 ### 安装后第一次打开
