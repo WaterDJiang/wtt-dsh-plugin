@@ -113,13 +113,13 @@ export function TopicExplainer({ topic, questionId, sourceKeys, profile, act, co
 }
 
 function masteryBadge(stat) {
-  if (!stat || !stat.first) return { label: '未练习', cls: 'ex-badge-idle' };
+  if (!stat || !stat.first) return { status: 'idle', label: '○ 未开始', cls: 'ex-badge-idle' };
   const rate = stat.right / stat.first;
-  if (rate >= 0.8) return { label: `已掌握 · ${Math.round(rate * 100)}%`, cls: 'ex-badge-good' };
-  return { label: `待巩固 · ${Math.round(rate * 100)}%`, cls: 'ex-badge-warn' };
+  if (rate >= 0.8) return { status: 'good', label: `✓ 已掌握 · ${Math.round(rate * 100)}%`, cls: 'ex-badge-good' };
+  return { status: 'warn', label: `● 待巩固 · ${Math.round(rate * 100)}%`, cls: 'ex-badge-warn' };
 }
 
-export function LearningMapPanel({ state, act, model, refresh, onPracticeTopic }) {
+export function LearningMapPanel({ state, act, model, refresh, onImport, onPracticeTopic }) {
   const hasCourse = state.docs.some((d) => d.role === 'course' && d.markdown.trim());
   const map = state.knowledgeMap;
   const topicStats = new Map(state.topics.map((t) => [t.topic, t]));
@@ -128,12 +128,17 @@ export function LearningMapPanel({ state, act, model, refresh, onPracticeTopic }
     if (q.topic) questionCountByTopic.set(q.topic, (questionCountByTopic.get(q.topic) || 0) + 1);
   }
 
+  const allPoints = map?.units?.flatMap((u) => u.points) ?? [];
+  const counts = { good: 0, warn: 0, idle: 0 };
+  for (const pt of allPoints) counts[masteryBadge(topicStats.get(pt.topic)).status]++;
+  const masteredPct = allPoints.length ? Math.round((counts.good / allPoints.length) * 100) : 0;
+
   return (
     <div className="ex-stack">
       <div className="ex-row">
         <div>
-          <h3>AI 学习地图</h3>
-          <small>基于当前课程资料梳理单元与知识点，并联动题库掌握度</small>
+          <h2>学习地图</h2>
+          <small>按单元梳理知识点，先听懂再微练，掌握度与考试记录自动联动</small>
         </div>
         <div className="ex-actions">
           {model}
@@ -151,14 +156,37 @@ export function LearningMapPanel({ state, act, model, refresh, onPracticeTopic }
           </Btn>
         </div>
       </div>
-      {!hasCourse && <p>请先在「课程资料」导入带正文的文件，再生成学习地图。</p>}
-      {hasCourse && !map && <p>点击「生成学习地图」，由模型将课程拆解为单元与知识点，并自动关联已有练习记录。</p>}
-      {map?.units?.map((unit, ui) => (
-        <div className="ex-unit" key={ui}>
-          <div className="ex-unit-head">
-            <strong>{unit.title}</strong>
-            {unit.summary && <small>{unit.summary}</small>}
+      {!hasCourse && (
+        <div className="ex-empty">
+          <p>还没有可用的课程资料。先导入讲义或课本内容，即可自动拆解学习地图。</p>
+          {onImport && <Btn primary onClick={onImport}>去导入课程资料</Btn>}
+        </div>
+      )}
+      {hasCourse && !map && (
+        <p>点击「生成学习地图」，由模型将当前课程拆解为单元与知识点，并关联你的题库掌握度。</p>
+      )}
+      {!!allPoints.length && (
+        <div className="ex-mastery-summary" aria-label="课程掌握进度">
+          <div className="ex-row">
+            <strong>整体掌握度　<span className="ex-num">{masteredPct}%</span></strong>
+            <small className="ex-num">
+              ✓ 已掌握 {counts.good}　·　● 待巩固 {counts.warn}　·　○ 未开始 {counts.idle}
+            </small>
           </div>
+          <div className="ex-progress-track" role="progressbar" aria-valuenow={masteredPct} aria-valuemin={0} aria-valuemax={100}>
+            <div className="ex-progress-fill" style={{ width: `${masteredPct}%` }} />
+          </div>
+        </div>
+      )}
+      {map?.units?.map((unit, ui) => (
+        <details className="ex-unit" key={ui} open>
+          <summary className="ex-unit-head">
+            <div>
+              <strong>{unit.title}</strong>
+              {unit.summary && <small>{unit.summary}</small>}
+            </div>
+            <small className="ex-num">{unit.points.length} 个知识点</small>
+          </summary>
           <div className="ex-unit-points">
             {unit.points.map((pt, pi) => {
               const stat = topicStats.get(pt.topic);
@@ -170,10 +198,10 @@ export function LearningMapPanel({ state, act, model, refresh, onPracticeTopic }
                     <div>
                       <b>{pt.topic}</b>
                       <span className={'ex-badge ' + badge.cls}>{badge.label}</span>
-                      <small>题库 {qCount} 题</small>
+                      <small className="ex-num">题库 {qCount} 题</small>
                     </div>
                     {onPracticeTopic && qCount > 0 && (
-                      <Btn onClick={() => onPracticeTopic(pt.topic)}>练这个考点</Btn>
+                      <Btn onClick={() => onPracticeTopic(pt.topic)}>随堂微练</Btn>
                     )}
                   </div>
                   {pt.summary && <p className="ex-point-summary">{pt.summary}</p>}
@@ -187,7 +215,7 @@ export function LearningMapPanel({ state, act, model, refresh, onPracticeTopic }
               );
             })}
           </div>
-        </div>
+        </details>
       ))}
     </div>
   );

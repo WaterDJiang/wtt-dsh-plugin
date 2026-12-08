@@ -13,7 +13,7 @@ import logo from './wattter-agent.png';
 
 const panel = 'wtt-course-exam';
 const displayName = 'WTT 题库';
-const tabs = ['考试', '题库', '知识库'];
+const tabs = ['学习', '考试', '题库', '知识库'];
 const pct = (n, d) =>
   d ? Math.round((100 * n) / d) + '%（' + n + '/' + d + '）' : '尚未练习';
 async function api(action, fields = {}, onProgress) {
@@ -528,6 +528,18 @@ function App({ ctx }) {
                 ))}
                 {review}
               </section>
+            ) : tab === '学习' ? (
+              <section className="ex-box ex-stack">
+                <LearningMapPanel
+                  key={course}
+                  state={state}
+                  act={act}
+                  model={modelControl}
+                  refresh={refresh}
+                  onImport={() => nav('知识库')}
+                  onPracticeTopic={(topic) => attempt('strengthen', undefined, topic)}
+                />
+              </section>
             ) : tab === '题库' ? (
               <BankPanel key={course} state={state} act={act} model={modelControl} refresh={refresh}
                 library={() => nav('知识库')} />
@@ -541,22 +553,10 @@ function App({ ctx }) {
                   {[
                     ['course', '课程资料 · ' + state.docs.filter((d) => d.role === 'course').length],
                     ['sample', '样题格式 · ' + state.docs.filter((d) => d.role === 'sample').length],
-                    ['map', '学习地图' + (state.knowledgeMap?.units?.length ? ' · ' + state.knowledgeMap.units.length + ' 单元' : '')],
                   ].map(([role, label]) => <button key={role}
                     aria-pressed={materialRole === role} onClick={() => setMaterialRole(role)}>{label}</button>)}
                 </div>
-                {materialRole === 'map' ? (
-                  <LearningMapPanel
-                    key={course}
-                    state={state}
-                    act={act}
-                    model={modelControl}
-                    refresh={refresh}
-                    onPracticeTopic={(topic) => attempt('strengthen', undefined, topic)}
-                  />
-                ) : (
-                  <Imports key={course + materialRole} docs={state.docs} role={materialRole} act={act} refresh={refresh} />
-                )}
+                <Imports key={course + materialRole} docs={state.docs} role={materialRole} act={act} refresh={refresh} />
               </section>
             ) : examView === '开始' ? (
               <ExamStart key={course} state={state} course={course} act={act} finish={finishPaper}
