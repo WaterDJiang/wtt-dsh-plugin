@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { types } from './exam.mjs';
 import { Btn } from './controls.jsx';
 import { CourseMarkdown } from './markdown.jsx';
@@ -39,6 +39,8 @@ export function Question({
   saved,
   act,
   profile,
+  bookmarked,
+  onToggleBookmark,
   submit,
   self,
   next,
@@ -49,11 +51,51 @@ export function Question({
   const [value, setValue] = useState(q.type === 'essay' ? '' : []),
     [checks, setChecks] = useState(q.rubric.map(() => false));
   const selection = saved?.value ?? value;
+
+  useEffect(() => {
+    function onKeyDown(e) {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const tag = e.target?.tagName;
+      if (tag === 'TEXTAREA' || tag === 'INPUT' || tag === 'SELECT') return;
+      if (!saved && q.type !== 'essay') {
+        const key = e.key.toUpperCase();
+        let idx = -1;
+        if (/^[1-9]$/.test(key)) idx = Number(key) - 1;
+        else if (/^[A-I]$/.test(key)) idx = key.charCodeAt(0) - 65;
+        if (idx >= 0 && idx < q.options.length) {
+          e.preventDefault();
+          setValue((prev) =>
+            q.type === 'multi'
+              ? prev.includes(idx) ? prev.filter((v) => v !== idx) : [...prev, idx]
+              : [idx],
+          );
+          return;
+        }
+        if (e.key === 'Enter' && value.length) {
+          e.preventDefault();
+          submit(value);
+        }
+      } else if (saved && saved.correct !== null && e.key === 'Enter') {
+        e.preventDefault();
+        next();
+      }
+    }
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [q, saved, value, submit, next]);
+
   return (
     <section className="ex-box ex-question">
-      <small>
-        第 {position + 1} / {total} 题　·　{types[q.type]}题　·　已得 {points} / 100 分
-      </small>
+      <div className="ex-row">
+        <small className="ex-num">
+          第 {position + 1} / {total} 题　·　{types[q.type]}题　·　已得 {points} / 100 分
+        </small>
+        {onToggleBookmark && (
+          <Btn onClick={onToggleBookmark}>
+            {bookmarked ? '★ 已收藏' : '☆ 收藏'}
+          </Btn>
+        )}
+      </div>
       <h2>{q.stem}</h2>
       {q.type === 'essay' ? (
         <textarea

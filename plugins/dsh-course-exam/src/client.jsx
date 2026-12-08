@@ -381,7 +381,7 @@ function App({ ctx }) {
               {['开始', '试卷与记录', '复习'].map((v) => <button type="button" key={v} aria-pressed={examView === v} onClick={() => setExamView(v)}>{v}</button>)}
             </div>}
             {tab === '考试' && examView === '复习' && page === 'home' && <div className="ex-actions ex-review-links">
-              {['错题集', '知识点表现'].map((v) => <button type="button" className="ex-link" key={v} aria-pressed={reviewView === v} onClick={() => setReviewView(v)}>{v}</button>)}
+              {['错题集', '收藏夹', '知识点表现'].map((v) => <button type="button" className="ex-link" key={v} aria-pressed={reviewView === v} onClick={() => setReviewView(v)}>{v}{v === '收藏夹' && state.bookmarks?.length ? ` · ${state.bookmarks.length}` : ''}</button>)}
             </div>}
             {page === 'reuse' && paper ? (
               <ReusePaper
@@ -485,6 +485,13 @@ function App({ ctx }) {
                 saved={round.answers[round.ids[pos]]}
                 act={act}
                 profile={state.profile}
+                bookmarked={state.bookmarks?.includes(round.ids[pos])}
+                onToggleBookmark={() =>
+                  run(async () => {
+                    await call('toggleBookmark', { q: round.ids[pos] });
+                    await refresh();
+                  })
+                }
                 position={pos}
                 total={round.ids.length}
                 points={scores.get(rid).points}
@@ -563,7 +570,18 @@ function App({ ctx }) {
                 setup={() => nav(hasCourse ? '题库' : '知识库')}
                 enterRound={async (id) => { const updated = await refresh(); enter(updated.rounds.find((r) => r.id === id)); }} />
             ) : examView === '复习' && reviewView === '错题集' ? (
-              <section className="ex-box">
+              <section className="ex-box ex-stack">
+                {!!state.dueIds?.length && (
+                  <div className="ex-mastery-summary">
+                    <div className="ex-row">
+                      <div>
+                        <strong>今日待复习　<span className="ex-num">{state.dueIds.length} 题</span></strong>
+                        <small>按间隔重复计划到期，及时巩固记忆最牢</small>
+                      </div>
+                      <Btn primary onClick={() => attempt('dueReview')}>开始到期复习</Btn>
+                    </div>
+                  </div>
+                )}
                 <div className="ex-row">
                   <h2>错题集</h2>
                   <select
@@ -593,6 +611,31 @@ function App({ ctx }) {
                     开始错题重练
                   </Btn>
                 )}
+              </section>
+            ) : examView === '复习' && reviewView === '收藏夹' ? (
+              <section className="ex-box ex-stack">
+                <div className="ex-row">
+                  <h2>收藏夹</h2>
+                  {!!state.bookmarks?.length && (
+                    <Btn primary onClick={() => attempt('bookmarkRetry')}>重练收藏题</Btn>
+                  )}
+                </div>
+                {!state.bookmarks?.length && <p>答题时点击「☆ 收藏」，可把蒙对或经典的题目集中到这里复习。</p>}
+                {(state.bookmarks ?? []).map((id) => {
+                  const q = qs.get(id);
+                  if (!q) return null;
+                  return (
+                    <div className="ex-row" key={id}>
+                      <div>
+                        <b>{q.stem}</b>
+                        <small>{q.topic || '未分类'} · {types[q.type]}题</small>
+                      </div>
+                      <Btn onClick={() => run(async () => { await call('toggleBookmark', { q: id }); await refresh(); })}>
+                        取消收藏
+                      </Btn>
+                    </div>
+                  );
+                })}
               </section>
             ) : examView === '复习' ? (
               <section className="ex-box">

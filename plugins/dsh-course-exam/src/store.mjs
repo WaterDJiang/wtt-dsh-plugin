@@ -93,6 +93,8 @@ export function openStore(dir, ctx) {
     CREATE TABLE IF NOT EXISTS learner_profiles(course TEXT PRIMARY KEY,tier TEXT NOT NULL,note TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS knowledge_maps(course TEXT,versions TEXT,map_json TEXT NOT NULL,PRIMARY KEY(course,versions));
     CREATE TABLE IF NOT EXISTS topic_explanations(course TEXT,cache_key TEXT,content TEXT NOT NULL,PRIMARY KEY(course,cache_key));
+    CREATE TABLE IF NOT EXISTS review_schedule(course TEXT,q TEXT,reps INTEGER NOT NULL,interval_days REAL NOT NULL,ease REAL NOT NULL,due_at INTEGER NOT NULL,PRIMARY KEY(course,q));
+    CREATE TABLE IF NOT EXISTS bookmarks(course TEXT,q TEXT,created_at INTEGER NOT NULL,PRIMARY KEY(course,q));
     CREATE TABLE IF NOT EXISTS answers(seq INTEGER PRIMARY KEY,round TEXT,q TEXT,value TEXT,correct INTEGER,checks TEXT,UNIQUE(round,q));`);
   const one = (sql, ...args) => db.prepare(sql).get(...args);
   const all = (sql, ...args) => db.prepare(sql).all(...args);
@@ -434,7 +436,7 @@ export function openStore(dir, ctx) {
           run(`DELETE FROM material_copies WHERE target=? OR source_version IN
             (SELECT v.id FROM versions v JOIN docs d ON d.id=v.doc WHERE d.course=?)`, c, c);
           run('DELETE FROM versions WHERE doc IN (SELECT id FROM docs WHERE course=?)', c);
-          for (const table of ['rounds', 'papers', 'questions', 'docs', 'sample_rules', 'learner_profiles', 'knowledge_maps', 'topic_explanations', 'project_lifecycle'])
+          for (const table of ['rounds', 'papers', 'questions', 'docs', 'sample_rules', 'learner_profiles', 'knowledge_maps', 'topic_explanations', 'review_schedule', 'bookmarks', 'project_lifecycle'])
             run('DELETE FROM ' + table + ' WHERE course=?', c);
           run('DELETE FROM courses WHERE id=?', c);
         }
@@ -480,11 +482,23 @@ export function openStore(dir, ctx) {
           ? one('SELECT map_json FROM knowledge_maps WHERE course=? AND versions=?', c, json(courseVersions))
           : null;
         const profileRow = one('SELECT tier,note FROM learner_profiles WHERE course=?', c);
+        const now = Date.now();
+        const dueIds = all(
+          'SELECT q FROM review_schedule WHERE course=? AND due_at<=? ORDER BY due_at ASC',
+          c,
+          now,
+        ).map((r) => r.q);
+        const bookmarks = all(
+          'SELECT q FROM bookmarks WHERE course=? ORDER BY created_at DESC',
+          c,
+        ).map((r) => r.q);
         return {
           hostVersion: manifest.version,
           docs,
           profile: profileRow ? { tier: profileRow.tier, note: profileRow.note } : { tier: 'adult', note: '' },
           knowledgeMap: mapRow ? JSON.parse(mapRow.map_json) : null,
+          dueIds,
+          bookmarks,
           sampleRules: Object.fromEntries(all('SELECT versions,rules FROM sample_rules WHERE course=?', c)
             .map(row => [row.versions, JSON.parse(row.rules)])),
           sampleVersions: all(
@@ -871,6 +885,34 @@ export function openStore(dir, ctx) {
         }
         return { id: start(c, paper.id, title, p.action, ids) };
       }
+      case 'toggleBookmark': {
+        required(one('SELECT id FROM questions WHERE id=? AND course=?', p.q, c), '题目不存在');
+        return commit(() => {
+          const exists = one('SELECT 1 FROM bookmarks WHERE course=? AND q=?', c, p.q);
+          if (exists) {
+            run('DELETE FROM bookmarks WHERE course=? AND q=?', c, p.q);
+            return { bookmarked: false };
+          }
+          run('INSERT INTO bookmarks VALUES(?,?,?)', c, p.q, Date.now());
+          return { bookmarked: true };
+        });
+      }
+      case 'dueReview': {
+        const ids = all(
+          'SELECT q FROM review_schedule WHERE course=? AND due_at<=? ORDER BY due_at ASC LIMIT 15',
+          c,
+          Date.now(),
+        ).map((r) => r.q);
+        if (!ids.length) throw Error('今日暂无到期复习的题目');
+        const paper = records(c).papers[0];
+        return { id: start(c, paper?.id ?? '', '今日到期复习', 'retry', ids) };
+      }
+      case 'bookmarkRetry': {
+        const ids = all('SELECT q FROM bookmarks WHERE course=? ORDER BY created_at DESC', c).map((r) => r.q);
+        if (!ids.length) throw Error('暂无已收藏的题目');
+        const paper = records(c).papers[0];
+        return { id: start(c, paper?.id ?? '', '收藏题练习', 'retry', ids) };
+      }
       case 'submit':
       case 'self':
         return commit(() => {
@@ -889,6 +931,26 @@ export function openStore(dir, ctx) {
             p.round,
             p.q,
           );
+          function updateSchedule(isCorrect) {
+            const now = Date.now();
+            const prev = one('SELECT reps,interval_days,ease FROM review_schedule WHERE course=? AND q=?', c, p.q);
+            const prevReps = prev?.reps ?? 0;
+            const prevInterval = prev?.interval_days ?? 0;
+            const prevEase = prev?.ease ?? 2.3;
+            let reps, intervalDays, ease, dueAt;
+            if (!isCorrect) {
+              reps = 0;
+              intervalDays = 0;
+              ease = Math.max(1.3, prevEase - 0.2);
+              dueAt = now;
+            } else {
+              reps = prevReps + 1;
+              intervalDays = reps === 1 ? 1 : reps === 2 ? 3 : Math.max(4, Math.round(prevInterval * prevEase));
+              ease = Math.min(2.8, prevEase + 0.05);
+              dueAt = now + intervalDays * 86400000;
+            }
+            run('INSERT OR REPLACE INTO review_schedule VALUES(?,?,?,?,?,?)', c, p.q, reps, intervalDays, ease, dueAt);
+          }
           function receipt() {
             const a = one(
               'SELECT * FROM answers WHERE round=? AND q=?',
@@ -912,6 +974,7 @@ export function openStore(dir, ctx) {
               json(p.value),
               correct === null ? null : Number(correct),
             );
+            if (correct !== null) updateSchedule(!!correct);
           } else {
             if (q.type !== 'essay' || !saved) throw Error('请先提交议论题');
             if (saved.correct !== null) return receipt();
@@ -921,13 +984,15 @@ export function openStore(dir, ctx) {
               !p.checks.every((v) => typeof v === 'boolean')
             )
               throw Error('请完成要点自评');
+            const allChecked = p.checks.every(Boolean);
             run(
               'UPDATE answers SET correct=?,checks=? WHERE round=? AND q=?',
-              Number(p.checks.every(Boolean)),
+              Number(allChecked),
               json(p.checks),
               p.round,
               p.q,
             );
+            updateSchedule(allChecked);
           }
           return receipt();
         });

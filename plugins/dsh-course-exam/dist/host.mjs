@@ -5,7 +5,7 @@ import { homedir } from "node:os";
 // package.json
 var package_default = {
   name: "@wtt/dsh-course-exam",
-  version: "0.8.1",
+  version: "0.8.2",
   private: true,
   description: "\u628A\u8BFE\u7A0B\u8BB2\u4E49\u53D8\u6210\u81EA\u5DF1\u7684\u7EC3\u4E60\u9898\u5E93\u3002\u4E0A\u4F20\u8D44\u6599\uFF0C\u53EF\u9009\u4E00\u4EFD\u8003\u8BD5\u6837\u9898\uFF0C\u8BA9 AI \u6309\u8BFE\u7A0B\u51FA\u9898\uFF1B\u6BCF\u6B21\u4ECE\u9898\u5E93\u62BD\u4E00\u5957\u65B0\u5377\uFF0C\u4EA4\u9898\u5C31\u80FD\u770B\u7B54\u6848\u3001\u89E3\u6790\u548C\u539F\u6587\uFF0C\u518D\u56F4\u7ED5\u9519\u9898\u548C\u8584\u5F31\u77E5\u8BC6\u70B9\u7EE7\u7EED\u7EC3\u3002",
   type: "module",
@@ -871,6 +871,8 @@ function openStore(dir, ctx) {
     CREATE TABLE IF NOT EXISTS learner_profiles(course TEXT PRIMARY KEY,tier TEXT NOT NULL,note TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS knowledge_maps(course TEXT,versions TEXT,map_json TEXT NOT NULL,PRIMARY KEY(course,versions));
     CREATE TABLE IF NOT EXISTS topic_explanations(course TEXT,cache_key TEXT,content TEXT NOT NULL,PRIMARY KEY(course,cache_key));
+    CREATE TABLE IF NOT EXISTS review_schedule(course TEXT,q TEXT,reps INTEGER NOT NULL,interval_days REAL NOT NULL,ease REAL NOT NULL,due_at INTEGER NOT NULL,PRIMARY KEY(course,q));
+    CREATE TABLE IF NOT EXISTS bookmarks(course TEXT,q TEXT,created_at INTEGER NOT NULL,PRIMARY KEY(course,q));
     CREATE TABLE IF NOT EXISTS answers(seq INTEGER PRIMARY KEY,round TEXT,q TEXT,value TEXT,correct INTEGER,checks TEXT,UNIQUE(round,q));`);
   const one = (sql, ...args) => db.prepare(sql).get(...args);
   const all = (sql, ...args) => db.prepare(sql).all(...args);
@@ -1212,7 +1214,7 @@ function openStore(dir, ctx) {
           run(`DELETE FROM material_copies WHERE target=? OR source_version IN
             (SELECT v.id FROM versions v JOIN docs d ON d.id=v.doc WHERE d.course=?)`, c2, c2);
           run("DELETE FROM versions WHERE doc IN (SELECT id FROM docs WHERE course=?)", c2);
-          for (const table of ["rounds", "papers", "questions", "docs", "sample_rules", "learner_profiles", "knowledge_maps", "topic_explanations", "project_lifecycle"])
+          for (const table of ["rounds", "papers", "questions", "docs", "sample_rules", "learner_profiles", "knowledge_maps", "topic_explanations", "review_schedule", "bookmarks", "project_lifecycle"])
             run("DELETE FROM " + table + " WHERE course=?", c2);
           run("DELETE FROM courses WHERE id=?", c2);
         }
@@ -1249,11 +1251,23 @@ function openStore(dir, ctx) {
         const courseVersions = docs.filter((d) => d.role === "course" && d.markdown.trim() && d.version).map((d) => d.version);
         const mapRow = courseVersions.length ? one("SELECT map_json FROM knowledge_maps WHERE course=? AND versions=?", c, json(courseVersions)) : null;
         const profileRow = one("SELECT tier,note FROM learner_profiles WHERE course=?", c);
+        const now = Date.now();
+        const dueIds = all(
+          "SELECT q FROM review_schedule WHERE course=? AND due_at<=? ORDER BY due_at ASC",
+          c,
+          now
+        ).map((r) => r.q);
+        const bookmarks = all(
+          "SELECT q FROM bookmarks WHERE course=? ORDER BY created_at DESC",
+          c
+        ).map((r) => r.q);
         return {
           hostVersion: package_default.version,
           docs,
           profile: profileRow ? { tier: profileRow.tier, note: profileRow.note } : { tier: "adult", note: "" },
           knowledgeMap: mapRow ? JSON.parse(mapRow.map_json) : null,
+          dueIds,
+          bookmarks,
           sampleRules: Object.fromEntries(all("SELECT versions,rules FROM sample_rules WHERE course=?", c).map((row) => [row.versions, JSON.parse(row.rules)])),
           sampleVersions: all(
             "SELECT v.id FROM versions v JOIN docs d ON d.id=v.doc WHERE d.course=? AND d.role='sample'",
@@ -1616,6 +1630,34 @@ function openStore(dir, ctx) {
         }
         return { id: start(c, paper.id, title, p.action, ids) };
       }
+      case "toggleBookmark": {
+        required(one("SELECT id FROM questions WHERE id=? AND course=?", p.q, c), "\u9898\u76EE\u4E0D\u5B58\u5728");
+        return commit(() => {
+          const exists = one("SELECT 1 FROM bookmarks WHERE course=? AND q=?", c, p.q);
+          if (exists) {
+            run("DELETE FROM bookmarks WHERE course=? AND q=?", c, p.q);
+            return { bookmarked: false };
+          }
+          run("INSERT INTO bookmarks VALUES(?,?,?)", c, p.q, Date.now());
+          return { bookmarked: true };
+        });
+      }
+      case "dueReview": {
+        const ids = all(
+          "SELECT q FROM review_schedule WHERE course=? AND due_at<=? ORDER BY due_at ASC LIMIT 15",
+          c,
+          Date.now()
+        ).map((r) => r.q);
+        if (!ids.length) throw Error("\u4ECA\u65E5\u6682\u65E0\u5230\u671F\u590D\u4E60\u7684\u9898\u76EE");
+        const paper = records(c).papers[0];
+        return { id: start(c, paper?.id ?? "", "\u4ECA\u65E5\u5230\u671F\u590D\u4E60", "retry", ids) };
+      }
+      case "bookmarkRetry": {
+        const ids = all("SELECT q FROM bookmarks WHERE course=? ORDER BY created_at DESC", c).map((r) => r.q);
+        if (!ids.length) throw Error("\u6682\u65E0\u5DF2\u6536\u85CF\u7684\u9898\u76EE");
+        const paper = records(c).papers[0];
+        return { id: start(c, paper?.id ?? "", "\u6536\u85CF\u9898\u7EC3\u4E60", "retry", ids) };
+      }
       case "submit":
       case "self":
         return commit(() => {
@@ -1633,6 +1675,26 @@ function openStore(dir, ctx) {
             p.round,
             p.q
           );
+          function updateSchedule(isCorrect) {
+            const now = Date.now();
+            const prev = one("SELECT reps,interval_days,ease FROM review_schedule WHERE course=? AND q=?", c, p.q);
+            const prevReps = prev?.reps ?? 0;
+            const prevInterval = prev?.interval_days ?? 0;
+            const prevEase = prev?.ease ?? 2.3;
+            let reps, intervalDays, ease, dueAt;
+            if (!isCorrect) {
+              reps = 0;
+              intervalDays = 0;
+              ease = Math.max(1.3, prevEase - 0.2);
+              dueAt = now;
+            } else {
+              reps = prevReps + 1;
+              intervalDays = reps === 1 ? 1 : reps === 2 ? 3 : Math.max(4, Math.round(prevInterval * prevEase));
+              ease = Math.min(2.8, prevEase + 0.05);
+              dueAt = now + intervalDays * 864e5;
+            }
+            run("INSERT OR REPLACE INTO review_schedule VALUES(?,?,?,?,?,?)", c, p.q, reps, intervalDays, ease, dueAt);
+          }
           function receipt() {
             const a = one(
               "SELECT * FROM answers WHERE round=? AND q=?",
@@ -1656,18 +1718,21 @@ function openStore(dir, ctx) {
               json(p.value),
               correct === null ? null : Number(correct)
             );
+            if (correct !== null) updateSchedule(!!correct);
           } else {
             if (q.type !== "essay" || !saved) throw Error("\u8BF7\u5148\u63D0\u4EA4\u8BAE\u8BBA\u9898");
             if (saved.correct !== null) return receipt();
             if (!Array.isArray(p.checks) || p.checks.length !== q.rubric.length || !p.checks.every((v) => typeof v === "boolean"))
               throw Error("\u8BF7\u5B8C\u6210\u8981\u70B9\u81EA\u8BC4");
+            const allChecked = p.checks.every(Boolean);
             run(
               "UPDATE answers SET correct=?,checks=? WHERE round=? AND q=?",
-              Number(p.checks.every(Boolean)),
+              Number(allChecked),
               json(p.checks),
               p.round,
               p.q
             );
+            updateSchedule(allChecked);
           }
           return receipt();
         });

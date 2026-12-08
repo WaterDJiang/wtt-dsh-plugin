@@ -836,3 +836,28 @@ test('学员画像、学习地图与分龄讲解支持缓存、临时切换与�
   await call('deleteProject',{course,name:'学习地图验收',archived:false,mode:'purge'});
   assert.equal((await call('list')).courses.length,0);
 });
+
+test('间隔重复调度与题目收藏支持到期复习、取消收藏与永久清理', async t => {
+  const {call} = fixture(t, () => []);
+  const {id:course} = await call('demo');
+  const act = (action,fields) => call(action,{course,...fields});
+  const init = await act('state');
+  const q1 = init.questions.find(q => q.type === 'single');
+  const wrong = q1.answer[0] === 0 ? [1] : [0];
+
+  const {id:r1} = await act('start',{paper:init.papers[0].id});
+  await act('submit',{round:r1,q:q1.id,value:wrong});
+  assert.ok((await act('state')).dueIds.includes(q1.id));
+
+  const {id:rDue} = await act('dueReview');
+  await act('submit',{round:rDue,q:q1.id,value:q1.answer});
+  assert.ok(!(await act('state')).dueIds.includes(q1.id));
+
+  assert.equal((await act('toggleBookmark',{q:q1.id})).bookmarked,true);
+  assert.deepEqual((await act('state')).bookmarks,[q1.id]);
+  const {id:rBm} = await act('bookmarkRetry');
+  assert.ok(rBm);
+  assert.equal((await act('toggleBookmark',{q:q1.id})).bookmarked,false);
+  assert.deepEqual((await act('state')).bookmarks,[]);
+  await assert.rejects(act('bookmarkRetry'),/暂无已收藏/);
+});

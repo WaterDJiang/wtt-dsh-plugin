@@ -555,6 +555,8 @@ function Question({
   saved,
   act,
   profile,
+  bookmarked,
+  onToggleBookmark,
   submit,
   self,
   next,
@@ -564,17 +566,49 @@ function Question({
 }) {
   const [value, setValue] = (0, import_react2.useState)(q.type === "essay" ? "" : []), [checks, setChecks] = (0, import_react2.useState)(q.rubric.map(() => false));
   const selection = saved?.value ?? value;
+  (0, import_react2.useEffect)(() => {
+    function onKeyDown(e) {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const tag = e.target?.tagName;
+      if (tag === "TEXTAREA" || tag === "INPUT" || tag === "SELECT") return;
+      if (!saved && q.type !== "essay") {
+        const key = e.key.toUpperCase();
+        let idx = -1;
+        if (/^[1-9]$/.test(key)) idx = Number(key) - 1;
+        else if (/^[A-I]$/.test(key)) idx = key.charCodeAt(0) - 65;
+        if (idx >= 0 && idx < q.options.length) {
+          e.preventDefault();
+          setValue(
+            (prev) => q.type === "multi" ? prev.includes(idx) ? prev.filter((v) => v !== idx) : [...prev, idx] : [idx]
+          );
+          return;
+        }
+        if (e.key === "Enter" && value.length) {
+          e.preventDefault();
+          submit(value);
+        }
+      } else if (saved && saved.correct !== null && e.key === "Enter") {
+        e.preventDefault();
+        next();
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [q, saved, value, submit, next]);
   return /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("section", { className: "ex-box ex-question", children: [
-    /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("small", { children: [
-      "\u7B2C ",
-      position + 1,
-      " / ",
-      total,
-      " \u9898\u3000\xB7\u3000",
-      types[q.type],
-      "\u9898\u3000\xB7\u3000\u5DF2\u5F97 ",
-      points,
-      " / 100 \u5206"
+    /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "ex-row", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("small", { className: "ex-num", children: [
+        "\u7B2C ",
+        position + 1,
+        " / ",
+        total,
+        " \u9898\u3000\xB7\u3000",
+        types[q.type],
+        "\u9898\u3000\xB7\u3000\u5DF2\u5F97 ",
+        points,
+        " / 100 \u5206"
+      ] }),
+      onToggleBookmark && /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(Btn, { onClick: onToggleBookmark, children: bookmarked ? "\u2605 \u5DF2\u6536\u85CF" : "\u2606 \u6536\u85CF" })
     ] }),
     /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("h2", { children: q.stem }),
     q.type === "essay" ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
@@ -1546,7 +1580,7 @@ function ModelControl({ ctx, selection, defaultModel, choose, load }) {
 // package.json
 var package_default = {
   name: "@wtt/dsh-course-exam",
-  version: "0.8.1",
+  version: "0.8.2",
   private: true,
   description: "\u628A\u8BFE\u7A0B\u8BB2\u4E49\u53D8\u6210\u81EA\u5DF1\u7684\u7EC3\u4E60\u9898\u5E93\u3002\u4E0A\u4F20\u8D44\u6599\uFF0C\u53EF\u9009\u4E00\u4EFD\u8003\u8BD5\u6837\u9898\uFF0C\u8BA9 AI \u6309\u8BFE\u7A0B\u51FA\u9898\uFF1B\u6BCF\u6B21\u4ECE\u9898\u5E93\u62BD\u4E00\u5957\u65B0\u5377\uFF0C\u4EA4\u9898\u5C31\u80FD\u770B\u7B54\u6848\u3001\u89E3\u6790\u548C\u539F\u6587\uFF0C\u518D\u56F4\u7ED5\u9519\u9898\u548C\u8584\u5F31\u77E5\u8BC6\u70B9\u7EE7\u7EED\u7EC3\u3002",
   type: "module",
@@ -1954,7 +1988,10 @@ function App({ ctx }) {
           tab
         ] }) }),
         tab === "\u8003\u8BD5" && page === "home" && /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("div", { className: "ex-switch", role: "group", "aria-label": "\u8003\u8BD5\u529F\u80FD", children: ["\u5F00\u59CB", "\u8BD5\u5377\u4E0E\u8BB0\u5F55", "\u590D\u4E60"].map((v) => /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("button", { type: "button", "aria-pressed": examView === v, onClick: () => setExamView(v), children: v }, v)) }),
-        tab === "\u8003\u8BD5" && examView === "\u590D\u4E60" && page === "home" && /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("div", { className: "ex-actions ex-review-links", children: ["\u9519\u9898\u96C6", "\u77E5\u8BC6\u70B9\u8868\u73B0"].map((v) => /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("button", { type: "button", className: "ex-link", "aria-pressed": reviewView === v, onClick: () => setReviewView(v), children: v }, v)) }),
+        tab === "\u8003\u8BD5" && examView === "\u590D\u4E60" && page === "home" && /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("div", { className: "ex-actions ex-review-links", children: ["\u9519\u9898\u96C6", "\u6536\u85CF\u5939", "\u77E5\u8BC6\u70B9\u8868\u73B0"].map((v) => /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("button", { type: "button", className: "ex-link", "aria-pressed": reviewView === v, onClick: () => setReviewView(v), children: [
+          v,
+          v === "\u6536\u85CF\u5939" && state.bookmarks?.length ? ` \xB7 ${state.bookmarks.length}` : ""
+        ] }, v)) }),
         page === "reuse" && paper ? /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(
           ReusePaper,
           {
@@ -2052,6 +2089,11 @@ function App({ ctx }) {
             saved: round.answers[round.ids[pos]],
             act,
             profile: state.profile,
+            bookmarked: state.bookmarks?.includes(round.ids[pos]),
+            onToggleBookmark: () => run(async () => {
+              await call("toggleBookmark", { q: round.ids[pos] });
+              await refresh();
+            }),
             position: pos,
             total: round.ids.length,
             points: scores.get(rid).points,
@@ -2147,7 +2189,20 @@ function App({ ctx }) {
             }
           },
           course
-        ) : examView === "\u590D\u4E60" && reviewView === "\u9519\u9898\u96C6" ? /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("section", { className: "ex-box", children: [
+        ) : examView === "\u590D\u4E60" && reviewView === "\u9519\u9898\u96C6" ? /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("section", { className: "ex-box ex-stack", children: [
+          !!state.dueIds?.length && /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("div", { className: "ex-mastery-summary", children: /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { className: "ex-row", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { children: [
+              /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("strong", { children: [
+                "\u4ECA\u65E5\u5F85\u590D\u4E60\u3000",
+                /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("span", { className: "ex-num", children: [
+                  state.dueIds.length,
+                  " \u9898"
+                ] })
+              ] }),
+              /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("small", { children: "\u6309\u95F4\u9694\u91CD\u590D\u8BA1\u5212\u5230\u671F\uFF0C\u53CA\u65F6\u5DE9\u56FA\u8BB0\u5FC6\u6700\u7262" })
+            ] }),
+            /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(Btn, { primary: true, onClick: () => attempt("dueReview"), children: "\u5F00\u59CB\u5230\u671F\u590D\u4E60" })
+          ] }) }),
           /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { className: "ex-row", children: [
             /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("h2", { children: "\u9519\u9898\u96C6" }),
             /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)(
@@ -2180,6 +2235,31 @@ function App({ ctx }) {
             ] })
           ] }, m.id)),
           state.mistakes.some((m) => m.pending) && /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(Btn, { primary: true, onClick: () => attempt("retry"), children: "\u5F00\u59CB\u9519\u9898\u91CD\u7EC3" })
+        ] }) : examView === "\u590D\u4E60" && reviewView === "\u6536\u85CF\u5939" ? /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("section", { className: "ex-box ex-stack", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { className: "ex-row", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("h2", { children: "\u6536\u85CF\u5939" }),
+            !!state.bookmarks?.length && /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(Btn, { primary: true, onClick: () => attempt("bookmarkRetry"), children: "\u91CD\u7EC3\u6536\u85CF\u9898" })
+          ] }),
+          !state.bookmarks?.length && /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("p", { children: "\u7B54\u9898\u65F6\u70B9\u51FB\u300C\u2606 \u6536\u85CF\u300D\uFF0C\u53EF\u628A\u8499\u5BF9\u6216\u7ECF\u5178\u7684\u9898\u76EE\u96C6\u4E2D\u5230\u8FD9\u91CC\u590D\u4E60\u3002" }),
+          (state.bookmarks ?? []).map((id) => {
+            const q = qs.get(id);
+            if (!q) return null;
+            return /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { className: "ex-row", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { children: [
+                /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("b", { children: q.stem }),
+                /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("small", { children: [
+                  q.topic || "\u672A\u5206\u7C7B",
+                  " \xB7 ",
+                  types[q.type],
+                  "\u9898"
+                ] })
+              ] }),
+              /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(Btn, { onClick: () => run(async () => {
+                await call("toggleBookmark", { q: id });
+                await refresh();
+              }), children: "\u53D6\u6D88\u6536\u85CF" })
+            ] }, id);
+          })
         ] }) : examView === "\u590D\u4E60" ? /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("section", { className: "ex-box", children: [
           /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("h2", { children: "\u77E5\u8BC6\u70B9\u8868\u73B0" }),
           !state.topics.length && /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("p", { children: "\u751F\u6210\u8BD5\u5377\u540E\uFF0C\u8FD9\u91CC\u4F1A\u5217\u51FA\u8BFE\u7A0B\u8003\u70B9\u3002" }),
