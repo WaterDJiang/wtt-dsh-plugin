@@ -5,6 +5,7 @@ import { pathToFileURL } from 'node:url';
 import { randomUUID,createHash } from 'node:crypto';
 import { deflateRawSync, inflateRawSync } from 'node:zlib';
 import {
+  MAX_DAILY_BARS,
   marketSnapshotId,
   parseMarketSnapshotV1,
   parseStockContext,
@@ -28,7 +29,7 @@ type DailyWindow = { symbol: string; name: string; adjust: Adjustment; fetchedAt
 
 function snapshotIds(members: Uint8Array): number[] {
   const manifest: number[] | { deltas: number[] } = JSON.parse(
-    inflateRawSync(members, { maxOutputLength: 256 * 1024 }).toString(),
+    inflateRawSync(members, { maxOutputLength: 1024 * 1024 }).toString(),
   );
   let id = 0;
   return Array.isArray(manifest) ? manifest : manifest.deltas.map((delta) => (id += delta));
@@ -60,7 +61,17 @@ export class MarketDatabase {
     }
   }
 
-  save(input: unknown) {
+  private completeDigest(symbol:string, adjust:Adjustment) {
+    if(!this.db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='wtt_daily_history'").get())return '';
+    return String(this.db.prepare('SELECT digest FROM wtt_daily_history WHERE symbol=? AND adj=?').get(symbol,adjust)?.digest??'');
+  }
+
+  lastDate(symbol:string,adjust:Adjustment){
+    const day=this.db.prepare('SELECT max(last_date) AS day FROM snapshots WHERE symbol=? AND adj=?').get(symbol,adjust)?.day;
+    return typeof day==='string' ? day : this.read(symbol,adjust,1)?.asOf;
+  }
+
+  save(input: unknown, full=false, from?:string) {
     const s = parseMarketSnapshotV1(input);
     if (
       s.period !== 'daily' ||
@@ -69,14 +80,55 @@ export class MarketDatabase {
       !fields.every((field) => s.fields.includes(field))
     )
       throw Error('仅支持完整的 A 股日线或港股前复权日线快照');
-    return this.persist(s);
+    return this.persist(s,full,from);
   }
 
-  private persist(s: DailyWindow) {
+  private persist(s: DailyWindow,full:boolean,from?:string) {
     const fetched = new Date(s.fetchedAt).toISOString();
-    const digest = createHash('sha256').update(JSON.stringify(s.bars)).digest('hex');
     this.db.exec('BEGIN IMMEDIATE');
     try {
+      const complete=this.completeDigest(s.symbol,s.adjust);
+      const header=this.latestHeader(s.symbol,s.adjust,complete);
+      const pinned=new Map<MarketBar,number>();
+      const priorIds=header ? snapshotIds(header.members) : [];
+      const priorFirst=header && this.db.prepare('SELECT date FROM bars WHERE id=?').get(priorIds[0])?.date;
+      if(from || full || complete || (typeof priorFirst==='string' && priorFirst<s.bars[0].date)){
+        const prior=this.read(s.symbol,s.adjust,MAX_DAILY_BARS);
+        if(prior){
+          if(prior.asOf>s.asOf)throw Error('历史源落后于本机行情');
+          if(from){
+            const anchor=prior.bars.find(b=>b.date===from), first=s.bars[0];
+            if(!anchor || first.date!==from)throw Error('增量行情缺少衔接交易日');
+            if(s.adjust && Math.abs(first.open!-anchor.open!)>(s.symbol.startsWith('hk')?0.0005:0.011))
+              throw Error('复权价格无法衔接，已保留原行情');
+          }
+          const incoming=new Map(s.bars.map(b=>[b.date,b]));
+          const missing=prior.bars.filter((b,index)=>{
+            if(incoming.has(b.date))return false;
+            pinned.set(b,priorIds[index]);
+            return true;
+          });
+          if(missing.length){
+            const overlap=prior.bars.filter(b=>incoming.has(b.date));
+            if(!overlap.length || overlap.some(b=>b.date!==prior.asOf &&
+              Math.abs(incoming.get(b.date)!.close!-b.close!)>(s.symbol.startsWith('hk')?0.0005:0.011)))
+              throw Error('历史价格口径发生变化，需要重新获取完整日线');
+            s={...s,bars:[...missing,...s.bars].sort((a,b)=>a.date<b.date?-1:1)};
+          }
+          for(const b of prior.bars){
+            const next=incoming.get(b.date);
+            if(next && next.close===b.close && next.volume===b.volume){
+              next.amount??=b.amount;
+              next.turnoverRate??=b.turnoverRate;
+            }
+          }
+        }
+      }
+      const digest = createHash('sha256').update(JSON.stringify(s.bars)).digest('hex');
+      if(full || complete){
+        if(!complete)this.db.exec('CREATE TABLE IF NOT EXISTS wtt_daily_history(symbol TEXT,adj TEXT,digest TEXT NOT NULL,PRIMARY KEY(symbol,adj)) WITHOUT ROWID');
+        this.db.prepare('INSERT INTO wtt_daily_history VALUES(?,?,?) ON CONFLICT(symbol,adj) DO UPDATE SET digest=excluded.digest').run(s.symbol,s.adjust,digest);
+      }
       const update = this.db.prepare(
         'UPDATE snapshots SET fetched=max(fetched,?), name=CASE WHEN fetched<=? THEN ? ELSE name END WHERE symbol=? AND adj=? AND digest=?',
       );
@@ -90,6 +142,8 @@ export class MarketDatabase {
         // A snapshot pins immutable row IDs. A price correction appends only changed bars.
         const existing = this.db.prepare('SELECT 1 FROM bars WHERE symbol=? AND adj=? LIMIT 1').get(s.symbol, s.adjust);
         const ids = s.bars.map((b) => {
+          const pinnedId=pinned.get(b);
+          if(pinnedId!==undefined)return pinnedId;
           const old = existing && previous.get(s.symbol, s.adjust, b.date);
           if (old && fields.every((f) => old[f] === b[f])) return Number(old.id);
           return Number(insert.run(s.symbol, s.adjust, b.date, ...fields.map((f) => b[f])).lastInsertRowid);
@@ -110,10 +164,14 @@ export class MarketDatabase {
     return { count: s.bars.length, asOf: s.asOf };
   }
 
+  private latestHeader(symbol:string,adjust:Adjustment,complete=this.completeDigest(symbol,adjust)){
+    return this.db
+      .prepare('SELECT name,fetched,members FROM snapshots WHERE symbol=? AND adj=? ORDER BY last_date DESC,fetched DESC,(digest=?) DESC LIMIT 1')
+      .get(symbol, adjust, complete) as Header | undefined;
+  }
+
   read(symbol: string, adjust: Adjustment, limit: number) {
-    const header = this.db
-      .prepare('SELECT name,fetched,members FROM snapshots WHERE symbol=? AND adj=? ORDER BY last_date DESC,fetched DESC LIMIT 1')
-      .get(symbol, adjust) as Header | undefined;
+    const header=this.latestHeader(symbol,adjust);
     if (!header) return undefined;
     const selected = snapshotIds(header.members).slice(-limit);
     const rows = this.db
