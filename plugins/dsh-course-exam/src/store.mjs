@@ -15,7 +15,12 @@ import {
   progress,
 } from './exam.mjs';
 import { expansionCounts, expansionPlan, validPattern, selectFromBank, sourceConfig } from './bank.mjs';
-import { generate as generateQuestions } from './model.mjs';
+import {
+  LEARNER_TIERS,
+  generate as generateQuestions,
+  generateKnowledgeMap,
+  explainTopicWithModel,
+} from './model.mjs';
 import { courseText, sampleText, demoRows } from './demo.mjs';
 
 const MAX_BYTES = 12 * 1024 * 1024;
@@ -85,6 +90,9 @@ export function openStore(dir, ctx) {
     CREATE TABLE IF NOT EXISTS bank_draws(paper TEXT PRIMARY KEY);
     CREATE TABLE IF NOT EXISTS paper_origins(paper TEXT PRIMARY KEY,parent TEXT NOT NULL,mode TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS material_copies(target TEXT,source_version INTEGER,doc TEXT NOT NULL,PRIMARY KEY(target,source_version));
+    CREATE TABLE IF NOT EXISTS learner_profiles(course TEXT PRIMARY KEY,tier TEXT NOT NULL,note TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS knowledge_maps(course TEXT,versions TEXT,map_json TEXT NOT NULL,PRIMARY KEY(course,versions));
+    CREATE TABLE IF NOT EXISTS topic_explanations(course TEXT,cache_key TEXT,content TEXT NOT NULL,PRIMARY KEY(course,cache_key));
     CREATE TABLE IF NOT EXISTS answers(seq INTEGER PRIMARY KEY,round TEXT,q TEXT,value TEXT,correct INTEGER,checks TEXT,UNIQUE(round,q));`);
   const one = (sql, ...args) => db.prepare(sql).get(...args);
   const all = (sql, ...args) => db.prepare(sql).all(...args);
@@ -426,7 +434,7 @@ export function openStore(dir, ctx) {
           run(`DELETE FROM material_copies WHERE target=? OR source_version IN
             (SELECT v.id FROM versions v JOIN docs d ON d.id=v.doc WHERE d.course=?)`, c, c);
           run('DELETE FROM versions WHERE doc IN (SELECT id FROM docs WHERE course=?)', c);
-          for (const table of ['rounds', 'papers', 'questions', 'docs', 'sample_rules', 'project_lifecycle'])
+          for (const table of ['rounds', 'papers', 'questions', 'docs', 'sample_rules', 'learner_profiles', 'knowledge_maps', 'topic_explanations', 'project_lifecycle'])
             run('DELETE FROM ' + table + ' WHERE course=?', c);
           run('DELETE FROM courses WHERE id=?', c);
         }
@@ -463,10 +471,20 @@ export function openStore(dir, ctx) {
       return fn();
     });
     switch (p.action) {
-      case 'state':
+      case 'state': {
+        const docs = material(c);
+        const courseVersions = docs
+          .filter((d) => d.role === 'course' && d.markdown.trim() && d.version)
+          .map((d) => d.version);
+        const mapRow = courseVersions.length
+          ? one('SELECT map_json FROM knowledge_maps WHERE course=? AND versions=?', c, json(courseVersions))
+          : null;
+        const profileRow = one('SELECT tier,note FROM learner_profiles WHERE course=?', c);
         return {
           hostVersion: manifest.version,
-          docs: material(c),
+          docs,
+          profile: profileRow ? { tier: profileRow.tier, note: profileRow.note } : { tier: 'adult', note: '' },
+          knowledgeMap: mapRow ? JSON.parse(mapRow.map_json) : null,
           sampleRules: Object.fromEntries(all('SELECT versions,rules FROM sample_rules WHERE course=?', c)
             .map(row => [row.versions, JSON.parse(row.rules)])),
           sampleVersions: all(
@@ -475,6 +493,77 @@ export function openStore(dir, ctx) {
           ).map((row) => row.id),
           ...records(c),
         };
+      }
+      case 'saveProfile': {
+        const tier = String(p.tier ?? '').trim();
+        if (!Object.hasOwn(LEARNER_TIERS, tier)) throw Error('请选择有效的学员档位');
+        const note = String(p.note ?? '').trim().slice(0, 300);
+        return commit(() => {
+          run('INSERT OR REPLACE INTO learner_profiles VALUES(?,?,?)', c, tier, note);
+          return { profile: { tier, note } };
+        });
+      }
+      case 'generateMap': {
+        const docs = material(c).filter((d) => d.role === 'course' && d.markdown.trim() && d.version);
+        if (!docs.length) throw Error('请先导入带正文的课程资料，再生成学习地图');
+        const versionsKey = json(docs.map((d) => d.version));
+        if (!p.force) {
+          const cached = one('SELECT map_json FROM knowledge_maps WHERE course=? AND versions=?', c, versionsKey);
+          if (cached) return { map: JSON.parse(cached.map_json), cached: true };
+        }
+        const { sources } = contents(c, docs.map((d) => ({ version: d.version })));
+        const knownTopics = [...new Set(records(c).questions.map((q) => q.topic).filter(Boolean))];
+        const map = await generateKnowledgeMap(ctx, { sources, knownTopics, selection: p.selection }, signal);
+        signal.throwIfAborted();
+        return commit(() => {
+          run('INSERT OR REPLACE INTO knowledge_maps VALUES(?,?,?)', c, versionsKey, json(map));
+          return { map, cached: false };
+        });
+      }
+      case 'explainTopic': {
+        const topic = String(p.topic ?? '').trim().slice(0, 120);
+        required(topic, '请指定需要讲解的知识点');
+        const savedProfile = one('SELECT tier,note FROM learner_profiles WHERE course=?', c) || { tier: 'adult', note: '' };
+        const tier = p.tier !== undefined ? String(p.tier).trim() : savedProfile.tier;
+        if (!Object.hasOwn(LEARNER_TIERS, tier)) throw Error('请选择有效的学员档位');
+        const note = (p.note !== undefined ? String(p.note) : savedProfile.note).trim().slice(0, 300);
+        const docs = material(c).filter((d) => d.role === 'course' && d.markdown.trim() && d.version);
+        if (!docs.length) throw Error('请先导入带正文的课程资料');
+        const allSources = contents(c, docs.map((d) => ({ version: d.version }))).sources;
+        const sourceMap = new Map(allSources.map((s) => [s.key, s]));
+        let question = null;
+        if (p.questionId) {
+          const qRow = one('SELECT data FROM questions WHERE id=? AND course=?', p.questionId, c);
+          if (qRow) question = JSON.parse(qRow.data);
+        }
+        const requestedKeys = Array.isArray(p.sourceKeys) ? p.sourceKeys : [];
+        let picked = requestedKeys.map((k) => sourceMap.get(k)).filter(Boolean);
+        if (!picked.length && question?.source?.key && sourceMap.has(question.source.key)) {
+          picked = [sourceMap.get(question.source.key)];
+        }
+        if (!picked.length) {
+          const matchingKeys = new Set(
+            records(c).questions.filter((q) => q.topic === topic).map((q) => q.source?.key).filter(Boolean),
+          );
+          picked = allSources.filter((s) => matchingKeys.has(s.key)).slice(0, 4);
+        }
+        if (!picked.length) picked = allSources.slice(0, 4);
+        const cacheKey = json([topic, question?.id ?? '', picked.map((s) => s.key), tier, note]);
+        if (!p.force) {
+          const cached = one('SELECT content FROM topic_explanations WHERE course=? AND cache_key=?', c, cacheKey);
+          if (cached) return { content: cached.content, cached: true, tier, note };
+        }
+        const content = await explainTopicWithModel(
+          ctx,
+          { topic, sources: picked, question, profile: { tier, note }, selection: p.selection },
+          signal,
+        );
+        signal.throwIfAborted();
+        return commit(() => {
+          run('INSERT OR REPLACE INTO topic_explanations VALUES(?,?,?)', c, cacheKey, content);
+          return { content, cached: false, tier, note };
+        });
+      }
       case 'projectFiles':
         return {
           files: all(

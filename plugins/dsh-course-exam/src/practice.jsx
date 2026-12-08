@@ -2,6 +2,7 @@ import { useId, useState } from 'react';
 import { types } from './exam.mjs';
 import { Btn } from './controls.jsx';
 import { CourseMarkdown } from './markdown.jsx';
+import { TopicExplainer } from './learning-map.jsx';
 
 export function Source({ q, act }) {
   const regionId = useId();
@@ -37,6 +38,7 @@ export function Question({
   q,
   saved,
   act,
+  profile,
   submit,
   self,
   next,
@@ -131,6 +133,14 @@ export function Question({
           </p>
           <p>{q.explanation}</p>
           <Source q={q} act={act} />
+          <TopicExplainer
+            topic={q.topic || '本题知识点'}
+            questionId={q.id}
+            sourceKeys={q.source?.key ? [q.source.key] : []}
+            profile={profile}
+            act={act}
+            compact
+          />
           {q.type === 'essay' && (
             <>
               <h4>自评已覆盖的要点</h4>

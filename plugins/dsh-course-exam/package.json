@@ -1,6 +1,6 @@
 {
   "name": "@wtt/dsh-course-exam",
-  "version": "0.7.1",
+  "version": "0.8.0",
   "private": true,
   "description": "把课程讲义变成自己的练习题库。上传资料，可选一份考试样题，让 AI 按课程出题；每次从题库抽一套新卷，交题就能看答案、解析和原文，再围绕错题和薄弱知识点继续练。",
   "type": "module",

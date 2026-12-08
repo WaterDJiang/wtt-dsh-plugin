@@ -4,6 +4,7 @@ import { BankPanel, ExamStart } from './bank-panel.jsx';
 import { Imports, Composer } from './materials.jsx';
 import { CourseMarkdown } from './markdown.jsx';
 import { Question, Source } from './practice.jsx';
+import { ProfileBar, LearningMapPanel } from './learning-map.jsx';
 import { MODEL_BATCH_SIZE, types, progress, roundScore } from './exam.mjs';
 import { Projects, CopyMaterials, ReusePaper } from './projects.jsx';
 import { ModelControl } from './model-control.jsx';
@@ -483,6 +484,7 @@ function App({ ctx }) {
                 q={qs.get(round.ids[pos])}
                 saved={round.answers[round.ids[pos]]}
                 act={act}
+                profile={state.profile}
                 position={pos}
                 total={round.ids.length}
                 points={scores.get(rid).points}
@@ -534,11 +536,27 @@ function App({ ctx }) {
                 <div className="ex-row"><h2>项目知识库</h2>
                   {catalog.courses.length > 1 && <Btn onClick={() => P('copyFiles')}>复用其他项目资料</Btn>}
                 </div>
+                <ProfileBar key={course + ':' + state.profile?.tier + ':' + state.profile?.note} profile={state.profile} act={act} refresh={refresh} />
                 <div className="ex-switch" role="group" aria-label="资料分类">
-                  {[['course', '课程资料'], ['sample', '样题格式']].map(([role, label]) => <button key={role}
-                    aria-pressed={materialRole === role} onClick={() => setMaterialRole(role)}>{label} · {state.docs.filter((d) => d.role === role).length}</button>)}
+                  {[
+                    ['course', '课程资料 · ' + state.docs.filter((d) => d.role === 'course').length],
+                    ['sample', '样题格式 · ' + state.docs.filter((d) => d.role === 'sample').length],
+                    ['map', '学习地图' + (state.knowledgeMap?.units?.length ? ' · ' + state.knowledgeMap.units.length + ' 单元' : '')],
+                  ].map(([role, label]) => <button key={role}
+                    aria-pressed={materialRole === role} onClick={() => setMaterialRole(role)}>{label}</button>)}
                 </div>
-                <Imports key={course + materialRole} docs={state.docs} role={materialRole} act={act} refresh={refresh} />
+                {materialRole === 'map' ? (
+                  <LearningMapPanel
+                    key={course}
+                    state={state}
+                    act={act}
+                    model={modelControl}
+                    refresh={refresh}
+                    onPracticeTopic={(topic) => attempt('strengthen', undefined, topic)}
+                  />
+                ) : (
+                  <Imports key={course + materialRole} docs={state.docs} role={materialRole} act={act} refresh={refresh} />
+                )}
               </section>
             ) : examView === '开始' ? (
               <ExamStart key={course} state={state} course={course} act={act} finish={finishPaper}

@@ -772,3 +772,67 @@ test('扩库保留合格题、过滤超额和重复，三次后报告缺口并�
   assert.deepEqual(final.slice(0,4).map(q=>q.id),questions.map(q=>q.id));
   assert.equal(final.filter(q=>q.type==='multi').length,2);
 });
+
+test('学员画像、学习地图与分龄讲解支持缓存、临时切换与版本失效', async t => {
+  let mapCalls = 0, explainCalls = 0;
+  const seenAudiences = [];
+  const {call} = fixture(t, (input) => {
+    if (input.task === 'knowledgeMap') {
+      mapCalls++;
+      return {
+        units: [{
+          title: '第一单元：基础概念',
+          summary: '掌握核心流程',
+          points: [{ topic: '归档核验', summary: '归档时必须登记与核验', sourceKeys: [input.course[0].key, 'invalid#99'] }],
+        }],
+      };
+    }
+    if (input.task === 'explainTopic') {
+      explainCalls++;
+      seenAudiences.push(input.audience);
+      return { content: `【${input.audience.tier}】${input.topic}讲解（${input.audience.customNote || '默认'}）` };
+    }
+    return [];
+  });
+  const {id:course} = await call('create',{name:'学习地图验收'});
+  const act = (action,fields) => call(action,{course,...fields});
+  const imported = await act('import',{name:'课程.md',role:'course',base64:Buffer.from('# 第一章\n归档时要登记和核验。').toString('base64')});
+
+  await assert.rejects(act('saveProfile',{tier:'unknown',note:''}),/有效的学员档位/);
+  const saved = await act('saveProfile',{tier:'primary',note:'三年级，喜欢恐龙'});
+  assert.deepEqual(saved.profile,{tier:'primary',note:'三年级，喜欢恐龙'});
+  assert.deepEqual((await act('state')).profile,{tier:'primary',note:'三年级，喜欢恐龙'});
+
+  const m1 = await act('generateMap');
+  assert.equal(m1.cached,false);
+  assert.equal(mapCalls,1);
+  assert.equal(m1.map.units[0].points[0].sourceKeys.length,1);
+  const m2 = await act('generateMap');
+  assert.equal(m2.cached,true);
+  assert.equal(mapCalls,1);
+  const m3 = await act('generateMap',{force:true});
+  assert.equal(m3.cached,false);
+  assert.equal(mapCalls,2);
+
+  const e1 = await act('explainTopic',{topic:'归档核验'});
+  assert.equal(e1.cached,false);
+  assert.equal(explainCalls,1);
+  assert.match(e1.content,/小学 \/ 启蒙.*三年级，喜欢恐龙/);
+  const e2 = await act('explainTopic',{topic:'归档核验'});
+  assert.equal(e2.cached,true);
+  assert.equal(explainCalls,1);
+  const e3 = await act('explainTopic',{topic:'归档核验',tier:'adult'});
+  assert.equal(e3.cached,false);
+  assert.equal(explainCalls,2);
+  assert.match(e3.content,/大学 \/ 职场 \/ 考证/);
+
+  const doc = (await act('state')).docs[0];
+  await act('revise',{id:doc.id,version:doc.version,markdown:'# 第一章\n归档时要登记、核验并留存凭证。'});
+  assert.equal((await act('state')).knowledgeMap,null);
+  const m4 = await act('generateMap');
+  assert.equal(m4.cached,false);
+  assert.equal(mapCalls,3);
+
+  await call('deleteProject',{course,name:'学习地图验收',archived:false,mode:'purge'});
+  assert.equal((await call('list')).courses.length,0);
+});
