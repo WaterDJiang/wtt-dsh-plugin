@@ -3,7 +3,7 @@ import {DialogBody,DialogFooter,DialogHeader,UiButton} from './ui/controls.jsx';
 import {extractSkillNames,removeSkillCommand} from './skill-commands.mjs';
 import {skillLabel,skillSearchText} from './skill-presentation.mjs';
 
-function StepSkills({candidates,selected,onAdd,onRemove,busy}){
+export function StepSkills({candidates,selected,onAdd,onRemove,busy}){
   const [query,setQuery]=useState('');
   const term=query.trim().toLowerCase();
   const matching=candidates.filter(item=>skillSearchText(item).includes(term))
@@ -25,7 +25,7 @@ function StepSkills({candidates,selected,onAdd,onRemove,busy}){
       })}
       {!matching.length&&<small role="status">没有匹配的技能</small>}
     </div>
-    {selected.length>=24&&<small role="status">每步最多选择 24 个技能</small>}
+    {selected.length>=24&&<small role="status">最多选择 24 个技能</small>}
   </>;
 }
 

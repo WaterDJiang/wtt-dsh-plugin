@@ -6,11 +6,41 @@ import {skillSearchText} from './skill-presentation.mjs';
 import {projectAgentName} from './project-agent-name.mjs';
 
 const TOKEN='/项目';
+const MENTION='wtt-project-assistant';
 const noop=()=>{};
 
 function nativeSkillsOpen(controller){
   const menu=controller?.menu?.getSnapshot();
   return menu?.open&&menu.hit?.trigger==='/'&&menu.groups.some(group=>group.source==='skill');
+}
+
+function assistantSource(owners){
+  return {name:MENTION,trigger:'@',order:-1,showGroupTitle:false,
+    async candidates({sessionId},{query,quoted,drilled,position}){
+      const owner=owners.get(sessionId)?.current;
+      if(!owner?.chatActive||!owner.team||quoted||drilled)return [];
+      // The /项目 chip makes a leading mention appear inline to DSH.
+      if(position!=='leading'&&!owner.mentionAtStart?.())return [];
+      const term=query.toLowerCase();
+      return owner.team.assistants.filter(a=>(a.name+' '+a.role).toLowerCase().includes(term))
+        .map(a=>({section:'助手 · 仅本次',name:a.name,description:a.role,value:a.id}));
+    },
+    onPick({session,candidate}){
+      const owner=owners.get(session.sessionId)?.current;
+      const assistant=owner?.team?.assistants.find(a=>a.id===candidate.value&&a.name===candidate.name);
+      if(!assistant){owner?.showError('助手配置已更新，请重新选择。');return;}
+      return {text:'@'+assistant.name+' '};
+    },
+  };
+}
+
+function assistantSpan(projected,assistants,draftRev){
+  // Use the host's detect coordinates. Do not rewrite the draft or its chips.
+  const start=1+(projected.slice(1).match(/^\s*/u)?.[0].length||0);
+  const text=projected.slice(start);
+  const current=assistants.find(a=>text.startsWith('@'+a.name+' ')||text==='@'+a.name);
+  const replace=current?current.name.length+1+Number(text.length>current.name.length+1):/^@[^\s@]*$/u.test(text)?text.length:0;
+  return {current,span:{start,end:start+replace,draftRev}};
 }
 
 // The host caret counts each command or reference chip as one character.
@@ -86,7 +116,7 @@ export function projectInputBridge(ctx){
         return {kind:'success'};
       } finally {done?.();}
     }});
-  return {owners,claim,begin(id,span){
+  return {owners,claim,assistantSource:assistantSource(owners),begin(id,span){
     const scope=ctx.sessions.binding(id)?.ctx;
     return scope?.bail(scope,'slash/input-begin-command',{claim:claim(id),span});
   },skillController(id){
@@ -122,14 +152,19 @@ export function ProjectInputDock({sessionId,useInput,inputActions,bridge}){
   const tools=useRef(null),skillButton=useRef(null),skillQuery=useRef(null),skillAttempt=useRef(null);
   const typedSkillFrame=useRef(0);
   const pressedOpen=useRef(false);
+  const assistantButton=useRef(null),pressedAssistant=useRef(false);
+  const [fallback,setFallback]=useState(null);
   const [skillMenu,setSkillMenu]=useState(null),[query,setQuery]=useState('');
-  latest.current=owner;
   const draft=useInput(v=>v.draft),phase=useInput(v=>v.phase),draftRev=useInput(v=>v.draftRev);
   const projectClaim=useInput(v=>v.claim?.token===TOKEN+' ');
   const occurrences=useInput(v=>v.occurrences);
   const controller=owner&&bridge.skillController(sessionId);
+  latest.current=owner&&{...owner,mentionAtStart:()=>{
+    const start=controller?.menu?.getSnapshot()?.hit?.span?.start;
+    return start!=null&&!triggerDraft(draft,occurrences??[]).slice(1,start).trim();
+  }};
   const subscribe=useCallback(notify=>controller?.menu?.subscribe(notify)??noop,[controller]);
-  const nativeOpen=useSyncExternalStore(subscribe,()=>controller?.menu?.getSnapshot().open??false);
+  const nativeOpen=useSyncExternalStore(subscribe,()=>controller?.menu?.getSnapshot().open?controller.launcher?.getSnapshot()||true:false);
   useLayoutEffect(()=>{
     if(nativeOpen&&owner?.chatActive)return fitNativeMenu(tools.current);
   },[nativeOpen,owner?.chatActive,sessionId]);
@@ -144,6 +179,7 @@ export function ProjectInputDock({sessionId,useInput,inputActions,bridge}){
       const open=nativeSkillsOpen(controller);
       // DSH dismisses dock clicks at document capture, before React receives click.
       pressedOpen.current=onSkillButton&&open;
+      pressedAssistant.current=assistantButton.current?.contains(event.target)&&controller?.launcher?.getSnapshot()===MENTION;
       if(onSkillButton||(!open&&!skillAttempt.current)||chat.querySelector('[data-trigger-menu]')?.contains(event.target))return;
       skillAttempt.current?.abort();
       if(open)controller.dismiss();
@@ -168,8 +204,9 @@ export function ProjectInputDock({sessionId,useInput,inputActions,bridge}){
   useLayoutEffect(()=>{
     if(owner?.chatActive!==false)return;
     skillAttempt.current?.abort();
-    if(nativeSkillsOpen(controller))controller.dismiss();
+    if(nativeSkillsOpen(controller)||controller?.launcher?.getSnapshot()===MENTION)controller.dismiss();
     setSkillMenu(null);
+    setFallback(null);
   },[controller,owner?.chatActive]);
   useLayoutEffect(()=>{
     if(!owner)return;
@@ -204,6 +241,21 @@ export function ProjectInputDock({sessionId,useInput,inputActions,bridge}){
   },[owner?.chatActive,phase,projectClaim,draft,draftRev,occurrences,controller,inputActions]);
   if(!owner)return null;
   const locked=owner.switching||['adjudicating','submitting'].includes(phase);
+  const team=owner.team;
+  const prefix=team&&projectClaim&&draft.includes('@')?assistantSpan(triggerDraft(draft,occurrences??[]),team.assistants,draftRev):null;
+  function openAssistants(event){
+    const wasOpen=event.detail>0&&pressedAssistant.current;
+    pressedAssistant.current=false;
+    if(fallback||wasOpen||nativeOpen===MENTION){
+      if(controller?.launcher?.getSnapshot()===MENTION)controller.dismiss();
+      setFallback(null);return;
+    }
+    if(!team.assistants.length){team.openManager();return;}
+    inputActions.focus?.();
+    const {span}=prefix||assistantSpan(triggerDraft(draft,occurrences??[]),team.assistants,draftRev);
+    if(controller?.toggleSource)controller.toggleSource(MENTION,{trigger:'@',position:'leading',query:'',span});
+    else setFallback(span);
+  }
   async function openSkillMenu(event){
     const wasOpen=event.detail>0&&pressedOpen.current;
     pressedOpen.current=false;
@@ -262,6 +314,22 @@ export function ProjectInputDock({sessionId,useInput,inputActions,bridge}){
       </CanvasPopover>}
       <UiButton ref={pickButton} size="compact" variant="ghost" disabled={!picker||picker.busy||locked||owner.references.length>=24}
         onClick={selectCards}><UiIcon name="folder" size={14}/>画布引用</UiButton>
+      {team&&<>
+        <UiButton ref={assistantButton} className="wtt-mention-control" variant="ghost" size="compact"
+          aria-label="指定助手" aria-expanded={nativeOpen===MENTION||!!fallback} title="只指定本次对话的助手"
+          disabled={locked||!projectClaim||team.loading} onMouseDown={e=>e.preventDefault()} onClick={openAssistants}>
+          <span>@{prefix?.current?.name||'助手'}</span>
+        </UiButton>
+        {fallback&&<CanvasPopover anchorRef={assistantButton} placement="top-start" className="wtt-agent-skill-menu"
+          role="region" aria-label="指定助手" onDismiss={()=>setFallback(null)} onKeyDown={e=>{if(e.key==='Escape'){e.stopPropagation();setFallback(null);inputActions.focus?.();}}}>
+          {team.assistants.map(a=><UiButton key={a.id} variant="ghost" onClick={()=>{
+            if(!inputActions.insertText('@'+a.name+' ',fallback))owner.showError('草稿已变化，请重新选择助手。');
+            setFallback(null);inputActions.focus?.();
+          }}>{a.name} · {a.role}</UiButton>)}
+        </CanvasPopover>}
+        <UiButton variant="ghost" size="compact" aria-label="管理助手" onClick={team.openManager}>管理助手</UiButton>
+      </>}
+      {owner.modeControl}
     </div>
     {!!owner.references.length&&<details className="wtt-agent-selected">
       <summary>已选 {owner.references.length} 张</summary>

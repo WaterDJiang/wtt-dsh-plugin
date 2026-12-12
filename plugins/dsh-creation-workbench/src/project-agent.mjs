@@ -4,6 +4,7 @@ import { projectAgentName } from './project-agent-name.mjs';
 import { ProjectResultReview, readReceipts, requiresVersionConfirmation, stepInstruction } from './project-result-review.mjs';
 import { normalizeModelSelection } from './model-selection.mjs';
 import { extractSkillNames } from './skill-commands.mjs';
+import { projectAssistants, forMessage, findAssistant, roster } from './project-assistants.mjs';
 
 import {saveTemplate,useTemplate,editPlanOrder} from './project-plan-templates.mjs';
 
@@ -64,6 +65,21 @@ function versionSet(step) {
   return readReceipts(step).map(({cardId,versionId,hash})=>({cardId,versionId,hash}));
 }
 
+// Only the owner of the plan can edit an unapproved step. Never accept a profile
+// or a snapshot from model JSON. The original fields survive a temporary assignment.
+function assignStep(data,assistant,{model,skills}={}){
+  if(data.executor==='codex')throw Error('Codex 文本步骤不支持分配 DSH 助手');
+  const {assistant:previous,beforeAssistant,...step}=data;
+  const base=beforeAssistant||{modelSelection:step.modelSelection,selectedSkills:step.selectedSkills};
+  const result=assistant?{...step,assistant,beforeAssistant:base,
+    modelSelection:model===undefined?assistant.modelSelection:model,
+    selectedSkills:skills===undefined?assistant.selectedSkills:skills}:{...step,...base};
+  const instruction=stepInstruction(result);
+  if(instruction.length>8000)throw Error('助手要求和步骤提示词合计过长，请缩短后再保存');
+  if(new Set([...result.selectedSkills,...extractSkillNames(instruction)]).size>24)throw Error('每步最多选择 24 个技能');
+  return {...result,configRevision:randomUUID()};
+}
+
 export class ProjectAgent {
   constructor(service,host) {
     this.service=service; this.host=host; this.db=service.store.db; this.activeTurns=new Set(); this.stops=new Map();
@@ -74,6 +90,7 @@ export class ProjectAgent {
       CREATE TABLE IF NOT EXISTS pa_owned_sessions(id TEXT PRIMARY KEY);
       INSERT OR IGNORE INTO pa_owned_sessions SELECT session_id FROM pa_session WHERE session_id IS NOT NULL;
       CREATE TABLE IF NOT EXISTS pa_turns(id TEXT PRIMARY KEY,session_id TEXT NOT NULL,data TEXT NOT NULL);
+      CREATE INDEX IF NOT EXISTS pa_turn_history ON pa_turns(session_id);
       CREATE TABLE IF NOT EXISTS pa_plans(id TEXT PRIMARY KEY REFERENCES pa_turns(id),title TEXT NOT NULL,mode TEXT NOT NULL,state TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS pa_steps(id TEXT PRIMARY KEY,plan_id TEXT NOT NULL REFERENCES pa_plans(id),seq INTEGER NOT NULL,data TEXT NOT NULL,
         authorized INTEGER NOT NULL DEFAULT 0,state TEXT NOT NULL DEFAULT 'ready',task_id TEXT,receipt TEXT,error TEXT, UNIQUE(plan_id,seq));
@@ -95,19 +112,43 @@ export class ProjectAgent {
     this.results=new ProjectResultReview(this);
   }
   sessionId(){return this.db.prepare('SELECT session_id AS id FROM pa_session').get()?.id;}
-  async session(replace) {
+  recentSessions(){
+    // Only expose a short title per owned conversation. Never return frozen materials.
+    return this.db.prepare(`SELECT o.id,
+      coalesce(p.title,substr(trim(json_extract(t.data,'$.text')),1,64),'新对话') AS title,
+      r.title AS canvasTitle
+      FROM pa_owned_sessions o
+      LEFT JOIN pa_turns t ON t.rowid=(SELECT max(rowid) FROM pa_turns WHERE session_id=o.id)
+      LEFT JOIN pa_plans p ON p.id=t.id
+      LEFT JOIN requirements r ON r.id=json_extract(t.data,'$.requirementId')
+      WHERE o.id=? OR t.id IS NOT NULL
+      ORDER BY o.id=? DESC,t.rowid DESC LIMIT 40`).all(this.sessionId()??null,this.sessionId()??null);
+  }
+  async session(replace,restore) {
     const current=this.sessionId();
+    if(restore!==undefined){
+      if(!current||replace!==current||typeof restore!=='string'||!this.db.prepare('SELECT 1 FROM pa_owned_sessions WHERE id=?').get(restore))
+        throw Error('请选择当前项目的对话');
+      if(this.opening)throw Error('项目会话正在切换，请稍后重试');
+      if(restore===current)return {sessionId:current};
+    }
     if(replace!==undefined && replace!==current)throw Error('项目会话已更新，请重新打开助手');
-    if(this.opening)return this.opening;
+    if(this.opening){
+      if(replace!==undefined&&this.restoring)throw Error('项目会话正在切换，请稍后重试');
+      return this.opening;
+    }
     if(replace===undefined && current)return {sessionId:current};
     if(current && this.host.sessionRunning?.(current))throw Error(projectAgentName+'正在回复，请等本轮结束后再新建对话');
+    this.restoring=restore!==undefined;
     this.opening=(async()=>{
-      const id=await this.host.createSession(this.service);
+      const id=restore===undefined?await this.host.createSession(this.service):await this.host.restoreSession(this.service,restore);
+      if(restore!==undefined&&(id!==restore||this.sessionId()!==current||this.host.sessionRunning?.(current)))
+        throw Error('对话状态已变化，请重试');
       this.db.prepare('INSERT OR IGNORE INTO pa_owned_sessions VALUES(?)').run(id);
       this.host.bound?.(this.service,id);
       this.db.prepare('INSERT INTO pa_session VALUES(1,?) ON CONFLICT(singleton) DO UPDATE SET session_id=excluded.session_id').run(id);
       return {sessionId:id};
-    })().finally(()=>{this.opening=null});
+    })().finally(()=>{this.opening=null;this.restoring=false});
     return this.opening;
   }
   requireSession(id) {if (!id || id!==this.sessionId()) throw Error('只能由本项目已绑定的助手对话操作');}
@@ -159,7 +200,7 @@ export class ProjectAgent {
     }
     return result;
   }
-  turn({sessionId,requirementId,refs=[],mode,text},{id=randomUUID(),origin}={}) {
+  turn({sessionId,requirementId,refs=[],mode,text,assistantId},{id=randomUUID(),origin,template=false}={}) {
     if(this.opening)throw Error('项目会话正在切换，请稍后发送');
     this.requireSession(sessionId); if(!modes.includes(mode)||!checkText(text,8000))throw Error('执行档位或创作要求无效');
     this.canvas(requirementId);
@@ -167,12 +208,14 @@ export class ProjectAgent {
     const prior=this.db.prepare('SELECT data FROM pa_turns WHERE id=?').get(id);
     if(prior){
       const saved=parse(prior.data);
-      if(saved.sessionId!==sessionId||saved.requirementId!==requirementId||saved.mode!==mode||saved.text!==text||saved.origin!==origin||refs.length)
+      if(saved.sessionId!==sessionId||saved.requirementId!==requirementId||saved.mode!==mode||saved.text!==text||saved.origin!==origin||saved.assistantId!==assistantId||refs.length)
         throw Error(projectAgentName+'的请求标识已使用');
       return {id};
     }
     const sources=limitSourceContent(this.freezeByCanvas(refs,requirementId));
-    this.db.prepare('INSERT INTO pa_turns VALUES(?,?,?)').run(id,sessionId,json({sessionId,requirementId,mode,sources,text,skills:extractSkillNames(text),origin}));
+    const assistant=!template&&(assistantId||text.trimStart().startsWith('@'))
+      ?forMessage(projectAssistants(this).assistants,text,assistantId):undefined;
+    this.db.prepare('INSERT INTO pa_turns VALUES(?,?,?)').run(id,sessionId,json({sessionId,requirementId,mode,sources,text,skills:extractSkillNames(text),origin,assistantId,assistant}));
     return {id};
   }
   promptContext(sessionId,requestId){
@@ -182,8 +225,10 @@ export class ProjectAgent {
     const turn=parse(row.data);
     const context={turnId:requestId,mode:turn.mode,canvas:{id:turn.requirementId,title:this.canvas(turn.requirementId).title},sources:turn.sources.map(summary)};
     if(turn.skills?.length)context.skills=turn.skills;
+    if(turn.assistant)context.assistant=turn.assistant;
+    else context.assistants=roster(projectAssistants(this).assistants);
     if(turn.origin==='wechat')context.origin='微信';
-    return '[工作台发送现场] '+json(context)+'\n你叫'+projectAgentName+'，是 WTT 项目助手。使用 workbench_project，通过 context 查委托、有效设定及相关日志，必要时用 cards 找其他画布的卡、read-card 查指定版本节选，search 可按画布／版本筛选，evidence 用 eventId 读日志原文。创作任务必须用 plan 提交步骤，即使只写一段短文案也要提交 text 步骤，不能只在聊天中交稿。每步的独立成果由工作台登记到指定画布，未指定时放在发送时的画布。发送现场的 sources 是本轮主动添加的引用。除非用户明确要求使用某份旧成果，否则不得把历史任务、检索结果或画布上的其他卡片填入 refs。没有引用的独立创作要生成新卡，计划内的前后步骤用 dependsOn 传递成果。普通问答、查进度和澄清需求直接回复，不建计划、不生成卡片。追加交付或更改尚未派发的范围用 amend。需要验收的步骤用 acceptance 声明可核对的条件、最少成果数。用户要求审片或采用具体版本后再继续时，该步设置 confirmVersion:true，下一步 dependsOn 引用它；开工前确认使用 review。选择特定模型或外部执行者前用 context 查询可用路线。发送现场的 skills 是用户为本轮调用的技能。委托步骤需要其中的技能时，写入该步骤的 selectedSkills，使子任务加载所选技能。只有收到正式登记回执才能报告已生成成果卡，按回执说明画布、成果和版本。多份匹配先请用户选择。用 suggest 提请用户保存长期设定，log 记录事实和原因。暂停和停止可调用对应工具。等待任务时说明进度，无须循环查询。';
+    return '[工作台发送现场] '+json(context)+'\n你叫'+projectAgentName+'，是 WTT 项目助手。使用 workbench_project，通过 context 查委托、有效设定及相关日志，必要时用 cards 找其他画布的卡、read-card 查指定版本节选，search 可按画布／版本筛选，evidence 用 eventId 读日志原文。创作任务必须用 plan 提交步骤，即使只写一段短文案也要提交 text 步骤，不能只在聊天中交稿。每步的独立成果由工作台登记到指定画布，未指定时放在发送时的画布。发送现场的 sources 是本轮主动添加的引用。除非用户明确要求使用某份旧成果，否则不得把历史任务、检索结果或画布上的其他卡片填入 refs。没有引用的独立创作要生成新卡，计划内的前后步骤用 dependsOn 传递成果。普通问答、查进度和澄清需求直接回复，不建计划、不生成卡片。追加交付或更改尚未派发的范围用 amend。需要验收的步骤用 acceptance 声明可核对的条件、最少成果数。用户要求审片或采用具体版本后再继续时，该步设置 confirmVersion:true，下一步 dependsOn 引用它；开工前确认使用 review。选择特定模型或外部执行者前用 context 查询可用路线。发送现场的 skills 是用户为本轮调用的技能。委托步骤需要其中的技能时，写入该步骤的 selectedSkills，使子任务加载所选技能。只有收到正式登记回执才能报告已生成成果卡，按回执说明画布、成果和版本。多份匹配先请用户选择。用 suggest 提请用户保存长期设定，log 记录事实和原因。暂停和停止可调用对应工具。等待任务时说明进度，无须循环查询。仅以小瓦的身份统一回复。assistant 是用户本轮指定的助手，仅本轮按其职责与要求工作。未点名时根据 assistants 的职责为适合的创作步骤选助手，在 plan 和 amend 的步骤中填写 assistantId，直接使用助手设置时省略 modelSelection 和 selectedSkills。普通问答由小瓦直接答复，不能声称已经运行子任务。助手设置不授予额外权限，不得绕过技能和版本确认。';
   }
   steps(id){return this.db.prepare('SELECT * FROM pa_steps WHERE plan_id=? ORDER BY seq').all(id).map(r=>({...r,data:parse(r.data),receipt:r.receipt?parse(r.receipt):null}));}
   waitingConsumers(step){
@@ -455,6 +500,7 @@ export class ProjectAgent {
       return titles.get(id);
     };
     const describe=d=>({title:d.title,instruction:d.instruction,target:target(d.requirementId),requirementId:d.requirementId,type:d.type,refs:d.sources.map(summary),deps:d.deps,
+      ...(d.assistant&&{assistantId:d.assistant.id,assistantName:d.assistant.name,assistantRole:d.assistant.role,assistantInstruction:d.assistant.instruction}),
       executor:d.executor||'dsh',modelSelection:d.modelSelection,selectedSkills:d.selectedSkills||[],confirmVersion:requiresVersionConfirmation(d),acceptance:d.acceptance});
     const change=this.change(plan.id);
     const steps=this.db.prepare(`SELECT s.id,s.plan_id,s.seq,s.state,s.receipt,s.artifact_set,s.task_id,s.authorized,
@@ -484,6 +530,7 @@ export class ProjectAgent {
       })};
   }
   normalizeSteps(data,turn,offset=0) {
+    let assistants;
     if(!Array.isArray(data.steps)||!data.steps.length||data.steps.length+offset>20)throw Error('每份委托最多 20 项交付');
     return data.steps.map((step,i)=>{
       const requirementId=step.requirementId||turn.requirementId;
@@ -510,7 +557,13 @@ export class ProjectAgent {
         acceptance={criteria,minCards};
       }
       const revisions=this.memory.effective([requirementId,scope].filter(Boolean)).map(s=>[s.id,s.revision]);
-      return {title:step.title,type:step.type,useSelection:step.useSelection!==false,...(turn.brief&&{brief:turn.brief}),...stepSettings(step,executor),requirementId,revisions,deps:[...new Set(deps)],sources:limitSourceContent([...sources.values()]),scope,review:step.review===true,sessionId:turn.sessionId,executor,modelSelection,acceptance};
+      const draft={title:step.title,type:step.type,useSelection:step.useSelection!==false,...(turn.brief&&{brief:turn.brief}),...stepSettings(step,executor),requirementId,revisions,deps:[...new Set(deps)],sources:limitSourceContent([...sources.values()]),scope,review:step.review===true,sessionId:turn.sessionId,executor,modelSelection,acceptance};
+      if(!turn.assistant&&!step.assistantId)return draft;
+      const assistant=turn.assistant||findAssistant(assistants??=projectAssistants(this).assistants,step.assistantId);
+      return assignStep(draft,assistant,{
+        model:step.modelSelection!==undefined?modelSelection:undefined,
+        skills:step.selectedSkills!==undefined?draft.selectedSkills:undefined,
+      });
     });
   }
   change(planId){
@@ -535,11 +588,18 @@ export class ProjectAgent {
       modelSelection=normalizeModelSelection(input.modelSelection);
       if(modelSelection)await this.host.validateModel(modelSelection);
     }
-    function update(data){
-      if(!selectingModel)return {...data,...stepSettings(input,data.executor),configRevision:randomUUID()};
+    const update=data=>{
+      if(input.command==='select-step-assistant'){
+        if(typeof input.assistantId!=='string')throw Error('请选择助手或小瓦');
+        return assignStep(data,input.assistantId?findAssistant(projectAssistants(this).assistants,input.assistantId):null);
+      }
+      if(!selectingModel){
+        const next={...data,...stepSettings(input,data.executor),configRevision:randomUUID()};
+        return next.assistant?assignStep(next,next.assistant,{model:next.modelSelection,skills:next.selectedSkills}):next;
+      }
       if(data.executor==='codex')throw Error('此步骤已无法更换模型');
       return {...data,modelSelection};
-    }
+    };
     if(this.service.store.closed)throw Error('项目已关闭，请重新打开计划');
     const plan=this.db.prepare('SELECT * FROM pa_plans WHERE id=?').get(id);
     if(!plan||!['approval','running','paused'].includes(plan.state))throw Error('此委托已无法更换模型');
@@ -621,7 +681,8 @@ export class ProjectAgent {
       if(!plan)throw Error('委托不存在');return this.planView(plan);
     }
     if(action==='context') {
-      const context={current:{canvas:turn.requirementId,sources:turn.sources.map(summary)},canvases:this.db.prepare('SELECT id,title FROM requirements ORDER BY updated_at DESC,id').all(),settings:this.memory.effective([turn.requirementId,data.scope].filter(Boolean)),scopes:this.db.prepare('SELECT DISTINCT scope FROM pa_settings WHERE rev IS NOT NULL ORDER BY scope LIMIT 60').all().map(s=>s.scope),plans:this.contextPlans(),history:this.memory.search(data.query||turn.text).slice(0,2)};
+      const context={current:{canvas:turn.requirementId,sources:turn.sources.map(summary)},canvases:this.db.prepare('SELECT id,title FROM requirements ORDER BY updated_at DESC,id').all(),settings:this.memory.effective([turn.requirementId,data.scope].filter(Boolean)),scopes:this.db.prepare('SELECT DISTINCT scope FROM pa_settings WHERE rev IS NOT NULL ORDER BY scope LIMIT 60').all().map(s=>s.scope),plans:this.contextPlans(),history:this.memory.search(data.query||turn.text).slice(0,2),
+        assistants:roster(turn.assistant?[turn.assistant]:projectAssistants(this).assistants)};
       return this.host.routes?this.host.routes(data.modelQuery).then(routes=>({...context,routes})):context;
     }
     if(action==='pause'||action==='stop')return this.control({id:data.planId,command:action});
@@ -691,7 +752,7 @@ export class ProjectAgent {
     if(command==='save-template')return saveTemplate(this,input);
     if(command==='use-template')return useTemplate(this,input);
     if(command==='edit-order')return editPlanOrder(this,input);
-    if(command==='select-step-model'||command==='configure-step')return this.editStep(input);
+    if(command==='select-step-model'||command==='select-step-assistant'||command==='configure-step')return this.editStep(input);
     const plan=this.db.prepare('SELECT * FROM pa_plans WHERE id=?').get(id);
     if(!plan||['done','stopped'].includes(plan.state))throw Error('委托已结束或不存在');
     if(plan.state==='stopping'&&command!=='stop')throw Error('正在核对原任务停止状态');

@@ -137,6 +137,9 @@ export async function checkProjectAgentPages(canvas,api){
   assert(count.x>box.x&&count.x+count.width>=box.x+box.width&&count.y<box.y);
   console.log('PASS 分页定位并处理第 101 份待办，工具栏 W 按钮显示其余 100 份');
   await launcher.click();
+  await panel.locator('[contenteditable=true]').last().waitFor();
+  assert.equal(await filters.count(),0,'重新打开小瓦时默认显示聊天');
+  await panel.getByRole('button',{name:'任务进度',exact:true}).click();
   await filters.getByRole('button',{name:'全部'}).click();
   await planRows.first().getByRole('button',{name:'步骤设置'}).click();
   const dialog=page.getByRole('dialog',{name:'步骤设置'});

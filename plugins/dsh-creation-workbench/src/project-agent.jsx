@@ -1,6 +1,6 @@
 import React,{useCallback,useEffect,useId,useImperativeHandle,useLayoutEffect,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
-import {LazyDetails,PanelHeader,UiButton,UiIcon} from './ui/controls.jsx';
+import {LazyDetails,UiButton,UiIcon} from './ui/controls.jsx';
 import {ToolButton} from './canvas-chrome.jsx';
 import {CanvasPopover} from './ui/canvas-popover.jsx';
 import {ProjectInputContext} from './conversation-references.jsx';
@@ -16,6 +16,8 @@ import {EFFORT_LABELS} from './model-selection.mjs';
 import {ModelSelection} from './model-selection.jsx';
 import {projectAgentName as assistantName} from './project-agent-name.mjs';
 import { XiaowaLogo } from './ui/xiaowa-logo.jsx';
+import {AgentHeader} from './project-agent-header.jsx';
+import {useProjectAssistants,AssistantManager,StepAssistantPicker} from './project-assistants.jsx';
 import './project-agent.css';
 
 const labels={auto:'全自动',plan:'先规划后执行',step:'逐项确认'};
@@ -44,6 +46,7 @@ function PlanStepDetails({step,locate,plan,act,models,busy,changeIndex,stepNumbe
         ?<><span className="wtt-agent-step-number" aria-hidden="true">{stepNumber}</span><span className="wtt-agent-step-title">{step.title}</span></>
         :step.title+' · '+step.target+(step.executor==='codex'?' · Codex':'')}</summary>
         {showCanvas&&<div className="wtt-agent-step-note">画布 · {step.target}</div>}
+        {step.assistantInstruction&&<p className="wtt-agent-step-note">{step.assistantInstruction}</p>}
         <p>{step.instruction}</p>
         {!!labels.length&&<div className="wtt-agent-step-note">使用技能 · {labels.join('、')}</div>}
         <div className="wtt-agent-step-note">{step.confirmVersion?'等你确认成果版本':'检查通过后自动继续'}</div>
@@ -59,10 +62,12 @@ function PlanStepDetails({step,locate,plan,act,models,busy,changeIndex,stepNumbe
         </div>)}</details>}
       </details>
     </div>
+    {step.assistantName&&(!step.settingsEditable||step.executor==='codex')&&<span className="wtt-step-worker">{step.assistantName}</span>}
     {!step.modelEditable&&stepNumber&&(step.executor==='codex'||model||step.state==='working')&&<span className="wtt-step-worker" title={executor}>
       {step.executor==='codex'?'Codex CLI':model?.model||'DSH 默认模型'}
     </span>}
     {step.settingsEditable&&<div className="wtt-step-controls">
+      {step.executor!=='codex'&&<StepAssistantPicker team={models.team} {...{step,plan,act,busy,changeIndex}}/>}
       {step.modelEditable&&<div className="wtt-agent-step-model" role="group" aria-label={step.title+'的模型'}>
         {!model&&<small className="wtt-agent-step-note">默认</small>}
         <ModelSelection {...models} compact selection={model} onChange={busy?undefined:selectModel}/>
@@ -111,7 +116,7 @@ function ChatReview({review,act,locate,busy,onPage,models,onPlanDialog}){
     </div>
   </section>;
 }
-function ChatActivity({activity:a,showTasks,locate}){
+function ChatActivity({activity:a,showTasks,locate,inlineDecision}){
   const output=a.latestOutput;
   if(output)return <div className="wtt-chat-activity">
     <UiButton variant="ghost" size="compact" onClick={()=>showTasks(a.id)} title={a.title}>
@@ -136,8 +141,33 @@ function ChatActivity({activity:a,showTasks,locate}){
       <strong>{action}</strong>
       <UiIcon name="chevronRight" size={14}/>
     </UiButton>
-    {a.canModify&&<UiButton variant="ghost" size="compact" aria-haspopup="dialog"
+    {!inlineDecision&&a.canModify&&<UiButton variant="ghost" size="compact" aria-haspopup="dialog"
       onClick={()=>showTasks(a.id,a)}>提修改意见</UiButton>}
+  </div>;
+}
+function ConversationWork({activity,plan,act,showTasks,locate,busy,onPlanDialog}){
+  const [expanded,setExpanded]=useState(false);
+  const step=plan?.steps.find(item=>item.id===activity.stepId);
+  const decision=plan&&canReview(plan,step);
+  const target=ref=>locate(ref,activity.id);
+  return <div className="wtt-conversation-work">
+    <ChatActivity activity={activity} inlineDecision={decision} showTasks={showTasks} locate={locate}/>
+    {plan&&<div className="wtt-work-detail">
+      <UiButton className="wtt-work-toggle" size="compact" variant="ghost" onClick={()=>setExpanded(v=>!v)} aria-expanded={expanded}>
+        <UiIcon name={expanded?'chevronDown':'chevronRight'} size={14}/>
+        {expanded?'收起分工':'查看分工'}<small>{plan.steps.filter(item=>item.state==='done').length} / {plan.steps.length} 步</small>
+      </UiButton>
+      {expanded&&<ol aria-label="本次分工">{plan.steps.map((item,index)=><li key={item.id}>
+        <span>{index+1}</span>
+        <details><summary><b>{item.title}</b><small>{item.assistantName||(item.executor==='codex'?'Codex CLI':assistantName)} · {stepStatus(item)}</small></summary>
+          <p>{[item.modelSelection?.model,...(item.selectedSkills||[])].filter(Boolean).join(' · ')}</p>
+          {item.assistantInstruction&&<p>{item.assistantInstruction}</p>}
+          <p>{item.instruction}</p>
+          {!!item.receipts?.length&&<ResultLinks receipts={item.receipts} locate={target}/>}
+        </details>
+      </li>)}</ol>}
+    </div>}
+    {decision&&<ResultDecision inline plan={plan} step={step} act={act} locate={target} busy={busy} onPlanDialog={onPlanDialog}/>}
   </div>;
 }
 function endedPlan(plan){return plan.state==='done'||plan.state==='stopped';}
@@ -257,6 +287,8 @@ export const ProjectAgentFloat=React.memo(function ProjectAgentFloat({skillCatal
   const panelId=useId();
   const [canvas,setCanvas]=useState(null);
   const call=useCallback((action,data={})=>request('project-agent-'+action,data),[request]);
+  const team=useProjectAssistants(call,project.id,open);
+  const [expanded,setExpanded]=useState(false);
   const [page,setPage]=useState(0),[reviewPage,setReviewPage]=useState(0),[waiting,setWaiting]=useState(0);
   const [returnPlan,setReturnPlan]=useState(()=>stored(sessionStorage,key+':return-plan',null));
   const [focusPlan,setFocusPlan]=useState(null);
@@ -347,12 +379,15 @@ export const ProjectAgentFloat=React.memo(function ProjectAgentFloat({skillCatal
     if(!open)return;
     const el=launcher.current?.closest('.wtt-course-canvas');
     if(!el)return;
-    const resize=()=>setSize({w:Math.max(0,el.clientWidth-16),h:Math.max(0,el.clientHeight-16)});
+    const resize=()=>{
+      const w=Math.max(0,el.clientWidth-16),h=Math.max(0,el.clientHeight-16);
+      setSize(prev=>prev.w===w&&prev.h===h?prev:{w,h});
+    };
     setCanvas(el);resize();
     const observer=new ResizeObserver(resize);observer.observe(el);
     return ()=>observer.disconnect();
   },[open]);
-  const width=Math.min(windowSize.w,size.w),height=Math.min(windowSize.h,size.h);
+  const width=expanded?size.w:Math.min(windowSize.w,size.w),height=expanded?size.h:Math.min(windowSize.h,size.h);
   const dx=Math.max(0,size.w-width),dy=Math.max(0,size.h-height);
   const clamp=n=>Math.min(1,Math.max(0,n));
   const resolveSize=(w,h)=>({w:Math.min(size.w,Math.max(340,w)),h:Math.min(size.h,Math.max(350,h))});
@@ -388,11 +423,34 @@ export const ProjectAgentFloat=React.memo(function ProjectAgentFloat({skillCatal
       saveResize(resizeTo(width+delta[0],height+delta[1],position.x*dx+width,position.y*dy));
     },
   };
-  const move=e=>{if(!drag.current)return;const d=drag.current,mx=e.clientX-d.x,my=e.clientY-d.y;
-    if(!d.last&&Math.hypot(mx,my)<4)return;
-    const next={x:dx?clamp((d.left+mx)/dx):0,y:dy?clamp((d.top+my)/dy):0};setPosition(next);d.last=next;};
-  const grip={onPointerDown:e=>{if(e.button!==0||e.target.closest('button'))return;drag.current={x:e.clientX,y:e.clientY,left:position.x*dx,top:position.y*dy};e.currentTarget.setPointerCapture(e.pointerId);},onPointerMove:move,
-    onPointerUp:()=>{if(drag.current?.last)persist(localStorage,key+':pos',drag.current.last);drag.current=null;},onPointerCancel:()=>{drag.current=null;}};
+  // 拖动只移动宿主外壳，松手时再提交 React 状态，不重建 DSH 输入区。
+  function endDrag(event){
+    const d=drag.current;
+    if(!d||d.pointerId!==event.pointerId)return;
+    drag.current=null;
+    if(d.last){
+      d.panel.style.transform='';
+      setPosition(d.last);persist(localStorage,key+':pos',d.last);
+    }
+  }
+  const grip={
+    onPointerDown:e=>{
+      if(expanded||drag.current||e.button!==0||e.target.closest('button,[popover]'))return;
+      const panel=e.currentTarget.parentElement;
+      drag.current={x:e.clientX,y:e.clientY,left:position.x*dx,top:position.y*dy,panel,pointerId:e.pointerId};
+      e.currentTarget.setPointerCapture(e.pointerId);
+    },
+    onPointerMove:e=>{
+      const d=drag.current;
+      if(!d||e.pointerId!==d.pointerId)return;
+      const mx=e.clientX-d.x,my=e.clientY-d.y;
+      if(!d.last&&Math.hypot(mx,my)<4)return;
+      const x=dx?clamp((d.left+mx)/dx):0,y=dy?clamp((d.top+my)/dy):0;
+      d.panel.style.transform='translate('+Math.round(x*dx-d.left)+'px,'+Math.round(y*dy-d.top)+'px)';
+      d.last={x,y};
+    },
+    onPointerUp:endDrag,onLostPointerCapture:endDrag,onPointerCancel:endDrag,
+  };
   const toggle=v=>{setOpen(v);persist(sessionStorage,key+':open',v);};
   const act=async(p,command,extra)=>{
     if(busy)return;
@@ -414,14 +472,17 @@ export const ProjectAgentFloat=React.memo(function ProjectAgentFloat({skillCatal
       return e.message;
     }finally{setBusy(false);}
   };
-  async function newConversation(){
+  async function newConversation(restore){
     if(!session||startPending.current||sending.current||busy||state?.running)return;
     startPending.current=true;setStarting(true);setError('');
     try{
-      const result=await call('session',{replace:session});
+      const result=await call('session',{replace:session,restore});
       readEpoch.current++;
       persist(sessionStorage,key+':references',null);
-      if(alive.current){setPinned(null);setSession(result.sessionId);setReviewPage(0);setTab('chat');}
+      if(alive.current){
+        revision.current=null;setPinned(null);setSession(result.sessionId);setReviewPage(0);setTab('chat');
+        if(tab==='chat'&&!reviewPage)await refresh();
+      }
     }catch(e){if(alive.current)setError(e.message);}
     finally{startPending.current=false;if(alive.current)setStarting(false);}
   }
@@ -449,7 +510,8 @@ export const ProjectAgentFloat=React.memo(function ProjectAgentFloat({skillCatal
     await refresh();
   }
   const owner={
-    references,requirementId:requirement.id,showError:setError,chatActive:tab==='chat'&&!picking&&!starting,switching:starting,
+    team,modeControl:<ModeMenu value={mode} onChange={v=>{setMode(v);persist(localStorage,key+':mode',v);}}/>,
+    references,requirementId:requirement.id,showError:setError,chatActive:tab==='chat'&&!picking&&!starting&&!team.open,switching:starting,
     addReferences(cards){
       const next=[...new Map([...references,...cards.map(toReference)].map(ref=>[ref.requirementId+':'+ref.sourceId,ref])).values()];
       if(next.length>24)throw Error('一次最多引用 24 张卡片，请先移除部分引用。');
@@ -475,6 +537,7 @@ export const ProjectAgentFloat=React.memo(function ProjectAgentFloat({skillCatal
   const openAssistant=()=>{
     const target=returnPlan||stored(sessionStorage,key+':return-plan',null);
     if(!open&&target){showTasks(target);updateReturn(null);}
+    else if(!open)setTab('chat');
     toggle(!open);
   };
   useImperativeHandle(chatRef, () => () => { setTab('chat'); toggle(true); }, [key]);
@@ -509,7 +572,7 @@ export const ProjectAgentFloat=React.memo(function ProjectAgentFloat({skillCatal
       setPlanDialog({kind:'revision',plan:focused,step});
     }else setError('任务已变化，请先核对当前成果和版本。');
   },[open,tab,list,focusPlan,focused]);
-  const models={skills:skillCatalog,nativeSeat:nativeModelSeat,catalog:modelCatalog,loading:modelLoading,error:modelError,onRefresh:onRefreshModels,onOpenSettings:onOpenModelSettings};
+  const models={team,skills:skillCatalog,nativeSeat:nativeModelSeat,catalog:modelCatalog,loading:modelLoading,error:modelError,onRefresh:onRefreshModels,onOpenSettings:onOpenModelSettings};
   return <>
     {delivery&&!picking&&<OutputNotice key={delivery.seq} delivery={delivery} renderFactorySlot={renderFactorySlot}
       locate={locate} dismiss={()=>setDelivery(current=>current===delivery?null:current)}/>}
@@ -522,23 +585,17 @@ export const ProjectAgentFloat=React.memo(function ProjectAgentFloat({skillCatal
     </ToolButton>
     {open&&canvas&&createPortal(<div className="wtt-agent-layer"><div id={panelId} className="wtt-agent-float is-open" data-picking={picking||undefined} style={{width,height,left:Math.round(clamp(position.x)*dx),top:Math.round(clamp(position.y)*dy)}}
       onPointerDown={e=>e.stopPropagation()} onMouseDown={e=>e.stopPropagation()} onDoubleClick={e=>e.stopPropagation()} onWheel={e=>e.stopPropagation()} onKeyDown={e=>e.stopPropagation()}>
-    <div className="wtt-agent-grip" {...grip}><PanelHeader title={assistantName} subtitle={tab==='chat'?requirement.title:'项目 · '+project.name} onClose={()=>{toggle(false);launcher.current?.focus({preventScroll:true});}} closeLabel={'收起'+assistantName}>
-      <UiButton variant="ghost" size="compact" aria-haspopup="dialog" onClick={onOpenWeChat}>用微信找小瓦</UiButton>
-    </PanelHeader></div>
-    <nav className="wtt-agent-nav" aria-label={assistantName+'视图'}>
-      <UiButton variant="ghost" size="compact" aria-pressed={tab==='chat'} onClick={()=>setTab('chat')}>聊天</UiButton>
-      <UiButton variant="ghost" size="compact" aria-pressed={tab==='plans'} aria-label="任务进度" aria-description={waiting?waiting+' 项待确认':undefined} onClick={()=>waiting&&(filter!=='all'||query||page||focusPlan)?showTasks():setTab('plans')}>任务进度{waiting>0&&<span className="wtt-agent-tab-count" title={waiting+' 项待确认'}>{waiting}</span>}</UiButton>
-      <UiButton variant="ghost" size="compact" aria-pressed={tab==='memory'} aria-label="项目笔记" aria-description={state?.suggestions.length?state.suggestions.length+' 条建议待确认':undefined} onClick={()=>setTab('memory')}>项目笔记{state?.suggestions.length>0&&<span className="wtt-agent-tab-count">{state.suggestions.length}</span>}</UiButton>
-    </nav>
+    <AgentHeader {...{grip,tab,session,call,waiting,expanded}} suggestions={state?.suggestions?.length}
+      blocked={!session||starting||busy||state?.running} subtitle={tab==='chat'?requirement.title:tab==='plans'?'任务进度 · '+project.name:'项目笔记 · '+project.name}
+      onExpand={()=>setExpanded(v=>!v)} onClose={()=>{toggle(false);launcher.current?.focus({preventScroll:true});}}
+      onPlans={()=>waiting&&(filter!=='all'||query||page||focusPlan)?showTasks():setTab('plans')}
+      onChat={()=>setTab('chat')} onNotes={()=>setTab('memory')} onWeChat={onOpenWeChat}
+      onTeam={()=>team.openManager()} onTemplate={()=>openPlanDialog('use')} onSession={newConversation}/>
     {error&&<div className="wtt-agent-feedback" role="alert"><span>{error}</span><UiButton size="compact" onClick={()=>setError('')}>关闭提示</UiButton></div>}
     <section className="wtt-agent-chat" aria-label={assistantName+'对话'} hidden={tab!=='chat'}>
-      {tab==='chat'&&<div className="wtt-agent-chat-tools">
-        <UiButton size="compact" disabled={!session} onClick={()=>openPlanDialog('use')}>从模板新建任务</UiButton>
-        <ModeMenu value={mode} onChange={v=>{setMode(v);persist(localStorage,key+':mode',v);}}/>
-        <UiButton variant="ghost" size="compact" disabled={!session||starting||busy||state?.running} onClick={newConversation}>{starting?'正在新建…':'新建对话'}</UiButton>
-      </div>}
       {tab==='chat'&&state?.sessionId===session&&<ChatReview onPlanDialog={openPlanDialog} review={state?.review} act={act} locate={locate} models={models} busy={busy||starting} onPage={setReviewPage}/>}
-      {activity&&<ChatActivity activity={activity} showTasks={showTasks} locate={locate}/>}
+      {activity&&<ConversationWork key={activity.id} activity={activity} plan={state.workPlan} act={act}
+        busy={busy||starting} onPlanDialog={openPlanDialog} showTasks={showTasks} locate={locate}/>}
       {session?<ProjectInputContext.Provider key={session} value={owner}>{renderConversation({identity:'project-agent:'+session,sessionId:session,label:assistantName,editing:false,onSettled:()=>refresh().catch(e=>setError(e.message))})}</ProjectInputContext.Provider>
         :!error&&<p className="wtt-agent-empty" role="status">正在打开对话…</p>}
     </section>
@@ -567,14 +624,15 @@ export const ProjectAgentFloat=React.memo(function ProjectAgentFloat({skillCatal
       </div>
     </section>}
     {tab==='memory'&&<><ProjectMemoryPanel call={call} onChanged={()=>refresh().catch(e=>setError(e.message))} suggestions={state?.suggestions} onLocate={locate}/>
-      {session&&<div className="wtt-agent-footer"><UiButton size="compact" disabled={starting||busy||state?.running} onClick={newConversation}>带上项目笔记开始聊天</UiButton></div>}</>}
+      {session&&<div className="wtt-agent-footer"><UiButton size="compact" disabled={starting||busy||state?.running} onClick={()=>newConversation()}>带上项目笔记开始聊天</UiButton></div>}</>}
     {planDialog?.kind==='revision'
       ? <RevisionDialog {...planDialog} act={act} busy={busy} onClose={()=>setPlanDialog(null)}/>
       : planDialog?.kind==='step'
       ? <StepSettings {...planDialog} act={act} catalog={skillCatalog} catalogLoading={skillCatalogLoading}
           catalogError={skillCatalogError} onRefreshSkills={onRefreshSkills} busy={busy} onClose={()=>setPlanDialog(null)}/>
       : planDialog&&<PlanDialog {...planDialog} call={call} onSubmit={submitPlanDialog} canvasTitle={requirement.title} onClose={()=>setPlanDialog(null)}/>}
-    <UiButton variant="custom" className="wtt-agent-resize" aria-label="调整浮窗大小" title="拖动调整浮窗大小" {...resizeGrip}/>
+    <AssistantManager team={team} models={models} projectName={project.name} catalog={skillCatalog} catalogLoading={skillCatalogLoading} catalogError={skillCatalogError} onRefreshSkills={onRefreshSkills}/>
+    {!expanded&&<UiButton variant="custom" className="wtt-agent-resize"  aria-label="调整浮窗大小" title="拖动调整浮窗大小" {...resizeGrip}/>}
   </div></div>,canvas)}
   </>;
 });

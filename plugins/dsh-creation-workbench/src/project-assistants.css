@@ -1,0 +1,35 @@
+.wtt-agent-float .wtt-assistant-manager {
+  position:absolute; inset:0; z-index:3; min-width:0; min-height:0; background:var(--wtt-ui-surface);
+  color:var(--wtt-ui-ink); overflow:hidden;
+}
+.wtt-assistant-manager > form {
+  height:100%; min-width:0; display:flex; flex-direction:column; margin:0; padding:0;
+}
+.wtt-assistant-manager .wtt-ui-dialog-body {
+  flex:1; overflow:auto; overscroll-behavior:contain; min-height:0; align-content:start; overflow-wrap:anywhere;
+}
+.wtt-assistant-manager .wtt-ui-dialog-footer { flex-wrap:wrap; }
+.wtt-assistant-manager .wtt-team-fields {
+  min-width:0; display:grid; grid-template-columns:minmax(0,1fr); gap:var(--wtt-space-3); margin:0; padding:0; border:0;
+}
+.wtt-assistant-manager .wtt-team-fields .wtt-field { margin:0; }
+.wtt-assistant-manager .wtt-field :is(textarea,input) { box-sizing:border-box; min-width:0; }
+.wtt-assistant-manager :is(.wtt-team-scopes,.wtt-team-model,.wtt-team-skills) {
+  display:flex; flex-wrap:wrap; align-items:center; gap:var(--wtt-space-2); min-width:0;
+}
+.wtt-assistant-manager .wtt-team-scopes .wtt-ui-button { flex:1; }
+.wtt-agent-float .wtt-assistant-manager button.wtt-ui-button.wtt-team-row[data-ui-variant] {
+  width:100%; min-width:0; text-align:start; justify-content:space-between; gap:var(--wtt-space-2);
+  padding:var(--wtt-space-2); border:1px solid var(--wtt-ui-line);
+}
+.wtt-assistant-manager .wtt-team-row > span { flex:1; min-width:0; white-space:normal; overflow-wrap:anywhere; }
+.wtt-assistant-manager .wtt-team-row small { display:block; color:var(--wtt-ui-muted); }
+.wtt-assistant-select {
+  max-width:min(12em,100%); min-height:var(--wtt-control-compact-h); padding-inline:var(--wtt-space-1);
+  color:var(--wtt-ui-text); background:var(--wtt-ui-subtle); border:1px solid transparent;
+  border-radius:var(--wtt-radius-control); font:inherit; font-size:var(--wtt-text-sm); text-overflow:ellipsis;
+}
+.wtt-assistant-select:focus-visible { outline:2px solid var(--wtt-ui-accent); }
+.wtt-agent-input-tools .wtt-agent-input-actions { gap:var(--wtt-space-1); max-width:100%; min-width:0; }
+.wtt-agent-input-actions .wtt-ui-button.wtt-mention-control[data-ui-size] { max-width:12em; }
+.wtt-mention-control span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }

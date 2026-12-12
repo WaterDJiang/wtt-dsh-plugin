@@ -36,6 +36,31 @@ function fixture(t) {
   return {agent,db,state,progress,native,requirementId,turn,workspaceRoot};
 }
 
+test('工作台助手按项目覆盖、恢复默认，跨窗口旧表单不得回写',async t=>{
+  const root=mkdtempSync(path.join(tmpdir(),'wtt-assistants-'));
+  const projects={registryFile:path.join(root,'settings','projects.json'),records:new Map()};
+  const services=['a','b'].map(id=>new WorkbenchService({workspaceRoot:path.join(root,id)}));
+  const api=projectAgents({},projects,{});
+  t.after(()=>{api.close();services.forEach(s=>s.close());rmSync(root,{recursive:true,force:true});});
+  const list=(i=0)=>api.api(services[i],'assistants');
+  const save=({revision},scope,assistant)=>api.api(services[0],'save-assistant',{scope,revision,assistant});
+  const empty=await list(),custom={name:'校对',role:'核查引用',instruction:'保留出处与原文'};
+  const added=await save(empty,'workspace',custom);
+  assert.equal((await list(1)).assistants.at(-1).name,custom.name);
+  await assert.rejects(save(empty,'workspace',custom),/已更新/);
+  await assert.rejects(save(added,'workspace',custom),/重复/);
+  const member=added.assistants.at(-1);
+  const local=await save(added,'project',{...member,instruction:'保留页码'});
+  assert.equal(local.assistants.at(-1).overridden,true);
+  const changed=await save(local,'workspace',{...member,role:'找出错误',instruction:'附原文'});
+  const projectA=(await list()).assistants.at(-1),projectB=(await list(1)).assistants.at(-1);
+  assert.equal(projectA.role,projectB.role);
+  assert.equal(projectA.instruction,'保留页码');assert.equal(projectB.instruction,'附原文');
+  assert.equal(projectB.overridden,false);
+  await api.api(services[0],'reset-assistant',{id:member.id,revision:changed.revision});
+  assert.deepEqual((await list()).assistants.at(-1),projectB);
+});
+
 test('首次打开普通画布只读成果进度，不启动小瓦或初始化记忆',async t=>{
   const workspaceRoot=mkdtempSync(path.join(tmpdir(),'wtt-agent-idle-'));
   const service=new WorkbenchService({workspaceRoot});
@@ -215,4 +240,24 @@ test('同一聊天有新计划时仍可直达等待确认的成果，不把别�
   assert.equal(agent.chatActivity('other',agent.pendingEvents()),null);
   db.prepare("UPDATE pa_steps SET state='working',interaction='question' WHERE id=?").run(id);
   assert.equal((await state({view:'chat'})).activity.question,1);
+});
+
+test('最近对话只列本项目标题，恢复前核对归属与状态并保留原对话',async t=>{
+  const {agent,db,native}=fixture(t);
+  db.prepare('INSERT INTO pa_owned_sessions VALUES(?)').run('session');
+  agent.host.createSession=async()=> 'new';
+  agent.host.bound=()=>{};
+  await agent.session('session');
+  assert.deepEqual(agent.recentSessions().map(item=>({...item})),[
+    {id:'new',title:'新对话',canvasTitle:null},{id:'session',title:'制作视频',canvasTitle:'短片'}
+  ]);
+  await assert.rejects(agent.session('new','unrelated'),/本项目|当前项目/);
+  agent.host.restoreSession=async()=>{throw Error('原对话已不可用');};
+  await assert.rejects(agent.session('new','session'),/不可用/);
+  assert.equal(agent.sessionId(),'new');
+  agent.host.restoreSession=async(_,id)=>id;
+  assert.equal((await agent.session('new','session')).sessionId,'session');
+  native.status='running';
+  await assert.rejects(agent.session('session','new'),/正在回复/);
+  assert.equal(agent.sessionId(),'session');
 });

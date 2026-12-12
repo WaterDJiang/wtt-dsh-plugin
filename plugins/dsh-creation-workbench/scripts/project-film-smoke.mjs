@@ -230,6 +230,8 @@ export async function checkFilm(page,canvas,api,workspace,model){
   const panel=canvas.locator('.wtt-agent-float.is-open'),input=panel.locator('[contenteditable=true]').last();
   await input.fill('请做一条四镜头介绍短片，先分镜，再审片，再渲染。');await input.press('Enter');
   const review=panel.getByRole('region',{name:'对话授权'});
+  await review.getByLabel('写剧本和分镜的助手').selectOption('writer');
+  await wait(p=>p.steps[0].assistantId==='writer');
   const storyboardModel=review.getByRole('group',{name:'写剧本和分镜的模型'});
   await storyboardModel.getByRole('button',{expanded:false}).first().click({timeout:25000});
   await page.getByRole('menuitem',{name:/^(模型|Model)\s/u}).click();
@@ -276,12 +278,20 @@ export async function checkFilm(page,canvas,api,workspace,model){
   await panel.getByRole('button',{name:'聊天',exact:true}).click();
   const activity=panel.getByRole('button',{name:/(?=.*生成四帧审片图)(?=.*查看并确认)/});
   await activity.waitFor();
+  await confirm.waitFor();
+  await panel.getByRole('button',{name:/查看分工/}).click();
+  const division=panel.getByRole('list',{name:'本次分工'});
+  assert.equal(await division.getByRole('listitem').count(),3);
+  await division.getByText(/编剧 · /).first().waitFor();
+  if(out)await panel.screenshot({path:path.join(out,'聊天查看分工.png')});
+  await panel.getByRole('button',{name:/收起分工/}).click();
   if(out)await panel.screenshot({path:path.join(out,'从聊天进入审片.png')});
   const revise=process.env.WTT_AGENT_REVISION==='1';
   if(revise){
     const originalSize=page.viewportSize();
     await page.setViewportSize({width:390,height:844});
     await page.waitForFunction(()=>document.querySelector('.wtt-agent-float.is-open')?.clientWidth<=390);
+    assert(await panel.locator('.wtt-agent-nav').evaluate(nav=>nav.scrollWidth<=nav.clientWidth),'窄屏标题按钮被截断');
     if(out)await panel.screenshot({path:path.join(out,'窄屏聊天入口.png')});
     await panel.getByRole('button',{name:'提修改意见'}).click();
     const direct=page.getByRole('dialog',{name:'提修改意见'});

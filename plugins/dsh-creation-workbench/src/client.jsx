@@ -892,6 +892,7 @@ export function apply(ctx) {
   ctx.effect(()=>ctx.slots.inject('conversation.input.dock',()=>ctx.slots.register({name:'conversation.input.dock',id:'wtt-canvas-assets',order:5},props=><CanvasConversationReferenceButton {...props} getAttachmentService={()=>ctx.conversation}/>)))
   const projectInput=projectInputBridge(ctx)
   ctx.effect(()=>ctx.inputTriggers.registerSource(projectInput.source))
+  ctx.effect(()=>ctx.inputTriggers.registerSource(projectInput.assistantSource))
   ctx.effect(()=>ctx.slots.inject('conversation.input.dock',()=>ctx.slots.register({name:'conversation.input.dock',id:'wtt-project-agent-input',order:4},props=><ProjectInputDock {...props} bridge={projectInput}/>)))
   const nativeEditorBridge=createNativeEditorBridge()
   ctx.effect(()=>ctx.inputTriggers.registerSource(nativeEditorBridge.source))

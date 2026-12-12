@@ -7,6 +7,7 @@ import path from 'node:path';
 import {WorkbenchService} from '../src/service.mjs';
 import {ProjectAgent} from '../src/project-agent.mjs';
 import {planTemplates} from '../src/project-plan-templates.mjs';
+import {projectAssistants} from '../src/project-assistants.mjs';
 import {ProjectCodexExecutor} from '../src/project-codex-executor.mjs';
 
 const localHost = await Promise.all([
@@ -162,6 +163,72 @@ test('共享主会话的两份计划在异步投递和验收期间只能占用�
   f.agent.results.end(f.session);
   await f.agent.tick();
   assert.equal(new Set(deliveries).size,2);
+});
+
+test('本轮 @ 助手固定模型、技能和工作要求，下一轮自动分工不沿用点名',async t=>{
+  const f=await fixture(t),{agent,session}=f;
+  const model={provider:'test-provider',model:'writer',reasoningEffort:'high'};
+  const team=projectAssistants(agent);
+  const assistant={...team.defaults[0],instruction:'每个镜头标明起止时间',modelSelection:model,selectedSkills:['sample-script']};
+  const saved=projectAssistants(agent,'save-assistant',{scope:'workspace',revision:team.revision,assistant});
+  const turn=text=>agent.turn({sessionId:session,requirementId:f.a,mode:'plan',text});
+  const {id}=turn('@编剧 给我一版短片脚本');
+  projectAssistants(agent,'save-assistant',{scope:'project',revision:saved.revision,
+    assistant:{...assistant,instruction:'只使用静态画面',modelSelection:null,selectedSkills:[]}});
+  const context=JSON.parse(agent.promptContext(session,id).split('\n')[0].slice('[工作台发送现场] '.length));
+  assert.equal(context.assistant.instruction,assistant.instruction);
+  const step={title:'编写脚本',type:'text',instruction:'写三个镜头',assistantId:'art'};
+  agent.tool(session,'plan',id,{title:'主任务',steps:[step]});
+  const plan=agent.plans()[0];
+  assert.equal(plan.steps[0].assistantName,'编剧');
+  assert.deepEqual(plan.steps[0].selectedSkills,['sample-script']);
+  assert.equal(plan.steps[0].instruction,step.instruction);
+  const next=turn('请再做一张审片图');
+  const nextContext=agent.promptContext(session,next.id);
+  assert.doesNotMatch(nextContext,/每个镜头标明起止时间|只使用静态画面/);
+  assert.match(nextContext,/"assistants".*"art"/);
+  agent.tool(session,'plan',next.id,{title:'新任务',steps:[step]});
+  assert.equal(agent.steps(next.id)[0].data.assistant.name,'美术指导');
+  const selected=[],created=[];
+  f.host.selectModel=async(_service,_session,selection)=>selected.push(selection);
+  const original=f.host.createTask;
+  f.host.createTask=(service,input,...args)=>{created.push(input);return original(service,input,...args);};
+  await agent.control({command:'approve-plan',id,scopeToken:plan.scopeToken});
+  f.restart();await f.agent.tick();
+  assert.deepEqual(selected,[model]);assert.equal(created.length,1);
+  assert.deepEqual(created[0].selectedSkills,['sample-script']);
+  assert.match(created[0].instruction,/每个镜头标明起止时间[\s\S]*写三个镜头/);
+  assert.doesNotMatch(created[0].instruction,/只使用静态画面/);
+});
+
+test('切换助手使旧审批失效，模板跟随助手默认并保留单步覆盖',async t=>{
+  const f=await fixture(t),{agent}=f;
+  f.propose();
+  const current=()=>agent.plans()[0],plan=current(),stepId=plan.steps[0].id;
+  const control=(command,extra={})=>agent.control({id:plan.id,stepId,command,scopeToken:current().scopeToken,...extra});
+  await assert.rejects(control('select-step-assistant',{assistantId:'missing'}),/不可用/);
+  await control('select-step-assistant',{assistantId:'writer'});
+  assert.equal(current().steps[0].assistantName,'编剧');
+  await assert.rejects(control('approve-plan',{scopeToken:plan.scopeToken}),/批准范围/);
+  await control('select-step-assistant',{assistantId:''});
+  assert.equal(current().steps[0].assistantId,undefined);
+  await control('select-step-assistant',{assistantId:'writer'});
+  await control('configure-step',{instruction:'改写结尾',selectedSkills:['example-script'],confirmVersion:true});
+  const {templateId}=await control('save-template',{name:'常用助手'});
+  const team=projectAssistants(agent);
+  const assistant={...team.assistants[0],modelSelection:{provider:'example',model:'another'},instruction:'项目的特定要求',selectedSkills:['example-other']};
+  projectAssistants(agent,'save-assistant',{scope:'project',revision:team.revision,assistant});
+  const requestId=randomUUID();
+  await agent.control({command:'use-template',templateId,requestId,sessionId:f.session,requirementId:f.b,title:'新项目',brief:'另一份简报'});
+  const next=current().steps[0];
+  assert.equal(next.assistantInstruction,assistant.instruction);
+  assert.equal(next.instruction,'改写结尾');assert.equal(next.confirmVersion,true);
+  assert.deepEqual(next.selectedSkills,['example-script']);assert.deepEqual(next.modelSelection,assistant.modelSelection);
+  assert.equal(agent.steps(plan.id)[0].data.modelSelection,null);
+  assert.deepEqual(next.refs,[]);
+  const first=agent.plans().find(p=>p.id===plan.id);
+  await agent.control({command:'approve-plan',id:first.id,scopeToken:first.scopeToken});
+  await assert.rejects(agent.control({id:first.id,stepId,command:'select-step-assistant',scopeToken:first.scopeToken,assistantId:'art'}),/已授权/);
 });
 
 test('授权前独立选模型和推理等级，重开后各任务按冻结参数派发',async t=>{

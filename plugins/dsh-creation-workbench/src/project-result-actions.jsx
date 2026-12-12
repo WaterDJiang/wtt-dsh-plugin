@@ -55,7 +55,7 @@ function afterApproval(plan,step){
   return following.authorized?'通过后自动继续 · '+title:'下一步需你确认开工 · '+title;
 }
 
-export function ResultDecision({panelRef,plan,step,act,locate,busy,onPlanDialog}){
+export function ResultDecision({panelRef,inline=false,plan,step,act,locate,busy,onPlanDialog}){
   const receipts=step.receipts;
   const reviewing=step.state==='review-waiting';
   const minCards=step.acceptance?.minCards??1;
@@ -64,10 +64,10 @@ export function ResultDecision({panelRef,plan,step,act,locate,busy,onPlanDialog}
     :receipts.length===1?'确认采用 V'+receipts[0].number:'确认采用这 '+receipts.length+' 份成果';
   const modify=receipts.length>0&&step.authorized&&step.taskId&&!plan.change;
   return <section ref={panelRef} tabIndex={-1} className="wtt-result-decision" aria-label="待确认成果">
-    <div className="wtt-result-title">
+    {!inline&&<div className="wtt-result-title">
       <span>第 {plan.steps.indexOf(step)+1} 步</span>
       <strong>{step.title}</strong>
-    </div>
+    </div>}
     {step.error&&<div className="wtt-result-reason">{step.error}</div>}
     <div className="wtt-agent-step-results" aria-label={step.title+'成果'}>
       <ResultLinks receipts={receipts} locate={locate}/>

@@ -276,7 +276,8 @@ export async function checkProjectAgentLoop(page,canvas,api,fixture,model) {
   await canvas.locator('article.is-selected .wcc-reference-pick-card').click();
   await canvas.getByRole('region',{name:'选择画布引用'}).getByRole('button',{name:'完成',exact:true}).click();
   await selectedRefs.getByText('已选 1 张',{exact:true}).waitFor();
-  await panel.getByRole('button',{name:'项目笔记',exact:true}).click();
+  await panel.getByRole('button',{name:'更多',exact:true}).click();
+      await panel.getByRole('button',{name:'项目笔记',exact:true}).click();
   await panel.getByRole('button',{name:'带上项目笔记开始聊天'}).click();
   await state(value=>value.sessionId!==fresh.sessionId);
   await panel.getByRole('button',{name:'画布引用',exact:true}).waitFor();

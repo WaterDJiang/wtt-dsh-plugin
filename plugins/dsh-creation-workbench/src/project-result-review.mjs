@@ -10,6 +10,7 @@ export const readReceipts = step => {
 // A requested change adds a gate to this instance only. Templates retain the original policy.
 export const requiresVersionConfirmation = data => !!(data.confirmVersion || data.userRevision);
 export const stepInstruction = (data, revision) => [
+  data.assistant&&('本步由'+data.assistant.name+'负责。'+data.assistant.role+'\n'+data.assistant.instruction),
   data.instruction, data.brief && '本次任务要求：' + data.brief, revision && '本次修订要求：' + revision.instruction,
 ].filter(Boolean).join('\n\n');
 
@@ -199,7 +200,7 @@ export class ProjectResultReview {
       throw Error('修改意见需要 1–2800 个字符');
     const maxLength = 8000 - stepInstruction(data,{instruction:''}).length;
     if (instruction.length>maxLength) throw Error(`原步骤提示词较长，修改意见最多可填 ${maxLength} 个字符`);
-    const allowedSkills = [...(data.selectedSkills||[]),...extractSkillNames(data.instruction)];
+    const allowedSkills = [...(data.selectedSkills||[]),...extractSkillNames(stepInstruction(data))];
     if (extractSkillNames(instruction).some(skill=>!allowedSkills.includes(skill)))
       throw Error('新增 Skill 需要重新授权，请只使用本步骤已有的技能');
     if (data.executor==='codex' && target.kind!=='artifact') throw Error('当前外部路线只支持文本报告的修订');

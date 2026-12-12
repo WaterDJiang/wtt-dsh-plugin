@@ -31,7 +31,10 @@ test('distributed DSH factory activates and disposes its styles with the plugin'
   assert.equal(styles.size, 1);
   assert.equal(plugin.inject.includes('remote.credentials'), true);
   assert.equal(registrations.find(r => r.options.name === 'settings.models.footer').options.id, 'wtt-media-services');
-  assert.deepEqual([...sources].map(s=>s.name).sort(),['wtt-course-native-editor','wtt-project-agent']);
+  assert.deepEqual([...sources].map(s=>s.name).sort(),['wtt-course-native-editor','wtt-project-agent','wtt-project-assistant']);
+  const mention=[...sources].find(s=>s.name==='wtt-project-assistant');
+  assert.equal(mention.trigger,'@');
+  assert.equal((await mention.candidates({sessionId:'unrelated'},{query:'',position:'leading'})).length,0);
   assert.equal(plugin.inject.includes('inputTriggers'), true);
   assert.equal(plugin.inject.includes('conversation'), true);
   assert.deepEqual(registrations.filter(r => r.options.name === 'conversation.input.dock').map(r => r.options.id).sort(),

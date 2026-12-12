@@ -4,6 +4,7 @@ import { lstatSync } from 'node:fs';
 import path from 'node:path';
 import { freezeMessage } from '@deepseek-ai/dsh-llm';
 import {planTemplates} from './project-plan-templates.mjs';
+import {projectAssistants} from './project-assistants.mjs';
 import { ProjectAgent } from './project-agent.mjs';
 import { resultReviewSource } from './project-result-review.mjs';
 import { findCodex, ProjectCodexExecutor } from './project-codex-executor.mjs';
@@ -84,6 +85,7 @@ export function projectAgents(ctx,projects,{catalogReady,verifyTaskSkills,taskCo
     if(runner)host.wake(runner.service);
   }));
   const host={
+    assistantFile:projects.registryFile&&projects.registryFile+'.assistants.sqlite',
     wake(service,planId){
       queueMicrotask(()=>{if(!closed)void runners.get(service)?.tick(planId).catch(warn);});
     },
@@ -92,6 +94,12 @@ export function projectAgents(ctx,projects,{catalogReady,verifyTaskSkills,taskCo
     sessionRunning(sessionId){
       const native=sessionId&&getService('agents')?.get(sessionId);
       return Boolean(native?.status==='running'||native?.inbox?.nextTurn?.length||native?.inbox?.nextStep?.length);
+    },
+    async restoreSession(service,id){
+      const {agent}=await controller('sessionController').resolveAgent(id);
+      if(!agent||agent.id!==id||agent.session?.header?.cwd!==service.workspaceRoot)
+        throw Error('原对话已不可用或项目目录不匹配');
+      return id;
     },
     async createSession(service,agentPreset){
       const {workspace}=await controller('workspaceController').create({path:service.workspaceRoot});
@@ -276,9 +284,13 @@ export function projectAgents(ctx,projects,{catalogReady,verifyTaskSkills,taskCo
       }
       const agent=get(service);
       switch(action){
+        case 'assistants':
+        case 'reset-assistant':
+        case 'save-assistant':return projectAssistants(agent,action,data);
         case 'templates':return planTemplates(agent);
         case 'attention':return agent.attention();
-        case 'session':{const bound=await agent.session(data.replace);host.bound(service,bound.sessionId);return bound;}
+        case 'history':return {sessions:agent.recentSessions()};
+        case 'session':{const bound=await agent.session(data.replace,data.restore);host.bound(service,bound.sessionId);return bound;}
         case 'turn':return agent.turn(data);
         case 'progress':
         case 'state':{
@@ -297,8 +309,10 @@ export function projectAgents(ctx,projects,{catalogReady,verifyTaskSkills,taskCo
             {page,plans:data.view?[]:agent.plans(page)};
           const review=data.view==='chat'?agent.reviews(sessionId,data.reviewPage):null;
           const activity=review?agent.chatActivity(sessionId,pending,review.item?.plan.id):null;
+          const visible=review?.item&&!activity?.needsAction?null:activity;
+          const workPlan=visible&&agent.planView(agent.db.prepare('SELECT * FROM pa_plans WHERE id=?').get(visible.id));
           return {sessionId,...info,revision,...listing,
-            ...(review?{review,activity:review.item&&!activity?.needsAction?null:activity}:{}),
+            ...(review?{review,activity:visible,workPlan}:{}),
             suggestions:agent.db.prepare('SELECT * FROM pa_suggestions ORDER BY rowid DESC LIMIT 12').all().map(r=>({id:r.id,...JSON.parse(r.data)}))};
         }
         case 'control':{

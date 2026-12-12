@@ -191,11 +191,14 @@ export async function checkProjectWechat(page,canvas,api,fixture,workspace,mock)
   const panel=canvas.locator('.wtt-agent-float.is-open');
   await panel.getByRole('heading',{name:'小瓦',exact:true}).waitFor();
   const navigation=panel.getByRole('navigation',{name:'小瓦视图'});
-  assert.deepEqual(await navigation.getByRole('button').allTextContents(),['聊天','任务进度','项目笔记']);
+  assert.equal(await navigation.getByRole('button',{name:'聊天',exact:true}).getAttribute('aria-pressed'),'true');
+  assert.equal(await navigation.getByRole('button',{name:'项目笔记'}).count(),0);
   await panel.getByRole('button',{name:'新建对话',exact:true}).waitFor();
-  await panel.getByRole('toolbar',{name:'窗口操作'}).getByRole('button',{name:'用微信找小瓦',exact:true}).click();
+  await navigation.getByRole('button',{name:'更多',exact:true}).click();
+  await navigation.getByRole('button',{name:'用微信找小瓦',exact:true}).click();
   await dialog.getByText('微信建项目',{exact:true}).first().waitFor();
   await dialog.getByRole('button',{name:'关闭窗口'}).click();
+  await navigation.getByRole('button',{name:'更多',exact:true}).click();
   await navigation.getByRole('button',{name:'项目笔记',exact:true}).click();
   await panel.getByText('项目要求',{exact:true}).waitFor();
   await panel.getByLabel('搜索工作记录').waitFor();
@@ -204,7 +207,11 @@ export async function checkProjectWechat(page,canvas,api,fixture,workspace,mock)
   await panel.getByText('已完成 · 共 1 步',{exact:true}).waitFor();
   assert.equal(await panel.getByRole('progressbar').count(),0);
   await page.setViewportSize({width:390,height:844});
-  assert(await navigation.evaluate(el=>el.scrollWidth<=el.clientWidth));
+  // DSH updates the floating panel size from a ResizeObserver after the viewport changes.
+  await page.waitForFunction(()=>document.querySelector('.wtt-agent-float.is-open')?.clientWidth<=390);
+  const navSize=await navigation.evaluate(el=>({actual:el.scrollWidth,available:el.clientWidth,
+    controls:[...el.querySelectorAll('button')].filter(b=>b.offsetWidth).map(b=>[b.getAttribute('aria-label'),b.getBoundingClientRect().right-el.getBoundingClientRect().right])}));
+  assert(navSize.actual<=navSize.available&&navSize.controls.every(([,over])=>over<=0),JSON.stringify(navSize));
   if(artifacts)await panel.screenshot({path:path.join(artifacts,'小瓦任务进度-窄屏.png')});
   await page.setViewportSize(desktop);
   await panel.getByText('微信验收委托',{exact:true}).click();

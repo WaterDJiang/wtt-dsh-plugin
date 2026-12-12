@@ -686,6 +686,61 @@ try {
       await panel.locator('.wtt-native-editor-conversation [contenteditable=true]').first().waitFor({timeout:20000}).catch(async e=>{throw Error(e.message+' · '+await panel.innerText());});
       const addRefs=panel.getByRole('button',{name:'画布引用',exact:true});
       await addRefs.waitFor();
+      const checkAssistants=process.env.WTT_AGENT_ASSISTANTS==='1';
+      if(checkAssistants){
+        const button=(area,name)=>area.getByRole('button',{name,exact:true});
+        const manager=panel.locator('.wtt-assistant-manager[role=dialog]');
+        const writer=button(manager,'编辑编剧');
+        const role=manager.getByRole('textbox',{name:'负责什么',exact:true});
+        const editLocal=async()=>{
+          await button(manager,'仅本项目').click();
+          await writer.click();
+        };
+        const localRole='本项目的短片分镜与脚本';
+        await button(panel,'更多').click();
+        await button(panel.getByRole('region',{name:'更多操作'}),'管理助手').click();
+        await editLocal();
+        const originalRole=await role.inputValue();
+        assert(originalRole&&originalRole!==localRole);
+        await role.fill(localRole);
+        if(process.env.WTT_SMOKE_ARTIFACTS)await panel.screenshot({path:path.join(process.env.WTT_SMOKE_ARTIFACTS,'project-assistant-edit.png')});
+        await button(manager,'仅保存到本项目').click();
+        await writer.filter({hasText:'已调整'}).waitFor();
+        await button(manager,'关闭').click();
+        await button(panel.locator('.wtt-agent-input-actions'),'管理助手').click();
+        await writer.click();
+        assert.equal(await role.inputValue(),originalRole,'项目覆盖不得改动工作台默认');
+        await button(manager,'取消').click();
+        await editLocal();
+        assert.equal(await role.inputValue(),localRole,'关闭重开应回读项目设置');
+        await button(manager,'恢复工作台默认').click();
+        await writer.filter({hasText:'跟随默认'}).waitFor();
+        assert((await writer.innerText()).includes(originalRole),'恢复默认后重新显示工作台职责');
+        await button(manager,'关闭').click();
+        const draft=panel.locator('.wtt-native-editor-conversation [contenteditable=true]').last();
+        const mention=button(panel,'指定助手');
+        const candidate=panel.locator('[data-trigger-menu] [id^="dsh-slash-option-wtt-project-assistant-"]').filter({hasText:'编剧'});
+        await draft.click();
+        await page.keyboard.type('@');
+        await candidate.waitFor();
+        await draft.press('Escape');
+        await candidate.waitFor({state:'hidden'});
+        await draft.press('Backspace');
+        await mention.click();
+        if(process.env.WTT_SMOKE_ARTIFACTS){
+          await candidate.waitFor();
+          await panel.screenshot({path:path.join(process.env.WTT_SMOKE_ARTIFACTS,'project-assistant-mention.png')});
+        }
+        await candidate.click();
+        await draft.filter({hasText:'@编剧'}).waitFor();
+        await mention.filter({hasText:'@编剧'}).waitFor();
+        await draft.press('End');
+        for(let i=0;i<5&&(await draft.innerText()).includes('@');i++)await draft.press('Backspace');
+        await draft.press('Escape');
+        assert.equal((await draft.innerText()).replace(/[\s\u200b\ufeff]/gu,''),'','点名清空后不能残留旧助手');
+        await mention.filter({hasText:'@助手'}).waitFor();
+        console.log('PASS 助手项目覆盖、工作台默认值保护、保存回读、恢复默认、原生 @ 输入与点名清除');
+      }
       assert.equal(await panel.locator('.wtt-agent-selected').count(),0,'画布全选不等于主动引用');
       await addRefs.click();
       const materials=canvas.locator('article[data-card-id^="material:"] .wcc-reference-pick-card');
@@ -950,21 +1005,25 @@ try {
       const historyWidth=await historyPlan.evaluate(el=>({scroll:el.scrollWidth,visible:el.clientWidth}));
       assert(historyWidth.scroll<=historyWidth.visible+1,JSON.stringify(historyWidth));
       await historyPlan.locator('.wtt-agent-step-details > summary').last().press('Enter');
-      await historyPlan.locator('.wtt-agent-step-details[open] p').waitFor();
+      await historyPlan.locator('.wtt-agent-step-details[open] p:not(.wtt-agent-step-note)').last().waitFor();
       if(process.env.WTT_SMOKE_ARTIFACTS)await panel.screenshot({path:path.join(process.env.WTT_SMOKE_ARTIFACTS,'窄屏步骤详情.png')});
       await page.setViewportSize(historyViewport);
       if(process.env.WTT_AGENT_TEMPLATES==='1'){
         const {checkPlanTemplates}=await import('./project-plan-template-smoke.mjs');
         await checkPlanTemplates(page,panel,historyPlan);
       }
+      await panel.getByRole('button',{name:'更多',exact:true}).click();
       await panel.getByRole('button',{name:'项目笔记',exact:true}).click();
       await panel.getByRole('button',{name:'添加要求'}).click();
       await panel.getByLabel('要求名称').fill('画幅');await panel.getByLabel('具体要求').fill('横屏 16:9');
       await panel.getByRole('button',{name:'保存要求'}).click();await panel.getByRole('button',{name:'画幅 · 项目'}).waitFor();
       await panel.getByLabel('搜索工作记录').fill('横屏');await panel.getByText(/画幅/).first().waitFor();
+      await chatTab.click();
       const select=page.getByRole('combobox',{name:'当前画布',exact:true});
-      if(await select.inputValue()===fixture.other)await select.selectOption(fixture.id);else await select.selectOption(fixture.other);
-      const currentCanvas=await select.inputValue();
+      const currentCanvas=await select.inputValue()===fixture.other?fixture.id:fixture.other;
+      await select.selectOption(currentCanvas);
+      // chooseRequirement first waits for the previous draft to finish saving.
+      await page.waitForFunction(id=>document.querySelector('select.wtt-project-select')?.value===id,currentCanvas);
       await panel.locator('.wtt-native-editor-conversation [contenteditable=true]').first().waitFor();assert.equal((await state()).sessionId,bound);
       await panel.getByText('从采访写脚本和分镜',{exact:false}).first().waitFor();
       await panel.getByRole('button',{name:'执行方式 · '+modeLabel}).click();await page.getByRole('menuitemradio',{name:mode==='step'?'先规划后执行':'逐项确认'}).click();
@@ -982,6 +1041,20 @@ try {
       assert.equal(routed?.snapshot.canvas.id,currentCanvas);
       assert.deepEqual(routed?.snapshot.sources,[]);
       assert.equal(routed?.oldMessages,false);
+      if(checkAssistants){
+        const current=(await state()).sessionId;
+        const recent=panel.getByRole('region',{name:'最近对话',exact:true});
+        for(const [id,message] of [[bound,'从采访写脚本和分镜'],[current,'回忆验收，查画幅和脚本']]){
+          await panel.getByRole('button',{name:'最近对话',exact:true}).click();
+          await recent.locator('button[aria-current=true]').waitFor();
+          await recent.locator('button:not([aria-current])').click();
+          await recent.waitFor({state:'hidden'});
+          await panel.getByText(message,{exact:false}).first().waitFor();
+          assert.equal((await state()).sessionId,id,'最近对话应恢复所选原生会话');
+          assert.equal(await panel.locator('.wtt-agent-selected').count(),0,'切换对话不能带入旧引用');
+        }
+        console.log('PASS 最近对话往返切换，消息与会话匹配，引用没有跨会话带入');
+      }
       await page.setViewportSize({width:440,height:680});
       await page.waitForFunction(()=>{
         const box=document.querySelector('.wtt-agent-float.is-open')?.getBoundingClientRect();
