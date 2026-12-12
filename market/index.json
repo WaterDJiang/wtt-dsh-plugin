@@ -141,6 +141,19 @@
       },
       "versions": [
         {
+          "version": "0.62.0",
+          "publishTimestamp": 1797056837,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/WaterDJiang/wtt-dsh-plugin",
+            "commit": "0b4cc711fa44dc6855ef81eabcd6602c6e7e5e3a",
+            "path": "plugins/dsh-creation-workbench"
+          },
+          "engines": {
+            "dsh": ">=0.2.1-rc.5 || >=0.2.2-rc.0"
+          }
+        },
+        {
           "version": "0.61.0",
           "publishTimestamp": 1796557131,
           "source": {
@@ -735,8 +748,8 @@
         "en": "WTT Stock Analysis"
       },
       "description": {
-        "zh": "不用写代码，也能把自己的股票看盘想法、选股策略做成指标。比如告诉 AI「帮我标出 20 日均线上穿 60 日均线的日子」，就能在 A 股历史走势图上看看信号出现在哪天、后来股价怎么走。自带筹码集中度指标，下载过的行情断网也能看。",
-        "en": "Turn your chart-reading ideas and stock-screening strategies into indicators without writing code. Ask AI to mark the days when the 20-day moving average crossed above the 60-day average, then see the signals on a historical A-share chart and how the price moved afterward. A chip concentration indicator is included, and downloaded charts are available offline."
+        "zh": "不用写代码，也能把自己的股票看盘想法、选股策略做成指标。比如告诉 AI「帮我标出 20 日均线上穿 60 日均线的日子」，就能在 A 股历史走势图上看看信号出现在哪天、后来股价怎么走。自带筹码集中度和 RSI 支撑压力指标，下载过的行情断网也能看。",
+        "en": "Turn your chart-reading ideas and stock-screening strategies into indicators without writing code. Ask AI to mark the days when the 20-day moving average crossed above the 60-day average, then see the signals on a historical A-share chart and how the price moved afterward. Chip concentration and RSI support and resistance indicators are included, and downloaded charts are available offline."
       },
       "author": "Wattter (WTT)",
       "homepage": "https://github.com/WaterDJiang/wtt-dsh-plugin/tree/main/plugins/dsh-wanalysis",
@@ -752,12 +765,27 @@
           "A股",
           "SQLite",
           "筹码集中度",
-          "stock"
+          "stock",
+          "RSI",
+          "支撑压力"
         ],
         "labels": [],
         "sortKeys": {}
       },
       "versions": [
+        {
+          "version": "0.5.24",
+          "publishTimestamp": 1797056837,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/WaterDJiang/wtt-dsh-plugin",
+            "commit": "ef4183d59b607c1a0ceaca951dfb2b7cb739479e",
+            "path": "plugins/dsh-wanalysis"
+          },
+          "engines": {
+            "dsh": ">=0.2.1-rc.5 || >=0.2.2-rc.0"
+          }
+        },
         {
           "version": "0.5.23",
           "publishTimestamp": 1796716281,
@@ -1046,6 +1074,19 @@
         "sortKeys": {}
       },
       "versions": [
+        {
+          "version": "0.8.3",
+          "publishTimestamp": 1797056837,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/WaterDJiang/wtt-dsh-plugin",
+            "commit": "c587be7e6a4689631badd0a8c51603c1d901f986",
+            "path": "plugins/dsh-course-exam"
+          },
+          "engines": {
+            "dsh": ">=0.2.1-rc.5"
+          }
+        },
         {
           "version": "0.8.2",
           "publishTimestamp": 1796800000,
