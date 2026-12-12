@@ -1,7 +1,7 @@
 {
   "name": "@wtt/dsh-creation-workbench",
-  "version": "0.64.0",
-  "description": "DeepSeek Harness 的 AI 创作画布。用小瓦拆解跨画布任务、逐步选模型和验收成果，也可扫码连接微信 Bot。",
+  "version": "0.65.0",
+  "description": "DeepSeek Harness 的 AI 创作工作台。直接在画布上创作，或让小瓦安排专业助手，在对话中改稿、确认版本，成果保存在画布上。",
   "keywords": [
     "dsh",
     "deepseek",

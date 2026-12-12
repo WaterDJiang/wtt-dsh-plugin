@@ -2025,7 +2025,7 @@ function assistantSource(owners) {
     showGroupTitle: false,
     async candidates({ sessionId }, { query, quoted, drilled, position }) {
       const owner = owners.get(sessionId)?.current;
-      if (!owner?.chatActive || !owner.team || quoted || drilled) return [];
+      if (!owner?.chatActive || owner.revising || !owner.team || quoted || drilled) return [];
       if (position !== "leading" && !owner.mentionAtStart?.()) return [];
       const term = query.toLowerCase();
       return owner.team.assistants.filter((a) => (a.name + " " + a.role).toLowerCase().includes(term)).map((a) => ({ section: "\u52A9\u624B \xB7 \u4EC5\u672C\u6B21", name: a.name, description: a.role, value: a.id }));
@@ -2056,6 +2056,30 @@ function triggerDraft(draft, occurrences) {
     offset3 = start2 + length;
   }
   return projected + draft.slice(offset3);
+}
+function ProjectWelcome({ owner, useInput, inputActions }) {
+  const { draft, draftRev, phase, claim, occurrences } = useInput((value) => value);
+  const assistants = owner.team?.assistants || [];
+  const disabled = owner.switching || owner.team?.loading || phase !== "claimed" || claim?.token !== TOKEN + " ";
+  const prefix = !disabled && draft.includes("@") ? assistantSpan(triggerDraft(draft, occurrences ?? []), assistants, draftRev) : null;
+  function mention(assistant) {
+    const { span } = prefix || assistantSpan(triggerDraft(draft, occurrences ?? []), assistants, draftRev);
+    if (!inputActions.insertText("@" + assistant.name + " ", span)) owner.showError("\u8349\u7A3F\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u65B0\u9009\u62E9\u52A9\u624B\u3002");
+  }
+  return /* @__PURE__ */ import_react5.default.createElement("section", { className: "wtt-agent-welcome", "aria-label": "\u5F00\u59CB\u521B\u4F5C" }, /* @__PURE__ */ import_react5.default.createElement(XiaowaLogo, null), /* @__PURE__ */ import_react5.default.createElement("h3", null, "\u4ECA\u5929\u60F3\u521B\u4F5C\u4EC0\u4E48\uFF1F"), !!assistants.length && /* @__PURE__ */ import_react5.default.createElement("div", { role: "group", "aria-label": "\u6307\u5B9A\u672C\u6B21\u52A9\u624B" }, assistants.slice(0, 3).map((item) => /* @__PURE__ */ import_react5.default.createElement(
+    UiButton,
+    {
+      key: item.id,
+      size: "compact",
+      variant: "ghost",
+      disabled,
+      "aria-pressed": prefix?.current?.id === item.id,
+      title: item.role,
+      onMouseDown: (e) => e.preventDefault(),
+      onClick: () => mention(item)
+    },
+    /* @__PURE__ */ import_react5.default.createElement("span", null, "@", item.name)
+  ))));
 }
 function typedSkillHit(draft, end, draftRev) {
   const before = draft.slice(0, end);
@@ -2111,14 +2135,18 @@ function projectInputBridge(ctx) {
   const claim = (id2, frozen) => ({
     name: "\u9879\u76EE",
     token: TOKEN + " ",
-    hint: "\u4EA4\u4EE3\u4EFB\u52A1\u6216\u8BE2\u95EE\u9879\u76EE\u8FDB\u5C55",
+    hint: "\u8BF4\u8BF4\u60F3\u505A\u4EC0\u4E48\uFF0C\u6216\u544A\u8BC9\u6211\u600E\u4E48\u6539",
     attachments: true,
     async submit(text2, _actx, attachments) {
       const owner = owners.get(id2);
       if (!owner && !frozen) throw Error("\u8BF7\u91CD\u65B0\u6253\u5F00" + projectAgentName + "\u540E\u53D1\u9001");
+      if (!frozen && owner.current.revising) {
+        await owner.current.submitRevision(text2, attachments);
+        return { kind: "success" };
+      }
       const done = owner?.current.submitting?.();
       try {
-        const turn = frozen || await owner.current.freeze(id2, text2);
+        const turn = frozen || await owner.current.freeze(id2, text2, !!attachments?.length);
         const response = await ctx.remote.session.prompt({
           sessionId: id2,
           requestId: turn.id,
@@ -2136,6 +2164,9 @@ function projectInputBridge(ctx) {
   return { owners, claim, assistantSource: assistantSource(owners), begin(id2, span) {
     const scope = ctx.sessions.binding(id2)?.ctx;
     return scope?.bail(scope, "slash/input-begin-command", { claim: claim(id2), span });
+  }, focus(id2) {
+    const scope = ctx.sessions.binding(id2)?.ctx;
+    if (scope) ctx.conversation.input.for(scope).focus();
   }, skillController(id2) {
     const scope = ctx.sessions.binding(id2)?.ctx;
     return scope && ctx.inputTriggers?.sessionOf(scope);
@@ -2175,6 +2206,7 @@ function projectInputBridge(ctx) {
     },
     async matchEnter({ sessionId }, line, signal) {
       if (!owners.has(sessionId) || !/^\/项目(?:\s|$)/u.test(line)) return;
+      if (owners.get(sessionId).current.revising) return { claim: claim(sessionId) };
       const frozen = await owners.get(sessionId).current.freeze(sessionId, line.slice(TOKEN.length).trim());
       signal.throwIfAborted();
       return { claim: claim(sessionId, frozen) };
@@ -2194,6 +2226,7 @@ function ProjectInputDock({ sessionId, useInput, inputActions, bridge }) {
   const projectClaim = useInput((v2) => v2.claim?.token === TOKEN + " ");
   const occurrences = useInput((v2) => v2.occurrences);
   const controller = owner && bridge.skillController(sessionId);
+  const revising = !!owner?.revising;
   latest.current = owner && { ...owner, mentionAtStart: () => {
     const start2 = controller?.menu?.getSnapshot()?.hit?.span?.start;
     return start2 != null && !triggerDraft(draft, occurrences ?? []).slice(1, start2).trim();
@@ -2201,10 +2234,10 @@ function ProjectInputDock({ sessionId, useInput, inputActions, bridge }) {
   const subscribe = (0, import_react5.useCallback)((notify) => controller?.menu?.subscribe(notify) ?? noop, [controller]);
   const nativeOpen = (0, import_react5.useSyncExternalStore)(subscribe, () => controller?.menu?.getSnapshot().open ? controller.launcher?.getSnapshot() || true : false);
   (0, import_react5.useLayoutEffect)(() => {
-    if (nativeOpen && owner?.chatActive) return fitNativeMenu(tools.current);
-  }, [nativeOpen, owner?.chatActive, sessionId]);
+    if (nativeOpen && owner?.chatActive && !revising) return fitNativeMenu(tools.current);
+  }, [nativeOpen, owner?.chatActive, sessionId, revising]);
   (0, import_react5.useLayoutEffect)(() => {
-    if (!owner) return;
+    if (!owner || revising) return;
     const window2 = skillButton.current?.ownerDocument.defaultView;
     const chat = tools.current?.closest(".wtt-agent-chat");
     if (!window2 || !chat) return;
@@ -2234,14 +2267,19 @@ function ProjectInputDock({ sessionId, useInput, inputActions, bridge }) {
       window2.removeEventListener("keydown", onKeyDown, true);
       if (nativeSkillsOpen(controller)) controller.dismiss();
     };
-  }, [controller, !!owner]);
+  }, [controller, !!owner, revising]);
   (0, import_react5.useLayoutEffect)(() => {
-    if (owner?.chatActive !== false) return;
+    if (owner?.chatActive !== false && !revising) return;
     skillAttempt.current?.abort();
     if (nativeSkillsOpen(controller) || controller?.launcher?.getSnapshot() === MENTION) controller.dismiss();
     setSkillMenu(null);
     setFallback(null);
-  }, [controller, owner?.chatActive]);
+  }, [controller, owner?.chatActive, revising]);
+  (0, import_react5.useLayoutEffect)(() => {
+    if (!revising || !owner?.chatActive || !projectClaim) return;
+    if (inputActions.focus) inputActions.focus();
+    else bridge.focus(sessionId);
+  }, [revising, owner?.chatActive, projectClaim, inputActions, bridge, sessionId]);
   (0, import_react5.useLayoutEffect)(() => {
     if (!owner) return;
     live.current = true;
@@ -2260,7 +2298,7 @@ function ProjectInputDock({ sessionId, useInput, inputActions, bridge }) {
       inputActions.setDraft(TOKEN + " " + draft);
   }, [!!owner, phase, draft, draftRev, inputActions, bridge, sessionId]);
   (0, import_react5.useLayoutEffect)(() => {
-    if (!owner?.chatActive || phase !== "claimed" || !projectClaim || !controller?.toggleSource || !draft.includes("/", TOKEN.length)) return;
+    if (!owner?.chatActive || revising || phase !== "claimed" || !projectClaim || !controller?.toggleSource || !draft.includes("/", TOKEN.length)) return;
     const frame2 = requestAnimationFrame(() => {
       if (controller.menu?.getSnapshot().hit?.trigger === "@") return;
       const chat = tools.current?.closest(".wtt-agent-chat");
@@ -2275,8 +2313,9 @@ function ProjectInputDock({ sessionId, useInput, inputActions, bridge }) {
     });
     typedSkillFrame.current = frame2;
     return () => cancelAnimationFrame(frame2);
-  }, [owner?.chatActive, phase, projectClaim, draft, draftRev, occurrences, controller, inputActions]);
+  }, [owner?.chatActive, revising, phase, projectClaim, draft, draftRev, occurrences, controller, inputActions]);
   if (!owner) return null;
+  if (revising) return owner.revisionBanner;
   const locked2 = owner.switching || ["adjudicating", "submitting"].includes(phase);
   const team = owner.team;
   const prefix = team && projectClaim && draft.includes("@") ? assistantSpan(triggerDraft(draft, occurrences ?? []), team.assistants, draftRev) : null;
@@ -2433,7 +2472,7 @@ function ProjectInputDock({ sessionId, useInput, inputActions, bridge }) {
       setFallback(null);
       inputActions.focus?.();
     } }, a.name, " \xB7 ", a.role))
-  ), /* @__PURE__ */ import_react5.default.createElement(UiButton, { variant: "ghost", size: "compact", "aria-label": "\u7BA1\u7406\u52A9\u624B", onClick: team.openManager }, "\u7BA1\u7406\u52A9\u624B")), owner.modeControl), !!owner.references.length && /* @__PURE__ */ import_react5.default.createElement("details", { className: "wtt-agent-selected" }, /* @__PURE__ */ import_react5.default.createElement("summary", null, "\u5DF2\u9009 ", owner.references.length, " \u5F20"), /* @__PURE__ */ import_react5.default.createElement("ul", null, owner.references.map((ref) => /* @__PURE__ */ import_react5.default.createElement("li", { key: ref.requirementId + ":" + ref.sourceId }, /* @__PURE__ */ import_react5.default.createElement("span", { title: ref.canvasTitle + " \xB7 " + ref.title }, ref.title, ref.requirementId !== owner.requirementId && /* @__PURE__ */ import_react5.default.createElement("small", null, " \xB7 ", ref.canvasTitle)), /* @__PURE__ */ import_react5.default.createElement(
+  ))), !!owner.references.length && /* @__PURE__ */ import_react5.default.createElement("details", { className: "wtt-agent-selected" }, /* @__PURE__ */ import_react5.default.createElement("summary", null, "\u5DF2\u9009 ", owner.references.length, " \u5F20"), /* @__PURE__ */ import_react5.default.createElement("ul", null, owner.references.map((ref) => /* @__PURE__ */ import_react5.default.createElement("li", { key: ref.requirementId + ":" + ref.sourceId }, /* @__PURE__ */ import_react5.default.createElement("span", { title: ref.canvasTitle + " \xB7 " + ref.title }, ref.title, ref.requirementId !== owner.requirementId && /* @__PURE__ */ import_react5.default.createElement("small", null, " \xB7 ", ref.canvasTitle)), /* @__PURE__ */ import_react5.default.createElement(
     UiButton,
     {
       size: "compact",
@@ -3891,10 +3930,12 @@ var CANVAS_CONVERSATION_CHILDREN = {
   [CANVAS_CONVERSATION_SLOT]: { kind: "single", scope: "session" }
 };
 function FixedChatView() {
-  const { renderSession } = (0, import_react10.useContext)(FilePreviewContext);
-  return /* @__PURE__ */ import_react10.default.createElement("div", { className: "wtt-embedded-chat-view" }, renderSession());
+  const { renderSession, welcome } = (0, import_react10.useContext)(FilePreviewContext);
+  const owner = (0, import_react10.useContext)(ProjectInputContext);
+  return /* @__PURE__ */ import_react10.default.createElement("div", { className: "wtt-embedded-chat-view" }, renderSession(), owner?.work && /* @__PURE__ */ import_react10.default.createElement("div", { className: "wtt-agent-thread-work" }, owner.work), welcome && !owner.work && !owner.revising && /* @__PURE__ */ import_react10.default.createElement(ProjectWelcome, { owner, ...welcome }));
 }
-function EmbeddedConversation({ sessionId, useSession, useConversation, useSessions, renderSlot, renderFactorySlot, onOpenFile, onSettled, editing = false }) {
+function EmbeddedConversation({ sessionId, useSession, useConversation, useSessions, useInput, inputActions, renderSlot, renderFactorySlot, onOpenFile, onSettled, editing = false }) {
+  const project = (0, import_react10.useContext)(ProjectInputContext);
   const session = useSession((value) => value);
   const conversation = useConversation((value) => value);
   const previousRunning = (0, import_react10.useRef)(session.running);
@@ -3907,11 +3948,13 @@ function EmbeddedConversation({ sessionId, useSession, useConversation, useSessi
   const summaryBlank = useSessions((state) => state.byId[sessionId]?.blank);
   const parentPending = session.subagent?.address.mode === "continuable" && session.subagent.parentAvailable === void 0;
   const settling = shellPhase === "blank" && session.openState === "loading" && summaryBlank !== true || parentPending;
-  const hero = shellPhase === "blank" && (session.openState === "open" || summaryBlank === true);
+  const hero = !project && shellPhase === "blank" && (session.openState === "open" || summaryBlank === true);
+  const welcome = !!project?.emptyChat && !settling && !session.running && !session.awaitingFirstTurn && !session.promptAttempted;
   const filePreview = (0, import_react10.useMemo)(() => ({
     openFile: onOpenFile,
+    welcome: welcome ? { useInput, inputActions } : null,
     renderSession: () => renderSlot(FILE_SESSION_SLOT, { view: "chat" }, { fallback: /* @__PURE__ */ import_react10.default.createElement("p", { role: "alert" }, "DSH \u5BF9\u8BDD\u6587\u4EF6\u9884\u89C8\u5C1A\u672A\u52A0\u8F7D\u3002") })
-  }), [onOpenFile, renderSlot]);
+  }), [onOpenFile, renderSlot, welcome, useInput, inputActions]);
   return /* @__PURE__ */ import_react10.default.createElement(FilePreviewContext.Provider, { value: filePreview }, renderFactorySlot("conversation.content", {
     variant: "embedded",
     phase: settling ? "settling" : hero && !editing ? "hero" : "active",
@@ -13898,7 +13941,7 @@ function afterApproval(plan, step) {
   if (following.deps.some((n) => plan.steps[n - 1]?.choice)) return "\u7EE7\u7EED\u524D\uFF0C\u9700\u5148\u9009\u62E9\u4E0A\u4E00\u6B65\u7684\u6210\u679C\u7248\u672C";
   return following.authorized ? "\u901A\u8FC7\u540E\u81EA\u52A8\u7EE7\u7EED \xB7 " + title : "\u4E0B\u4E00\u6B65\u9700\u4F60\u786E\u8BA4\u5F00\u5DE5 \xB7 " + title;
 }
-function ResultDecision({ panelRef, inline: inline2 = false, plan, step, act, locate, busy, onPlanDialog }) {
+function ResultDecision({ panelRef, inline: inline2 = false, plan, step, act, locate, busy, onPlanDialog, onRevise }) {
   const receipts = step.receipts;
   const reviewing = step.state === "review-waiting";
   const minCards = step.acceptance?.minCards ?? 1;
@@ -13909,9 +13952,9 @@ function ResultDecision({ panelRef, inline: inline2 = false, plan, step, act, lo
     UiButton,
     {
       size: "compact",
-      "aria-haspopup": "dialog",
+      "aria-haspopup": onRevise ? void 0 : "dialog",
       disabled: busy,
-      onClick: () => onPlanDialog("revision", plan, { step })
+      onClick: () => onRevise ? onRevise(plan, step) : onPlanDialog("revision", plan, { step })
     },
     "\u63D0\u4FEE\u6539\u610F\u89C1"
   ), reviewing && /* @__PURE__ */ import_react21.default.createElement(
@@ -14359,7 +14402,10 @@ function AgentHeader({
   onTeam,
   onWeChat,
   onTemplate,
-  onSession
+  onSession,
+  mode,
+  modeLabels,
+  onMode
 }) {
   const more = (0, import_react24.useRef)(null), recent = (0, import_react24.useRef)(null);
   const [menu, setMenu] = (0, import_react24.useState)("");
@@ -14409,7 +14455,7 @@ function AgentHeader({
     ),
     /* @__PURE__ */ import_react24.default.createElement(UiButton, { ...icon, ref: recent, title: "\u6700\u8FD1\u5BF9\u8BDD", "aria-label": "\u6700\u8FD1\u5BF9\u8BDD", "aria-expanded": history2, onClick: () => toggle("history") }, /* @__PURE__ */ import_react24.default.createElement("svg", { width: "17", height: "17", viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "1.7", strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": "true" }, /* @__PURE__ */ import_react24.default.createElement("path", { d: "M3 5v5h5M3.5 10A9 9 0 1 1 4 16M12 7v5l3 2" }))),
     tab === "chat" && /* @__PURE__ */ import_react24.default.createElement(UiButton, { ...icon, title: "\u65B0\u5EFA\u5BF9\u8BDD", "aria-label": "\u65B0\u5EFA\u5BF9\u8BDD", disabled: blocked, onClick: () => onSession() }, /* @__PURE__ */ import_react24.default.createElement("svg", { width: "17", height: "17", viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "1.7", strokeLinejoin: "round", "aria-hidden": "true" }, /* @__PURE__ */ import_react24.default.createElement("path", { d: "M12 4H5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-7M10 11l8-8 3 3-8 8-4 1z" }))),
-    /* @__PURE__ */ import_react24.default.createElement(UiButton, { ...icon, ref: more, "aria-label": "\u66F4\u591A", title: "\u66F4\u591A", "aria-expanded": menu === "more", onClick: () => toggle("more") }, /* @__PURE__ */ import_react24.default.createElement(UiIcon, { name: "more" }))
+    /* @__PURE__ */ import_react24.default.createElement(UiButton, { ...icon, ref: more, "aria-label": "\u66F4\u591A", title: "\u66F4\u591A", "aria-expanded": menu === "more" || menu === "mode", onClick: () => toggle("more") }, /* @__PURE__ */ import_react24.default.createElement(UiIcon, { name: "more" }))
   ), menu && /* @__PURE__ */ import_react24.default.createElement(
     CanvasPopover,
     {
@@ -14432,7 +14478,18 @@ function AgentHeader({
       close2();
       if (id2 === session) onChat();
       else onSession(id2);
-    } }) : /* @__PURE__ */ import_react24.default.createElement(import_react24.default.Fragment, null, /* @__PURE__ */ import_react24.default.createElement(UiButton, { variant: "ghost", onClick: invoke(onTeam) }, "\u7BA1\u7406\u52A9\u624B"), tab === "chat" && /* @__PURE__ */ import_react24.default.createElement(UiButton, { variant: "ghost", disabled: !session, onClick: invoke(onTemplate) }, "\u4ECE\u6A21\u677F\u65B0\u5EFA\u4EFB\u52A1"), /* @__PURE__ */ import_react24.default.createElement(UiButton, { variant: "ghost", "aria-label": "\u9879\u76EE\u7B14\u8BB0", onClick: invoke(onNotes) }, "\u9879\u76EE\u7B14\u8BB0", suggestions > 0 && /* @__PURE__ */ import_react24.default.createElement("small", null, suggestions, " \u6761\u5F85\u786E\u8BA4")), /* @__PURE__ */ import_react24.default.createElement(UiButton, { variant: "ghost", "aria-haspopup": "dialog", onClick: invoke(onWeChat) }, "\u7528\u5FAE\u4FE1\u627E\u5C0F\u74E6"))
+    } }) : menu === "mode" ? /* @__PURE__ */ import_react24.default.createElement("div", { role: "menu", "aria-label": "\u6267\u884C\u65B9\u5F0F", className: "wtt-agent-mode-options" }, Object.entries(modeLabels).map(([id2, name2]) => /* @__PURE__ */ import_react24.default.createElement(
+      UiButton,
+      {
+        key: id2,
+        variant: "ghost",
+        role: "menuitemradio",
+        "aria-checked": mode === id2,
+        onClick: invoke(() => onMode(id2))
+      },
+      name2,
+      mode === id2 && /* @__PURE__ */ import_react24.default.createElement(UiIcon, { name: "check" })
+    ))) : /* @__PURE__ */ import_react24.default.createElement(import_react24.default.Fragment, null, /* @__PURE__ */ import_react24.default.createElement(UiButton, { variant: "ghost", onClick: invoke(onTeam) }, "\u7BA1\u7406\u52A9\u624B"), tab === "chat" && /* @__PURE__ */ import_react24.default.createElement(UiButton, { variant: "ghost", "aria-haspopup": "menu", "aria-label": "\u6267\u884C\u65B9\u5F0F \xB7 " + modeLabels[mode], onClick: () => setMenu("mode") }, "\u6267\u884C\u65B9\u5F0F ", /* @__PURE__ */ import_react24.default.createElement("small", null, modeLabels[mode]), /* @__PURE__ */ import_react24.default.createElement(UiIcon, { name: "chevronRight", size: 14 })), tab === "chat" && /* @__PURE__ */ import_react24.default.createElement(UiButton, { variant: "ghost", disabled: !session, onClick: invoke(onTemplate) }, "\u4ECE\u6A21\u677F\u65B0\u5EFA\u4EFB\u52A1"), /* @__PURE__ */ import_react24.default.createElement(UiButton, { variant: "ghost", "aria-label": "\u9879\u76EE\u7B14\u8BB0", onClick: invoke(onNotes) }, "\u9879\u76EE\u7B14\u8BB0", suggestions > 0 && /* @__PURE__ */ import_react24.default.createElement("small", null, suggestions, " \u6761\u5F85\u786E\u8BA4")), /* @__PURE__ */ import_react24.default.createElement(UiButton, { variant: "ghost", "aria-haspopup": "dialog", onClick: invoke(onWeChat) }, "\u7528\u5FAE\u4FE1\u627E\u5C0F\u74E6"))
   ));
 }
 
@@ -14660,6 +14717,7 @@ function AssistantManager(props) {
 // src/project-agent.jsx
 var labels2 = { auto: "\u5168\u81EA\u52A8", plan: "\u5148\u89C4\u5212\u540E\u6267\u884C", step: "\u9010\u9879\u786E\u8BA4" };
 var statuses = { done: "\u5DF2\u5B8C\u6210", running: "\u6267\u884C\u4E2D", paused: "\u5DF2\u6682\u505C", approval: "\u7B49\u4F60\u786E\u8BA4\u8BA1\u5212", stopped: "\u5DF2\u505C\u6B62", stopping: "\u505C\u6B62\u5F85\u6838\u5BF9", blocked: "\u5F85\u6838\u5BF9", working: "\u6267\u884C\u4E2D", ready: "\u5F85\u6267\u884C", checking: "\u5F85\u9A8C\u6536", "review-waiting": "\u7B49\u4F60\u9A8C\u6536", "awaiting-version": "\u7B49\u4F60\u786E\u8BA4\u6210\u679C" };
+var chatModes = { smart: "\u5C0F\u74E6\u5B89\u6392", ...labels2 };
 var reviewLabel = "\u786E\u8BA4\u5E76\u5F00\u59CB";
 function stored(storage, key, fallback) {
   try {
@@ -14698,15 +14756,44 @@ function PlanStepDetails({ step, locate, plan, act, models, busy, changeIndex, s
   });
   return /* @__PURE__ */ import_react26.default.createElement(import_react26.default.Fragment, null, /* @__PURE__ */ import_react26.default.createElement("div", { className: "wtt-agent-step-main" }, /* @__PURE__ */ import_react26.default.createElement("details", { className: "wtt-agent-step-details" }, /* @__PURE__ */ import_react26.default.createElement("summary", { title: step.title + " \xB7 " + step.target, "aria-label": stepNumber ? "\u7B2C " + stepNumber + " \u6B65 " + step.title : void 0 }, stepNumber ? /* @__PURE__ */ import_react26.default.createElement(import_react26.default.Fragment, null, /* @__PURE__ */ import_react26.default.createElement("span", { className: "wtt-agent-step-number", "aria-hidden": "true" }, stepNumber), /* @__PURE__ */ import_react26.default.createElement("span", { className: "wtt-agent-step-title" }, step.title)) : step.title + " \xB7 " + step.target + (step.executor === "codex" ? " \xB7 Codex" : "")), showCanvas && /* @__PURE__ */ import_react26.default.createElement("div", { className: "wtt-agent-step-note" }, "\u753B\u5E03 \xB7 ", step.target), step.assistantInstruction && /* @__PURE__ */ import_react26.default.createElement("p", { className: "wtt-agent-step-note" }, step.assistantInstruction), /* @__PURE__ */ import_react26.default.createElement("p", null, step.instruction), !!labels4.length && /* @__PURE__ */ import_react26.default.createElement("div", { className: "wtt-agent-step-note" }, "\u4F7F\u7528\u6280\u80FD \xB7 ", labels4.join("\u3001")), /* @__PURE__ */ import_react26.default.createElement("div", { className: "wtt-agent-step-note" }, step.confirmVersion ? "\u7B49\u4F60\u786E\u8BA4\u6210\u679C\u7248\u672C" : "\u68C0\u67E5\u901A\u8FC7\u540E\u81EA\u52A8\u7EE7\u7EED"), (!stepNumber || step.modelEditable || model) && /* @__PURE__ */ import_react26.default.createElement("div", { className: "wtt-agent-step-note" }, "\u6267\u884C\u8005 \xB7 ", executor), step.modelEditable && model && /* @__PURE__ */ import_react26.default.createElement(UiButton, { variant: "ghost", size: "compact", disabled: busy, onClick: () => selectModel(null) }, "\u6062\u590D\u9ED8\u8BA4\u6A21\u578B"), !!step.deps.length && /* @__PURE__ */ import_react26.default.createElement("small", null, "\u4F9D\u8D56\u6B65\u9AA4 ", step.deps.join("\u3001")), step.acceptance && /* @__PURE__ */ import_react26.default.createElement("div", { className: "wtt-agent-step-note" }, "\u9A8C\u6536 \xB7 \u81F3\u5C11 ", step.acceptance.minCards, " \u5F20\u6B63\u5F0F\u6210\u679C", /* @__PURE__ */ import_react26.default.createElement("ul", null, step.acceptance.criteria.map((criterion, index2) => /* @__PURE__ */ import_react26.default.createElement("li", { key: index2 }, criterion)))), step.resultReview?.reason && step.resultReview.reason !== step.error && /* @__PURE__ */ import_react26.default.createElement("div", { className: "wtt-agent-step-note" }, step.resultReview.reason), !!step.refs?.length && /* @__PURE__ */ import_react26.default.createElement("details", null, /* @__PURE__ */ import_react26.default.createElement("summary", null, step.refs.length, " \u4EFD\u53C2\u8003\u8D44\u6599"), step.refs.map((ref) => /* @__PURE__ */ import_react26.default.createElement("div", { key: ref.cardId }, ref.title, ref.versionId && /* @__PURE__ */ import_react26.default.createElement(UiButton, { size: "compact", onClick: () => locate({ ...ref, cardId: ref.outputCardId }) }, "\u67E5\u770B\u5F15\u7528\u7248\u672C")))))), step.assistantName && (!step.settingsEditable || step.executor === "codex") && /* @__PURE__ */ import_react26.default.createElement("span", { className: "wtt-step-worker" }, step.assistantName), !step.modelEditable && stepNumber && (step.executor === "codex" || model || step.state === "working") && /* @__PURE__ */ import_react26.default.createElement("span", { className: "wtt-step-worker", title: executor }, step.executor === "codex" ? "Codex CLI" : model?.model || "DSH \u9ED8\u8BA4\u6A21\u578B"), step.settingsEditable && /* @__PURE__ */ import_react26.default.createElement("div", { className: "wtt-step-controls" }, step.executor !== "codex" && /* @__PURE__ */ import_react26.default.createElement(StepAssistantPicker, { team: models.team, ...{ step, plan, act, busy, changeIndex } }), step.modelEditable && /* @__PURE__ */ import_react26.default.createElement("div", { className: "wtt-agent-step-model", role: "group", "aria-label": step.title + "\u7684\u6A21\u578B" }, !model && /* @__PURE__ */ import_react26.default.createElement("small", { className: "wtt-agent-step-note" }, "\u9ED8\u8BA4"), /* @__PURE__ */ import_react26.default.createElement(ModelSelection, { ...models, compact: true, selection: model, onChange: busy ? void 0 : selectModel })), step.executor !== "codex" && /* @__PURE__ */ import_react26.default.createElement(UiButton, { size: "compact", disabled: busy, title: labels4.join("\u3001") || void 0, onClick: () => edit(true) }, labels4.length ? "\u6280\u80FD \xB7 " + labels4[0] + (labels4.length > 1 ? " +" + (labels4.length - 1) : "") : "\u9009\u62E9\u6280\u80FD"), /* @__PURE__ */ import_react26.default.createElement(UiButton, { size: "compact", disabled: busy, onClick: () => edit(false) }, "\u6B65\u9AA4\u8BBE\u7F6E")));
 }
-function ReviewActions({ kind, plan, stepId, act, busy }) {
+function ReviewActions({ kind, plan, stepId, act, busy, baseVersion }) {
   if (kind === "change") return /* @__PURE__ */ import_react26.default.createElement(import_react26.default.Fragment, null, /* @__PURE__ */ import_react26.default.createElement(UiButton, { variant: "primary", size: "compact", disabled: busy, onClick: () => act(plan, "accept-change", { changeId: plan.change.id }) }, "\u6279\u51C6\u53D8\u66F4"), /* @__PURE__ */ import_react26.default.createElement(UiButton, { size: "compact", disabled: busy, onClick: () => act(plan, "reject-change", { changeId: plan.change.id }) }, "\u4FDD\u7559\u539F\u8BA1\u5212"));
-  return /* @__PURE__ */ import_react26.default.createElement(UiButton, { variant: "primary", size: "compact", disabled: busy, onClick: () => act(plan, kind === "plan" ? "approve-plan" : "approve-step", kind === "step" ? { stepId } : void 0) }, kind === "plan" ? reviewLabel : "\u6267\u884C\u6B64\u9879");
+  return /* @__PURE__ */ import_react26.default.createElement(UiButton, { variant: "primary", size: "compact", disabled: busy, onClick: () => act(plan, kind === "plan" ? "approve-plan" : "approve-step", kind === "step" ? { stepId } : void 0) }, baseVersion ? "\u786E\u8BA4\u4FEE\u6539 V" + baseVersion : kind === "plan" ? reviewLabel : "\u6267\u884C\u6B64\u9879");
+}
+function useWorkViewport(expanded, delivery) {
+  const ref = (0, import_react26.useRef)(null);
+  (0, import_react26.useLayoutEffect)(() => {
+    if (!ref.current) return;
+    const node = ref.current, chat = node.closest(".wtt-agent-chat");
+    const tools = chat?.querySelector(".wtt-agent-input-tools");
+    if (!tools) return;
+    function reveal() {
+      const rect = node.getBoundingClientRect(), bottom = tools.getBoundingClientRect().top;
+      if (!expanded && rect.top >= bottom) return;
+      for (let parent = node.parentElement; parent && parent !== chat; parent = parent.parentElement) {
+        if (parent.scrollHeight <= parent.clientHeight || !["auto", "scroll"].includes(getComputedStyle(parent).overflowY)) continue;
+        const delta = Math.min(rect.top - parent.getBoundingClientRect().top, rect.bottom - bottom + 8);
+        if (delta > 0) parent.scrollTop += delta;
+        break;
+      }
+    }
+    reveal();
+    const observer = new ResizeObserver(reveal);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [expanded, delivery]);
+  return ref;
 }
 function ChatReview({ review, act, locate, busy, onPage, models, onPlanDialog }) {
+  const [editing, setEditing] = (0, import_react26.useState)(false);
+  const section = useWorkViewport(editing, review.item?.plan.id);
   if (!review?.item) return null;
   const { plan, kind, stepId } = review.item;
   const steps = kind === "change" ? plan.change.steps : kind === "plan" ? plan.steps : plan.steps.filter((step) => step.id === stepId);
-  return /* @__PURE__ */ import_react26.default.createElement("section", { className: "wtt-agent-review", "aria-label": "\u5BF9\u8BDD\u6388\u6743" }, /* @__PURE__ */ import_react26.default.createElement("div", { className: "wtt-agent-review-heading" }, /* @__PURE__ */ import_react26.default.createElement("strong", { title: plan.title }, plan.title), /* @__PURE__ */ import_react26.default.createElement("small", { role: "status" }, kind === "change" ? plan.change.summary || "\u8303\u56F4\u53D8\u66F4 \xB7 \u4ECE\u7B2C " + plan.change.start + " \u9879\u8D77" : kind === "step" ? "\u5F85\u786E\u8BA4\u6B65\u9AA4" : "\u8BA1\u5212\u5DF2\u5199\u597D\uFF0C\u7B49\u4F60\u786E\u8BA4")), plan.brief && /* @__PURE__ */ import_react26.default.createElement("p", { className: "wtt-agent-step-note" }, "\u672C\u6B21\u8981\u6C42 \xB7 ", plan.brief), /* @__PURE__ */ import_react26.default.createElement("div", { className: "wtt-agent-review-steps", key: plan.id + ":" + kind + ":" + (stepId || plan.change?.id || "") }, steps.map((step, index2) => /* @__PURE__ */ import_react26.default.createElement("div", { key: step.id || index2 }, /* @__PURE__ */ import_react26.default.createElement(
+  const revision = steps.length === 1 && steps[0].revising && steps[0].revisionInstruction ? steps[0] : null;
+  const base2 = revision?.receipts.find((item) => item.cardId === revision.revisionCardId);
+  const canAdjust = steps.some((step) => step.settingsEditable);
+  return /* @__PURE__ */ import_react26.default.createElement("section", { ref: section, className: "wtt-agent-review", "aria-label": "\u5BF9\u8BDD\u6388\u6743" }, /* @__PURE__ */ import_react26.default.createElement("div", { className: "wtt-agent-review-heading" }, /* @__PURE__ */ import_react26.default.createElement("strong", { title: plan.title }, plan.title), /* @__PURE__ */ import_react26.default.createElement("small", { role: "status" }, base2 ? "\u5728\u539F\u5361\u4E0A\u751F\u6210\u65B0\u7248" : kind === "change" ? plan.change.summary || "\u8303\u56F4\u53D8\u66F4 \xB7 \u4ECE\u7B2C " + plan.change.start + " \u9879\u8D77" : kind === "step" ? "\u5F85\u786E\u8BA4\u6B65\u9AA4" : "\u8BA1\u5212\u5DF2\u5199\u597D\uFF0C\u7B49\u4F60\u786E\u8BA4")), plan.brief && /* @__PURE__ */ import_react26.default.createElement("p", { className: "wtt-agent-step-note" }, "\u672C\u6B21\u8981\u6C42 \xB7 ", plan.brief), !editing ? /* @__PURE__ */ import_react26.default.createElement("ol", { className: "wtt-brief-steps", "aria-label": "\u8BA1\u5212\u5206\u5DE5" }, steps.map((step, index2) => /* @__PURE__ */ import_react26.default.createElement("li", { key: step.id || index2 }, /* @__PURE__ */ import_react26.default.createElement("span", { className: "wtt-brief-index" }, kind === "step" ? plan.steps.indexOf(step) + 1 : index2 + 1), /* @__PURE__ */ import_react26.default.createElement("span", null, step.title, step.confirmVersion && /* @__PURE__ */ import_react26.default.createElement("small", null, "\u5B8C\u6210\u540E\u7B49\u4F60\u786E\u8BA4"), step.error && /* @__PURE__ */ import_react26.default.createElement("small", { role: "alert" }, step.error)), /* @__PURE__ */ import_react26.default.createElement("span", { className: "wtt-brief-who" }, step.assistantName || (step.executor === "codex" ? "Codex CLI" : projectAgentName))))) : /* @__PURE__ */ import_react26.default.createElement("div", { className: "wtt-agent-review-steps" }, base2 && /* @__PURE__ */ import_react26.default.createElement("p", null, "\u4FEE\u6539\u8981\u6C42 \xB7 ", revision.revisionInstruction), steps.map((step, index2) => /* @__PURE__ */ import_react26.default.createElement("div", { key: step.id || index2 }, /* @__PURE__ */ import_react26.default.createElement(
     PlanStepDetails,
     {
       step,
@@ -14718,11 +14805,11 @@ function ChatReview({ review, act, locate, busy, onPage, models, onPlanDialog })
       onPlanDialog,
       changeIndex: kind === "change" ? index2 : void 0
     }
-  ), kind === "step" && step.error && /* @__PURE__ */ import_react26.default.createElement("small", null, step.error)))), /* @__PURE__ */ import_react26.default.createElement("div", { className: "wtt-agent-actions" }, kind === "plan" && /* @__PURE__ */ import_react26.default.createElement(PlanActions, { plan, onOpen: onPlanDialog, busy }), /* @__PURE__ */ import_react26.default.createElement(ReviewActions, { kind, plan, stepId, act, busy }), review.total > 1 && /* @__PURE__ */ import_react26.default.createElement("div", { className: "wtt-agent-review-pager", "aria-label": "\u5BF9\u8BDD\u5F85\u6388\u6743\u5206\u9875" }, /* @__PURE__ */ import_react26.default.createElement(UiButton, { size: "compact", disabled: busy || review.page === 0, onClick: () => onPage(review.page - 1) }, "\u4E0A\u4E00\u9879"), /* @__PURE__ */ import_react26.default.createElement("small", null, review.page + 1, " / ", review.total), /* @__PURE__ */ import_react26.default.createElement(UiButton, { size: "compact", disabled: busy || review.page + 1 === review.total, onClick: () => onPage(review.page + 1) }, "\u4E0B\u4E00\u9879"))));
+  ), kind === "step" && step.error && /* @__PURE__ */ import_react26.default.createElement("small", null, step.error)))), /* @__PURE__ */ import_react26.default.createElement("div", { className: "wtt-agent-actions" }, /* @__PURE__ */ import_react26.default.createElement(ReviewActions, { kind, plan, stepId, act, busy, baseVersion: base2?.number }), /* @__PURE__ */ import_react26.default.createElement(UiButton, { size: "compact", variant: "ghost", "aria-expanded": editing, onClick: () => setEditing(!editing) }, editing ? "\u6536\u8D77\u8BBE\u7F6E" : canAdjust ? "\u8C03\u6574\u5206\u5DE5" : "\u67E5\u770B\u8BBE\u7F6E"), editing && kind === "plan" && /* @__PURE__ */ import_react26.default.createElement(PlanActions, { plan, onOpen: onPlanDialog, busy }), review.total > 1 && /* @__PURE__ */ import_react26.default.createElement("div", { className: "wtt-agent-review-pager", "aria-label": "\u5BF9\u8BDD\u5F85\u6388\u6743\u5206\u9875" }, /* @__PURE__ */ import_react26.default.createElement(UiButton, { size: "compact", disabled: busy || review.page === 0, onClick: () => onPage(review.page - 1) }, "\u4E0A\u4E00\u9879"), /* @__PURE__ */ import_react26.default.createElement("small", null, review.page + 1, " / ", review.total), /* @__PURE__ */ import_react26.default.createElement(UiButton, { size: "compact", disabled: busy || review.page + 1 === review.total, onClick: () => onPage(review.page + 1) }, "\u4E0B\u4E00\u9879"))));
 }
-function ChatActivity({ activity: a, showTasks, locate, inlineDecision }) {
+function ChatActivity({ activity: a, showTasks, locate, inlineDecision, editOutput }) {
   const output = a.latestOutput;
-  if (output) return /* @__PURE__ */ import_react26.default.createElement("div", { className: "wtt-chat-activity" }, /* @__PURE__ */ import_react26.default.createElement(UiButton, { variant: "ghost", size: "compact", onClick: () => showTasks(a.id), title: a.title }, /* @__PURE__ */ import_react26.default.createElement("span", { className: "wtt-chat-task" }, /* @__PURE__ */ import_react26.default.createElement("small", null, "\u5DF2\u5B8C\u6210 \xB7 ", output.canvasTitle), /* @__PURE__ */ import_react26.default.createElement("span", null, output.title || a.stepTitle, " \xB7 V", output.number)), /* @__PURE__ */ import_react26.default.createElement(UiIcon, { name: "chevronRight", size: 14 })), /* @__PURE__ */ import_react26.default.createElement(UiButton, { variant: "ghost", size: "compact", onClick: () => locate({ ...output, focusOnly: true }, a.id) }, /* @__PURE__ */ import_react26.default.createElement("strong", null, "\u5B9A\u4F4D\u5361\u7247")));
+  if (output) return /* @__PURE__ */ import_react26.default.createElement("div", { className: "wtt-chat-activity" }, /* @__PURE__ */ import_react26.default.createElement(UiButton, { variant: "ghost", size: "compact", onClick: () => locate(output, a.id), title: "\u67E5\u770B\u6210\u679C" }, /* @__PURE__ */ import_react26.default.createElement("span", { className: "wtt-chat-task" }, /* @__PURE__ */ import_react26.default.createElement("small", null, "\u5DF2\u5B8C\u6210 \xB7 ", output.canvasTitle), /* @__PURE__ */ import_react26.default.createElement("span", null, output.title || a.stepTitle, " \xB7 V", output.number)), /* @__PURE__ */ import_react26.default.createElement(UiIcon, { name: "chevronRight", size: 14 })), editOutput && /* @__PURE__ */ import_react26.default.createElement(UiButton, { variant: "ghost", size: "compact", onClick: editOutput }, "\u7EE7\u7EED\u4FEE\u6539"), /* @__PURE__ */ import_react26.default.createElement(UiButton, { variant: "ghost", size: "compact", onClick: () => locate({ ...output, focusOnly: true }, a.id) }, /* @__PURE__ */ import_react26.default.createElement("strong", null, "\u5B9A\u4F4D\u5361\u7247")));
   const result = ["review-waiting", "awaiting-version"].includes(a.stepState) && !a.handoff && a.state === "running";
   const action = a.state === "stopping" ? "\u6838\u5BF9\u505C\u6B62" : a.handoff ? "\u67E5\u770B\u4EA4\u63A5" : a.question ? "\u53BB\u56DE\u590D" : a.choice ? "\u9009\u62E9\u7248\u672C" : a.changing ? "\u67E5\u770B\u53D8\u66F4" : result ? "\u67E5\u770B\u5E76\u786E\u8BA4" : a.needsAction ? "\u67E5\u770B\u5F85\u529E" : a.revising ? "\u6B63\u5728\u4FEE\u6539" : statuses[a.stepState] || statuses[a.state];
   const version2 = result && (a.resultCount > 1 ? a.resultCount + " \u4EFD\u6210\u679C" : a.version ? "V" + a.version : "");
@@ -14737,12 +14824,54 @@ function ChatActivity({ activity: a, showTasks, locate, inlineDecision }) {
     "\u63D0\u4FEE\u6539\u610F\u89C1"
   ));
 }
-function ConversationWork({ activity, plan, act, showTasks, locate, busy, onPlanDialog }) {
+function ChatPreview({ kind, href, open }) {
+  const [text2, setText] = (0, import_react26.useState)("");
+  const [failed, setFailed] = (0, import_react26.useState)(false);
+  (0, import_react26.useEffect)(() => {
+    if (kind !== "text") return;
+    const controller = new AbortController();
+    fetch(href, { credentials: "same-origin", signal: controller.signal }).then(async (response) => {
+      if (!response.ok) throw Error("\u65E0\u6CD5\u8BFB\u53D6\u7248\u672C");
+      const raw = (await response.text()).trim();
+      const body = raw.replace(/^#\s+[^\n]+\n+/, "").trim() || raw;
+      if (!controller.signal.aborted) setText(body.length > 240 ? body.slice(0, 240) + "\u2026" : body);
+    }).catch(() => {
+      if (!controller.signal.aborted) setFailed(true);
+    });
+    return () => controller.abort();
+  }, [kind, href]);
+  if (failed || kind === "text" && !text2) return null;
+  return /* @__PURE__ */ import_react26.default.createElement("button", { type: "button", className: "wtt-chat-preview", "aria-label": "\u6253\u5F00\u6210\u679C\u9884\u89C8", onClick: open }, kind === "image" ? /* @__PURE__ */ import_react26.default.createElement("img", { src: href, alt: "\u672C\u7248\u5BA1\u7247\u9884\u89C8", decoding: "async", onError: () => setFailed(true) }) : /* @__PURE__ */ import_react26.default.createElement("span", null, text2));
+}
+function ConversationWork({ activity, plan, act, showTasks, locate, busy, onPlanDialog, onRevise, canvasId, preview }) {
   const [expanded, setExpanded] = (0, import_react26.useState)(false);
+  const section = useWorkViewport(expanded, activity.stepState);
   const step = plan?.steps.find((item) => item.id === activity.stepId);
   const decision = plan && canReview(plan, step);
   const target = (ref) => locate(ref, activity.id);
-  return /* @__PURE__ */ import_react26.default.createElement("div", { className: "wtt-conversation-work" }, /* @__PURE__ */ import_react26.default.createElement(ChatActivity, { activity, inlineDecision: decision, showTasks, locate }), plan && /* @__PURE__ */ import_react26.default.createElement("div", { className: "wtt-work-detail" }, /* @__PURE__ */ import_react26.default.createElement(UiButton, { className: "wtt-work-toggle", size: "compact", variant: "ghost", onClick: () => setExpanded((v2) => !v2), "aria-expanded": expanded }, /* @__PURE__ */ import_react26.default.createElement(UiIcon, { name: expanded ? "chevronDown" : "chevronRight", size: 14 }), expanded ? "\u6536\u8D77\u5206\u5DE5" : "\u67E5\u770B\u5206\u5DE5", /* @__PURE__ */ import_react26.default.createElement("small", null, plan.steps.filter((item) => item.state === "done").length, " / ", plan.steps.length, " \u6B65")), expanded && /* @__PURE__ */ import_react26.default.createElement("ol", { "aria-label": "\u672C\u6B21\u5206\u5DE5" }, plan.steps.map((item, index2) => /* @__PURE__ */ import_react26.default.createElement("li", { key: item.id }, /* @__PURE__ */ import_react26.default.createElement("span", null, index2 + 1), /* @__PURE__ */ import_react26.default.createElement("details", null, /* @__PURE__ */ import_react26.default.createElement("summary", null, /* @__PURE__ */ import_react26.default.createElement("b", null, item.title), /* @__PURE__ */ import_react26.default.createElement("small", null, item.assistantName || (item.executor === "codex" ? "Codex CLI" : projectAgentName), " \xB7 ", stepStatus(item))), /* @__PURE__ */ import_react26.default.createElement("p", null, [item.modelSelection?.model, ...item.selectedSkills || []].filter(Boolean).join(" \xB7 ")), item.assistantInstruction && /* @__PURE__ */ import_react26.default.createElement("p", null, item.assistantInstruction), /* @__PURE__ */ import_react26.default.createElement("p", null, item.instruction), !!item.receipts?.length && /* @__PURE__ */ import_react26.default.createElement(ResultLinks, { receipts: item.receipts, locate: target })))))), decision && /* @__PURE__ */ import_react26.default.createElement(ResultDecision, { inline: true, plan, step, act, locate: target, busy, onPlanDialog }));
+  const result = activity.latestOutput || decision && step.receipts[0];
+  return /* @__PURE__ */ import_react26.default.createElement("div", { className: "wtt-conversation-work", ref: section }, preview && result && /* @__PURE__ */ import_react26.default.createElement(ChatPreview, { key: preview.href, ...preview, open: () => target(result) }), /* @__PURE__ */ import_react26.default.createElement(
+    ChatActivity,
+    {
+      activity,
+      inlineDecision: decision,
+      showTasks,
+      locate,
+      editOutput: !busy && activity.canReviseCompleted && activity.latestOutput?.requirementId === canvasId && step ? () => onRevise(plan, step) : null
+    }
+  ), plan && /* @__PURE__ */ import_react26.default.createElement("div", { className: "wtt-work-detail" }, /* @__PURE__ */ import_react26.default.createElement(UiButton, { className: "wtt-work-toggle", size: "compact", variant: "ghost", onClick: () => setExpanded((v2) => !v2), "aria-expanded": expanded }, /* @__PURE__ */ import_react26.default.createElement(UiIcon, { name: expanded ? "chevronDown" : "chevronRight", size: 14 }), expanded ? "\u6536\u8D77\u5206\u5DE5" : "\u67E5\u770B\u5206\u5DE5", /* @__PURE__ */ import_react26.default.createElement("small", null, plan.steps.filter((item) => item.state === "done").length, " / ", plan.steps.length, " \u6B65")), expanded && /* @__PURE__ */ import_react26.default.createElement("ol", { "aria-label": "\u672C\u6B21\u5206\u5DE5" }, plan.steps.map((item, index2) => /* @__PURE__ */ import_react26.default.createElement("li", { key: item.id }, /* @__PURE__ */ import_react26.default.createElement("span", null, index2 + 1), /* @__PURE__ */ import_react26.default.createElement("details", null, /* @__PURE__ */ import_react26.default.createElement("summary", null, /* @__PURE__ */ import_react26.default.createElement("b", null, item.title), /* @__PURE__ */ import_react26.default.createElement("small", null, item.assistantName || (item.executor === "codex" ? "Codex CLI" : projectAgentName), " \xB7 ", stepStatus(item))), /* @__PURE__ */ import_react26.default.createElement("p", null, [item.modelSelection?.model, ...item.selectedSkills || []].filter(Boolean).join(" \xB7 ")), item.assistantInstruction && /* @__PURE__ */ import_react26.default.createElement("p", null, item.assistantInstruction), /* @__PURE__ */ import_react26.default.createElement("p", null, item.instruction), !!item.receipts?.length && /* @__PURE__ */ import_react26.default.createElement(ResultLinks, { receipts: item.receipts, locate: target })))))), decision && /* @__PURE__ */ import_react26.default.createElement(
+    ResultDecision,
+    {
+      inline: true,
+      plan,
+      step,
+      act,
+      locate: target,
+      busy,
+      onRevise: step.receipts.length === 1 ? onRevise : null,
+      onPlanDialog
+    }
+  ));
 }
 function endedPlan(plan) {
   return plan.state === "done" || plan.state === "stopped";
@@ -14829,6 +14958,7 @@ var ProjectAgentFloat = import_react26.default.memo(function ProjectAgentFloat2(
   project,
   requirement,
   request,
+  apiEndpoint: apiEndpoint2,
   renderConversation,
   renderFactorySlot,
   canvasActions,
@@ -14846,7 +14976,7 @@ var ProjectAgentFloat = import_react26.default.memo(function ProjectAgentFloat2(
   const [tracking, setTracking] = (0, import_react26.useState)(() => stored(sessionStorage, key + ":tracking", false));
   const [open, setOpen] = (0, import_react26.useState)(() => stored(sessionStorage, key + ":open", false)), [tab, setTab] = (0, import_react26.useState)("chat");
   const [pinned, setPinned] = (0, import_react26.useState)(() => stored(sessionStorage, key + ":references", null));
-  const [mode, setMode] = (0, import_react26.useState)(() => stored(localStorage, key + ":mode", "plan"));
+  const [mode, setMode] = (0, import_react26.useState)(() => stored(localStorage, key + ":mode", "smart"));
   const [position, setPosition] = (0, import_react26.useState)(() => stored(localStorage, key + ":pos", { x: 0.98, y: 0.66 }));
   const [windowSize, setWindowSize] = (0, import_react26.useState)(() => stored(localStorage, key + ":size", { w: 540, h: 680 }));
   const [size3, setSize] = (0, import_react26.useState)({ w: 0, h: 0 }), [session, setSession] = (0, import_react26.useState)(null), [state, setState] = (0, import_react26.useState)(null), [error, setError] = (0, import_react26.useState)(""), [busy, setBusy] = (0, import_react26.useState)(false);
@@ -14887,6 +15017,8 @@ var ProjectAgentFloat = import_react26.default.memo(function ProjectAgentFloat2(
     setTab("plans");
   }
   const [planDialog, setPlanDialog] = (0, import_react26.useState)(null);
+  const [edit, setEdit] = (0, import_react26.useState)(null);
+  const postingEdit = (0, import_react26.useRef)(false);
   const openPlanDialog = (kind, plan, options) => setPlanDialog({ kind, plan, ...options });
   const [starting, setStarting] = (0, import_react26.useState)(false), startPending = (0, import_react26.useRef)(false);
   const readEpoch = (0, import_react26.useRef)(0), sendEpoch = (0, import_react26.useRef)(0), sending = (0, import_react26.useRef)(0);
@@ -14920,7 +15052,7 @@ var ProjectAgentFloat = import_react26.default.memo(function ProjectAgentFloat2(
       persist(sessionStorage, key + ":output", v2.outputCursor);
       if (outputs.length) setDelivery({ seq: v2.outputCursor, outputs });
     }
-    if (lastProgress.current?.canvasId === requirement.id && lastProgress.current.signature != null && v2.signature !== lastProgress.current.signature || outputs.some((item) => item.requirementId === requirement.id)) canvasActions.current.refresh();
+    if (lastProgress.current?.canvasId === requirement.id && lastProgress.current.signature != null && v2.signature !== lastProgress.current.signature || outputs.some((item2) => item2.requirementId === requirement.id)) canvasActions.current.refresh();
     lastProgress.current = { canvasId: requirement.id, signature: v2.signature };
     if (sent === sendEpoch.current && !sending.current) {
       const follow = Boolean(v2.active || v2.running);
@@ -15089,7 +15221,7 @@ var ProjectAgentFloat = import_react26.default.memo(function ProjectAgentFloat2(
     }
   };
   async function newConversation(restore) {
-    if (!session || startPending.current || sending.current || busy || state?.running) return;
+    if (!session || startPending.current || sending.current || busy || state?.running || edit) return;
     startPending.current = true;
     setStarting(true);
     setError("");
@@ -15112,12 +15244,12 @@ var ProjectAgentFloat = import_react26.default.memo(function ProjectAgentFloat2(
       if (alive.current) setStarting(false);
     }
   }
-  const toReference = (card) => ({
-    cardId: card.outputCard?.id || card.nodeId || card.id,
-    sourceId: creationSource(card).id,
-    versionId: card.outputCard?.versionId,
-    hash: card.sourceHash,
-    title: card.title,
+  const toReference = (card2) => ({
+    cardId: card2.outputCard?.id || card2.nodeId || card2.id,
+    sourceId: creationSource(card2).id,
+    versionId: card2.outputCard?.versionId,
+    hash: card2.sourceHash,
+    title: card2.title,
     requirementId: requirement.id,
     canvasTitle: requirement.title
   });
@@ -15142,12 +15274,85 @@ var ProjectAgentFloat = import_react26.default.memo(function ProjectAgentFloat2(
     }
     await refresh();
   }
+  const models = { team, skills: skillCatalog, nativeSeat: nativeModelSeat, catalog: modelCatalog, loading: modelLoading, error: modelError, onRefresh: onRefreshModels, onOpenSettings: onOpenModelSettings };
+  const chat = tab === "chat" && state?.view === "chat" && state.sessionId === session ? state : null;
+  const activity = chat?.activity;
+  const item = chat?.review?.item;
+  const beginEdit = (plan, step) => {
+    if (!session || busy || starting || edit || !step.receipts?.[0]) return;
+    if (references.length) {
+      setError("\u4FEE\u6539\u6CBF\u7528\u539F\u7D20\u6750\u3002\u8BF7\u5148\u79FB\u9664\u8FD9\u6761\u8349\u7A3F\u91CC\u7684\u753B\u5E03\u5F15\u7528\u3002");
+      return;
+    }
+    setError("");
+    setEdit({ plan, step, session, requestId: crypto.randomUUID(), requirementId: requirement.id });
+  };
+  const card = edit?.step.receipts[0];
+  const editingHere = !!session && edit?.session === session;
+  const updateReturn = (planId) => {
+    setReturnPlan(planId);
+    persist(sessionStorage, key + ":return-plan", planId);
+  };
+  const locate = (ref, planId) => {
+    if (delivery?.outputs.some((o) => o.versionId === ref.versionId)) setDelivery(null);
+    updateReturn(tab === "chat" ? null : planId || null);
+    toggle(false);
+    canvasActions.current.locate(ref);
+  };
   const owner = {
     team,
-    modeControl: /* @__PURE__ */ import_react26.default.createElement(ModeMenu, { value: mode, onChange: (v2) => {
-      setMode(v2);
-      persist(localStorage, key + ":mode", v2);
-    } }),
+    emptyChat: !!chat?.emptyChat && !chat.running,
+    revising: editingHere,
+    revisionBanner: editingHere && /* @__PURE__ */ import_react26.default.createElement("div", { className: "wtt-chat-edit", role: "group", "aria-label": "\u6B63\u5728\u4FEE\u6539" }, /* @__PURE__ */ import_react26.default.createElement("span", null, "\u4FEE\u6539 \xB7 ", edit.step.title, " \xB7 V", card.number), /* @__PURE__ */ import_react26.default.createElement(UiButton, { variant: "ghost", size: "compact", disabled: busy, onClick: () => {
+      setEdit(null);
+      setError("");
+    } }, "\u53D6\u6D88\u4FEE\u6539")),
+    submitRevision: async (text2, attachments) => {
+      if (!editingHere || edit.requirementId !== requirement.id) throw Error("\u753B\u5E03\u6216\u5BF9\u8BDD\u5DF2\u5207\u6362\uFF0C\u8BF7\u8FD4\u56DE\u539F\u753B\u5E03\u6216\u53D6\u6D88\u4FEE\u6539\u3002");
+      if (attachments?.length || references.length) throw Error("\u4FEE\u6539\u6CBF\u7528\u539F\u7D20\u6750\uFF0C\u8BF7\u5148\u79FB\u9664\u672C\u6B21\u9644\u4EF6\u6216\u753B\u5E03\u5F15\u7528\u3002");
+      if (!text2?.trim() || text2.trim().length > 2800) throw Error("\u8BF7\u5199 1 \u81F3 2800 \u5B57\u7684\u4FEE\u6539\u610F\u89C1\u3002");
+      if (postingEdit.current || busy || starting) throw Error("\u6B63\u5728\u63D0\u4EA4\uFF0C\u8BF7\u7A0D\u5019\u3002");
+      postingEdit.current = true;
+      try {
+        const { plan, step, requestId, requirementId } = edit;
+        const extra = { ...reviewTarget(step), cardId: card.cardId, instruction: text2.trim() };
+        const ok = plan.state === "done" ? await act(plan, "revise-completed", { ...extra, sessionId: session, requestId, requirementId }) : await act(plan, "request-revision", extra);
+        if (ok !== true) throw Error(ok || "\u8BF7\u7B49\u5F85\u5C0F\u74E6\u66F4\u65B0\u540E\u518D\u53D1\u9001\u3002");
+        setTracking(true);
+        persist(sessionStorage, key + ":tracking", true);
+        setEdit(null);
+      } finally {
+        postingEdit.current = false;
+      }
+    },
+    work: !editingHere && (item || activity) ? /* @__PURE__ */ import_react26.default.createElement(import_react26.default.Fragment, null, item && /* @__PURE__ */ import_react26.default.createElement(
+      ChatReview,
+      {
+        key: [item.plan.id, item.kind, item.stepId, item.plan.change?.id].join(":"),
+        onPlanDialog: openPlanDialog,
+        review: chat.review,
+        act,
+        locate,
+        models,
+        busy: busy || starting,
+        onPage: setReviewPage
+      }
+    ), activity && /* @__PURE__ */ import_react26.default.createElement(
+      ConversationWork,
+      {
+        key: activity.id,
+        activity,
+        plan: chat.workPlan,
+        act,
+        preview: chat.preview && apiEndpoint2 && { kind: chat.preview.kind, href: apiEndpoint2({ downloadArtifact: chat.preview.id }, project.id).href },
+        busy: busy || starting,
+        onPlanDialog: openPlanDialog,
+        showTasks,
+        locate,
+        onRevise: beginEdit,
+        canvasId: requirement.id
+      }
+    )) : null,
     references,
     requirementId: requirement.id,
     showError: setError,
@@ -15159,13 +15364,14 @@ var ProjectAgentFloat = import_react26.default.memo(function ProjectAgentFloat2(
       updateReferences(next);
     },
     removeReference(ref) {
-      updateReferences(references.filter((item) => item !== ref));
+      updateReferences(references.filter((item2) => item2 !== ref));
     },
-    freeze: async (id2, text2) => {
+    freeze: async (id2, text2, hasAttachments) => {
       if (startPending.current) throw Error("\u6B63\u5728\u65B0\u5EFA\u5BF9\u8BDD\uFF0C\u8BF7\u7A0D\u540E\u53D1\u9001");
       return { ...await call("turn", {
         sessionId: id2,
         requirementId: requirement.id,
+        hasAttachments,
         refs: references.map(({ cardId: cardId2, requirementId, versionId, hash }) => ({ cardId: cardId2, requirementId, versionId, hash })),
         mode,
         text: text2
@@ -15181,16 +15387,6 @@ var ProjectAgentFloat = import_react26.default.memo(function ProjectAgentFloat2(
         sendEpoch.current++;
       };
     }
-  };
-  const updateReturn = (planId) => {
-    setReturnPlan(planId);
-    persist(sessionStorage, key + ":return-plan", planId);
-  };
-  const locate = (ref, planId) => {
-    if (delivery?.outputs.some((o) => o.versionId === ref.versionId)) setDelivery(null);
-    updateReturn(planId || null);
-    toggle(false);
-    canvasActions.current.locate(ref);
   };
   const openAssistant = () => {
     const target = returnPlan || stored(sessionStorage, key + ":return-plan", null);
@@ -15211,7 +15407,6 @@ var ProjectAgentFloat = import_react26.default.memo(function ProjectAgentFloat2(
   };
   const list = state?.view === "plans" && state.focusPlan === focusPlan && state.query === query && state.filter === filter2 && state.page === page ? state : null;
   const matched = list?.matched ?? list?.total ?? 0;
-  const activity = tab === "chat" && state?.view === "chat" && state.sessionId === session ? state.activity : null;
   const emptyText = { all: "\u8FD8\u6CA1\u6709\u4EFB\u52A1\u3002\u53BB\u804A\u5929\uFF0C\u544A\u8BC9\u5C0F\u74E6\u4F60\u60F3\u505A\u4EC0\u4E48\u3002", waiting: "\u6CA1\u6709\u9700\u8981\u4F60\u5904\u7406\u7684\u4EFB\u52A1", history: "\u8FD8\u6CA1\u6709\u5386\u53F2\u4EFB\u52A1", running: "\u6CA1\u6709\u6B63\u5728\u6267\u884C\u7684\u4EFB\u52A1" };
   const focused = list?.plans.find((p) => p.id === focusPlan);
   (0, import_react26.useLayoutEffect)(() => {
@@ -15233,11 +15428,10 @@ var ProjectAgentFloat = import_react26.default.memo(function ProjectAgentFloat2(
     if (!list || !intent || intent.id !== focusPlan || tab !== "plans" || !open) return;
     revisionIntent.current = null;
     const step = focused?.steps.find((s) => s.state !== "done" || s.handoff);
-    if (step?.id === intent.stepId && canReview(focused, step) && !focused.change && step.authorized && step.taskId === intent.taskId && step.receipts.length === intent.resultCount && step.receipts.every((card, i) => card.versionId === intent.versionIds[i])) {
+    if (step?.id === intent.stepId && canReview(focused, step) && !focused.change && step.authorized && step.taskId === intent.taskId && step.receipts.length === intent.resultCount && step.receipts.every((card2, i) => card2.versionId === intent.versionIds[i])) {
       setPlanDialog({ kind: "revision", plan: focused, step });
     } else setError("\u4EFB\u52A1\u5DF2\u53D8\u5316\uFF0C\u8BF7\u5148\u6838\u5BF9\u5F53\u524D\u6210\u679C\u548C\u7248\u672C\u3002");
   }, [open, tab, list, focusPlan, focused]);
-  const models = { team, skills: skillCatalog, nativeSeat: nativeModelSeat, catalog: modelCatalog, loading: modelLoading, error: modelError, onRefresh: onRefreshModels, onOpenSettings: onOpenModelSettings };
   return /* @__PURE__ */ import_react26.default.createElement(import_react26.default.Fragment, null, delivery && !picking && /* @__PURE__ */ import_react26.default.createElement(
     OutputNotice,
     {
@@ -15280,8 +15474,14 @@ var ProjectAgentFloat = import_react26.default.memo(function ProjectAgentFloat2(
       {
         ...{ grip, tab, session, call, waiting: waiting2, expanded },
         suggestions: state?.suggestions?.length,
-        blocked: !session || starting || busy || state?.running,
-        subtitle: tab === "chat" ? requirement.title : tab === "plans" ? "\u4EFB\u52A1\u8FDB\u5EA6 \xB7 " + project.name : "\u9879\u76EE\u7B14\u8BB0 \xB7 " + project.name,
+        mode,
+        modeLabels: chatModes,
+        onMode: (v2) => {
+          setMode(v2);
+          persist(localStorage, key + ":mode", v2);
+        },
+        blocked: !session || starting || busy || state?.running || editingHere,
+        subtitle: tab === "chat" ? chat?.topic || "\u65B0\u5BF9\u8BDD" : tab === "plans" ? "\u4EFB\u52A1\u8FDB\u5EA6 \xB7 " + project.name : "\u9879\u76EE\u7B14\u8BB0 \xB7 " + project.name,
         onExpand: () => setExpanded((v2) => !v2),
         onClose: () => {
           toggle(false);
@@ -15297,19 +15497,7 @@ var ProjectAgentFloat = import_react26.default.memo(function ProjectAgentFloat2(
       }
     ),
     error && /* @__PURE__ */ import_react26.default.createElement("div", { className: "wtt-agent-feedback", role: "alert" }, /* @__PURE__ */ import_react26.default.createElement("span", null, error), /* @__PURE__ */ import_react26.default.createElement(UiButton, { size: "compact", onClick: () => setError("") }, "\u5173\u95ED\u63D0\u793A")),
-    /* @__PURE__ */ import_react26.default.createElement("section", { className: "wtt-agent-chat", "aria-label": projectAgentName + "\u5BF9\u8BDD", hidden: tab !== "chat" }, tab === "chat" && state?.sessionId === session && /* @__PURE__ */ import_react26.default.createElement(ChatReview, { onPlanDialog: openPlanDialog, review: state?.review, act, locate, models, busy: busy || starting, onPage: setReviewPage }), activity && /* @__PURE__ */ import_react26.default.createElement(
-      ConversationWork,
-      {
-        key: activity.id,
-        activity,
-        plan: state.workPlan,
-        act,
-        busy: busy || starting,
-        onPlanDialog: openPlanDialog,
-        showTasks,
-        locate
-      }
-    ), session ? /* @__PURE__ */ import_react26.default.createElement(ProjectInputContext.Provider, { key: session, value: owner }, renderConversation({ identity: "project-agent:" + session, sessionId: session, label: projectAgentName, editing: false, onSettled: () => refresh().catch((e) => setError(e.message)) })) : !error && /* @__PURE__ */ import_react26.default.createElement("p", { className: "wtt-agent-empty", role: "status" }, "\u6B63\u5728\u6253\u5F00\u5BF9\u8BDD\u2026")),
+    /* @__PURE__ */ import_react26.default.createElement("section", { className: "wtt-agent-chat", "aria-label": projectAgentName + "\u5BF9\u8BDD", hidden: tab !== "chat" }, session ? /* @__PURE__ */ import_react26.default.createElement(ProjectInputContext.Provider, { key: session, value: owner }, renderConversation({ identity: "project-agent:" + session, sessionId: session, label: projectAgentName, editing: false, onSettled: () => refresh().catch((e) => setError(e.message)) })) : !error && /* @__PURE__ */ import_react26.default.createElement("p", { className: "wtt-agent-empty", role: "status" }, "\u6B63\u5728\u6253\u5F00\u5BF9\u8BDD\u2026")),
     tab === "plans" && /* @__PURE__ */ import_react26.default.createElement("section", { className: "wtt-agent-queue", "aria-label": "\u9879\u76EE\u4EFB\u52A1\u8FDB\u5EA6" }, /* @__PURE__ */ import_react26.default.createElement("div", { className: "wtt-task-tools" }, /* @__PURE__ */ import_react26.default.createElement("div", { className: "wtt-task-search" }, /* @__PURE__ */ import_react26.default.createElement(UiIcon, { name: "search" }), /* @__PURE__ */ import_react26.default.createElement(
       "input",
       {
@@ -56327,6 +56515,7 @@ function CanvasContent({
           onRefreshModels,
           onOpenModelSettings,
           request,
+          apiEndpoint,
           renderConversation: renderEditorConversation,
           renderFactorySlot,
           canvasActions: agentActions,

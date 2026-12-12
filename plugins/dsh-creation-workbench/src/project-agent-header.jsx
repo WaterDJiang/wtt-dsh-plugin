@@ -22,7 +22,7 @@ function RecentChats({call,session,blocked,choose}){
 }
 
 export function AgentHeader({grip,tab,subtitle,call,session,blocked,waiting,suggestions,expanded,onExpand,onClose,
-  onChat,onPlans,onNotes,onTeam,onWeChat,onTemplate,onSession}){
+  onChat,onPlans,onNotes,onTeam,onWeChat,onTemplate,onSession,mode,modeLabels,onMode}){
   const more=useRef(null),recent=useRef(null);
   const [menu,setMenu]=useState('');
   const history=menu==='history',anchor=history?recent:more;
@@ -44,13 +44,19 @@ export function AgentHeader({grip,tab,subtitle,call,session,blocked,waiting,sugg
       {tab==='chat'&&<UiButton {...icon} title="新建对话" aria-label="新建对话" disabled={blocked} onClick={()=>onSession()}>
         <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" aria-hidden="true"><path d="M12 4H5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-7M10 11l8-8 3 3-8 8-4 1z"/></svg>
       </UiButton>}
-      <UiButton {...icon} ref={more} aria-label="更多" title="更多" aria-expanded={menu==='more'} onClick={()=>toggle('more')}><UiIcon name="more"/></UiButton>
+      <UiButton {...icon} ref={more} aria-label="更多" title="更多" aria-expanded={menu==='more'||menu==='mode'} onClick={()=>toggle('more')}><UiIcon name="more"/></UiButton>
     </PanelHeader>
     {menu&&<CanvasPopover key={menu} className={'wtt-agent-mode wtt-agent-links'+(history?' wtt-agent-recent':'')} anchorRef={anchor}
       placement="bottom-end" role="region" aria-label={history?'最近对话':'更多操作'} onDismiss={close}
       onKeyDown={e=>{if(e.key==='Escape'){e.stopPropagation();close();anchor.current?.focus();}}}>
-      {history?<RecentChats call={call} session={session} blocked={blocked} choose={id=>{close();if(id===session)onChat();else onSession(id);}}/>:<>
+      {history?<RecentChats call={call} session={session} blocked={blocked} choose={id=>{close();if(id===session)onChat();else onSession(id);}}/>:menu==='mode'?<div role="menu" aria-label="执行方式" className="wtt-agent-mode-options">
+        {Object.entries(modeLabels).map(([id,name])=><UiButton key={id} variant="ghost" role="menuitemradio" aria-checked={mode===id}
+          onClick={invoke(()=>onMode(id))}>{name}{mode===id&&<UiIcon name="check"/>}</UiButton>)}
+      </div>:<>
         <UiButton variant="ghost" onClick={invoke(onTeam)}>管理助手</UiButton>
+        {tab==='chat'&&<UiButton variant="ghost" aria-haspopup="menu" aria-label={'执行方式 · '+modeLabels[mode]} onClick={()=>setMenu('mode')}>
+          执行方式 <small>{modeLabels[mode]}</small><UiIcon name="chevronRight" size={14}/>
+        </UiButton>}
         {tab==='chat'&&<UiButton variant="ghost" disabled={!session} onClick={invoke(onTemplate)}>从模板新建任务</UiButton>}
         <UiButton variant="ghost" aria-label="项目笔记" onClick={invoke(onNotes)}>项目笔记{suggestions>0&&<small>{suggestions} 条待确认</small>}</UiButton>
         <UiButton variant="ghost" aria-haspopup="dialog" onClick={invoke(onWeChat)}>用微信找小瓦</UiButton>

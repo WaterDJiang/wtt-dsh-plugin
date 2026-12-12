@@ -165,6 +165,45 @@ test('共享主会话的两份计划在异步投递和验收期间只能占用�
   assert.equal(new Set(deliveries).size,2);
 });
 
+test('智能档由模型提交结构化交付，单步纯文字直接交给本轮助手，其余先确认计划',async t=>{
+  const f=await fixture(t),{agent,session:sessionId}=f;
+  const input={sessionId,requirementId:f.a,mode:'smart',text:'做一个开场'};
+  const turn=agent.turn({...input,text:'你会做什么？'});
+  assert.match(agent.promptContext(sessionId,turn.id),/按 assistants 的职责/);
+  assert.equal(agent.plans().length,0);
+  assert.throws(()=>agent.turn(input,{origin:'wechat'}),/执行档位/);
+  const submit=(steps,overrides={})=>{
+    const {id}=agent.turn({...input,...overrides});
+    return agent.tool(sessionId,'plan',id,{title:'开场',steps});
+  };
+  const step={title:'开场稿',type:'text',instruction:'写一段短文案',assistantId:'writer'};
+  const wake=[];
+  f.host.wake=(_service,id)=>wake.push(id);
+  const simple=submit([step]);
+  assert.equal(simple.mode,'auto');
+  assert.deepEqual(wake,[simple.planId]);
+  assert.equal(agent.steps(simple.planId)[0].data.assistant.name,'编剧');
+  for(const extra of [{review:true},{confirmVersion:true},{acceptance:{criteria:['核对片长']}},
+    {executor:'codex',assistantId:undefined},{type:'video'},{type:'pptx'},{type:'image'},
+    {selectedSkills:['write-copy']},{instruction:'/write-copy 写开场'},{requirementId:f.b},
+    {scope:'短片'},{modelSelection:{provider:'fixture',model:'pro'}}])
+    assert.equal(submit([{...step,...extra}]).mode,'plan',JSON.stringify(extra));
+  assert.equal(submit([step,step]).mode,'plan');
+  assert.equal(submit([step],{hasAttachments:true}).mode,'plan');
+  assert.equal(submit([step],{text:'/write-copy 做一个开场'}).mode,'plan');
+  assert.equal(submit([step],{refs:[{cardId:agent.service.canvas.getBoard(f.a).nodes.find(n=>n.title==='采访甲').id}]}).mode,'plan');
+  const team=projectAssistants(agent);
+  projectAssistants(agent,'save-assistant',{revision:team.revision,scope:'workspace',
+    assistant:{...team.defaults[0],selectedSkills:['storyboard']}});
+  assert.equal(submit([{...step,selectedSkills:[]}],{text:'@编剧 写一个开场'}).mode,'plan');
+  await agent.tick();
+  assert.equal(f.sent.length,1);
+  assert.equal(f.service.tasks.get(f.sent[0].prepared.taskId).input.sources.length,0);
+  assert.equal(submit([step],{mode:'plan'}).mode,'plan');
+  assert.equal(submit([step],{mode:'step'}).mode,'step');
+  assert.equal(submit([step],{mode:'auto'}).mode,'auto');
+});
+
 test('本轮 @ 助手固定模型、技能和工作要求，下一轮自动分工不沿用点名',async t=>{
   const f=await fixture(t),{agent,session}=f;
   const model={provider:'test-provider',model:'writer',reasoningEffort:'high'};
@@ -462,7 +501,9 @@ test('只停止宿主拥有的 Codex 进程并保留任务记录',{skip:!localHo
   const marker=path.join(f.root,'started');
   const binary=path.join(f.root,'fake-codex');
   writeFileSync(binary,`#!/usr/bin/env node
-require('node:fs').writeFileSync(${JSON.stringify(marker)},JSON.stringify({filtered:process.env.WTT_TEST_SECRET===undefined && process.env.OPENAI_API_KEY===undefined,args:process.argv.slice(2),cwd:process.cwd()}));
+const marker=${JSON.stringify(marker)},fs=require('node:fs');
+fs.writeFileSync(marker+'.tmp',JSON.stringify({filtered:process.env.WTT_TEST_SECRET===undefined && process.env.OPENAI_API_KEY===undefined,args:process.argv.slice(2),cwd:process.cwd()}));
+fs.renameSync(marker+'.tmp',marker);
 process.stdin.resume();
 setInterval(()=>{},1000);
 `,{mode:0o700});
@@ -817,6 +858,236 @@ function requestRevision(f,index=0,instruction='压缩开头，保留时间和�
   return {id,scopeToken,command:'request-revision',stepId:step.id,taskId:step.taskId,resultReviewId:step.resultReviewId,
     cardId:step.receipts[index].cardId,instruction,versions:step.receipts.map(({cardId,versionId,hash})=>({cardId,versionId,hash}))};
 }
+
+async function chatDelivery(t,options={},more=[],second=false){
+  const f=await fixture(t);
+  f.host.selectModel=async()=>{};
+  f.host.deliverReview=async()=>'unconfirmed';
+  const base={sessionId:f.session,requirementId:f.b,mode:'smart',text:'把开场改成一句问话。'};
+  const message=(overrides={},source={})=>{
+    const fields={...base,...overrides};
+    const {id}=f.agent.turn(fields,source);
+    const context=JSON.parse(f.agent.promptContext(fields.sessionId,id).split('\n')[0].slice('[工作台发送现场] '.length));
+    return {id,context,revise:(data={})=>f.agent.tool(fields.sessionId,'revise',id,data)};
+  };
+  const draft=message({text:'写一段开场白',mode:'auto'});
+  const plan={title:'文案',steps:[{type:'text',title:'开场白',instruction:'写一段开场白',assistantId:'writer',...options},...more]};
+  f.agent.tool(f.session,'plan',draft.id,plan);
+  await f.agent.tick();await f.publish(0,{primary:true});
+  if(second)await f.publish(0,{title:'副稿'});
+  await f.agent.tick();await f.agent.tick();
+  return {f,message,plan,initial:f.agent.plans()[0]};
+}
+
+test('原对话直接说修改意见，同卡连续出 V2 和 V3，重放不重派，问答与另写独立作品无隐式引用',async t=>{
+  const {f,message,plan,initial}=await chatDelivery(t);
+  const v1=initial.steps[0].receipt,turn=message();
+  assert.deepEqual(turn.context.revisionTarget,{title:v1.title,number:1,state:'done'});
+  assert.deepEqual(turn.context.sources,[]);
+  await assert.rejects(turn.revise({instruction:'模型编造的修改要求',cardId:randomUUID()}),/只传/);
+  const result=await turn.revise();
+  assert.deepEqual(result,{saved:true,planId:turn.id,needsApproval:false});
+  assert.deepEqual(await turn.revise(),result);
+  assert.throws(()=>f.agent.tool(f.session,'plan',turn.id,plan),/已有交付/);
+  assert.throws(()=>f.agent.tool(f.session,'amend',turn.id,plan),/已有交付/);
+  f.restart();await f.agent.tick();await f.agent.tick();
+  const task=f.service.tasks.get(f.sent[1].prepared.taskId);
+  assert.equal(task.input.revision.versionId,v1.versionId);
+  assert.match(task.input.instruction,/编剧[\s\S]*本次修订要求：把开场改成一句问话。/);
+  assert.deepEqual(task.input.sources,[]);
+  await f.publish(1,{primary:true});await f.agent.tick();
+  const another=message({text:'再短一点。'});
+  assert.equal(another.context.revisionTarget.state,'awaiting-version');
+  assert.equal(another.context.revisionTarget.number,2);
+  assert.deepEqual(await another.revise(),result);
+  assert.deepEqual(await another.revise(),result);
+  assert.throws(()=>f.agent.tool(f.session,'plan',another.id,plan),/已有交付/);
+  await f.agent.tick();await f.publish(2,{primary:true});await f.agent.tick();
+  const [revision,original]=f.agent.plans();
+  assert.deepEqual(original,initial);
+  assert.equal(revision.steps[0].state,'awaiting-version');
+  assert.equal(revision.steps[0].receipt.cardId,v1.cardId);
+  assert.equal(revision.steps[0].receipt.number,3);
+  await f.agent.control({...requestRevision(f),command:'confirm-versions'});await f.agent.tick();
+  assert.equal(f.agent.completedActivity(f.session).latestOutput.number,3);
+  const question=message({text:'为什么用反问句？'});
+  assert.equal(question.context.revisionTarget.number,3);
+  await f.agent.tick();
+  assert.equal(f.sent.length,3);
+  const separate=message({text:'另外写一段，与刚才无关。'});
+  assert.equal(separate.context.revisionTarget,undefined);
+  await assert.rejects(question.revise(),/对话已变化/);
+  f.agent.tool(f.session,'plan',separate.id,plan);
+  await f.agent.tick();
+  const fresh=f.service.tasks.get(f.sent[3].prepared.taskId);
+  assert.notEqual(fresh.outputCardId,v1.cardId);
+  assert.equal(fresh.input.revision,undefined);
+  assert.deepEqual(fresh.input.sources,[]);
+});
+
+test('分步待审时只改当前成果，原计划在新版确认后按该版本继续',async t=>{
+  const {f,message,initial}=await chatDelivery(t,{confirmVersion:true},[
+    {title:'旁白',instruction:'用确认稿写旁白',type:'text',dependsOn:[1]},
+  ]);
+  const turn=message();
+  assert.equal(turn.context.revisionTarget.state,'awaiting-version');
+  assert.equal((await turn.revise()).planId,initial.id);
+  await f.agent.tick();await f.publish(1,{primary:true});await f.agent.tick();await f.agent.tick();
+  const revised=f.agent.plans()[0].steps[0];
+  assert.equal(revised.state,'awaiting-version');
+  assert.equal(f.sent.length,2);
+  await f.agent.control({...requestRevision(f),command:'confirm-versions'});await f.agent.tick();
+  assert.equal(f.service.tasks.get(f.sent[2].prepared.taskId).input.sources[0].versionId,revised.receipt.versionId);
+});
+
+test('单卡验收等待可直接提意见，修订后重新验收，多个并行计划不猜测目标',async t=>{
+  const {f,message,initial,plan}=await chatDelivery(t,{acceptance:{criteria:['开场简洁']}});
+  const turn=message();
+  assert.equal(turn.context.revisionTarget.state,'review-waiting');
+  await turn.revise();
+  await f.agent.tick();await f.publish(1,{primary:true});await f.agent.tick();await f.agent.tick();
+  const [step]=f.agent.plans()[0].steps;
+  assert.equal(step.receipt.cardId,initial.steps[0].receipt.cardId);
+  assert.equal(step.receipt.number,2);
+  assert.notEqual(step.resultReviewId,initial.steps[0].resultReviewId);
+  assert.equal(step.state,'review-waiting');
+  const second=message({text:'另做一段独立的开场白',mode:'auto'});
+  f.agent.tool(f.session,'plan',second.id,plan);
+  await f.agent.tick();await f.publish(2,{primary:true});await f.agent.tick();await f.agent.tick();
+  assert.equal(f.agent.plans().length,2);
+  assert.equal(message().context.revisionTarget,undefined);
+});
+
+test('聊天修订保留先规划和逐项授权，不擅自派发指定模型或技能',async t=>{
+  for(const [mode,options] of [['plan',{}],['step',{}],['smart',{selectedSkills:['copy-editor']}],
+    ['smart',{modelSelection:{provider:'fixture',model:'pro'}}],['step',{confirmVersion:true}]]){
+    const {f,message}=await chatDelivery(t,options);
+    const result=await message({mode}).revise();
+    assert.equal(result.needsApproval,true);
+    await f.agent.tick();
+    assert.equal(f.sent.length,1);
+    const pending=f.agent.plans()[0];
+    assert.equal(pending.steps[0].authorized,false);
+    assert.equal(pending.state,mode==='plan'?'approval':'running');
+    await f.agent.control({command:mode==='plan'?'approve-plan':'approve-step',id:pending.id,
+      stepId:pending.steps[0].id,scopeToken:pending.scopeToken});
+    await f.agent.tick();
+    assert.equal(f.sent.length,2);
+  }
+});
+
+test('附件、引用、技能、点名、模板、微信、跨画布、新对话和多份成果不暗选修订对象',async t=>{
+  const {f,message}=await chatDelivery(t);
+  for(const [fields,origin] of [[{hasAttachments:true}],[{text:'@编剧 重写'}],[{text:'/write-copy 重写'}],
+    [{requirementId:f.a}],[{mode:'plan'},{origin:'wechat'}],[{mode:'plan'},{template:true}],
+    [{refs:[{requirementId:f.a,cardId:f.service.canvas.getBoard(f.a).nodes.find(n=>n.title==='采访甲').id}]}]]){
+    const turn=message(fields,origin);
+    assert.equal(turn.context.revisionTarget,undefined);
+    await assert.rejects(turn.revise(),/没有唯一/);
+    f.agent.db.prepare('DELETE FROM pa_turns WHERE id=?').run(turn.id);
+  }
+  const {sessionId}=await f.agent.session(f.session);
+  assert.equal(message({sessionId}).context.revisionTarget,undefined);
+  assert.equal((await chatDelivery(t,{},[],true)).message().context.revisionTarget,undefined);
+});
+
+test('修订提交前再次核对同一轮和版本，不接受新创作与修订双投',async t=>{
+  const {f,message,initial}=await chatDelivery(t),draft=message();
+  const started=Promise.withResolvers(),finish=Promise.withResolvers();
+  f.host.settled=async()=>{started.resolve();return finish.promise;};
+  const response=draft.revise();
+  await started.promise;
+  await uploadRevision(f,initial.steps[0].taskId,2);
+  finish.resolve(true);
+  await assert.rejects(response,/成果或版本已变化/);
+  assert.equal(f.agent.plans().length,1);
+  const second=await chatDelivery(t),create=second.message({text:'另起一篇。'});
+  second.f.agent.tool(second.f.session,'plan',create.id,second.plan);
+  await assert.rejects(create.revise(),/已有交付/);
+});
+
+async function completedRequest(f,options={}){
+  f.plan.steps=[{...f.plan.steps[0],...options}];
+  f.propose();await f.agent.tick();await f.publish(0,{primary:true});
+  await f.agent.tick();await f.agent.tick();
+  const activity=f.agent.chatActivity(f.session,[]);
+  const request={...requestRevision(f),command:'revise-completed',requestId:randomUUID(),
+    requirementId:f.b,sessionId:f.session};
+  assert.equal(activity.canReviseCompleted,true);
+  assert.equal(activity.stepId,request.stepId);
+  assert.equal(activity.taskId,request.taskId);
+  return request;
+}
+
+test('原对话从唯一成果发起修订，保留已完成计划、助手和模型，重试只发一次，新版仍需确认',async t=>{
+  const f=await fixture(t,'auto'),modelSelection={provider:'fixture',model:'pro'};
+  const models=[],created=[],create=f.host.createTask;
+  f.host.selectModel=async(_service,_session,selection)=>models.push(selection);
+  f.host.createTask=(svc,input,...args)=>{created.push(input);return create(svc,input,...args);};
+  const change=await completedRequest(f,{modelSelection,assistantId:'writer',selectedSkills:['qa-layout']});
+  const original=f.agent.plans()[0];
+  const {requestId,cardId,versions}=change;
+  const wakes=[];
+  f.host.wake=(_service,id)=>wakes.push(id);
+  const result=await f.agent.control(change);
+  assert.deepEqual(result,{saved:true,planId:requestId});
+  assert.deepEqual(wakes,[requestId]);
+  assert.deepEqual(await f.agent.control(change),result);
+  await assert.rejects(f.agent.control({...change,instruction:'另一稿'}),/请求已变化/);
+  await assert.rejects(f.agent.control({...change,requestId:randomUUID()}),/原对话/);
+  f.restart();await f.agent.tick();await f.agent.tick();
+  assert.equal(f.sent.length,2);
+  assert.deepEqual(models,[modelSelection,modelSelection]);
+  assert.deepEqual(created[1].selectedSkills,['qa-layout']);
+  assert.match(created[1].instruction,/编剧[\s\S]+压缩开头/);
+  const task=f.service.tasks.get(f.sent[1].prepared.taskId);
+  assert.equal(task.outputCardId,cardId);
+  assert.equal(task.input.revision.versionId,versions[0].versionId);
+  assert.equal(task.input.sources.length,1);
+  assert.equal(task.input.sources[0].title,'采访甲');
+  await f.publish(1,{primary:true});await f.agent.tick();await f.agent.tick();
+  const [revision,history]=f.agent.plans();
+  assert.deepEqual(history,original);
+  assert.equal(revision.steps[0].state,'awaiting-version');
+  assert.equal(revision.steps[0].receipts[0].cardId,cardId);
+  assert.equal(revision.steps[0].receipts[0].number,2);
+  await f.agent.control({...requestRevision(f),command:'confirm-versions'});await f.agent.tick();
+  assert.equal(f.agent.completedActivity(f.session).latestOutput.number,2);
+  assert.equal(f.agent.completedActivity(f.session).canReviseCompleted,true);
+  assert.equal(f.agent.db.prepare('SELECT count(*) n FROM output_cards').get().n,1);
+});
+
+test('已完成成果修订拒绝伪造范围、技能、跨会话和跨画布，等待期间出现新版则回滚',async t=>{
+  const f=await fixture(t,'auto'),request=await completedRequest(f);
+  for(const invalid of [{sessionId:randomUUID()},{requirementId:f.a},{cardId:randomUUID()},
+    {scopeToken:'旧范围'},{taskId:randomUUID()},{stepId:randomUUID()},
+    {versions:[{...request.versions[0],hash:'旧文件'}]},{instruction:'/new-action 开始'}])
+    await assert.rejects(f.agent.control({...request,...invalid}),/对话|原卡|新增 Skill/);
+  const started=Promise.withResolvers(),finish=Promise.withResolvers();
+  f.host.settled=async()=>{started.resolve();return finish.promise;};
+  const pending=f.agent.control(request);
+  await started.promise;
+  await uploadRevision(f,request.taskId,2);
+  finish.resolve(true);
+  await assert.rejects(pending,/原对话|版本/);
+  assert.equal(f.agent.plans().length,1);
+  assert.equal(f.sent.length,1);
+});
+
+test('已完成成果修订永不自动跟入下一轮对话，多卡交付不推测要改哪张',async t=>{
+  const f=await fixture(t,'auto'),request=await completedRequest(f);
+  const next=f.agent.turn({sessionId:f.session,requirementId:f.b,mode:'smart',text:'另写一份'});
+  assert.equal(f.agent.completedActivity(f.session),null);
+  await assert.rejects(f.agent.control(request),/原对话/);
+  f.agent.tool(f.session,'plan',next.id,{title:'新稿',steps:[f.plan.steps[0]]});
+  await f.agent.tick();await f.publish(1,{primary:true});await f.publish(1,{title:'副稿'});
+  await f.agent.tick();await f.agent.tick();
+  assert.equal(f.agent.completedActivity(f.session).canReviseCompleted,undefined);
+  const task=f.service.tasks.get(f.sent[1].prepared.taskId);
+  assert.notEqual(task.outputCardId,request.cardId);
+  assert.equal(task.input.revision,undefined);
+  assert.deepEqual(task.input.sources,[]);
+});
 
 test('画布增量按正式卡去重，附件不提示，跨画布修订仅刷新目标并保留同批未改的卡',async t=>{
   const f=await fixture(t,'auto');

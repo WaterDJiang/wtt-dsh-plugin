@@ -2,7 +2,7 @@ import React,{useEffect,useId,useRef,useState} from 'react';
 import {DialogBody,DialogFooter,DialogHeader,UiButton,UiIcon} from './ui/controls.jsx';
 import {projectAgentName} from './project-agent-name.mjs';
 
-function reviewTarget(step){
+export function reviewTarget(step){
   return {
     stepId:step.id,taskId:step.taskId,resultReviewId:step.resultReviewId,
     versions:step.receipts.map(({cardId,versionId,hash})=>({cardId,versionId,hash})),
@@ -55,7 +55,7 @@ function afterApproval(plan,step){
   return following.authorized?'通过后自动继续 · '+title:'下一步需你确认开工 · '+title;
 }
 
-export function ResultDecision({panelRef,inline=false,plan,step,act,locate,busy,onPlanDialog}){
+export function ResultDecision({panelRef,inline=false,plan,step,act,locate,busy,onPlanDialog,onRevise}){
   const receipts=step.receipts;
   const reviewing=step.state==='review-waiting';
   const minCards=step.acceptance?.minCards??1;
@@ -71,8 +71,8 @@ export function ResultDecision({panelRef,inline=false,plan,step,act,locate,busy,
     {step.error&&<div className="wtt-result-reason">{step.error}</div>}
     <div className="wtt-agent-step-results" aria-label={step.title+'成果'}>
       <ResultLinks receipts={receipts} locate={locate}/>
-      {modify&&<UiButton size="compact" aria-haspopup="dialog" disabled={busy}
-        onClick={()=>onPlanDialog('revision',plan,{step})}>提修改意见</UiButton>}
+      {modify&&<UiButton size="compact" aria-haspopup={onRevise?undefined:'dialog'} disabled={busy}
+        onClick={()=>onRevise?onRevise(plan,step):onPlanDialog('revision',plan,{step})}>提修改意见</UiButton>}
       {reviewing&&<UiButton size="compact" disabled={busy} title="只重新检查当前成果"
         onClick={()=>act(plan,'review-again',{stepId:step.id,resultReviewId:step.resultReviewId})}>重新验收</UiButton>}
       {enough&&<UiButton variant="primary" size="compact" disabled={busy}

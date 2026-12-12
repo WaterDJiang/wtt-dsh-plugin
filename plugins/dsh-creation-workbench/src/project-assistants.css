@@ -33,3 +33,24 @@
 .wtt-agent-input-tools .wtt-agent-input-actions { gap:var(--wtt-space-1); max-width:100%; min-width:0; }
 .wtt-agent-input-actions .wtt-ui-button.wtt-mention-control[data-ui-size] { max-width:12em; }
 .wtt-mention-control span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.wtt-agent-chat .wtt-agent-input-tools { padding-inline:var(--dsh-composer-dock-inset,var(--wtt-space-2)); }
+.wtt-agent-chat .wtt-agent-thread-work { flex:none; min-width:0; overflow-wrap:anywhere; }
+.wtt-agent-chat .wtt-agent-welcome {
+  display:flex; flex:1 0 auto; flex-direction:column; align-items:center; justify-content:center;
+  box-sizing:border-box; padding:var(--wtt-space-4); gap:var(--wtt-space-3); min-width:0;
+  color:var(--wtt-ui-ink); text-align:center;
+}
+.wtt-agent-welcome > img { width:44px; height:44px; }
+.wtt-agent-welcome > h3 {
+  font:inherit; font-size:calc(var(--wtt-text-xl) + 2px); font-weight:600; line-height:1.4; margin:0;
+}
+.wtt-agent-welcome > [role=group] {
+  display:flex; align-items:center; justify-content:center; flex-wrap:wrap; max-width:100%;
+  gap:var(--wtt-space-2); margin-top:var(--wtt-space-1);
+}
+.wtt-agent-chat .wtt-agent-welcome button.wtt-ui-button[data-ui-size] {
+  border:1px solid var(--wtt-ui-line); border-radius:999px; min-width:0; max-width:100%;
+  padding:var(--wtt-space-1) var(--wtt-space-3);
+}
+.wtt-agent-chat .wtt-agent-welcome button.wtt-ui-button[aria-pressed=true] { border-color:var(--wtt-ui-accent-line); }
+.wtt-agent-welcome button span { min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }

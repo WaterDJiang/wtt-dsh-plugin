@@ -11,14 +11,16 @@ const run=promisify(execFile);
 const digest=bytes=>createHash('sha256').update(bytes).digest('hex');
 const shots=['写下一个想法','把故事拆成四个镜头','选定这一版画面','把想法，直接做成作品'];
 const skillName='wtt-qa-layout';
+const inChat=process.env.WTT_AGENT_CHAT_ONLY==='1';
+const natural=inChat&&process.env.WTT_AGENT_NATURAL==='1';
 const feedback='把镜头编号和装饰色改成薄荷绿，保留四帧顺序。';
 const revisionGate=Promise.withResolvers();
 const renderGate=Promise.withResolvers();
 const renders=[];
 const steps=[
   {title:'写剧本和分镜',type:'text',instruction:'为介绍短片写四个镜头'},
-  {title:'生成四帧审片图',type:'image',instruction:'按分镜生成四帧拼图',dependsOn:[1],acceptance:{criteria:['画幅 16:9，片名清晰'],minCards:1}},
-  {title:'渲染介绍短片',type:'video',instruction:'按采用的审片图逐镜输出 MP4',dependsOn:[2]},
+  {title:'生成四帧审片图',assistantId:'art',type:'image',instruction:'按分镜生成四帧拼图',dependsOn:[1],acceptance:{criteria:['画幅 16:9，片名清晰'],minCards:1}},
+  {title:'渲染介绍短片',assistantId:'editor',type:'video',instruction:'按采用的审片图逐镜输出 MP4',dependsOn:[2]},
 ];
 
 function taskInput(workspace,id){
@@ -35,6 +37,13 @@ function renderTasks(workspace){
 
 export async function filmReply({workspace,text,turn,task,canvas,ended}){
   if(ended)return {};
+  if(natural&&!task&&text.includes(feedback)&&text.lastIndexOf('[工作台发送现场]')>text.lastIndexOf('[工作台成果验收]')){
+    const raw=[...text.matchAll(/\[工作台发送现场\] (\{[^\n]+\})/gu)].at(-1);
+    const snapshot=JSON.parse(raw[1]);
+    assert.equal(snapshot.revisionTarget?.number,2);
+    assert.deepEqual(snapshot.sources,[]);
+    return {name:'workbench_project',input:{action:'revise',turnId:snapshot.turnId}};
+  }
   const review=text.match(/\[工作台成果验收\] (\{[^\n]+\})/gu)?.at(-1);
   if(review){
     const details=JSON.parse(review.slice(review.indexOf('{'))),card=details.artifacts[0];
@@ -157,28 +166,57 @@ async function requestRevision(page,canvas,panel,second,read,wait,workspace,out)
   if(out)await preview.screenshot({path:path.join(out,'查看成果-V2.png')});
   await preview.getByRole('button',{name:'关闭成果预览'}).click();
   await canvas.getByRole('button',{name:'打开小瓦'}).click();
-  await edit.click();
-  const dialog=page.getByRole('dialog',{name:'提修改意见'});
-  const field=dialog.getByRole('textbox',{name:'修改意见'});
-  const send=dialog.getByRole('button',{name:'发送给小瓦'});
-  await field.fill('取消这条意见');
-  await dialog.getByRole('button',{name:'取消'}).click();
-  await dialog.waitFor({state:'hidden'});
-  assert.equal((await read()).steps[1].taskId,second.taskId);
-  await panel.getByRole('group',{name:'筛选任务'}).getByRole('button',{name:'待处理'}).click();
-  await edit.click();
-  assert.equal(await field.inputValue(),'');
-  await field.fill(feedback);
-  if(out)await dialog.screenshot({path:path.join(out,'提修改意见.png')});
-  try{
-    await send.click();
+  if(!natural)await edit.click();
+  if(inChat){
+    const caption=panel.getByRole('group',{name:'正在修改'});
+    if(!natural)await caption.getByText(/生成四帧审片图 · V2/).waitFor();
+    const composer=panel.locator('[contenteditable=true]').last();
+    await composer.fill(feedback);
+    if(out)await panel.screenshot({path:path.join(out,'聊天直接修改.png')});
+    try{
+      await composer.press('Enter');
+      await caption.waitFor({state:'hidden'});
+      if(natural){
+        const approval=panel.getByRole('region',{name:'对话授权'});
+        await approval.getByText('生成四帧审片图',{exact:false}).first().waitFor();
+        const held=await read();
+        assert.equal(held.steps[1].id,second.id);
+        assert.equal(held.steps[1].revisionCardId,original.cardId);
+        assert.equal(held.steps[1].authorized,false);
+        assert.equal(held.steps[1].revisionInstruction,feedback);
+        assert.equal(held.steps[2].taskId,null);
+        if(out)await panel.screenshot({path:path.join(out,'原对话修订待确认.png')});
+        await approval.getByRole('button',{name:'确认修改 V2'}).click();
+        console.log('PASS 原对话直接提出审片修改，原卡 V2 与修改意见锁定，额外技能开工前保持确认');
+      }
+      await panel.getByText('正在修改',{exact:true}).first().waitFor();
+      assert.equal((await read()).steps[2].taskId,null);
+      assert.equal(await panel.getByRole('button',{name:'确认采用 V2'}).count(),0);
+      assert.equal(await panel.locator('.wtt-agent-queue').count(),0);
+    }finally{revisionGate.resolve();}
+  }else{
+    const dialog=page.getByRole('dialog',{name:'提修改意见'});
+    const field=dialog.getByRole('textbox',{name:'修改意见'});
+    const send=dialog.getByRole('button',{name:'发送给小瓦'});
+    await field.fill('取消这条意见');
+    await dialog.getByRole('button',{name:'取消'}).click();
     await dialog.waitFor({state:'hidden'});
-    await panel.getByText(/正在修改/).first().waitFor();
-    assert.equal((await read()).steps[2].taskId,null);
-    assert.equal(await panel.getByRole('button',{name:'确认采用 V2'}).count(),0);
-    assert.equal(await panel.getByRole('button',{name:'全部',exact:true}).getAttribute('aria-pressed'),'true');
-    if(out)await panel.screenshot({path:path.join(out,'正在修改.png')});
-  }finally{revisionGate.resolve();}
+    assert.equal((await read()).steps[1].taskId,second.taskId);
+    await panel.getByRole('group',{name:'筛选任务'}).getByRole('button',{name:'待处理'}).click();
+    await edit.click();
+    assert.equal(await field.inputValue(),'');
+    await field.fill(feedback);
+    if(out)await dialog.screenshot({path:path.join(out,'提修改意见.png')});
+    try{
+      await send.click();
+      await dialog.waitFor({state:'hidden'});
+      await panel.getByText(/正在修改/).first().waitFor();
+      assert.equal((await read()).steps[2].taskId,null);
+      assert.equal(await panel.getByRole('button',{name:'确认采用 V2'}).count(),0);
+      assert.equal(await panel.getByRole('button',{name:'全部',exact:true}).getAttribute('aria-pressed'),'true');
+      if(out)await panel.screenshot({path:path.join(out,'正在修改.png')});
+    }finally{revisionGate.resolve();}
+  }
   const revised=await wait(p=>p.steps[1].state==='awaiting-version'&&p.steps[1].taskId!==second.taskId);
   const step=revised.steps[1],version=step.receipts[0],input=taskInput(workspace,step.taskId);
   assert.equal(step.revisionCount,second.revisionCount);
@@ -200,7 +238,7 @@ async function requestRevision(page,canvas,panel,second,read,wait,workspace,out)
   const viewport=page.viewportSize();
   await page.setViewportSize({width:390,height:844});
   await page.waitForFunction(()=>document.querySelector('.wtt-agent-float.is-open')?.clientWidth<=390);
-  assert(await panel.locator('.wtt-task-list').evaluate(el=>el.scrollWidth<=el.clientWidth+1),'窄屏任务列表横向溢出');
+  assert(await panel.locator(inChat?'.wtt-agent-thread-work':'.wtt-task-list').evaluate(el=>el.scrollWidth<=el.clientWidth+1),'窄屏任务列表横向溢出');
   if(out)await panel.screenshot({path:path.join(out,'窄屏确认-V3.png')});
   await page.setViewportSize(viewport);
   await page.waitForFunction(()=>document.querySelector('.wtt-agent-float.is-open')?.clientWidth>390);
@@ -230,6 +268,10 @@ export async function checkFilm(page,canvas,api,workspace,model){
   const panel=canvas.locator('.wtt-agent-float.is-open'),input=panel.locator('[contenteditable=true]').last();
   await input.fill('请做一条四镜头介绍短片，先分镜，再审片，再渲染。');await input.press('Enter');
   const review=panel.getByRole('region',{name:'对话授权'});
+  await review.getByRole('list',{name:'计划分工'}).waitFor();
+  assert.equal(await review.locator('select').count(),0);
+  if(out)await panel.screenshot({path:path.join(out,'简版分工.png')});
+  await review.getByRole('button',{name:'调整分工'}).click();
   await review.getByLabel('写剧本和分镜的助手').selectOption('writer');
   await wait(p=>p.steps[0].assistantId==='writer');
   const storyboardModel=review.getByRole('group',{name:'写剧本和分镜的模型'});
@@ -237,8 +279,8 @@ export async function checkFilm(page,canvas,api,workspace,model){
   await page.getByRole('menuitem',{name:/^(模型|Model)\s/u}).click();
   await page.getByRole('menuitemradio').filter({has:page.locator('[data-model-id="deepseek-v4-pro"]')}).click();
   await wait(p=>p.steps[0].modelSelection?.model==='deepseek-v4-pro');
-  await panel.getByRole('button',{name:'任务进度',exact:true}).click();
-  const sheetRow=panel.getByRole('list',{name:'任务步骤'}).getByRole('listitem').filter({hasText:'生成四帧审片图'});
+  if(!inChat)await panel.getByRole('button',{name:'任务进度',exact:true}).click();
+  const sheetRow=inChat?review.locator('.wtt-agent-review-steps > div').nth(1):panel.getByRole('list',{name:'任务步骤'}).getByRole('listitem').filter({hasText:'生成四帧审片图'});
   await sheetRow.getByRole('button',{name:'选择技能',exact:true}).click();
   const picker=page.getByRole('dialog',{name:'选择技能'});
   await picker.getByRole('searchbox',{name:'搜索技能'}).fill('Isolated browser fixture');
@@ -250,6 +292,7 @@ export async function checkFilm(page,canvas,api,workspace,model){
   await picker.getByRole('button',{name:'移除技能 '+skillName}).click();
   await picker.getByRole('button',{name:'取消'}).click();
   await panel.getByRole('button',{name:'聊天',exact:true}).click();
+  if(!inChat)await review.getByRole('button',{name:'调整分工'}).click();
   await review.getByRole('button',{name:'步骤设置'}).nth(1).click({timeout:25000});
   const dialog=page.getByRole('dialog',{name:'步骤设置'});
   await dialog.getByLabel('这一步怎么做').fill('依分镜生成四帧横屏拼图，逐镜标号');
@@ -262,7 +305,7 @@ export async function checkFilm(page,canvas,api,workspace,model){
   const initialView=await view();
   assert.equal(await canvas.locator('article[data-card-id^="output:"]').count(),0,'未批准计划不出卡');
   await review.getByRole('button',{name:'确认并开始'}).click();
-  await panel.getByRole('button',{name:'任务进度',exact:true}).click();
+  if(!inChat)await panel.getByRole('button',{name:'任务进度',exact:true}).click();
   const held=await wait(p=>p.steps[1].state==='awaiting-version');
   const second=held.steps[1],original=second.receipts[0],sheet=taskInput(workspace,second.taskId);
   assert.equal(original.number,2);
@@ -279,10 +322,18 @@ export async function checkFilm(page,canvas,api,workspace,model){
   const activity=panel.getByRole('button',{name:/(?=.*生成四帧审片图)(?=.*查看并确认)/});
   await activity.waitFor();
   await confirm.waitFor();
+  const thumbnail=panel.locator('.wtt-chat-preview img');
+  await thumbnail.waitFor();
+  await thumbnail.evaluate(img=>img.decode());
   await panel.getByRole('button',{name:/查看分工/}).click();
   const division=panel.getByRole('list',{name:'本次分工'});
   assert.equal(await division.getByRole('listitem').count(),3);
   await division.getByText(/编剧 · /).first().waitFor();
+  await page.waitForFunction(()=>{
+    const panel=document.querySelector('.wtt-agent-float.is-open');
+    const list=panel?.querySelector('ol[aria-label="本次分工"]'),tools=panel?.querySelector('.wtt-agent-input-tools');
+    return tools&&list&&list.getBoundingClientRect().bottom<=tools.getBoundingClientRect().top+1;
+  },null,{timeout:3000});
   if(out)await panel.screenshot({path:path.join(out,'聊天查看分工.png')});
   await panel.getByRole('button',{name:/收起分工/}).click();
   if(out)await panel.screenshot({path:path.join(out,'从聊天进入审片.png')});
@@ -294,28 +345,36 @@ export async function checkFilm(page,canvas,api,workspace,model){
     assert(await panel.locator('.wtt-agent-nav').evaluate(nav=>nav.scrollWidth<=nav.clientWidth),'窄屏标题按钮被截断');
     if(out)await panel.screenshot({path:path.join(out,'窄屏聊天入口.png')});
     await panel.getByRole('button',{name:'提修改意见'}).click();
-    const direct=page.getByRole('dialog',{name:'提修改意见'});
+    const direct=panel.getByRole('group',{name:'正在修改'});
     await direct.getByText(/生成四帧审片图 · V2/).waitFor();
-    assert(await direct.getByRole('button',{name:'发送给小瓦'}).isDisabled());
-    await direct.getByRole('button',{name:'取消'}).click();
+    await direct.getByRole('button',{name:'取消修改'}).click();
     await page.setViewportSize(originalSize);
     await panel.getByRole('button',{name:'聊天',exact:true}).click();
   }
-  await activity.click();
+  if(!inChat)await activity.click();
   await confirm.waitFor();
   await panel.getByRole('button',{name:'提修改意见'}).waitFor();
   await panel.getByText(/渲染介绍短片/).first().waitFor();
   if(out)await panel.screenshot({path:path.join(out,'等待审片.png')});
   const receipt=revise?await requestRevision(page,canvas,panel,second,read,wait,workspace,out):original;
+  if(natural){
+    assert.equal(model.calls.filter(call=>call.name==='workbench_project'&&call.action==='revise').length,1);
+    assert.equal(model.calls.filter(call=>call.name==='workbench_project_review'&&call.action==='revise').length,1);
+  }
   if(revise)assert.deepEqual(await filmCards(page,canvas,api,[storyboard,receipt]),firstCards,'修改后保留原卡和位置');
   assert.equal((await read()).steps[2].taskId,null);
   assert.deepEqual(renderTasks(workspace),[]);
-  if(revise)await panel.getByRole('group',{name:'筛选任务'}).getByRole('button',{name:'待处理'}).click();
+  if(revise&&!inChat)await panel.getByRole('group',{name:'筛选任务'}).getByRole('button',{name:'待处理'}).click();
   await panel.getByText('通过后自动继续 · 第 3 步「渲染介绍短片」',{exact:true}).waitFor();
   const beforeRender=await view();
   try{
     await panel.getByRole('button',{name:'确认采用 V'+receipt.number}).click();
-    if(revise){
+    if(inChat){
+      await panel.locator('.wtt-chat-activity').getByText('渲染介绍短片',{exact:true}).waitFor();
+      await wait(p=>p.steps[2].state==='working');
+      assert.equal(await panel.locator('.wtt-agent-queue').count(),0);
+      if(out)await panel.screenshot({path:path.join(out,'采用V3后继续渲染.png')});
+    }else if(revise){
       await panel.getByText('已采用 V3',{exact:true}).waitFor();
       await panel.getByText('第 3 步 · 渲染介绍短片',{exact:true}).waitFor();
       await panel.locator('.wtt-agent-step[data-current]').getByText('执行中',{exact:true}).waitFor();

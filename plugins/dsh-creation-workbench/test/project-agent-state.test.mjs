@@ -242,6 +242,87 @@ test('同一聊天有新计划时仍可直达等待确认的成果，不把别�
   assert.equal((await state({view:'chat'})).activity.question,1);
 });
 
+test('聊天以首轮为主题，跨画布追问不换题，未变化的轮询跳过分工和授权读取',async t=>{
+  const {agent,state,requirementId,turn,native}=fixture(t);
+  const chat=(canvasId,revision)=>state({view:'chat',canvasId,revision});
+  const first=await chat(requirementId);
+  assert.equal(first.emptyChat,false);
+  assert.equal(first.topic,'制作视频');
+  assert.equal(first.review.item.plan.id,turn.id);
+  assert.deepEqual(first.plans,[]);
+  assert.ok(first.revision);
+  const reviews=t.mock.method(agent,'reviews');
+  const activity=t.mock.method(agent,'chatActivity');
+  assert.deepEqual(await chat(requirementId,first.revision),{unchanged:true,revision:first.revision});
+  assert.equal(reviews.mock.callCount(),0);
+  assert.equal(activity.mock.callCount(),0);
+
+  const other=agent.service.store.createCanvas({title:'宣传文案',operationId:randomUUID()}).id;
+  agent.turn({sessionId:'session',mode:'smart',requirementId:other,text:'这段介绍怎么缩短？'});
+  const next=await chat(other,first.revision);
+  assert.notEqual(next.revision,first.revision);
+  assert.equal(next.topic,first.topic);
+  assert.equal(next.review.item.plan.id,turn.id);
+  assert.equal(next.emptyChat,false);
+  assert.equal(reviews.mock.callCount(),1);
+  assert.equal(activity.mock.callCount(),1);
+  native.status='running';
+  const running=await chat(other,next.revision);
+  assert.equal(running.running,true);
+  assert.equal(running.topic,first.topic);
+  assert.deepEqual(await chat(other,running.revision),{unchanged:true,revision:running.revision});
+});
+
+test('新话题不显示原会话的任务和授权，恢复会话时只显示该会话的分工',async t=>{
+  const {agent,db,state,requirementId,turn}=fixture(t);
+  const chat=revision=>state({view:'chat',revision});
+  db.prepare('INSERT INTO pa_owned_sessions VALUES(?)').run('session');
+  agent.host.createSession=async()=> 'new';
+  agent.host.restoreSession=async(_,id)=>id;
+  agent.host.bound=()=>{};
+  // Keep the accepted plan pending. Background dispatch would change the revision mid-poll.
+  agent.host.wake=()=>{};
+  await agent.control({id:turn.id,command:'approve-plan',scopeToken:agent.approvalToken(turn.id)});
+  const old=await chat();
+  assert.equal(old.activity.id,turn.id);
+  assert.equal(old.workPlan.id,turn.id);
+
+  await agent.session('session');
+  const fresh=await chat(old.revision);
+  assert.equal(fresh.sessionId,'new');
+  assert.equal(fresh.emptyChat,true);
+  assert.equal(fresh.topic,'');
+  assert.deepEqual(fresh.plans,[]);
+  assert.deepEqual(fresh.review,{total:0,page:0,item:null});
+  assert.equal(fresh.activity,null);
+  assert.equal(fresh.workPlan,null);
+  assert.equal((await state()).plans[0].id,turn.id,'原任务仍保留在项目任务进度');
+  assert.deepEqual(await chat(fresh.revision),{unchanged:true,revision:fresh.revision});
+
+  const draft=agent.turn({sessionId:'new',requirementId,mode:'plan',text:'  写一句问候语  '});
+  const question=await chat(fresh.revision);
+  assert.equal(question.emptyChat,false);
+  assert.equal(question.topic,'写一句问候语');
+  assert.equal(question.activity,null);
+  await agent.tool('new','plan',draft.id,{title:'春日贺卡',steps:[
+    {type:'text',title:'开场白',instruction:'写一句问候语'},
+  ]});
+  const proposed=await chat(question.revision);
+  assert.equal(proposed.topic,'春日贺卡');
+  assert.equal(proposed.review.item.plan.id,draft.id);
+  assert.equal(proposed.activity,null);
+  assert.equal(proposed.workPlan,null);
+
+  await agent.session('new','session');
+  const restored=await chat(proposed.revision);
+  assert.equal(restored.topic,old.topic);
+  assert.equal(restored.review.item,null);
+  assert.equal(restored.activity.id,turn.id);
+  assert.equal(restored.workPlan.id,turn.id);
+  assert.equal(restored.emptyChat,false);
+  assert.deepEqual(await chat(restored.revision),{unchanged:true,revision:restored.revision});
+});
+
 test('最近对话只列本项目标题，恢复前核对归属与状态并保留原对话',async t=>{
   const {agent,db,native}=fixture(t);
   db.prepare('INSERT INTO pa_owned_sessions VALUES(?)').run('session');

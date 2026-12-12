@@ -1,6 +1,7 @@
 import React,{useCallback,useContext,useLayoutEffect,useRef,useState,useSyncExternalStore} from 'react';
 import {CanvasConversationReferenceContext,ProjectInputContext} from './conversation-references.jsx';
 import {UiButton, UiIcon} from './ui/controls.jsx';
+import {XiaowaLogo} from './ui/xiaowa-logo.jsx';
 import {CanvasPopover} from './ui/canvas-popover.jsx';
 import {skillSearchText} from './skill-presentation.mjs';
 import {projectAgentName} from './project-agent-name.mjs';
@@ -18,7 +19,7 @@ function assistantSource(owners){
   return {name:MENTION,trigger:'@',order:-1,showGroupTitle:false,
     async candidates({sessionId},{query,quoted,drilled,position}){
       const owner=owners.get(sessionId)?.current;
-      if(!owner?.chatActive||!owner.team||quoted||drilled)return [];
+      if(!owner?.chatActive||owner.revising||!owner.team||quoted||drilled)return [];
       // The /项目 chip makes a leading mention appear inline to DSH.
       if(position!=='leading'&&!owner.mentionAtStart?.())return [];
       const term=query.toLowerCase();
@@ -52,6 +53,26 @@ function triggerDraft(draft,occurrences){
     offset=start+length;
   }
   return projected+draft.slice(offset);
+}
+
+export function ProjectWelcome({owner,useInput,inputActions}){
+  const {draft,draftRev,phase,claim,occurrences}=useInput(value=>value);
+  const assistants=owner.team?.assistants||[];
+  const disabled=owner.switching||owner.team?.loading||phase!=='claimed'||claim?.token!==TOKEN+' ';
+  const prefix=!disabled&&draft.includes('@')?assistantSpan(triggerDraft(draft,occurrences??[]),assistants,draftRev):null;
+  function mention(assistant){
+    const {span}=prefix||assistantSpan(triggerDraft(draft,occurrences??[]),assistants,draftRev);
+    if(!inputActions.insertText('@'+assistant.name+' ',span))owner.showError('草稿已变化，请重新选择助手。');
+  }
+  return <section className="wtt-agent-welcome" aria-label="开始创作">
+    <XiaowaLogo/>
+    <h3>今天想创作什么？</h3>
+    {!!assistants.length&&<div role="group" aria-label="指定本次助手">
+      {assistants.slice(0,3).map(item=><UiButton key={item.id} size="compact" variant="ghost"
+        disabled={disabled} aria-pressed={prefix?.current?.id===item.id} title={item.role}
+        onMouseDown={e=>e.preventDefault()} onClick={()=>mention(item)}><span>@{item.name}</span></UiButton>)}
+    </div>}
+  </section>;
 }
 
 function typedSkillHit(draft,end,draftRev){
@@ -103,13 +124,17 @@ function waitForSkillCandidates(menu,signal){
 
 export function projectInputBridge(ctx){
   const owners=new Map();
-  const claim=(id,frozen)=>({name:'项目',token:TOKEN+' ',hint:'交代任务或询问项目进展',attachments:true,
+  const claim=(id,frozen)=>({name:'项目',token:TOKEN+' ',hint:'说说想做什么，或告诉我怎么改',attachments:true,
     async submit(text,_actx,attachments){
       const owner=owners.get(id);
       if(!owner&&!frozen)throw Error('请重新打开'+projectAgentName+'后发送');
+      if(!frozen&&owner.current.revising){
+        await owner.current.submitRevision(text,attachments);
+        return {kind:'success'};
+      }
       const done=owner?.current.submitting?.();
       try {
-        const turn=frozen||await owner.current.freeze(id,text);
+        const turn=frozen||await owner.current.freeze(id,text,!!attachments?.length);
         const response=await ctx.remote.session.prompt({sessionId:id,requestId:turn.id,mode:'queue',
           content:[...attachments,{type:'text',text:turn.text}],clientTimeZone:Intl.DateTimeFormat().resolvedOptions().timeZone});
         if(!response.ok || response.value?.accepted!==true)throw Error(response.error?.message||'DSH 未返回受理回执，请核对原对话');
@@ -119,6 +144,9 @@ export function projectInputBridge(ctx){
   return {owners,claim,assistantSource:assistantSource(owners),begin(id,span){
     const scope=ctx.sessions.binding(id)?.ctx;
     return scope?.bail(scope,'slash/input-begin-command',{claim:claim(id),span});
+  },focus(id){
+    const scope=ctx.sessions.binding(id)?.ctx;
+    if(scope)ctx.conversation.input.for(scope).focus();
   },skillController(id){
     const scope=ctx.sessions.binding(id)?.ctx;
     return scope&&ctx.inputTriggers?.sessionOf(scope);
@@ -141,6 +169,7 @@ export function projectInputBridge(ctx){
     async matchClaim({sessionId},token){if(owners.has(sessionId)&&token===TOKEN)return claim(sessionId);},
     async matchEnter({sessionId},line,signal){
       if(!owners.has(sessionId)||!/^\/项目(?:\s|$)/u.test(line))return;
+      if(owners.get(sessionId).current.revising)return {claim:claim(sessionId)};
       const frozen=await owners.get(sessionId).current.freeze(sessionId,line.slice(TOKEN.length).trim());
       signal.throwIfAborted();return {claim:claim(sessionId,frozen)};
     }}};
@@ -159,6 +188,7 @@ export function ProjectInputDock({sessionId,useInput,inputActions,bridge}){
   const projectClaim=useInput(v=>v.claim?.token===TOKEN+' ');
   const occurrences=useInput(v=>v.occurrences);
   const controller=owner&&bridge.skillController(sessionId);
+  const revising=!!owner?.revising;
   latest.current=owner&&{...owner,mentionAtStart:()=>{
     const start=controller?.menu?.getSnapshot()?.hit?.span?.start;
     return start!=null&&!triggerDraft(draft,occurrences??[]).slice(1,start).trim();
@@ -166,10 +196,10 @@ export function ProjectInputDock({sessionId,useInput,inputActions,bridge}){
   const subscribe=useCallback(notify=>controller?.menu?.subscribe(notify)??noop,[controller]);
   const nativeOpen=useSyncExternalStore(subscribe,()=>controller?.menu?.getSnapshot().open?controller.launcher?.getSnapshot()||true:false);
   useLayoutEffect(()=>{
-    if(nativeOpen&&owner?.chatActive)return fitNativeMenu(tools.current);
-  },[nativeOpen,owner?.chatActive,sessionId]);
+    if(nativeOpen&&owner?.chatActive&&!revising)return fitNativeMenu(tools.current);
+  },[nativeOpen,owner?.chatActive,sessionId,revising]);
   useLayoutEffect(()=>{
-    if(!owner)return;
+    if(!owner||revising)return;
     const window=skillButton.current?.ownerDocument.defaultView;
     const chat=tools.current?.closest('.wtt-agent-chat');
     if(!window||!chat)return;
@@ -200,14 +230,19 @@ export function ProjectInputDock({sessionId,useInput,inputActions,bridge}){
       window.removeEventListener('keydown',onKeyDown,true);
       if(nativeSkillsOpen(controller))controller.dismiss();
     };
-  },[controller,!!owner]);
+  },[controller,!!owner,revising]);
   useLayoutEffect(()=>{
-    if(owner?.chatActive!==false)return;
+    if(owner?.chatActive!==false&&!revising)return;
     skillAttempt.current?.abort();
     if(nativeSkillsOpen(controller)||controller?.launcher?.getSnapshot()===MENTION)controller.dismiss();
     setSkillMenu(null);
     setFallback(null);
-  },[controller,owner?.chatActive]);
+  },[controller,owner?.chatActive,revising]);
+  useLayoutEffect(()=>{
+    if(!revising||!owner?.chatActive||!projectClaim)return;
+    if(inputActions.focus)inputActions.focus();
+    else bridge.focus(sessionId);
+  },[revising,owner?.chatActive,projectClaim,inputActions,bridge,sessionId]);
   useLayoutEffect(()=>{
     if(!owner)return;
     live.current=true;
@@ -221,7 +256,7 @@ export function ProjectInputDock({sessionId,useInput,inputActions,bridge}){
       inputActions.setDraft(TOKEN+' '+draft);
   },[!!owner,phase,draft,draftRev,inputActions,bridge,sessionId]);
   useLayoutEffect(()=>{
-    if(!owner?.chatActive||phase!=='claimed'||!projectClaim||!controller?.toggleSource||!draft.includes('/',TOKEN.length))return;
+    if(!owner?.chatActive||revising||phase!=='claimed'||!projectClaim||!controller?.toggleSource||!draft.includes('/',TOKEN.length))return;
     // Let DSH finish its editor selection updates before launching the skill list.
     const frame=requestAnimationFrame(()=>{
       if(controller.menu?.getSnapshot().hit?.trigger==='@')return;
@@ -238,8 +273,9 @@ export function ProjectInputDock({sessionId,useInput,inputActions,bridge}){
     });
     typedSkillFrame.current=frame;
     return ()=>cancelAnimationFrame(frame);
-  },[owner?.chatActive,phase,projectClaim,draft,draftRev,occurrences,controller,inputActions]);
+  },[owner?.chatActive,revising,phase,projectClaim,draft,draftRev,occurrences,controller,inputActions]);
   if(!owner)return null;
+  if(revising)return owner.revisionBanner;
   const locked=owner.switching||['adjudicating','submitting'].includes(phase);
   const team=owner.team;
   const prefix=team&&projectClaim&&draft.includes('@')?assistantSpan(triggerDraft(draft,occurrences??[]),team.assistants,draftRev):null;
@@ -327,9 +363,7 @@ export function ProjectInputDock({sessionId,useInput,inputActions,bridge}){
             setFallback(null);inputActions.focus?.();
           }}>{a.name} · {a.role}</UiButton>)}
         </CanvasPopover>}
-        <UiButton variant="ghost" size="compact" aria-label="管理助手" onClick={team.openManager}>管理助手</UiButton>
       </>}
-      {owner.modeControl}
     </div>
     {!!owner.references.length&&<details className="wtt-agent-selected">
       <summary>已选 {owner.references.length} 张</summary>

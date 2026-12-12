@@ -3,6 +3,7 @@ import { seedCanvasOverview, checkCanvasOverview } from './canvas-overview-smoke
 import { seedReadPerformance, checkReadPerformance } from './canvas-read-perf.mjs';
 import { seedCanvasReads, checkCanvasReads } from './canvas-read-smoke.mjs';
 import { seedReferenceSelection, checkReferenceSelection } from './canvas-reference-smoke.mjs';
+import { adjustChatPlan, checkBlankChat, checkProjectAgentLoop, chooseExecutionMode, prepareCodexFixture } from './project-agent-loop-smoke.mjs';
 import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
@@ -183,7 +184,10 @@ async function checkSend(page, canvas, cases, api) {
     const card = canvas.locator(`article[data-card-id="${entry.nodeId}"]`);
     await card.waitFor(); await card.locator('.wcc-card-body').click({ position: { x: 30, y: 160 } });
     const composer = canvas.locator('.wcc-card-composer:visible');
-    await composer.locator('textarea').first().fill('合成发送刷新，不调用模型');
+    const draft=composer.locator('textarea').first();
+    await draft.fill('合成发送刷新，不调用模型');
+    assert.equal(await draft.inputValue(),'合成发送刷新，不调用模型','原创作框保留草稿，不插入小瓦指令');
+    assert.equal(await composer.locator('.wtt-agent-input-actions,.wtt-agent-welcome,.wtt-agent-review').count(),0);
     const viewport = canvas.locator('.react-flow__viewport');
     await viewport.evaluate(node => { node.dataset.sendMarker = 'mounted'; });
     const transform = await viewport.getAttribute('style');
@@ -576,8 +580,7 @@ try {
   const readPerfCases = (scenario === 'readperf' || scenario === 'all' && process.env.WTT_READ_PERF === '1') ? seedReadPerformance(workspace) : null;
   const stressCases = scenario === 'stress' ? await seedCanvasStress(workspace, run) : null;
   const loopSmoke=scenario==='agent'&&process.env.WTT_AGENT_SMOKE_LOOP==='1';
-  const loopCheck=loopSmoke?await import('./project-agent-loop-smoke.mjs'):null;
-  const codexBin=loopCheck&&await loopCheck.prepareCodexFixture(temporary);
+  const codexBin=loopSmoke&&await prepareCodexFixture(temporary);
   const wechatSmoke=scenario==='wechat'?await import('./project-wechat-smoke.mjs'):null;
   const wechatFixture=wechatSmoke&&await wechatSmoke.prepareWechatSmoke(temporary);
   if(['agent','first-material','send','all'].includes(scenario)||wechatSmoke)agentModel=await (await import('./project-agent-smoke.mjs')).projectAgentModel({...fixture,workspace,wechat:Boolean(wechatSmoke)});
@@ -605,6 +608,16 @@ try {
   const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 1320, height: 940 } });
   page.setDefaultTimeout(12000);
   const errors = [], consoleMessages = [];
+  const independent=!['agent','wechat','first-material'].includes(scenario);
+  const agentRequests=[];
+  if(independent)page.on('request',request=>{
+    if(request.method()!=='POST')return;
+    // The toolbar can read a pending count without opening a chat. Uploads have binary bodies.
+    const url=new URL(request.url());
+    if(url.pathname!=='/api/wtt-creation-workbench'||url.searchParams.size>1)return;
+    const action=request.postData()?.match(/"action"\s*:\s*"(project-agent-[^"]+)"/u)?.[1];
+    if(['project-agent-session','project-agent-turn','project-agent-assistants','project-agent-control'].includes(action))agentRequests.push(action);
+  });
   page.on('pageerror', error => errors.push(error.message));
   page.on('console', message => { if (['error', 'warning'].includes(message.type())) consoleMessages.push(message.text()); });
   await page.goto(login);
@@ -626,7 +639,10 @@ try {
       await checkFirstMaterial(page, workspace, api);
     }
     if (pptPreview) await checkPptPreview(page, canvas, api, pptPreview, invalidPreviewFonts);
-    if(scenario==='agent' && process.env.WTT_AGENT_FILM==='1'){
+    if(scenario==='agent' && process.env.WTT_AGENT_SMART==='1'){
+      const {checkSmart}=await import('./project-agent-smart-smoke.mjs');
+      await checkSmart(page,canvas,api,fixture,agentModel);
+    }else if(scenario==='agent' && process.env.WTT_AGENT_FILM==='1'){
       const {checkFilm}=await import('./project-film-smoke.mjs');
       await checkFilm(page,canvas,api,workspace,agentModel);
     } else if(scenario==='agent' && process.env.WTT_AGENT_AUDIT_STOP==='1'){
@@ -638,8 +654,8 @@ try {
     } else if(scenario==='agent' && process.env.WTT_AGENT_AUDIT_IDLE==='1'){
       const { checkProjectAgentIdle }=await import('./project-agent-idle-audit.mjs');
       await checkProjectAgentIdle(page,canvas,api,agentModel);
-    } else if(loopCheck){
-      await loopCheck.checkProjectAgentLoop(page,canvas,api,fixture,agentModel);
+    } else if(loopSmoke){
+      await checkProjectAgentLoop(page,canvas,api,fixture,agentModel);
     } else if(scenario==='agent'){
       await card.locator('.wcc-card-body').click({position:{x:30,y:24}});
       const materialComposer=canvas.locator('.wcc-card-composer:visible');
@@ -686,6 +702,11 @@ try {
       await panel.locator('.wtt-native-editor-conversation [contenteditable=true]').first().waitFor({timeout:20000}).catch(async e=>{throw Error(e.message+' · '+await panel.innerText());});
       const addRefs=panel.getByRole('button',{name:'画布引用',exact:true});
       await addRefs.waitFor();
+      await checkBlankChat(panel);
+      if(process.env.WTT_SMOKE_ARTIFACTS)await panel.screenshot({path:path.join(process.env.WTT_SMOKE_ARTIFACTS,'空白聊天.png')});
+      const mode=process.env.WTT_AGENT_SMOKE_MODE||'plan';
+      const planReview=mode==='plan'||mode==='smart';
+      await chooseExecutionMode(panel,'smart',mode);
       const checkAssistants=process.env.WTT_AGENT_ASSISTANTS==='1';
       if(checkAssistants){
         const button=(area,name)=>area.getByRole('button',{name,exact:true});
@@ -697,8 +718,12 @@ try {
           await writer.click();
         };
         const localRole='本项目的短片分镜与脚本';
-        await button(panel,'更多').click();
-        await button(panel.getByRole('region',{name:'更多操作'}),'管理助手').click();
+        const openManager=async()=>{
+          await button(panel,'更多').click();
+          await button(panel.getByRole('region',{name:'更多操作'}),'管理助手').click();
+          await manager.waitFor();
+        };
+        await openManager();
         await editLocal();
         const originalRole=await role.inputValue();
         assert(originalRole&&originalRole!==localRole);
@@ -707,7 +732,7 @@ try {
         await button(manager,'仅保存到本项目').click();
         await writer.filter({hasText:'已调整'}).waitFor();
         await button(manager,'关闭').click();
-        await button(panel.locator('.wtt-agent-input-actions'),'管理助手').click();
+        await openManager();
         await writer.click();
         assert.equal(await role.inputValue(),originalRole,'项目覆盖不得改动工作台默认');
         await button(manager,'取消').click();
@@ -720,6 +745,18 @@ try {
         const draft=panel.locator('.wtt-native-editor-conversation [contenteditable=true]').last();
         const mention=button(panel,'指定助手');
         const candidate=panel.locator('[data-trigger-menu] [id^="dsh-slash-option-wtt-project-assistant-"]').filter({hasText:'编剧'});
+        const clearWriter=async()=>{
+          await draft.filter({hasText:'@编剧'}).waitFor();
+          await mention.filter({hasText:'@编剧'}).waitFor();
+          await draft.press('End');
+          for(let i=0;i<5&&(await draft.innerText()).includes('@');i++)await draft.press('Backspace');
+          await draft.press('Escape');
+          assert.equal((await draft.innerText()).replace(/[\s\u200b\ufeff]/gu,''),'','点名清空后不能残留旧助手');
+          await mention.filter({hasText:'@助手'}).waitFor();
+        };
+        await button(panel.locator('.wtt-agent-welcome'),'@编剧').click();
+        await clearWriter();
+        assert.equal((await state()).plans.length,0,'空白聊天点名助手只改草稿');
         await draft.click();
         await page.keyboard.type('@');
         await candidate.waitFor();
@@ -732,13 +769,7 @@ try {
           await panel.screenshot({path:path.join(process.env.WTT_SMOKE_ARTIFACTS,'project-assistant-mention.png')});
         }
         await candidate.click();
-        await draft.filter({hasText:'@编剧'}).waitFor();
-        await mention.filter({hasText:'@编剧'}).waitFor();
-        await draft.press('End');
-        for(let i=0;i<5&&(await draft.innerText()).includes('@');i++)await draft.press('Backspace');
-        await draft.press('Escape');
-        assert.equal((await draft.innerText()).replace(/[\s\u200b\ufeff]/gu,''),'','点名清空后不能残留旧助手');
-        await mention.filter({hasText:'@助手'}).waitFor();
+        await clearWriter();
         console.log('PASS 助手项目覆盖、工作台默认值保护、保存回读、恢复默认、原生 @ 输入与点名清除');
       }
       assert.equal(await panel.locator('.wtt-agent-selected').count(),0,'画布全选不等于主动引用');
@@ -752,11 +783,6 @@ try {
       const bound=(await state()).sessionId;assert(bound);
       const plansTab=panel.getByRole('button',{name:'任务进度',exact:true});
       const chatTab=panel.getByRole('button',{name:'聊天',exact:true});
-      const mode=process.env.WTT_AGENT_SMOKE_MODE||'plan';
-      const modeLabel={auto:'全自动',step:'逐项确认',plan:'先规划后执行'}[mode];
-      if(mode!=='plan'){
-        await panel.getByRole('button',{name:'执行方式 · 先规划后执行'}).click();await page.getByRole('menuitemradio',{name:modeLabel}).click();
-      }
       const input=panel.locator('[contenteditable=true]').last();
       const skillsButton=panel.getByRole('button',{name:'技能',exact:true});
       const fallbackSkillMenu=page.getByRole('region',{name:'选择技能',exact:true});
@@ -842,6 +868,11 @@ try {
         }else{
           await page.keyboard.insertText('正文技能 ');
           await page.keyboard.type('/wtt-qa-lay');
+          // Earlier prefixes have the same visible candidate. Wait for the native
+          // trigger bound to the final draft revision before sending Enter.
+          await input.filter({hasText:/正文技能\s+\/wtt-qa-lay/u}).waitFor();
+          await input.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done()))));
+          assert(await input.evaluate(editor=>editor===document.activeElement),'技能键盘选择应保留输入焦点');
           const option=skillOptions.getByRole('option',{name:/wtt-qa-layout/});
           await option.waitFor();
           if(await option.getAttribute('aria-selected')!=='true')await page.keyboard.press('ArrowDown');
@@ -869,7 +900,7 @@ try {
       const review=panel.getByRole('region',{name:'对话授权',exact:true});
       if(mode==='auto')await plansTab.click();
       else await review.waitFor({timeout:26000});
-      if(mode==='plan'&&fixture.referenceId){
+      if(planReview&&fixture.referenceId){
         await panel.getByText('已核对工作台回执。',{exact:true}).last().waitFor();
         await input.click();await input.press('End');await page.keyboard.insertText('保留这段草稿 ');
         await skillsButton.click();
@@ -885,11 +916,14 @@ try {
       }
       if(mode==='auto')await panel.getByText('浏览器跨画布委托',{exact:false}).first().waitFor({timeout:26000});
       else {
-        const approve=review.getByRole('button',{name:mode==='plan'?'确认并开始':'执行此项',exact:true});
+        const approve=review.getByRole('button',{name:planReview?'确认并开始':'执行此项',exact:true});
         await approve.waitFor({timeout:26000}).catch(async e=>{throw Error(e.message+' · '+JSON.stringify(agentModel.calls)+' · '+await panel.innerText());});
         assert.equal(await chatTab.getAttribute('aria-pressed'),'true','同一对话页内完成授权');
-        if(mode==='plan'){
+        assert.equal(await panel.locator('.wtt-agent-welcome').count(),0);
+        if(planReview){
           assert.equal((await state()).plans[0].steps.filter(s=>s.taskId).length,0);
+          if(process.env.WTT_SMOKE_ARTIFACTS)await panel.screenshot({path:path.join(process.env.WTT_SMOKE_ARTIFACTS,'聊天简版分工.png')});
+          await adjustChatPlan(review,['脚本','分镜']);
           await review.getByText(/脚本 · /).click();
           await review.getByText(/写验收脚本/).waitFor();
           const viewport=page.viewportSize();
@@ -905,7 +939,7 @@ try {
       }
       await panel.getByRole('button',{name:'收起小瓦'}).click();
       const checkHandoff=process.env.WTT_AGENT_SMOKE_HANDOFF==='1';
-      assert(!checkHandoff||(mode==='plan'&&process.env.WTT_AGENT_SMOKE_QUESTION==='1'),'交接冒烟需要计划授权与原生提问');
+      assert(!checkHandoff||(planReview&&process.env.WTT_AGENT_SMOKE_QUESTION==='1'),'交接冒烟需要计划授权与原生提问');
       let adoptedVersion;
       if(process.env.WTT_AGENT_SMOKE_QUESTION==='1'){
         await launcher.click();await plansTab.click();await panel.getByText('原任务待确认',{exact:true}).waitFor({timeout:16000}).catch(async e=>{throw Error(e.message+' '+JSON.stringify({panel:await panel.innerText(),calls:agentModel.calls,state:await state()}));});
@@ -955,7 +989,7 @@ try {
       }
       if(mode==='step'){
         await launcher.click();
-        await review.getByText(/分镜 · /).waitFor({timeout:25000});
+        await review.getByRole('list',{name:'计划分工'}).getByText('分镜',{exact:true}).waitFor({timeout:25000});
         await review.getByRole('button',{name:'执行此项',exact:true}).click();
         await panel.getByRole('button',{name:'收起小瓦'}).click();
       }
@@ -1026,11 +1060,12 @@ try {
       await page.waitForFunction(id=>document.querySelector('select.wtt-project-select')?.value===id,currentCanvas);
       await panel.locator('.wtt-native-editor-conversation [contenteditable=true]').first().waitFor();assert.equal((await state()).sessionId,bound);
       await panel.getByText('从采访写脚本和分镜',{exact:false}).first().waitFor();
-      await panel.getByRole('button',{name:'执行方式 · '+modeLabel}).click();await page.getByRole('menuitemradio',{name:mode==='step'?'先规划后执行':'逐项确认'}).click();
+      await chooseExecutionMode(panel,mode,mode==='step'?'plan':'step');
       await panel.getByRole('button',{name:'新建对话',exact:true}).click();
       await panel.getByText('从采访写脚本和分镜',{exact:false}).first().waitFor({state:'hidden'});
       await panel.locator('.wtt-native-editor-conversation [contenteditable=true]').first().waitFor();
       assert.notEqual((await state()).sessionId,bound);
+      await checkBlankChat(panel);
       assert.equal(await panel.getByText(/已选 \d+ 张/).count(),0,'新对话不带入旧引用');
       assert.equal((await state()).plans.find(plan=>plan.id===live.plans[0].id)?.state,'done','新建对话保留原有的已完成任务');
       assert.doesNotMatch(await panel.locator('[contenteditable=true]').last().innerText(),/保留这段草稿/);
@@ -1119,6 +1154,11 @@ try {
     if (readCases) await checkCanvasReads(page, canvas, readCases, api);
     if (readPerfCases) await checkReadPerformance(page, canvas, readPerfCases, api);
     if (stressCases) await checkCanvasStress(page, canvas, stressCases, api);
+    if(independent){
+      assert.deepEqual(agentRequests,[],'原画布创作不能自动建立小瓦会话、加载助手、发消息或批准计划');
+      assert.equal(await canvas.locator('.wtt-agent-float.is-open,.wtt-agent-welcome,.wtt-agent-input-actions').count(),0);
+      console.log('PASS 画布独立使用，未打开小瓦、创建会话或触发助手执行');
+    }
     assert.deepEqual(errors, [], '页面不应抛出运行错误');
     assert.equal(consoleMessages.filter(message => message.includes('500')).length, sendCases ? 1 : 0, '仅允许合成刷新故障的一条500资源日志');
     assert.deepEqual(consoleMessages.filter(message => !message.includes('500')), [], '不应出现其他控制台错误或警告');
@@ -1126,8 +1166,10 @@ try {
     console.log(`画布冒烟通过，用时 ${((performance.now() - start) / 1000).toFixed(1)} 秒`);
   } catch (error) {
     if (errors.length) console.error(errors.join('\n'));
+    if (consoleMessages.length) console.error('宿主控制台',consoleMessages.slice(-8));
     const screenshot = path.join(tmpdir(), `wtt-canvas-smoke-${process.pid}-failure.png`);
-    await page.screenshot({ path: screenshot }).catch(() => {});
+    await page.screenshot({ path: screenshot }).then(()=>console.error('冒烟失败截图',screenshot),()=>{});
+    if(!await canvas.isVisible().catch(()=>false))throw error;
     try { console.error('冒烟失败现场', JSON.stringify({ screenshot, canvas: await page.getByRole('combobox', { name: '当前画布', exact: true }).inputValue(),
       viewport: await canvas.locator('.react-flow__viewport').getAttribute('style'),
       nodes: await canvas.locator('.react-flow__node').evaluateAll(nodes => nodes.map(node => ({ id: node.dataset.id, style: node.getAttribute('style'),

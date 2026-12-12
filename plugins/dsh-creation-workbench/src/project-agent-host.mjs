@@ -44,6 +44,24 @@ export function readProjectPrompt(events, requestId) {
   return {state:matchedTurn===undefined?'missing':'entered'};
 }
 
+// Chat only receives a reference to one visible, versioned result. Never read files in the poller.
+function chatPreview(db,activity,plan){
+  if(!activity||!plan)return;
+  const step=plan.steps.find(s=>s.id===activity.stepId);
+  const receipt=activity.latestOutput||(['awaiting-version','review-waiting'].includes(step?.state)&&
+    !step.handoff&&!step.choice&&step.receipts.length===1&&step.receipts[0]);
+  if(!receipt?.versionId||!receipt.cardId||!receipt.requirementId)return;
+  return db.prepare(`SELECT f.id,f.kind FROM output_card_versions v
+    JOIN output_cards c ON c.id=v.card_id AND c.head_version_id=v.id
+    JOIN task_files f ON v.primary_ref='artifact:'||f.id AND f.requirement_id=c.requirement_id
+    WHERE v.id=? AND c.id=? AND c.requirement_id=? AND v.legacy=0
+    AND NOT EXISTS (SELECT 1 FROM canvas_hidden_nodes h WHERE h.requirement_id=c.requirement_id
+      AND h.node_id=coalesce(c.node_id,'output:'||c.id))
+    AND ((f.kind='text' AND (f.mime LIKE 'text/plain%' OR f.mime LIKE 'text/markdown%') AND f.byte_size<=98304) OR
+      (f.kind='image' AND f.mime IN ('image/png','image/jpeg','image/webp') AND f.byte_size<=4194304))`)
+    .get(receipt.versionId,receipt.cardId,receipt.requirementId);
+}
+
 export function projectAgents(ctx,projects,{catalogReady,verifyTaskSkills,taskControl}) {
   const runners=new Map(),owners=new Map();
   const codex=new ProjectCodexExecutor(()=>getService('subprocess'));
@@ -308,11 +326,16 @@ export function projectAgents(ctx,projects,{catalogReady,verifyTaskSkills,taskCo
           const listing=data.view==='plans'?agent.taskPage(data,pending):
             {page,plans:data.view?[]:agent.plans(page)};
           const review=data.view==='chat'?agent.reviews(sessionId,data.reviewPage):null;
+          // The topic belongs to the original thread, even if the user changes canvas.
+          const topic=review&&agent.db.prepare(`SELECT coalesce(p.title, substr(trim(json_extract(t.data,'$.text')),1,60)) AS title
+            FROM pa_turns t LEFT JOIN pa_plans p ON p.id=t.id
+            WHERE t.session_id=? ORDER BY t.rowid LIMIT 1`).get(sessionId??null);
           const activity=review?agent.chatActivity(sessionId,pending,review.item?.plan.id):null;
           const visible=review?.item&&!activity?.needsAction?null:activity;
           const workPlan=visible&&agent.planView(agent.db.prepare('SELECT * FROM pa_plans WHERE id=?').get(visible.id));
           return {sessionId,...info,revision,...listing,
-            ...(review?{review,activity:visible,workPlan}:{}),
+            ...(review?{review,activity:visible,workPlan,preview:chatPreview(agent.db,visible,workPlan),
+              emptyChat:!topic,topic:topic?.title||''}:{}),
             suggestions:agent.db.prepare('SELECT * FROM pa_suggestions ORDER BY rowid DESC LIMIT 12').all().map(r=>({id:r.id,...JSON.parse(r.data)}))};
         }
         case 'control':{

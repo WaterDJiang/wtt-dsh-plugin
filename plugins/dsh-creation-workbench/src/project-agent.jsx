@@ -9,7 +9,7 @@ import {PlanActions,PlanDialog} from './project-plan-dialog.jsx';
 import {extractSkillNames} from './skill-commands.mjs';
 import {skillLabel} from './skill-presentation.mjs';
 import {StepSettings} from './project-step-settings.jsx';
-import {canReview,ResultDecision,ResultLinks,RevisionDialog,OutputNotice} from './project-result-actions.jsx';
+import {canReview,reviewTarget,ResultDecision,ResultLinks,RevisionDialog,OutputNotice} from './project-result-actions.jsx';
 import {StepHandoff} from './project-agent-handoff.jsx';
 import {creationSource} from './creation-context.mjs';
 import {EFFORT_LABELS} from './model-selection.mjs';
@@ -22,6 +22,7 @@ import './project-agent.css';
 
 const labels={auto:'全自动',plan:'先规划后执行',step:'逐项确认'};
 const statuses={done:'已完成',running:'执行中',paused:'已暂停',approval:'等你确认计划',stopped:'已停止',stopping:'停止待核对',blocked:'待核对',working:'执行中',ready:'待执行',checking:'待验收','review-waiting':'等你验收','awaiting-version':'等你确认成果'};
+const chatModes={smart:'小瓦安排',...labels};
 const reviewLabel='确认并开始';
 function stored(storage,key,fallback){try{return JSON.parse(storage.getItem(key))??fallback;}catch{return fallback;}}
 function persist(storage,key,value){try{storage.setItem(key,JSON.stringify(value));}catch{/* Position is optional in read-only browser storage. */}}
@@ -79,35 +80,78 @@ function PlanStepDetails({step,locate,plan,act,models,busy,changeIndex,stepNumbe
     </div>}
   </>;
 }
-function ReviewActions({kind,plan,stepId,act,busy}){
+function ReviewActions({kind,plan,stepId,act,busy,baseVersion}){
   if(kind==='change')return <>
     <UiButton variant="primary" size="compact" disabled={busy} onClick={()=>act(plan,'accept-change',{changeId:plan.change.id})}>批准变更</UiButton>
     <UiButton size="compact" disabled={busy} onClick={()=>act(plan,'reject-change',{changeId:plan.change.id})}>保留原计划</UiButton>
   </>;
   return <UiButton variant="primary" size="compact" disabled={busy} onClick={()=>act(plan,kind==='plan'?'approve-plan':'approve-step',kind==='step'?{stepId}:undefined)}>
-    {kind==='plan'?reviewLabel:'执行此项'}
+    {baseVersion?'确认修改 V'+baseVersion:kind==='plan'?reviewLabel:'执行此项'}
   </UiButton>;
 }
+function useWorkViewport(expanded,delivery){
+  const ref=useRef(null);
+  useLayoutEffect(()=>{
+    if(!ref.current)return;
+    // Keep the expanded controls above the host's sticky composer, inside this chat only.
+    const node=ref.current,chat=node.closest('.wtt-agent-chat');
+    const tools=chat?.querySelector('.wtt-agent-input-tools');
+    if(!tools)return;
+    function reveal(){
+      const rect=node.getBoundingClientRect(),bottom=tools.getBoundingClientRect().top;
+      // Don't chase the thread when the user has scrolled away from the reply.
+      if(!expanded&&rect.top>=bottom)return;
+      for(let parent=node.parentElement;parent&&parent!==chat;parent=parent.parentElement){
+        if(parent.scrollHeight<=parent.clientHeight||!['auto','scroll'].includes(getComputedStyle(parent).overflowY))continue;
+        const delta=Math.min(rect.top-parent.getBoundingClientRect().top,rect.bottom-bottom+8);
+        if(delta>0)parent.scrollTop+=delta;
+        break;
+      }
+    }
+    reveal();
+    const observer=new ResizeObserver(reveal);
+    observer.observe(node);
+    return ()=>observer.disconnect();
+  },[expanded,delivery]);
+  return ref;
+}
 function ChatReview({review,act,locate,busy,onPage,models,onPlanDialog}){
+  const [editing,setEditing]=useState(false);
+  const section=useWorkViewport(editing,review.item?.plan.id);
   if(!review?.item)return null;
   const {plan,kind,stepId}=review.item;
   const steps=kind==='change'?plan.change.steps:kind==='plan'?plan.steps:plan.steps.filter(step=>step.id===stepId);
-  return <section className="wtt-agent-review" aria-label="对话授权">
+  const revision=steps.length===1&&steps[0].revising&&steps[0].revisionInstruction?steps[0]:null;
+  const base=revision?.receipts.find(item=>item.cardId===revision.revisionCardId);
+  const canAdjust=steps.some(step=>step.settingsEditable);
+  return <section ref={section} className="wtt-agent-review" aria-label="对话授权">
     <div className="wtt-agent-review-heading">
       <strong title={plan.title}>{plan.title}</strong>
-      <small role="status">{kind==='change'?(plan.change.summary||'范围变更 · 从第 '+plan.change.start+' 项起'):kind==='step'?'待确认步骤':'计划已写好，等你确认'}</small>
+      <small role="status">{base?'在原卡上生成新版':kind==='change'?(plan.change.summary||'范围变更 · 从第 '+plan.change.start+' 项起'):kind==='step'?'待确认步骤':'计划已写好，等你确认'}</small>
     </div>
     {plan.brief&&<p className="wtt-agent-step-note">本次要求 · {plan.brief}</p>}
-    <div className="wtt-agent-review-steps" key={plan.id+':'+kind+':'+(stepId||plan.change?.id||'')}>
+    {!editing?<ol className="wtt-brief-steps" aria-label="计划分工">
+      {steps.map((step,index)=><li key={step.id||index}>
+        <span className="wtt-brief-index">{kind==='step'?plan.steps.indexOf(step)+1:index+1}</span>
+        <span>{step.title}{step.confirmVersion&&<small>完成后等你确认</small>}
+          {step.error&&<small role="alert">{step.error}</small>}
+        </span>
+        <span className="wtt-brief-who">{step.assistantName||(step.executor==='codex'?'Codex CLI':assistantName)}</span>
+      </li>)}
+    </ol>:<div className="wtt-agent-review-steps">
+      {base&&<p>修改要求 · {revision.revisionInstruction}</p>}
       {steps.map((step,index)=><div key={step.id||index}>
         <PlanStepDetails step={step} locate={ref=>locate(ref,plan.id)} plan={plan} act={act} models={models} busy={busy} onPlanDialog={onPlanDialog}
           changeIndex={kind==='change'?index:undefined}/>
         {kind==='step'&&step.error&&<small>{step.error}</small>}
       </div>)}
-    </div>
+    </div>}
     <div className="wtt-agent-actions">
-      {kind==='plan'&&<PlanActions plan={plan} onOpen={onPlanDialog} busy={busy}/>}
-      <ReviewActions kind={kind} plan={plan} stepId={stepId} act={act} busy={busy}/>
+      <ReviewActions kind={kind} plan={plan} stepId={stepId} act={act} busy={busy} baseVersion={base?.number}/>
+      <UiButton size="compact" variant="ghost" aria-expanded={editing} onClick={()=>setEditing(!editing)}>
+        {editing?'收起设置':canAdjust?'调整分工':'查看设置'}
+      </UiButton>
+      {editing&&kind==='plan'&&<PlanActions plan={plan} onOpen={onPlanDialog} busy={busy}/>}
       {review.total>1&&<div className="wtt-agent-review-pager" aria-label="对话待授权分页">
         <UiButton size="compact" disabled={busy||review.page===0} onClick={()=>onPage(review.page-1)}>上一项</UiButton>
         <small>{review.page+1} / {review.total}</small>
@@ -116,16 +160,17 @@ function ChatReview({review,act,locate,busy,onPage,models,onPlanDialog}){
     </div>
   </section>;
 }
-function ChatActivity({activity:a,showTasks,locate,inlineDecision}){
+function ChatActivity({activity:a,showTasks,locate,inlineDecision,editOutput}){
   const output=a.latestOutput;
   if(output)return <div className="wtt-chat-activity">
-    <UiButton variant="ghost" size="compact" onClick={()=>showTasks(a.id)} title={a.title}>
+    <UiButton variant="ghost" size="compact" onClick={()=>locate(output,a.id)} title="查看成果">
       <span className="wtt-chat-task">
         <small>已完成 · {output.canvasTitle}</small>
         <span>{output.title||a.stepTitle} · V{output.number}</span>
       </span>
       <UiIcon name="chevronRight" size={14}/>
     </UiButton>
+    {editOutput&&<UiButton variant="ghost" size="compact" onClick={editOutput}>继续修改</UiButton>}
     <UiButton variant="ghost" size="compact" onClick={()=>locate({...output,focusOnly:true},a.id)}><strong>定位卡片</strong></UiButton>
   </div>;
   const result=['review-waiting','awaiting-version'].includes(a.stepState)&&!a.handoff&&a.state==='running';
@@ -145,13 +190,37 @@ function ChatActivity({activity:a,showTasks,locate,inlineDecision}){
       onClick={()=>showTasks(a.id,a)}>提修改意见</UiButton>}
   </div>;
 }
-function ConversationWork({activity,plan,act,showTasks,locate,busy,onPlanDialog}){
+function ChatPreview({kind,href,open}){
+  const [text,setText]=useState('');
+  const [failed,setFailed]=useState(false);
+  useEffect(()=>{
+    if(kind!=='text')return;
+    const controller=new AbortController();
+    fetch(href,{credentials:'same-origin',signal:controller.signal}).then(async response=>{
+      if(!response.ok)throw Error('无法读取版本');
+      const raw=(await response.text()).trim();
+      const body=raw.replace(/^#\s+[^\n]+\n+/,'').trim()||raw;
+      if(!controller.signal.aborted)setText(body.length>240?body.slice(0,240)+'…':body);
+    }).catch(()=>{if(!controller.signal.aborted)setFailed(true);});
+    return ()=>controller.abort();
+  },[kind,href]);
+  if(failed||kind==='text'&&!text)return null;
+  return <button type="button" className="wtt-chat-preview" aria-label="打开成果预览" onClick={open}>
+    {kind==='image'?<img src={href} alt="本版审片预览" decoding="async" onError={()=>setFailed(true)}/>:<span>{text}</span>}
+  </button>;
+}
+function ConversationWork({activity,plan,act,showTasks,locate,busy,onPlanDialog,onRevise,canvasId,preview}){
   const [expanded,setExpanded]=useState(false);
+  const section=useWorkViewport(expanded,activity.stepState);
   const step=plan?.steps.find(item=>item.id===activity.stepId);
   const decision=plan&&canReview(plan,step);
   const target=ref=>locate(ref,activity.id);
-  return <div className="wtt-conversation-work">
-    <ChatActivity activity={activity} inlineDecision={decision} showTasks={showTasks} locate={locate}/>
+  const result=activity.latestOutput||(decision&&step.receipts[0]);
+  return <div className="wtt-conversation-work" ref={section}>
+    {preview&&result&&<ChatPreview key={preview.href} {...preview} open={()=>target(result)}/>}
+    <ChatActivity activity={activity} inlineDecision={decision} showTasks={showTasks} locate={locate}
+      editOutput={!busy&&activity.canReviseCompleted&&activity.latestOutput?.requirementId===canvasId&&step
+        ?()=>onRevise(plan,step):null}/>
     {plan&&<div className="wtt-work-detail">
       <UiButton className="wtt-work-toggle" size="compact" variant="ghost" onClick={()=>setExpanded(v=>!v)} aria-expanded={expanded}>
         <UiIcon name={expanded?'chevronDown':'chevronRight'} size={14}/>
@@ -167,7 +236,8 @@ function ConversationWork({activity,plan,act,showTasks,locate,busy,onPlanDialog}
         </details>
       </li>)}</ol>}
     </div>}
-    {decision&&<ResultDecision inline plan={plan} step={step} act={act} locate={target} busy={busy} onPlanDialog={onPlanDialog}/>}
+    {decision&&<ResultDecision inline plan={plan} step={step} act={act} locate={target} busy={busy}
+      onRevise={step.receipts.length===1?onRevise:null} onPlanDialog={onPlanDialog}/>}
   </div>;
 }
 function endedPlan(plan){return plan.state==='done'||plan.state==='stopped';}
@@ -273,13 +343,13 @@ function PlanBody({plan:p,next,showCanvas,act,locate,busy,models,onPlanDialog}){
       </div>
   </>;
 }
-export const ProjectAgentFloat=React.memo(function ProjectAgentFloat({skillCatalog,skillCatalogError,skillCatalogLoading,onRefreshSkills,onOpenWeChat,notices,project,requirement,request,renderConversation,renderFactorySlot,canvasActions,picking,cardId,chatRef,
+export const ProjectAgentFloat=React.memo(function ProjectAgentFloat({skillCatalog,skillCatalogError,skillCatalogLoading,onRefreshSkills,onOpenWeChat,notices,project,requirement,request,apiEndpoint,renderConversation,renderFactorySlot,canvasActions,picking,cardId,chatRef,
   nativeModelSeat,modelCatalog,modelLoading,modelError,onRefreshModels,onOpenModelSettings}){
   const key='wtt-project-agent:'+project.id;
   const [tracking,setTracking]=useState(()=>stored(sessionStorage,key+':tracking',false));
   const [open,setOpen]=useState(()=>stored(sessionStorage,key+':open',false)),[tab,setTab]=useState('chat');
   const [pinned,setPinned]=useState(()=>stored(sessionStorage,key+':references',null));
-  const [mode,setMode]=useState(()=>stored(localStorage,key+':mode','plan'));
+  const [mode,setMode]=useState(()=>stored(localStorage,key+':mode','smart'));
   const [position,setPosition]=useState(()=>stored(localStorage,key+':pos',{x:.98,y:.66}));
   const [windowSize,setWindowSize]=useState(()=>stored(localStorage,key+':size',{w:540,h:680}));
   const [size,setSize]=useState({w:0,h:0}),[session,setSession]=useState(null),[state,setState]=useState(null),[error,setError]=useState(''),[busy,setBusy]=useState(false);
@@ -311,6 +381,8 @@ export const ProjectAgentFloat=React.memo(function ProjectAgentFloat({skillCatal
     setFilter('all');setSearch('');setQuery('');setPage(0);setFocusPlan(id);setTab('plans');
   }
   const [planDialog,setPlanDialog]=useState(null);
+  const [edit,setEdit]=useState(null);
+  const postingEdit=useRef(false);
   const openPlanDialog=(kind,plan,options)=>setPlanDialog({kind,plan,...options});
   const [starting,setStarting]=useState(false),startPending=useRef(false);
   const readEpoch=useRef(0),sendEpoch=useRef(0),sending=useRef(0);
@@ -473,7 +545,7 @@ export const ProjectAgentFloat=React.memo(function ProjectAgentFloat({skillCatal
     }finally{setBusy(false);}
   };
   async function newConversation(restore){
-    if(!session||startPending.current||sending.current||busy||state?.running)return;
+    if(!session||startPending.current||sending.current||busy||state?.running||edit)return;
     startPending.current=true;setStarting(true);setError('');
     try{
       const result=await call('session',{replace:session,restore});
@@ -509,8 +581,53 @@ export const ProjectAgentFloat=React.memo(function ProjectAgentFloat({skillCatal
     }
     await refresh();
   }
+  const models={team,skills:skillCatalog,nativeSeat:nativeModelSeat,catalog:modelCatalog,loading:modelLoading,error:modelError,onRefresh:onRefreshModels,onOpenSettings:onOpenModelSettings};
+  const chat=tab==='chat'&&state?.view==='chat'&&state.sessionId===session?state:null;
+  const activity=chat?.activity;
+  const item=chat?.review?.item;
+  const beginEdit=(plan,step)=>{
+    if(!session||busy||starting||edit||!step.receipts?.[0])return;
+    if(references.length){setError('修改沿用原素材。请先移除这条草稿里的画布引用。');return;}
+    setError('');
+    setEdit({plan,step,session,requestId:crypto.randomUUID(),requirementId:requirement.id});
+  };
+  const card=edit?.step.receipts[0];
+  const editingHere=!!session&&edit?.session===session;
+  const updateReturn=planId=>{setReturnPlan(planId);persist(sessionStorage,key+':return-plan',planId);};
+  const locate=(ref,planId)=>{
+    if(delivery?.outputs.some(o=>o.versionId===ref.versionId))setDelivery(null);
+    updateReturn(tab==='chat'?null:planId||null);toggle(false);canvasActions.current.locate(ref);
+  };
   const owner={
-    team,modeControl:<ModeMenu value={mode} onChange={v=>{setMode(v);persist(localStorage,key+':mode',v);}}/>,
+    team,emptyChat:!!chat?.emptyChat&&!chat.running,revising:editingHere,
+    revisionBanner:editingHere&&<div className="wtt-chat-edit" role="group" aria-label="正在修改">
+      <span>修改 · {edit.step.title} · V{card.number}</span>
+      <UiButton variant="ghost" size="compact" disabled={busy} onClick={()=>{setEdit(null);setError('');}}>取消修改</UiButton>
+    </div>,
+    submitRevision:async(text,attachments)=>{
+      if(!editingHere||edit.requirementId!==requirement.id)throw Error('画布或对话已切换，请返回原画布或取消修改。');
+      if(attachments?.length||references.length)throw Error('修改沿用原素材，请先移除本次附件或画布引用。');
+      if(!text?.trim()||text.trim().length>2800)throw Error('请写 1 至 2800 字的修改意见。');
+      if(postingEdit.current||busy||starting)throw Error('正在提交，请稍候。');
+      postingEdit.current=true;
+      try{
+        const {plan,step,requestId,requirementId}=edit;
+        const extra={...reviewTarget(step),cardId:card.cardId,instruction:text.trim()};
+        const ok=plan.state==='done'
+          ?await act(plan,'revise-completed',{...extra,sessionId:session,requestId,requirementId})
+          :await act(plan,'request-revision',extra);
+        if(ok!==true)throw Error(ok||'请等待小瓦更新后再发送。');
+        setTracking(true);persist(sessionStorage,key+':tracking',true);
+        setEdit(null);
+      }finally{postingEdit.current=false;}
+    },
+    work:!editingHere&&(item||activity)?<>
+      {item&&<ChatReview key={[item.plan.id,item.kind,item.stepId,item.plan.change?.id].join(':')}
+        onPlanDialog={openPlanDialog} review={chat.review} act={act} locate={locate} models={models} busy={busy||starting} onPage={setReviewPage}/>}
+      {activity&&<ConversationWork key={activity.id} activity={activity} plan={chat.workPlan} act={act}
+        preview={chat.preview&&apiEndpoint&&{kind:chat.preview.kind,href:apiEndpoint({downloadArtifact:chat.preview.id},project.id).href}}
+        busy={busy||starting} onPlanDialog={openPlanDialog} showTasks={showTasks} locate={locate} onRevise={beginEdit} canvasId={requirement.id}/>}
+    </>:null,
     references,requirementId:requirement.id,showError:setError,chatActive:tab==='chat'&&!picking&&!starting&&!team.open,switching:starting,
     addReferences(cards){
       const next=[...new Map([...references,...cards.map(toReference)].map(ref=>[ref.requirementId+':'+ref.sourceId,ref])).values()];
@@ -518,9 +635,9 @@ export const ProjectAgentFloat=React.memo(function ProjectAgentFloat({skillCatal
       updateReferences(next);
     },
     removeReference(ref){updateReferences(references.filter(item=>item!==ref));},
-    freeze:async(id,text)=>{
+    freeze:async(id,text,hasAttachments)=>{
       if(startPending.current)throw Error('正在新建对话，请稍后发送');
-      return {...await call('turn',{sessionId:id,requirementId:requirement.id,
+      return {...await call('turn',{sessionId:id,requirementId:requirement.id,hasAttachments,
         refs:references.map(({cardId,requirementId,versionId,hash})=>({cardId,requirementId,versionId,hash})),mode,text}),text};
     },
     submitting:()=>{
@@ -528,11 +645,6 @@ export const ProjectAgentFloat=React.memo(function ProjectAgentFloat({skillCatal
       setTracking(true);persist(sessionStorage,key+':tracking',true);
       return ()=>{sending.current--;sendEpoch.current++;};
     }
-  };
-  const updateReturn=planId=>{setReturnPlan(planId);persist(sessionStorage,key+':return-plan',planId);};
-  const locate=(ref,planId)=>{
-    if(delivery?.outputs.some(o=>o.versionId===ref.versionId))setDelivery(null);
-    updateReturn(planId||null);toggle(false);canvasActions.current.locate(ref);
   };
   const openAssistant=()=>{
     const target=returnPlan||stored(sessionStorage,key+':return-plan',null);
@@ -544,7 +656,6 @@ export const ProjectAgentFloat=React.memo(function ProjectAgentFloat({skillCatal
   const pageTo=value=>{revisionIntent.current=null;setFocusPlan(null);setPage(value);};
   const list=state?.view==='plans'&&state.focusPlan===focusPlan&&state.query===query&&state.filter===filter&&state.page===page?state:null;
   const matched=list?.matched??list?.total??0;
-  const activity=tab==='chat'&&state?.view==='chat'&&state.sessionId===session?state.activity:null;
   const emptyText={all:'还没有任务。去聊天，告诉小瓦你想做什么。',waiting:'没有需要你处理的任务',history:'还没有历史任务',running:'没有正在执行的任务'};
   const focused=list?.plans.find(p=>p.id===focusPlan);
   useLayoutEffect(()=>{
@@ -572,7 +683,6 @@ export const ProjectAgentFloat=React.memo(function ProjectAgentFloat({skillCatal
       setPlanDialog({kind:'revision',plan:focused,step});
     }else setError('任务已变化，请先核对当前成果和版本。');
   },[open,tab,list,focusPlan,focused]);
-  const models={team,skills:skillCatalog,nativeSeat:nativeModelSeat,catalog:modelCatalog,loading:modelLoading,error:modelError,onRefresh:onRefreshModels,onOpenSettings:onOpenModelSettings};
   return <>
     {delivery&&!picking&&<OutputNotice key={delivery.seq} delivery={delivery} renderFactorySlot={renderFactorySlot}
       locate={locate} dismiss={()=>setDelivery(current=>current===delivery?null:current)}/>}
@@ -586,16 +696,14 @@ export const ProjectAgentFloat=React.memo(function ProjectAgentFloat({skillCatal
     {open&&canvas&&createPortal(<div className="wtt-agent-layer"><div id={panelId} className="wtt-agent-float is-open" data-picking={picking||undefined} style={{width,height,left:Math.round(clamp(position.x)*dx),top:Math.round(clamp(position.y)*dy)}}
       onPointerDown={e=>e.stopPropagation()} onMouseDown={e=>e.stopPropagation()} onDoubleClick={e=>e.stopPropagation()} onWheel={e=>e.stopPropagation()} onKeyDown={e=>e.stopPropagation()}>
     <AgentHeader {...{grip,tab,session,call,waiting,expanded}} suggestions={state?.suggestions?.length}
-      blocked={!session||starting||busy||state?.running} subtitle={tab==='chat'?requirement.title:tab==='plans'?'任务进度 · '+project.name:'项目笔记 · '+project.name}
+      mode={mode} modeLabels={chatModes} onMode={v=>{setMode(v);persist(localStorage,key+':mode',v);}}
+      blocked={!session||starting||busy||state?.running||editingHere} subtitle={tab==='chat'?(chat?.topic||'新对话'):tab==='plans'?'任务进度 · '+project.name:'项目笔记 · '+project.name}
       onExpand={()=>setExpanded(v=>!v)} onClose={()=>{toggle(false);launcher.current?.focus({preventScroll:true});}}
       onPlans={()=>waiting&&(filter!=='all'||query||page||focusPlan)?showTasks():setTab('plans')}
       onChat={()=>setTab('chat')} onNotes={()=>setTab('memory')} onWeChat={onOpenWeChat}
       onTeam={()=>team.openManager()} onTemplate={()=>openPlanDialog('use')} onSession={newConversation}/>
     {error&&<div className="wtt-agent-feedback" role="alert"><span>{error}</span><UiButton size="compact" onClick={()=>setError('')}>关闭提示</UiButton></div>}
     <section className="wtt-agent-chat" aria-label={assistantName+'对话'} hidden={tab!=='chat'}>
-      {tab==='chat'&&state?.sessionId===session&&<ChatReview onPlanDialog={openPlanDialog} review={state?.review} act={act} locate={locate} models={models} busy={busy||starting} onPage={setReviewPage}/>}
-      {activity&&<ConversationWork key={activity.id} activity={activity} plan={state.workPlan} act={act}
-        busy={busy||starting} onPlanDialog={openPlanDialog} showTasks={showTasks} locate={locate}/>}
       {session?<ProjectInputContext.Provider key={session} value={owner}>{renderConversation({identity:'project-agent:'+session,sessionId:session,label:assistantName,editing:false,onSettled:()=>refresh().catch(e=>setError(e.message))})}</ProjectInputContext.Provider>
         :!error&&<p className="wtt-agent-empty" role="status">正在打开对话…</p>}
     </section>

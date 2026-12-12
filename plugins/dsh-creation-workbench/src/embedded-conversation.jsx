@@ -1,5 +1,7 @@
 import React, { createContext, useContext, useEffect, useMemo, useRef } from 'react'
 import { conversationPreviewSlot, registerConversationPreviewScope } from './conversation-preview-scope.mjs'
+import { ProjectInputContext } from './conversation-references.jsx'
+import { ProjectWelcome } from './project-agent-input.jsx'
 import './embedded-conversation.css'
 
 export const CANVAS_CONVERSATION_SLOT = 'wtt.course.conversation'
@@ -10,12 +12,18 @@ export const CANVAS_CONVERSATION_CHILDREN = {
 }
 
 function FixedChatView() {
-  const { renderSession } = useContext(FilePreviewContext)
-  return <div className="wtt-embedded-chat-view">{renderSession()}</div>
+  const { renderSession, welcome } = useContext(FilePreviewContext)
+  const owner = useContext(ProjectInputContext)
+  return <div className="wtt-embedded-chat-view">
+    {renderSession()}
+    {owner?.work && <div className="wtt-agent-thread-work">{owner.work}</div>}
+    {welcome && !owner.work && !owner.revising && <ProjectWelcome owner={owner} {...welcome}/>}
+  </div>
 }
 
 // The native embedded factory owns its composer, history, tools and Session sources.
-export function EmbeddedConversation({ sessionId, useSession, useConversation, useSessions, renderSlot, renderFactorySlot, onOpenFile, onSettled, editing = false }) {
+export function EmbeddedConversation({ sessionId, useSession, useConversation, useSessions, useInput, inputActions, renderSlot, renderFactorySlot, onOpenFile, onSettled, editing = false }) {
+  const project = useContext(ProjectInputContext)
   const session = useSession(value => value)
   const conversation = useConversation(value => value)
   const previousRunning = useRef(session.running)
@@ -29,10 +37,14 @@ export function EmbeddedConversation({ sessionId, useSession, useConversation, u
   const summaryBlank = useSessions(state => state.byId[sessionId]?.blank)
   const parentPending = session.subagent?.address.mode === 'continuable' && session.subagent.parentAvailable === undefined
   const settling = (shellPhase === 'blank' && session.openState === 'loading' && summaryBlank !== true) || parentPending
-  const hero = shellPhase === 'blank' && (session.openState === 'open' || summaryBlank === true)
+  // The embedded project is already chosen. Keep the native composer in its
+  // active seat without the host workspace picker or a second welcome surface.
+  const hero = !project && shellPhase === 'blank' && (session.openState === 'open' || summaryBlank === true)
+  const welcome = !!project?.emptyChat && !settling && !session.running && !session.awaitingFirstTurn && !session.promptAttempted
   const filePreview = useMemo(() => ({ openFile: onOpenFile,
+    welcome: welcome ? {useInput, inputActions} : null,
     renderSession: () => renderSlot(FILE_SESSION_SLOT, { view: 'chat' }, { fallback: <p role="alert">DSH 对话文件预览尚未加载。</p> }),
-  }), [onOpenFile, renderSlot])
+  }), [onOpenFile, renderSlot, welcome, useInput, inputActions])
   return <FilePreviewContext.Provider value={filePreview}>{renderFactorySlot('conversation.content', {
     variant: 'embedded',
     phase: settling ? 'settling' : hero && !editing ? 'hero' : 'active',

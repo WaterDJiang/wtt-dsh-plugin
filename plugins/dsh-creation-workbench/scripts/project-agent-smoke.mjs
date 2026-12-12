@@ -121,6 +121,10 @@ export async function projectAgentModel(fixture){
           name=null;
         }
       }
+      if(process.env.WTT_AGENT_SMART==='1'&&!fixture.wechat){
+        const {smartReply}=await import('./project-agent-smart-smoke.mjs');
+        ({name,input}=await smartReply({fixture,text,turn,task,canvas,ended,canRegister,newContexts}));
+      }
       if(!available.includes(name)&&!available.includes('run_code'))name=null;
       if(name){
         const effort=body.thinking?.type==='disabled'?'off':body.output_config?.effort;

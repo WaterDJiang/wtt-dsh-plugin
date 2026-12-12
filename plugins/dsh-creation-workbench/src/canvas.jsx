@@ -3500,7 +3500,7 @@ function CanvasContent({ fileRecycleSignal, fileOrganizationSignal, projectFileS
         <CanvasChrome empty={emptyCanvas} pickingReferences={pickingReferences} tool={tool} onTool={setTool} onZoomIn={() => void flow.zoomIn({ duration: 100 })} onZoomOut={() => void flow.zoomOut({ duration: 100 })}
           projectAssistant={active && <ProjectAgentFloat skillCatalog={skillCatalog} skillCatalogLoading={skillCatalogLoading} onRefreshSkills={refreshSkillCatalog} skillCatalogError={skillCatalogError} onOpenWeChat={onOpenWeChat} chatRef={assistantChat} notices={desktopTaskNotices} project={project} requirement={requirement} cardId={assistantCardId}
             nativeModelSeat={nativeModelSeat} modelCatalog={modelCatalog} modelLoading={modelLoading} modelError={modelError} onRefreshModels={onRefreshModels} onOpenModelSettings={onOpenModelSettings}
-            request={request} renderConversation={renderEditorConversation} renderFactorySlot={renderFactorySlot} canvasActions={agentActions} picking={pickingReferences && Boolean(referencePick.projectAssistant)}/>}
+            request={request} apiEndpoint={apiEndpoint} renderConversation={renderEditorConversation} renderFactorySlot={renderFactorySlot} canvasActions={agentActions} picking={pickingReferences && Boolean(referencePick.projectAssistant)}/>}
           onZoom100={zoom100} onFitAll={fitAllCards} onFitSelected={fitSelection}
           showMap={showMap} onToggleMap={() => setShowMap(value => !value)} onAddMaterial={() => materialPicker.current?.click()}
           onUndo={() => undo()} onRedo={() => undo(true)} canUndo={historyRef.current.canUndo} canRedo={historyRef.current.canRedo}

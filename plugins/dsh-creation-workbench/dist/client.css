@@ -2321,6 +2321,63 @@ html:not([data-ds-theme-source]) body[data-ds-dark-theme] .wtt-project-workbench
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.wtt-agent-chat .wtt-agent-input-tools {
+  padding-inline: var(--dsh-composer-dock-inset,var(--wtt-space-2));
+}
+.wtt-agent-chat .wtt-agent-thread-work {
+  flex: none;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.wtt-agent-chat .wtt-agent-welcome {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  padding: var(--wtt-space-4);
+  gap: var(--wtt-space-3);
+  min-width: 0;
+  color: var(--wtt-ui-ink);
+  text-align: center;
+}
+.wtt-agent-welcome > img {
+  width: 44px;
+  height: 44px;
+}
+.wtt-agent-welcome > h3 {
+  font: inherit;
+  font-size: calc(var(--wtt-text-xl) + 2px);
+  font-weight: 600;
+  line-height: 1.4;
+  margin: 0;
+}
+.wtt-agent-welcome > [role=group] {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  max-width: 100%;
+  gap: var(--wtt-space-2);
+  margin-top: var(--wtt-space-1);
+}
+.wtt-agent-chat .wtt-agent-welcome button.wtt-ui-button[data-ui-size] {
+  border: 1px solid var(--wtt-ui-line);
+  border-radius: 999px;
+  min-width: 0;
+  max-width: 100%;
+  padding: var(--wtt-space-1) var(--wtt-space-3);
+}
+.wtt-agent-chat .wtt-agent-welcome button.wtt-ui-button[aria-pressed=true] {
+  border-color: var(--wtt-ui-accent-line);
+}
+.wtt-agent-welcome button span {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
 
 /* src/project-agent.css */
 .wtt-agent-layer {
@@ -2483,14 +2540,80 @@ html:not([data-ds-theme-source]) body[data-ds-dark-theme] .wtt-project-workbench
   font-size: var(--wtt-text-xs);
   color: var(--wtt-ui-muted);
 }
+.wtt-agent-mode-options {
+  display: grid;
+}
+.wtt-agent-links small {
+  color: var(--wtt-ui-muted);
+  font-size: var(--wtt-text-xs);
+}
+.wtt-agent-thread-work {
+  color: var(--wtt-ui-ink);
+  font-size: var(--wtt-text-sm);
+  min-width: 0;
+  padding: var(--wtt-space-2) var(--wtt-space-3);
+}
 .wtt-conversation-work {
-  flex: 0 1 auto;
-  min-height: 0;
-  max-height: 48%;
-  overflow: auto;
-  overscroll-behavior: contain;
+  min-width: 0;
   padding-block: var(--wtt-space-1);
-  border-bottom: 1px solid var(--wtt-ui-line);
+}
+.wtt-agent-chat .wtt-agent-input-tools,
+.wtt-agent-chat .wtt-chat-edit {
+  background: var(--wtt-ui-surface);
+}
+.wtt-chat-preview {
+  display: block;
+  box-sizing: border-box;
+  max-width: 100%;
+  padding: var(--wtt-space-2);
+  border: 0;
+  border-radius: var(--wtt-radius-control);
+  background: transparent;
+  color: inherit;
+  font-size: var(--wtt-text-md,14px);
+  line-height: 1.65;
+  text-align: start;
+  cursor: pointer;
+}
+.wtt-chat-preview:hover {
+  background: var(--wtt-ui-accent-paper);
+}
+.wtt-chat-preview:focus-visible {
+  outline: 2px solid var(--wtt-ui-accent);
+}
+.wtt-chat-preview span {
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.wtt-chat-preview img {
+  display: block;
+  max-width: 100%;
+  height: 112px;
+  object-fit: contain;
+  border-radius: var(--wtt-radius-control);
+}
+.wtt-chat-edit {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--wtt-space-2);
+  margin: var(--wtt-space-1) var(--wtt-space-3);
+  padding-inline-start: var(--wtt-space-2);
+  border-inline-start: 2px solid var(--wtt-ui-accent);
+  color: var(--wtt-ui-accent);
+  font-size: var(--wtt-text-sm);
+}
+.wtt-chat-edit span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wtt-chat-edit button {
+  flex: none;
 }
 .wtt-work-detail,
 .wtt-conversation-work .wtt-result-decision {
@@ -2500,6 +2623,8 @@ html:not([data-ds-theme-source]) body[data-ds-dark-theme] .wtt-project-workbench
   padding: 0;
   margin: var(--wtt-space-1) 0;
   list-style: none;
+  max-height: 180px;
+  overflow: auto;
 }
 .wtt-work-detail li {
   display: flex;
@@ -2538,12 +2663,6 @@ html:not([data-ds-theme-source]) body[data-ds-dark-theme] .wtt-project-workbench
 }
 .wtt-work-detail p:empty {
   display: none;
-}
-.wtt-agent-review + .wtt-conversation-work {
-  max-height: 25%;
-}
-.wtt-agent-chat:has(.wtt-conversation-work) .wtt-agent-review-steps {
-  max-height: min(110px, 16dvh);
 }
 .wtt-chat-activity {
   display: flex;
@@ -3134,9 +3253,11 @@ html:not([data-ds-theme-source]) body[data-ds-dark-theme] .wtt-project-workbench
   flex-direction: column;
   flex: 0 0 auto;
   gap: var(--wtt-space-1);
-  padding: var(--wtt-space-2) var(--wtt-space-3);
-  border-bottom: 1px solid var(--wtt-ui-line);
-  background: var(--wtt-ui-subtle);
+  margin: var(--wtt-space-2) var(--wtt-space-1);
+  padding: var(--wtt-space-3);
+  border: 1px solid var(--wtt-ui-line);
+  border-radius: var(--wtt-radius-lg,12px);
+  background: var(--wtt-ui-surface);
 }
 .wtt-agent-review-heading {
   display: flex;
@@ -3152,6 +3273,58 @@ html:not([data-ds-theme-source]) body[data-ds-dark-theme] .wtt-project-workbench
 }
 .wtt-agent-review-heading small {
   color: var(--wtt-ui-muted);
+  font-size: var(--wtt-text-xs);
+  flex: none;
+}
+.wtt-agent-review .wtt-agent-actions {
+  margin-top: var(--wtt-space-2);
+}
+.wtt-agent-thread-work ol.wtt-brief-steps {
+  list-style: none;
+  padding: 0;
+  margin: var(--wtt-space-2) 0 0;
+}
+.wtt-brief-steps li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) fit-content(30%);
+  align-items: baseline;
+  gap: var(--wtt-space-2);
+  padding-block: var(--wtt-space-1);
+  overflow-wrap: anywhere;
+}
+.wtt-brief-index {
+  font-size: var(--wtt-text-xs);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  background: var(--wtt-ui-accent-paper);
+  color: var(--wtt-ui-accent);
+  border-radius: 50%;
+  min-width: 1.7em;
+  line-height: 1.7;
+}
+.wtt-brief-who,
+.wtt-brief-steps small {
+  font-size: var(--wtt-text-xs);
+  color: var(--wtt-ui-muted);
+}
+.wtt-brief-steps small {
+  display: block;
+}
+.wtt-brief-steps small[role=alert] {
+  color: var(--wtt-ui-danger-fill);
+}
+@container (max-width:400px) {
+  .wtt-agent-thread-work {
+    padding-inline: var(--wtt-space-1);
+  }
+  .wtt-agent-review-heading {
+    flex-wrap: wrap;
+    gap: var(--wtt-space-1);
+  }
+  .wtt-agent-review-heading strong {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
 }
 .wtt-agent-review-steps {
   max-height: min(176px, 24dvh);

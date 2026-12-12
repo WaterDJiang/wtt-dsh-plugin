@@ -2,6 +2,58 @@ import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
+export async function checkBlankChat(panel) {
+  const welcome=panel.locator('.wtt-agent-welcome');
+  await welcome.getByRole('heading',{name:'今天想创作什么？',exact:true}).waitFor();
+  await welcome.getByRole('button',{name:'@编剧',exact:true}).waitFor();
+  const dock=panel.locator('.wtt-agent-input-actions');
+  for(const name of ['画布引用','指定助手','技能'])await dock.getByRole('button',{name,exact:true}).waitFor();
+  assert.equal(await panel.getByRole('button',{name:/^(管理助手|执行方式 · |调整分工|确认并开始)/u}).count(),0);
+  assert.equal(await panel.locator('.wtt-agent-selected,.wtt-conversation-work,.wtt-agent-review,.wtt-agent-queue').count(),0,
+    '空白话题不沿用引用、分工、授权或任务列表');
+  assert.equal(await panel.getByRole('button',{name:'聊天',exact:true}).getAttribute('aria-pressed'),'true');
+}
+
+export async function chooseExecutionMode(panel,from,to) {
+  const labels={smart:'小瓦安排',plan:'先规划后执行',step:'逐项确认',auto:'全自动'};
+  assert(Object.hasOwn(labels,to),'未知 WTT_AGENT_SMOKE_MODE '+to);
+  const more=panel.getByRole('region',{name:'更多操作',exact:true});
+  await panel.getByRole('button',{name:'更多',exact:true}).click();
+  const choose=more.getByRole('button',{name:'执行方式 · '+labels[from],exact:true});
+  await choose.waitFor();
+  if(from===to){
+    await choose.press('Escape');
+  }else{
+    await choose.click();
+    const option=label=>more.getByRole('menuitemradio',{name:label,exact:true});
+    for(const label of Object.values(labels))await option(label).waitFor();
+    assert.equal(await option(labels[from]).getAttribute('aria-checked'),'true');
+    await option(labels[to]).click();
+    await option(labels[to]).waitFor({state:'hidden'});
+  }
+  await more.waitFor({state:'hidden'});
+}
+
+export async function adjustChatPlan(review,stepTitles) {
+  const adjust=review.getByRole('button',{name:'调整分工',exact:true});
+  await adjust.waitFor({timeout:25000});
+  assert.equal(await adjust.getAttribute('aria-expanded'),'false');
+  const steps=review.getByRole('list',{name:'计划分工',exact:true}).getByRole('listitem');
+  assert.equal(await steps.count(),stepTitles.length);
+  for(const [index,title] of stepTitles.entries()){
+    const row=steps.nth(index);
+    assert((await row.innerText()).includes(title),'简版分工缺少步骤 '+title);
+    assert((await row.locator('.wtt-brief-who').innerText()).trim(),'简版分工缺少负责人 '+title);
+  }
+  assert.equal(await review.getByRole('group',{name:/的模型$/u}).count(),0);
+  assert.equal(await review.getByRole('button',{name:/^(步骤设置|选择技能|技能 · |存为模板|调整步骤)/u}).count(),0);
+  await review.getByRole('button',{name:'确认并开始',exact:true}).waitFor();
+  await adjust.click();
+  await review.getByRole('group',{name:stepTitles[0]+'的模型',exact:true}).waitFor();
+  await review.getByRole('button',{name:/^(选择技能|技能 · )/u}).first().waitFor();
+  for(const name of ['调整步骤','存为模板'])await review.getByRole('button',{name,exact:true}).waitFor();
+}
+
 export async function prepareCodexFixture(root) {
   const bin = path.join(root,'bin');
   await mkdir(bin);
@@ -52,6 +104,8 @@ export async function checkProjectAgentLoop(page,canvas,api,fixture,model) {
   const readCardModel=async()=>{
     await material.click({position:{x:30,y:24}});
     await materialModel.locator('[data-model-id]').waitFor();
+    assert.equal(await materialComposer.locator('.wtt-agent-input-actions,.wtt-agent-welcome,.wtt-agent-review').count(),0,
+      '卡旁创作框不能挂载小瓦的聊天、助手或计划控件');
     const current=await materialModel.getAttribute('title');
     await materialComposer.getByRole('button',{name:'关闭卡片创作框'}).click();
     return current;
@@ -61,16 +115,20 @@ export async function checkProjectAgentLoop(page,canvas,api,fixture,model) {
   const panel=canvas.locator('.wtt-agent-float.is-open');
   const input=panel.locator('[contenteditable=true]').last();
   await input.waitFor();
+  await checkBlankChat(panel);
+  await chooseExecutionMode(panel,'smart','smart');
   await input.click();
   await page.keyboard.insertText('请制作两张成果卡，复核评分标准，再由本机 Codex 核对并写出归档摘要。');
   await input.press('Enter');
   const files=process.env.WTT_SMOKE_ARTIFACTS;
   if(files)await mkdir(files,{recursive:true});
   const approval=panel.getByRole('region',{name:'对话授权'});
-  await approval.getByText('计划已写好，等你确认',{exact:true}).waitFor({timeout:25000});
+  await adjustChatPlan(approval,['脚本与配套表','本地 CLI 核验','归档摘要']);
+  assert.equal(await panel.locator('.wtt-agent-welcome').count(),0);
   await approval.getByText(/本地 CLI 核验 · .* · Codex/u).click();
   await approval.getByText('执行者 · Codex CLI',{exact:true}).waitFor();
   const pendingPlan=(await call()).plans[0];
+  assert.equal(pendingPlan.mode,'plan','默认安排下，跨画布多步骤任务须先确认计划');
   assert(pendingPlan.steps.every(step=>!step.taskId));
   assert.equal(await approval.getByRole('group',{name:'本地 CLI 核验的模型'}).count(),0);
   if(files)await panel.screenshot({path:path.join(files,'cw127-plan.png')});
@@ -130,6 +188,7 @@ export async function checkProjectAgentLoop(page,canvas,api,fixture,model) {
   await collapse.click();
   assert.equal(await readCardModel(),originalCardModel);
   await launcher.click();
+  await adjustChatPlan(approval,['脚本与配套表','本地 CLI 核验','归档摘要']);
   await nativeTrigger(approval,'脚本与配套表').locator(`[data-model-id="${firstModel.model}"]`).waitFor();
   await nativeTrigger(approval,'归档摘要').locator(`[data-model-id="${lastModel.model}"]`).waitFor();
   const saved=(await call()).plans[0];
@@ -249,6 +308,7 @@ export async function checkProjectAgentLoop(page,canvas,api,fixture,model) {
   assert(fresh.sessionId);
   await input.waitFor();
   await panel.getByRole('button',{name:'画布引用',exact:true}).waitFor();
+  await checkBlankChat(panel);
   const selectedRefs=panel.locator('.wtt-agent-selected');
   if(files)await panel.screenshot({path:path.join(files,'定位后新建对话.png')});
   assert.equal(await selectedRefs.count(),0,'定位过的成果不能自动成为新对话引用');
@@ -277,22 +337,29 @@ export async function checkProjectAgentLoop(page,canvas,api,fixture,model) {
   await canvas.getByRole('region',{name:'选择画布引用'}).getByRole('button',{name:'完成',exact:true}).click();
   await selectedRefs.getByText('已选 1 张',{exact:true}).waitFor();
   await panel.getByRole('button',{name:'更多',exact:true}).click();
-      await panel.getByRole('button',{name:'项目笔记',exact:true}).click();
+  await panel.getByRole('button',{name:'项目笔记',exact:true}).click();
   await panel.getByRole('button',{name:'带上项目笔记开始聊天'}).click();
   await state(value=>value.sessionId!==fresh.sessionId);
   await panel.getByRole('button',{name:'画布引用',exact:true}).waitFor();
+  await checkBlankChat(panel);
   assert.equal(await selectedRefs.count(),0);
   await input.click();
   await page.keyboard.insertText('写一张独立的春日贺卡');
+  const offset=model.newContexts.length;
   await input.press('Enter');
-  const confirm=approval.getByRole('button',{name:'确认并开始'});
-  await confirm.waitFor({timeout:20000});
-  const {snapshot}=model.newContexts.at(-1);
+  const done=await state(v=>{
+    const id=model.newContexts[offset]?.snapshot.turnId;
+    const greeting=v.plans.find(plan=>plan.id===id);
+    if(!greeting)return false;
+    assert.equal(greeting.mode,'auto','没有技能、付费操作或审核要求的单步文字应直接执行');
+    return greeting.state==='done';
+  });
+  const {snapshot}=model.newContexts[offset];
   assert.equal(snapshot.canvas.id,fixture.id);
   assert.deepEqual(snapshot.sources,[]);
-  await confirm.click();
-  const done=await state(v=>v.plans.some(p=>p.id===snapshot.turnId&&p.state==='done'));
-  const [step]=done.plans.find(p=>p.id===snapshot.turnId).steps;
+  const greeting=done.plans.find(p=>p.id===snapshot.turnId);
+  assert.equal(greeting.steps.length,1);
+  const [step]=greeting.steps;
   assert.deepEqual(step.refs,[]);
   taskUrl.searchParams.set('task',step.taskId);
   const independent=await (await page.request.get(taskUrl.href)).json();
@@ -306,5 +373,6 @@ export async function checkProjectAgentLoop(page,canvas,api,fixture,model) {
   assert.deepEqual(cardNode.sourceCardIds??[],[]);
   assert(!board.edges.some(e=>e.target===cardNode.id),'独立成果不应和之前的卡片连线');
   assert(board.nodes.some(n=>n.outputCard?.id===report.receipt.cardId&&n.outputCard.latestVersionId===report.receipt.versionId));
+  console.log('PASS 小瓦安排下多步先确认，安全的单步文字无需再次确认即可交付');
   console.log('PASS 定位旧卡、新建对话、收起重开均无隐式引用，显式选卡后从笔记新建，独立成果无来源、无连线');
 }
