@@ -31,8 +31,11 @@ function snapshotIds(members: Uint8Array): number[] {
   const manifest: number[] | { deltas: number[] } = JSON.parse(
     inflateRawSync(members, { maxOutputLength: 1024 * 1024 }).toString(),
   );
-  let id = 0;
-  return Array.isArray(manifest) ? manifest : manifest.deltas.map((delta) => (id += delta));
+  if (Array.isArray(manifest)) return manifest;
+  // Restore IDs in place so a small watchlist window needs no second full array.
+  const ids = manifest.deltas;
+  for (let i = 1; i < ids.length; i++) ids[i] = ids[i]! + ids[i - 1]!;
+  return ids;
 }
 
 export class MarketDatabase {
@@ -263,15 +266,28 @@ export class MarketDatabase {
   }
 
   watchQuotes(symbols:string[]){
+    // Drive the lookup by at most 20 row IDs, not the entire symbol/date index.
+    const recent = this.db.prepare(`
+      SELECT b.date,b.close,b.volume,b.amount FROM json_each(?) AS j
+      CROSS JOIN bars b ON b.id=j.value WHERE b.symbol=? AND b.adj=?
+      ORDER BY CAST(j.key AS INTEGER)`);
     return symbols.flatMap(symbol=>{
-      const mode=defaultAdjustment(symbol);
-      const snapshot=this.read(symbol,mode,2) ?? (hkSymbol.test(symbol) && !isIndex(symbol) ? this.read(symbol,mode ? '' : 'qfq',2) : undefined);
-      if(!snapshot)return [];
-      const last=snapshot.bars.at(-1)!,previous=snapshot.bars.at(-2)?.close;
+      let mode=defaultAdjustment(symbol);
+      let header=this.latestHeader(symbol,mode);
+      if(!header && hkSymbol.test(symbol) && !isIndex(symbol)){
+        mode=mode ? '' : 'qfq';
+        header=this.latestHeader(symbol,mode);
+      }
+      if(!header)return [];
+      // Use the pinned order, including any historical corrections. Quotes don't need a chart snapshot ID.
+      const ids=snapshotIds(header.members).slice(-20);
+      const bars=recent.all(JSON.stringify(ids),symbol,mode) as unknown as Pick<MarketBar,'date'|'close'|'volume'|'amount'>[];
+      if(!bars.length || bars.length!==ids.length)throw Error('快照记录不完整');
+      const last=bars.at(-1)!,previous=bars.at(-2)?.close;
       const change=last.close!=null && previous!=null ? last.close-previous : null;
-      return [{symbol,code:snapshot.code,name:snapshot.name,price:last.close,change,
+      return [{symbol,code:symbol.slice(2),name:header.name,price:last.close,change,
         changePercent:change!=null && previous ? change/previous*100 : null,
-        amount:last.amount,volume:last.volume}];
+        amount:last.amount,volume:last.volume,asOf:last.date,recentCloses:bars.map(b=>b.close)}];
     });
   }
 

@@ -1,6 +1,6 @@
 {
   "name": "@wtt/dsh-wanalysis",
-  "version": "0.5.23",
+  "version": "0.5.24",
   "description": "在 DeepSeek Harness 查看沪深及香港股票、指数和 ETF 的多周期 K 线，用自定义指标分析本机行情。",
   "type": "module",
   "engines": {
@@ -20,12 +20,14 @@
     "README.md",
     "CHANGELOG.md",
     "docs/first-chart.md",
+    "docs/rsi-support-resistance.md",
     "docs/data-and-support.md",
     "assets/readme/daily-chart.png",
     "assets/readme/weekly-chart.png",
     "assets/readme/indicator-library.png",
     "assets/readme/database-sync.png",
     "assets/readme/financial-summary.png",
+    "assets/readme/rsi-support-resistance.png",
     "screenshots.json"
   ],
   "dsh": {
@@ -56,6 +58,8 @@
     "股票分析",
     "A股",
     "SQLite",
-    "筹码集中度"
+    "筹码集中度",
+    "RSI",
+    "支撑压力"
   ]
 }
