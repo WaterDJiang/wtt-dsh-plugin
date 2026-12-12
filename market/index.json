@@ -83,8 +83,8 @@
         "en": "WTT Creation Workbench"
       },
       "description": {
-        "zh": "一块神奇的无限画布，你能够在这上面通过卡片的方式连接任意的流程，包括制作 PPT、制作视频以及文案创作。每个卡片可以独立设置 AI 模型，还可以通过内置的 super agent 小瓦，一句话创建连续工作流卡片来完成任务。",
-        "en": "An infinite canvas where you can connect cards to build your own workflow for making slide decks, producing videos, or writing copy. Choose an AI model for each card, or tell Xiaowa, the built-in super agent, what you want in a single sentence and it will create a series of connected cards to get it done."
+        "zh": "在画布上连接卡片，制作 PPT、视频或文案，也可以直接和小瓦对话。小瓦安排专业助手，复杂任务先展示分工。你可以在对话中改稿、确认版本，成果保存在画布上。",
+        "en": "Create slides, videos and copy by connecting cards on the canvas or chatting with Xiaowa. Xiaowa assigns specialist assistants and shows a short plan for complex tasks. Request changes and approve versions in chat. Your work stays on the canvas."
       },
       "author": "Wattter (WTT)",
       "homepage": "https://github.com/WaterDJiang/wtt-dsh-plugin",
@@ -140,6 +140,19 @@
         "sortKeys": {}
       },
       "versions": [
+        {
+          "version": "0.65.0",
+          "publishTimestamp": 1797092897,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/WaterDJiang/wtt-dsh-plugin",
+            "commit": "af33e4c50c9eda6070ede27c3c724894e9b0198b",
+            "path": "plugins/dsh-creation-workbench"
+          },
+          "engines": {
+            "dsh": ">=0.2.1-rc.5 || >=0.2.2-rc.0"
+          }
+        },
         {
           "version": "0.64.0",
           "publishTimestamp": 1797090534,
