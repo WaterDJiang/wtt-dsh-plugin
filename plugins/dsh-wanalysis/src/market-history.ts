@@ -1,5 +1,5 @@
 import {isIndex,isMainlandFund} from './lib/securities';
-import {MAX_DAILY_BARS,marketSnapshotId, parseMarketSnapshotV1, type Adjustment, type MarketField, type MarketBar} from './contracts';
+import {MAX_DAILY_BARS,marketSnapshotId, parseMarketBar, parseMarketSnapshotV1, type Adjustment, type MarketField, type MarketBar} from './contracts';
 
 async function request(url: URL, signal?: AbortSignal, headers?: HeadersInit) {
   const timeout = AbortSignal.timeout(15000);
@@ -80,13 +80,12 @@ async function checkHkStock(symbol:string,signal?:AbortSignal){
 class HistorySourceUnavailable extends Error {}
 class HistoryIdentityMismatch extends Error {}
 
-async function eastmoneyWindow(symbol:string,prior:Prior,signal?:AbortSignal,hourlyAdjust?:Adjustment,fullAdjust?:Adjustment,from?:string){
-  const hourly=hourlyAdjust!==undefined;
+async function eastmoneyBars(symbol:string,prior:Prior,signal?:AbortSignal,intraday?:{adjust:Adjustment;minutes:5|15|60},fullAdjust?:Adjustment,from?:string){
   const hk=symbol.startsWith('hk');
   const market=hk?(isIndex(symbol)?100:116):symbol.startsWith('sh')?1:0;
   const code=symbol.slice(2);
-  const url=new URL('/api/qt/stock/kline/get',(hk || hourly || fullAdjust!==undefined)?'https://33.push2his.eastmoney.com':'https://push2his.eastmoney.com');
-  url.search=new URLSearchParams({secid:market+'.'+code,klt:hourly?'60':'101',fqt:hourly ? ({'':'0',qfq:'1',hfq:'2'} as const)[hourlyAdjust!] : '1',end:new Date(Date.now()+8*3600000).toISOString().slice(0,10).replaceAll('-',''),lmt:hourly?'600':hk || (prior?.bars.length??0)>640?'2000':'640',
+  const url=new URL('/api/qt/stock/kline/get',(hk || intraday || fullAdjust!==undefined)?'https://33.push2his.eastmoney.com':'https://push2his.eastmoney.com');
+  url.search=new URLSearchParams({secid:market+'.'+code,klt:intraday?String(intraday.minutes):'101',fqt:intraday ? ({'':'0',qfq:'1',hfq:'2'} as const)[intraday.adjust] : '1',end:new Date(Date.now()+8*3600000).toISOString().slice(0,10).replaceAll('-',''),lmt:intraday?'600':hk || (prior?.bars.length??0)>640?'2000':'640',
     fields1:'f1,f2,f3,f4,f5,f6',fields2:'f51,f52,f53,f54,f55,f56,f57,f58,f59,f60,f61'}).toString();
   if(fullAdjust!==undefined){
     url.searchParams.set('fqt',({'':'0',qfq:'1',hfq:'2'} as const)[fullAdjust]);
@@ -126,19 +125,24 @@ async function eastmoneyWindow(symbol:string,prior:Prior,signal?:AbortSignal,hou
       volume:numeric(volume),amount:numeric(amount)??(hk?null:old.get(date)?.amount??null),
       turnoverRate:numeric(turnoverRate)??(hk?null:old.get(date)?.turnoverRate??null)};
   });
+  return {name:data.name,bars,end:url.searchParams.get('end')!,hk};
+}
+
+async function eastmoneyWindow(symbol:string,prior:Prior,signal?:AbortSignal,hourlyAdjust?:Adjustment,fullAdjust?:Adjustment,from?:string){
+  const {name,bars,end,hk}=await eastmoneyBars(symbol,prior,signal,hourlyAdjust===undefined?undefined:{adjust:hourlyAdjust,minutes:60},fullAdjust,from);
   if(fullAdjust!==undefined){
     if(from && bars[0].date!==from)throw Error('行情源缺少衔接交易日');
     const today=new Date(Date.now()+8*3600000).toISOString().slice(0,10);
     if(bars.length>=MAX_DAILY_BARS || bars.some(b=>b.date>today || (hk && (b.low===null || b.low<=0))))throw Error('完整日线范围无效');
     if(hk && isIndex(symbol))for(const b of bars)b.volume=null;
-    return finishHistory(symbol,fullAdjust,data.name,bars,undefined);
+    return finishHistory(symbol,fullAdjust,name,bars,undefined);
   }
-  if(hourly){
-    return finishHourly(symbol,hourlyAdjust!,data.name,bars,'东方财富');
+  if(hourlyAdjust!==undefined){
+    return finishHourly(symbol,hourlyAdjust,name,bars,'东方财富');
   }
-  if(hk && bars.some(b=>b.date.replaceAll('-','')>url.searchParams.get('end')! || b.low===null || b.low<=0))
+  if(hk && bars.some(b=>b.date.replaceAll('-','')>end || b.low===null || b.low<=0))
     throw Error('港股历史日期或复权价格无效，已保留原归档');
-  return finishHistory(symbol,'qfq',data.name,bars,prior);
+  return finishHistory(symbol,'qfq',name,bars,prior);
 }
 
 async function tencentPagedWindow(symbol:string,prior:Prior,signal?:AbortSignal,adjust='qfq',full=false,from?:string){
@@ -272,7 +276,7 @@ export async function historicalWindow(symbol:string,adjust:string,prior:Prior,s
   }
 }
 
-function finishHourly(symbol:string,adjust:Adjustment,name:string,bars:MarketBar[],hourlySource:'东方财富'|'同花顺'){
+function finishHourly(symbol:string,adjust:Adjustment,name:string,bars:MarketBar[],hourlySource:'东方财富'|'同花顺'|'腾讯'){
   if(!bars.length || bars.some(b=>[b.open,b.high,b.low,b.close].some(v=>v===null || v<=0)))throw Error('60 分钟行情价格不完整');
   const snapshot={schemaVersion:1,dataSemanticVersion:'market-bars-v1',period:'hourly',basePeriod:'hourly',adjust,
     symbol,code:symbol.slice(2),market:symbol.slice(0,2),name,hourlySource,fields,bars,asOf:bars.at(-1)!.date,fetchedAt:new Date().toISOString(),
@@ -289,8 +293,13 @@ function tonghuashunCode(symbol:string){
   return undefined;
 }
 
-async function tonghuashunHourly(symbol:string,adjust:Adjustment,key:string,signal?:AbortSignal){
-  const lineType={'':'50',qfq:'51',hfq:'52'}[adjust];
+function localTime(stamp:string,minutes:number){
+  if(!/^\d{12}$/.test(stamp))throw Error(minutes+' 分钟时间戳无效');
+  return stamp.slice(0,4)+'-'+stamp.slice(4,6)+'-'+stamp.slice(6,8)+' '+stamp.slice(8,10)+':'+stamp.slice(10);
+}
+
+async function tonghuashunBars(symbol:string,adjust:Adjustment,key:string,minutes:5|60,signal?:AbortSignal){
+  const lineType=(minutes===60?'5':'3')+({'':'0',qfq:'1',hfq:'2'} as const)[adjust];
   const url=new URL('/v6/line/'+key+'/'+lineType+'/last.js','https://d.10jqka.com.cn');
   url.searchParams.set('_',new Date(Date.now()+8*3600000).toISOString().slice(0,10).replaceAll('-',''));
   const response=await request(url,signal,{Referer:'https://stockpage.10jqka.com.cn/'});
@@ -302,13 +311,12 @@ async function tonghuashunHourly(symbol:string,adjust:Adjustment,key:string,sign
   const hk=symbol.startsWith('hk');
   const bars=data.data.split(';').filter(Boolean).map((row:string)=>{
     const [stamp,open,high,low,close,shares,amount,turnover]=row.split(',');
-    if(!/^\d{12}$/.test(stamp))throw Error('60 分钟时间戳无效');
-    const date=stamp.slice(0,4)+'-'+stamp.slice(4,6)+'-'+stamp.slice(6,8)+' '+stamp.slice(8,10)+':'+stamp.slice(10);
+    const date=localTime(stamp,minutes);
     const volume=numeric(shares);
     return {date,open:numeric(open),high:numeric(high),low:numeric(low),close:numeric(close),
       volume:hk || volume===null?volume:volume/100,amount:numeric(amount),turnoverRate:numeric(turnover)};
   });
-  return finishHourly(symbol,adjust,data.name,bars,'同花顺');
+  return {name:String(data.name),bars:bars as MarketBar[]};
 }
 
 export async function hourlyWindow(symbol:string,adjust:Adjustment,signal?:AbortSignal,dailyAsOf?:string){
@@ -322,13 +330,158 @@ export async function hourlyWindow(symbol:string,adjust:Adjustment,signal?:Abort
     if(signal?.aborted || error.status===429)throw error;
     firstError=error.message;
   }
+  if(rawMainlandIndex(symbol,adjust)){
+    try{
+      const {name,bars}=await indexMinutes(symbol,60,signal);
+      const backup=finishHourly(symbol,adjust,name,bars,'腾讯');
+      if(!primary || backup.asOf>primary.asOf)primary=backup;
+      if(!dailyAsOf || primary.asOf.slice(0,10)>=dailyAsOf)return primary;
+    }catch(error){
+      if(signal?.aborted || error.status===429)throw error;
+      firstError+='；腾讯：'+error.message;
+    }
+  }
   const key=tonghuashunCode(symbol);
   if(key){
     try{
-      const backup=await tonghuashunHourly(symbol,adjust,key,signal);
+      const {name,bars}=await tonghuashunBars(symbol,adjust,key,60,signal);
+      const backup=finishHourly(symbol,adjust,name,bars,'同花顺');
       return primary && primary.asOf>=backup.asOf?primary:backup;
     }catch(error){
       if(signal?.aborted || !primary)throw Error('东方财富：'+firstError+'；同花顺：'+error.message);
+    }
+  }
+  if(primary)return primary;
+  throw Error(firstError);
+}
+
+// RSI uses these windows only as evidence. Never pass them off as hourly snapshots.
+export type MinuteWindow = {
+  symbol:string;adjust:Adjustment;minutes:5|15;bars:MarketBar[];asOf:string;fetchedAt:string;
+  source:'东方财富'|'同花顺'|'腾讯';
+};
+
+export function parseMinuteWindow(input:unknown):MinuteWindow {
+  const data=input as MinuteWindow;
+  if(!data || typeof data.symbol!=='string' || !['','qfq','hfq'].includes(data.adjust) ||
+    ![5,15].includes(data.minutes) || !['东方财富','同花顺','腾讯'].includes(data.source) ||
+    (data.source==='腾讯' && !rawMainlandIndex(data.symbol,data.adjust)) ||
+    !Number.isFinite(Date.parse(data.fetchedAt)) || !Array.isArray(data.bars) || !data.bars.length || data.bars.length>2000)
+    throw Error('分钟行情身份或窗口无效');
+  const {symbol,adjust,minutes,asOf,fetchedAt,source}=data;
+  const hk=symbol.startsWith('hk');
+  const bars=data.bars.map((row,index)=>{
+    const bar=parseMarketBar(row,'第 '+(index+1)+' 根 '+minutes+' 分钟线',true);
+    const time=bar.date.slice(11);
+    if((index && bar.date<=data.bars[index-1].date) || bar.low!<=0 ||
+      Number(time.slice(3))%minutes!==0 ||
+      !(time>'09:30' && time<=(hk?'12:00':'11:30') || time>'13:00' && time<=(hk?'16:00':'15:00')))
+      throw Error(minutes+' 分钟行情价格、交易时段或时间轴无效');
+    return bar;
+  });
+  if(asOf!==bars.at(-1)!.date || !(Date.parse(asOf.replace(' ','T')+':00+08:00')<=Date.parse(fetchedAt)))
+    throw Error(minutes+' 分钟行情含未结束的时段或末根不一致');
+  return {symbol,adjust,minutes,bars,asOf,fetchedAt,source};
+}
+
+function fifteenFromFive(bars:MarketBar[]):MarketBar[]{
+  const result:MarketBar[]=[];
+  const stamp=(bar:MarketBar)=>Date.parse(bar.date.replace(' ','T')+':00+08:00');
+  for(let i=2;i<bars.length;i++){
+    const c=bars[i],b=bars[i-1],a=bars[i-2];
+    const end=Number(c.date.slice(-2));
+    if(end%15)continue;
+    // Exchange-local timestamps label the end. Exactly three successive bars are required.
+    if(stamp(c)-stamp(b)!==300000 || stamp(b)-stamp(a)!==300000)continue;
+    const sum=(f:'volume'|'amount'|'turnoverRate')=>[a,b,c].some(v=>v[f]===null)?null:a[f]!+b[f]!+c[f]!;
+    result.push({date:c.date,open:a.open,close:c.close,high:Math.max(a.high!,b.high!,c.high!),low:Math.min(a.low!,b.low!,c.low!),
+      volume:sum('volume'),amount:sum('amount'),turnoverRate:sum('turnoverRate')});
+  }
+  return result;
+}
+
+// This endpoint returns raw prices even when a qfq/hfq parameter is supplied.
+function rawMainlandIndex(symbol:string,adjust:Adjustment){
+  return adjust==='' && isIndex(symbol) && !symbol.startsWith('hk');
+}
+
+async function indexMinutes(symbol:string,minutes:5|15|60,signal?:AbortSignal){
+  const period='m'+minutes;
+  const url=new URL('https://ifzq.gtimg.cn/appstock/app/kline/mkline');
+  url.searchParams.set('param',[symbol,period,'','640',''].join(','));
+  const stock=(await json(url,signal)).data?.[symbol];
+  const rows=stock?.[period],quote=stock?.qt?.[symbol];
+  if(quote?.[2]!==symbol.slice(2) || !quote[1] || !Array.isArray(rows) || !rows.length || rows.length>640)
+    throw Error('腾讯未返回所选指数的 '+minutes+' 分钟行情');
+  const bars=rows.map(([stamp,open,close,high,low,volume])=>({
+    date:localTime(stamp,minutes),open:numeric(open),high:numeric(high),low:numeric(low),close:numeric(close),
+    volume:numeric(volume),amount:null,turnoverRate:null
+  }));
+  if(minutes===60 && bars.some(b=>!['10:30','11:30','14:00','15:00'].includes(b.date.slice(11))))
+    throw Error('腾讯指数小时线时间无效');
+  return {name:String(quote[1]),bars};
+}
+
+// The 5- and 15-minute requests from the same chart may race to the same fallback.
+const pendingFive=new WeakMap<AbortSignal,{key:string;task:ReturnType<typeof tonghuashunBars>}>();
+function fallbackFive(symbol:string,adjust:Adjustment,code:string,signal?:AbortSignal){
+  if(!signal)return tonghuashunBars(symbol,adjust,code,5);
+  const key=symbol+':'+adjust;
+  const pending=pendingFive.get(signal);
+  if(pending?.key===key)return pending.task;
+  const task=tonghuashunBars(symbol,adjust,code,5,signal).finally(()=>{
+    if(pendingFive.get(signal)?.task===task)pendingFive.delete(signal);
+  });
+  pendingFive.set(signal,{key,task});
+  return task;
+}
+
+export async function minuteWindow(symbol:string,adjust:Adjustment,minutes:5|15,signal?:AbortSignal,dailyAsOf?:string):Promise<MinuteWindow>{
+  if(minutes!==5 && minutes!==15)throw Error('分钟周期无效');
+  if(symbol.startsWith('hk') && !isIndex(symbol))await checkHkStock(symbol,signal);
+  function finish(rows:MarketBar[],source:MinuteWindow['source']):MinuteWindow{
+    const now=Date.now();
+    const cutoff=new Date(now+8*3600000).toISOString().slice(0,16).replace('T',' ');
+    const closed=rows.filter(b=>b.date<=cutoff && !(symbol.startsWith('hk') && b.date.slice(11)>'16:00'));
+    if(!closed.length)throw Error('暂无已结束的分钟行情');
+    const five=source==='同花顺';
+    const window=parseMinuteWindow({symbol,adjust,minutes:five?5:minutes,bars:closed,asOf:closed.at(-1)?.date,
+      fetchedAt:new Date(now).toISOString(),source});
+    if(!five || minutes===5)return window;
+    const bars=fifteenFromFive(window.bars);
+    if(!bars.length)throw Error('缺少完整的 15 分钟行情');
+    return {...window,minutes,bars,asOf:bars.at(-1)!.date};
+  }
+  let primary:MinuteWindow|undefined;
+  let firstError='东方财富暂未返回行情';
+  try{
+    const {bars}=await eastmoneyBars(symbol,undefined,signal,{adjust,minutes});
+    primary=finish(bars,'东方财富');
+    if(!dailyAsOf || primary.asOf.slice(0,10)>=dailyAsOf)return primary;
+  }catch(error){
+    if(signal?.aborted || error.status===429 || error instanceof HistoryIdentityMismatch)throw error;
+    firstError=error.message;
+  }
+  if(rawMainlandIndex(symbol,adjust)){
+    try{
+      const {bars}=await indexMinutes(symbol,minutes,signal);
+      const backup=finish(bars,'腾讯');
+      if(!primary || backup.asOf>primary.asOf)primary=backup;
+      if(!dailyAsOf || primary.asOf.slice(0,10)>=dailyAsOf)return primary;
+    }catch(error){
+      if(signal?.aborted || error.status===429)throw error;
+      firstError+='；腾讯：'+error.message;
+    }
+  }
+  const key=tonghuashunCode(symbol);
+  if(key){
+    try{
+      const {bars}=await fallbackFive(symbol,adjust,key,signal);
+      const backup=finish(bars,'同花顺');
+      return primary && primary.asOf>=backup.asOf?primary:backup;
+    }catch(error){
+      if(signal?.aborted)throw error;
+      if(!primary)throw Error('东方财富：'+firstError+'；同花顺：'+error.message);
     }
   }
   if(primary)return primary;

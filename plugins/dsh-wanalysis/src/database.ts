@@ -1,4 +1,5 @@
 import {defaultAdjustment,isIndex} from './lib/securities';
+import {parseMinuteWindow} from './market-history';
 import { DatabaseSync } from 'node:sqlite';
 import { closeSync, openSync, realpathSync, unlinkSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
@@ -228,6 +229,29 @@ export class MarketDatabase {
       WHERE (excluded.asof,excluded.requested)>=(hourly_snapshots.asof,hourly_snapshots.requested)`)
       .run(data.symbol,data.adjust,data.asOf,requestedAt,JSON.stringify(data));
     return this.readHourly(data.symbol,data.adjust);
+  }
+
+  readMinutes(symbol:string,adjust:Adjustment,minutes:5|15) {
+    if(!this.db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='minute_snapshots'").get())return null;
+    const row=this.db.prepare('SELECT payload FROM minute_snapshots WHERE symbol=? AND adj=? AND minutes=?').get(symbol,adjust,minutes);
+    if(!row)return null;
+    const data=parseMinuteWindow(JSON.parse(String(row.payload)));
+    if(data.symbol!==symbol || data.adjust!==adjust || data.minutes!==minutes || !supportsChart(symbol,adjust))
+      throw Error('本机分钟行情与所选证券、复权方式或周期不符');
+    return data;
+  }
+
+  saveMinutes(input:unknown,requestedAt:number) {
+    const data=parseMinuteWindow(input);
+    if(!supportsChart(data.symbol,data.adjust))throw Error('分钟行情身份无效');
+    this.db.exec(`CREATE TABLE IF NOT EXISTS minute_snapshots(
+      symbol TEXT,adj TEXT,minutes INTEGER,asof TEXT,requested INTEGER,payload TEXT,
+      PRIMARY KEY(symbol,adj,minutes)) WITHOUT ROWID`);
+    this.db.prepare(`INSERT INTO minute_snapshots VALUES(?,?,?,?,?,?) ON CONFLICT(symbol,adj,minutes) DO UPDATE SET
+      asof=excluded.asof,requested=excluded.requested,payload=excluded.payload
+      WHERE (excluded.asof,excluded.requested)>=(minute_snapshots.asof,minute_snapshots.requested)`)
+      .run(data.symbol,data.adjust,data.minutes,data.asOf,requestedAt,JSON.stringify(data));
+    return this.readMinutes(data.symbol,data.adjust,data.minutes);
   }
 
   saveContext(context: StockContextResponse) {

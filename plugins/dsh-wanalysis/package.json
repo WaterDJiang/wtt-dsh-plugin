@@ -1,6 +1,6 @@
 {
   "name": "@wtt/dsh-wanalysis",
-  "version": "0.5.24",
+  "version": "0.5.25",
   "description": "在 DeepSeek Harness 查看沪深及香港股票、指数和 ETF 的多周期 K 线，用自定义指标分析本机行情。",
   "type": "module",
   "engines": {
