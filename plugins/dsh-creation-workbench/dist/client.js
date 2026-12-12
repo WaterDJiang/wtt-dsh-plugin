@@ -14380,7 +14380,6 @@ var ProjectAgentFloat = import_react24.default.memo(function ProjectAgentFloat2(
   notices,
   project,
   requirement,
-  selected: selected2,
   request,
   renderConversation,
   renderFactorySlot,
@@ -14637,7 +14636,7 @@ var ProjectAgentFloat = import_react24.default.memo(function ProjectAgentFloat2(
     try {
       const result = await call("session", { replace: session });
       readEpoch.current++;
-      if (Array.isArray(pinned)) persist(sessionStorage, key + ":references", null);
+      persist(sessionStorage, key + ":references", null);
       if (alive.current) {
         setPinned(null);
         setSession(result.sessionId);
@@ -14660,8 +14659,7 @@ var ProjectAgentFloat = import_react24.default.memo(function ProjectAgentFloat2(
     requirementId: requirement.id,
     canvasTitle: requirement.title
   });
-  const pinnedReferences = Array.isArray(pinned) ? pinned : pinned?.sessionId === session ? pinned?.refs : null;
-  const references = pinnedReferences ?? (open ? selected2.filter(usableCreationSource).map(toReference) : []);
+  const references = session && pinned?.sessionId === session && Array.isArray(pinned.refs) ? pinned.refs : [];
   function updateReferences(next) {
     const value = { sessionId: session, refs: next };
     setPinned(value);
@@ -55681,10 +55679,6 @@ function CanvasContent({
   (0, import_react68.useLayoutEffect)(() => {
     if (graphRef.current) graphRef.current.inert = graphInputBlocked;
   }, [graphInputBlocked]);
-  const agentSelection = (0, import_react68.useRef)([]);
-  if (selectedNodes.length !== agentSelection.current.length || selectedNodes.some((n, i) => n.data !== agentSelection.current[i])) {
-    agentSelection.current = selectedNodes.map((n) => n.data);
-  }
   const agentActions = (0, import_react68.useRef)(null);
   function openAssets() {
     setAssetsOpen(true);
@@ -55832,7 +55826,6 @@ function CanvasContent({
           notices: desktopTaskNotices,
           project,
           requirement,
-          selected: agentSelection.current,
           cardId: assistantCardId,
           nativeModelSeat,
           modelCatalog,

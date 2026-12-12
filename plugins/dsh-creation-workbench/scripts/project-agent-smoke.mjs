@@ -97,7 +97,8 @@ export async function projectAgentModel(fixture){
           const draft=text.includes('编写验收脚本和配套表');
           const revision=draft&&text.includes('本次修订要求：补写评分标准');
           const directory='courses/'+canvas[1]+'/tasks/'+task[1]+'/delivery';
-          const output=draft?[['评分快速脚本',revision?'# 评分快速脚本\n\n评分标准：总分 10。':'# 评分快速脚本\n\n待填正文。'],
+          const output=text.includes('写一张独立的春日贺卡')?[['春日贺卡','# 春日贺卡\n\n愿你春日常安。']]:
+            draft?[['评分快速脚本',revision?'# 评分快速脚本\n\n评分标准：总分 10。':'# 评分快速脚本\n\n待填正文。'],
             ...revision?[]:[['配套表','# 配套表\n\n项目与备注。']]]:[['归档摘要','# 归档摘要\n\n已核对报告。']];
           const files=[];
           for(const [index,[title,content]] of output.entries()){
@@ -106,6 +107,14 @@ export async function projectAgentModel(fixture){
             files.push({kind:'text',title,path:relative,operationId:randomUUID(),...(index===0?{primary:true}:{})});
           }
           name='course_register_artifacts';input={taskId:task[1],files};
+        }
+        if(turn&&!task&&!review&&!ended&&text.includes('写一张独立的春日贺卡')){
+          const snapshot=JSON.parse(text.match(/\[工作台发送现场\] (\{[^\n]+\})/u)[1]);
+          newContexts.push({snapshot});
+          name='workbench_project';
+          input={action:'plan',turnId:turn[1],data:JSON.stringify({title:'春日贺卡',steps:[
+            {title:'贺卡文案',type:'text',instruction:'写一张独立的春日贺卡'},
+          ]})};
         }
         if(turn&&text.includes('默认模型探针')){
           defaultProbes.push(body.model);

@@ -3405,11 +3405,6 @@ function CanvasContent({ fileRecycleSignal, fileOrganizationSignal, projectFileS
     if (graphRef.current) graphRef.current.inert = graphInputBlocked
   }, [graphInputBlocked])
 
-  // Moving nodes keep the same data. Keep the native conversation out of position-only renders.
-  const agentSelection=useRef([]);
-  if(selectedNodes.length!==agentSelection.current.length||selectedNodes.some((n,i)=>n.data!==agentSelection.current[i])){
-    agentSelection.current=selectedNodes.map(n=>n.data);
-  }
   const agentActions=useRef(null);
   function openAssets() {
     setAssetsOpen(true); setSidebar(false); setDeckPreview(null); setOutcomeView(null); setDocumentView(null)
@@ -3503,7 +3498,7 @@ function CanvasContent({ fileRecycleSignal, fileOrganizationSignal, projectFileS
         {emptyCanvas && !loading && !loadError && !pickingReferences && !creationMenu && !contextMenu && !dockOpen &&
           <CanvasMaterialEntry onAsk={() => assistantChat.current?.()} busy={Boolean(busy)} onPick={() => materialPicker.current?.click()}/>}
         <CanvasChrome empty={emptyCanvas} pickingReferences={pickingReferences} tool={tool} onTool={setTool} onZoomIn={() => void flow.zoomIn({ duration: 100 })} onZoomOut={() => void flow.zoomOut({ duration: 100 })}
-          projectAssistant={active && <ProjectAgentFloat skillCatalog={skillCatalog} skillCatalogLoading={skillCatalogLoading} onRefreshSkills={refreshSkillCatalog} skillCatalogError={skillCatalogError} onOpenWeChat={onOpenWeChat} chatRef={assistantChat} notices={desktopTaskNotices} project={project} requirement={requirement} selected={agentSelection.current} cardId={assistantCardId}
+          projectAssistant={active && <ProjectAgentFloat skillCatalog={skillCatalog} skillCatalogLoading={skillCatalogLoading} onRefreshSkills={refreshSkillCatalog} skillCatalogError={skillCatalogError} onOpenWeChat={onOpenWeChat} chatRef={assistantChat} notices={desktopTaskNotices} project={project} requirement={requirement} cardId={assistantCardId}
             nativeModelSeat={nativeModelSeat} modelCatalog={modelCatalog} modelLoading={modelLoading} modelError={modelError} onRefreshModels={onRefreshModels} onOpenModelSettings={onOpenModelSettings}
             request={request} renderConversation={renderEditorConversation} renderFactorySlot={renderFactorySlot} canvasActions={agentActions} picking={pickingReferences && Boolean(referencePick.projectAssistant)}/>}
           onZoom100={zoom100} onFitAll={fitAllCards} onFitSelected={fitSelection}

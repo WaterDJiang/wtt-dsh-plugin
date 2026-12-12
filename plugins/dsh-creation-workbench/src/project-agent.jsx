@@ -11,7 +11,7 @@ import {skillLabel} from './skill-presentation.mjs';
 import {StepSettings} from './project-step-settings.jsx';
 import {canReview,ResultDecision,ResultLinks,RevisionDialog,OutputNotice} from './project-result-actions.jsx';
 import {StepHandoff} from './project-agent-handoff.jsx';
-import {creationSource, usableCreationSource} from './creation-context.mjs';
+import {creationSource} from './creation-context.mjs';
 import {EFFORT_LABELS} from './model-selection.mjs';
 import {ModelSelection} from './model-selection.jsx';
 import {projectAgentName as assistantName} from './project-agent-name.mjs';
@@ -243,7 +243,7 @@ function PlanBody({plan:p,next,showCanvas,act,locate,busy,models,onPlanDialog}){
       </div>
   </>;
 }
-export const ProjectAgentFloat=React.memo(function ProjectAgentFloat({skillCatalog,skillCatalogError,skillCatalogLoading,onRefreshSkills,onOpenWeChat,notices,project,requirement,selected,request,renderConversation,renderFactorySlot,canvasActions,picking,cardId,chatRef,
+export const ProjectAgentFloat=React.memo(function ProjectAgentFloat({skillCatalog,skillCatalogError,skillCatalogLoading,onRefreshSkills,onOpenWeChat,notices,project,requirement,request,renderConversation,renderFactorySlot,canvasActions,picking,cardId,chatRef,
   nativeModelSeat,modelCatalog,modelLoading,modelError,onRefreshModels,onOpenModelSettings}){
   const key='wtt-project-agent:'+project.id;
   const [tracking,setTracking]=useState(()=>stored(sessionStorage,key+':tracking',false));
@@ -420,7 +420,7 @@ export const ProjectAgentFloat=React.memo(function ProjectAgentFloat({skillCatal
     try{
       const result=await call('session',{replace:session});
       readEpoch.current++;
-      if(Array.isArray(pinned))persist(sessionStorage,key+':references',null);
+      persist(sessionStorage,key+':references',null);
       if(alive.current){setPinned(null);setSession(result.sessionId);setReviewPage(0);setTab('chat');}
     }catch(e){if(alive.current)setError(e.message);}
     finally{startPending.current=false;if(alive.current)setStarting(false);}
@@ -431,8 +431,8 @@ export const ProjectAgentFloat=React.memo(function ProjectAgentFloat({skillCatal
     versionId:card.outputCard?.versionId,hash:card.sourceHash,title:card.title,
     requirementId:requirement.id,canvasTitle:requirement.title,
   });
-  const pinnedReferences=Array.isArray(pinned)?pinned:pinned?.sessionId===session?pinned?.refs:null;
-  const references=pinnedReferences??(open?selected.filter(usableCreationSource).map(toReference):[]);
+  // 画布定位也会选中卡片。只有在当前会话确认过的画布引用才能作为输入。
+  const references=session&&pinned?.sessionId===session&&Array.isArray(pinned.refs)?pinned.refs:[];
   function updateReferences(next){
     const value={sessionId:session,refs:next};
     setPinned(value);

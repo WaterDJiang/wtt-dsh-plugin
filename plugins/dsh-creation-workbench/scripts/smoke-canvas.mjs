@@ -684,6 +684,15 @@ try {
       assert((await panel.boundingBox()).x<firstPosition.x-80);
       const state=async()=>page.evaluate(async url=>{const r=await fetch(url,{method:'POST',body:JSON.stringify({action:'project-agent-state',data:{}})});return r.json()},api.href);
       await panel.locator('.wtt-native-editor-conversation [contenteditable=true]').first().waitFor({timeout:20000}).catch(async e=>{throw Error(e.message+' · '+await panel.innerText());});
+      const addRefs=panel.getByRole('button',{name:'画布引用',exact:true});
+      await addRefs.waitFor();
+      assert.equal(await panel.locator('.wtt-agent-selected').count(),0,'画布全选不等于主动引用');
+      await addRefs.click();
+      const materials=canvas.locator('article[data-card-id^="material:"] .wcc-reference-pick-card');
+      await materials.nth(1).waitFor();
+      await materials.first().click();
+      await materials.nth(1).click();
+      await canvas.getByRole('region',{name:'选择画布引用'}).getByRole('button',{name:'完成',exact:true}).click();
       await panel.getByText('已选 2 张').waitFor();
       const bound=(await state()).sessionId;assert(bound);
       const plansTab=panel.getByRole('button',{name:'任务进度',exact:true});

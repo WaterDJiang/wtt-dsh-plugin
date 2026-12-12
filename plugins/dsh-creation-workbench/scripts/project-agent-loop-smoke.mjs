@@ -104,9 +104,9 @@ export async function checkProjectAgentLoop(page,canvas,api,fixture,model) {
   await plansTab.click();
   const plans=panel.getByRole('region',{name:'项目任务进度'});
   const viewport=page.viewportSize();
-  await page.setViewportSize({width:390,height:750});
   const nativeSidebar=page.getByRole('button',{name:/^(收起侧边栏|Collapse sidebar)$/u});
   if(await nativeSidebar.isVisible())await nativeSidebar.click();
+  await page.setViewportSize({width:390,height:750});
   await plans.locator('.wtt-agent-step-details > summary').filter({hasText:'归档摘要'}).click();
   await plans.getByRole('button',{name:'恢复默认模型',exact:true}).click();
   await state(value=>value.plans[0]?.steps[2].modelSelection===null);
@@ -220,8 +220,8 @@ export async function checkProjectAgentLoop(page,canvas,api,fixture,model) {
   await launcher.click();
   await link.waitFor();
   assert.equal(await panel.getByRole('button',{name:'任务进度',exact:true}).getAttribute('aria-pressed'),'true');
+  if(await nativeSidebar.isVisible())await nativeSidebar.click();
   await page.setViewportSize({width:440,height:680});
-  if(await canvas.evaluate(c=>c.clientWidth<280)&&await nativeSidebar.isVisible())await nativeSidebar.click();
   await page.waitForFunction(()=>{
     const assistant=document.querySelector('.wtt-agent-float.is-open');
     const heading=assistant?.querySelector('h2,h3');
@@ -247,9 +247,22 @@ export async function checkProjectAgentLoop(page,canvas,api,fixture,model) {
   await panel.getByRole('button',{name:'新建对话',exact:true}).click();
   const fresh=await state(value=>value.sessionId!==completed.sessionId);
   assert(fresh.sessionId);
+  await input.waitFor();
+  await panel.getByRole('button',{name:'画布引用',exact:true}).waitFor();
+  const selectedRefs=panel.locator('.wtt-agent-selected');
+  if(files)await panel.screenshot({path:path.join(files,'定位后新建对话.png')});
+  assert.equal(await selectedRefs.count(),0,'定位过的成果不能自动成为新对话引用');
+  await collapse.click();
+  await launcher.click();
+  await panel.getByRole('button',{name:'画布引用',exact:true}).waitFor();
+  assert.equal(await selectedRefs.count(),0,'重开不能从画布选区恢复旧引用');
   await input.click();
   await page.keyboard.insertText('默认模型探针');
+  const sent=page.waitForRequest(r=>r.url()===api.href&&r.method()==='POST'&&r.postDataJSON()?.action==='project-agent-turn');
   await input.press('Enter');
+  const turn=(await sent).postDataJSON().data;
+  assert.equal(turn.sessionId,fresh.sessionId);
+  assert.deepEqual(turn.refs,[]);
   await panel.getByText('已核对工作台回执。',{exact:true}).waitFor();
   assert.deepEqual(model.defaultProbes,[model.routes[0].default]);
   await checkCards();
@@ -257,4 +270,40 @@ export async function checkProjectAgentLoop(page,canvas,api,fixture,model) {
   console.log('PASS 两个画布合计四份成果，单步两卡独立、修订不重复，普通问答不增加卡片');
   console.log('PASS 原生菜单逐节点保存模型及推理等级，窄窗选择、恢复默认和焦点通过');
   console.log('PASS 精确派发两种模型、同卡修订沿用、Codex 报告、跨画布返回及普通卡片与新对话模型独立');
+
+  // 主动选回旧成果，再从项目笔记开始另一段创作。旧画布仍保留选择。
+  await panel.getByRole('button',{name:'画布引用',exact:true}).click();
+  await canvas.locator('article.is-selected .wcc-reference-pick-card').click();
+  await canvas.getByRole('region',{name:'选择画布引用'}).getByRole('button',{name:'完成',exact:true}).click();
+  await selectedRefs.getByText('已选 1 张',{exact:true}).waitFor();
+  await panel.getByRole('button',{name:'项目笔记',exact:true}).click();
+  await panel.getByRole('button',{name:'带上项目笔记开始聊天'}).click();
+  await state(value=>value.sessionId!==fresh.sessionId);
+  await panel.getByRole('button',{name:'画布引用',exact:true}).waitFor();
+  assert.equal(await selectedRefs.count(),0);
+  await input.click();
+  await page.keyboard.insertText('写一张独立的春日贺卡');
+  await input.press('Enter');
+  const confirm=approval.getByRole('button',{name:'确认并开始'});
+  await confirm.waitFor({timeout:20000});
+  const {snapshot}=model.newContexts.at(-1);
+  assert.equal(snapshot.canvas.id,fixture.id);
+  assert.deepEqual(snapshot.sources,[]);
+  await confirm.click();
+  const done=await state(v=>v.plans.some(p=>p.id===snapshot.turnId&&p.state==='done'));
+  const [step]=done.plans.find(p=>p.id===snapshot.turnId).steps;
+  assert.deepEqual(step.refs,[]);
+  taskUrl.searchParams.set('task',step.taskId);
+  const independent=await (await page.request.get(taskUrl.href)).json();
+  assert.deepEqual(independent.input.sources,[]);
+  const url=new URL(api);
+  url.searchParams.set('canvas',fixture.id);
+  const board=await (await page.request.get(url.href)).json();
+  const cardNode=board.nodes.find(n=>n.outputCard?.id===step.receipt.cardId);
+  assert(cardNode&&cardNode.outputCard.id!==report.receipt.cardId);
+  assert.equal(cardNode.outputCard.versions.length,1);
+  assert.deepEqual(cardNode.sourceCardIds??[],[]);
+  assert(!board.edges.some(e=>e.target===cardNode.id),'独立成果不应和之前的卡片连线');
+  assert(board.nodes.some(n=>n.outputCard?.id===report.receipt.cardId&&n.outputCard.latestVersionId===report.receipt.versionId));
+  console.log('PASS 定位旧卡、新建对话、收起重开均无隐式引用，显式选卡后从笔记新建，独立成果无来源、无连线');
 }
