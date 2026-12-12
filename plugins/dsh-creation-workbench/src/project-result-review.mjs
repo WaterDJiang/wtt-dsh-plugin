@@ -13,6 +13,7 @@ export class ProjectResultReview {
     this.runner = runner;
     this.db = runner.db;
     this.active = new Map();
+    this.delivering = new Set();
     this.sent = new Set();
     const columns = new Set(this.db.prepare('PRAGMA table_info(pa_steps)').all().map(column => column.name));
     for (const [name, type] of Object.entries({
@@ -49,13 +50,15 @@ export class ProjectResultReview {
     if (saved.length > 24) throw Error('此步骤产出了超过 24 张成果卡，请在原任务核对交付范围');
     const sources = this.runner.freezeByCanvas(saved, step.data.requirementId);
     const receipts = saved.map((card, index) => ({...card, title: sources[index].title, hash: sources[index].hash}));
-    this.transaction(() => {
+    const ready = this.transaction(() => {
       const current = this.db.prepare("SELECT * FROM pa_steps WHERE id=? AND task_id=? AND handoff=0 AND state NOT IN ('done','checking','review-waiting','awaiting-version')").get(step.id,task.id);
       if (!current) return;
       const reviewId = step.data.acceptance ? this.enqueue(current, step.data) : null;
       this.db.prepare('UPDATE pa_steps SET state=?,receipt=?,artifact_set=?,result_review_id=?,revision_task=NULL,error=NULL WHERE id=?')
         .run(reviewId ? 'checking' : step.data.confirmVersion?'awaiting-version':'done', JSON.stringify(receipts[0]), JSON.stringify(receipts), reviewId, step.id);
+      return reviewId || !step.data.confirmVersion;
     });
+    if(ready)this.runner.host.wake?.(this.runner.service,step.plan_id);
   }
 
   enqueue(step, data) {
@@ -107,7 +110,8 @@ export class ProjectResultReview {
         this.wait(id,'委托范围已有变化，请重新发起验收');
       return;
     }
-    if (this.active.get(queued.session_id) === id) return;
+    if (this.active.has(queued.session_id) || this.delivering.has(queued.session_id)) return;
+    this.delivering.add(queued.session_id);
     try {
       const result = await this.runner.host.deliverReview(this.runner.service,queued.session_id,id,allowed,() => {
         const data = JSON.parse(queued.data);
@@ -122,6 +126,8 @@ export class ProjectResultReview {
       if (result==='unconfirmed') this.wait(id,'原助手会话未确认接收，请重新验收');
     } catch (error) {
       this.wait(id,String(error.message).slice(0,1000));
+    } finally {
+      this.delivering.delete(queued.session_id);
     }
   }
 

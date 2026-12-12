@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 
@@ -67,11 +68,34 @@ export async function checkProjectAgentStop(page,canvas,api,model){
   console.log('PASS 原生提问中停止委托，确认原任务已退，后续步骤零派发');
 }
 
-export async function checkProjectAgentPages(canvas){
+export async function checkProjectAgentPages(canvas,api){
   const launcher=canvas.getByRole('button',{name:'打开小瓦'});
   await launcher.click();
   const panel=canvas.locator('.wtt-agent-float.is-open');
   await panel.getByRole('button',{name:'任务进度',exact:true}).click();
+  const search=panel.getByRole('searchbox',{name:'搜索任务名称'});
+  const filters=panel.getByRole('group',{name:'筛选任务'});
+  const planRows=panel.locator('.wtt-agent-plan');
+  await panel.getByText('1 / 6',{exact:true}).waitFor();
+  assert.equal(await planRows.count(),20);
+  await panel.getByRole('list',{name:'任务步骤'}).waitFor();
+  assert.equal(await panel.locator('.wtt-agent-plan-steps').count(),1,'折叠任务应延后挂载');
+  await panel.page().waitForResponse(async response=>{
+    if(response.request().method()!=='POST'||new URL(response.url()).pathname!==api.pathname)return false;
+    const {action,data}=response.request().postDataJSON()??{};
+    return action==='project-agent-state'&&data?.view==='plans'&&data.revision&&(await response.json()).unchanged===true;
+  },{timeout:12000});
+  console.log('PASS 任务未变化时宿主仅返回版本标识');
+  await filters.getByRole('button',{name:'历史'}).click();
+  await panel.getByText('还没有历史任务',{exact:true}).waitFor();
+  await filters.getByRole('button',{name:'待处理'}).click();
+  await search.fill('新增测试文本卡片');
+  await panel.getByRole('button',{name:'停止任务'}).waitFor();
+  await planRows.filter({hasText:'新增测试文本卡片'}).waitFor();
+  assert.equal(await planRows.count(),1);
+  if(process.env.WTT_SMOKE_ARTIFACTS)await panel.screenshot({path:path.join(process.env.WTT_SMOKE_ARTIFACTS,'跨页搜索.png')});
+  await search.clear();
+  await filters.getByRole('button',{name:'全部'}).click();
   for(let page=1;page<6;page++){
     await panel.getByText(page+' / 6',{exact:true}).waitFor();
     await panel.getByRole('button',{name:'下一页'}).click();
@@ -79,8 +103,12 @@ export async function checkProjectAgentPages(canvas){
   const oldest=panel.locator('.wtt-agent-plan').filter({has:panel.page().locator('summary strong').filter({hasText:'新增测试文本卡片'})});
   await oldest.getByRole('button',{name:'停止任务'}).click();
   await oldest.locator(':scope > summary').getByText('已停止',{exact:true}).waitFor();
+  await filters.getByRole('button',{name:'历史'}).click();
+  await panel.getByText('历史任务',{exact:true}).waitFor();
+  assert.equal(await planRows.count(),1);
   if(!await oldest.evaluate(el=>el.open))await oldest.locator(':scope > summary').press('Enter');
   const step=oldest.getByRole('listitem');
+  await step.waitFor();
   assert.equal(await step.count(),1);
   const disclosure=step.locator('.wtt-agent-step-details > summary');
   const title=await oldest.locator(':scope > summary strong').innerText();
@@ -108,4 +136,24 @@ export async function checkProjectAgentPages(canvas){
   assert(box.x>tools.x&&box.x+box.width<tools.x+tools.width&&box.y+box.height<=tools.y+tools.height);
   assert(count.x>box.x&&count.x+count.width>=box.x+box.width&&count.y<box.y);
   console.log('PASS 分页定位并处理第 101 份待办，工具栏 W 按钮显示其余 100 份');
+  await launcher.click();
+  await filters.getByRole('button',{name:'全部'}).click();
+  await planRows.first().getByRole('button',{name:'步骤设置'}).click();
+  const dialog=page.getByRole('dialog',{name:'步骤设置'});
+  const draft=dialog.getByLabel('这一步怎么做');
+  await draft.fill('保留尚未保存的提示词');
+  const post=async(action,data)=>{
+    const response=await page.request.post(api.href,{data:{action:'project-agent-'+action,data}});
+    assert(response.ok(),await response.text());
+    return response.json();
+  };
+  const {sessionId,plans:[current]}=await post('state',{view:'plans'});
+  const {templateId}=await post('control',{command:'save-template',id:current.id,scopeToken:current.scopeToken,name:'测试并行编辑'});
+  await post('control',{command:'use-template',sessionId,templateId,requestId:randomUUID(),
+    requirementId:current.steps[0].requirementId,title:'另一入口的新任务',brief:'制作分镜'});
+  await planRows.first().locator('summary strong').filter({hasText:'另一入口的新任务'}).waitFor();
+  assert.equal(await draft.inputValue(),'保留尚未保存的提示词');
+  await dialog.getByRole('button',{name:'取消'}).click();
+  assert(await planRows.nth(1).evaluate(el=>el.open),'队首变化不能收起正在查看的计划');
+  console.log('PASS 另一入口新增计划后，原任务保持展开且步骤编辑草稿不丢失');
 }

@@ -637,7 +637,7 @@ try {
       await checkProjectAgentStop(page,canvas,api,agentModel);
     } else if(scenario==='agent' && process.env.WTT_AGENT_AUDIT_PAGES==='1'){
       const {checkProjectAgentPages}=await import('./project-agent-idle-audit.mjs');
-      await checkProjectAgentPages(canvas);
+      await checkProjectAgentPages(canvas,api);
     } else if(scenario==='agent' && process.env.WTT_AGENT_AUDIT_IDLE==='1'){
       const { checkProjectAgentIdle }=await import('./project-agent-idle-audit.mjs');
       await checkProjectAgentIdle(page,canvas,api,agentModel);
@@ -925,6 +925,7 @@ try {
       await panel.getByRole('heading',{name:'历史任务',exact:true}).waitFor();
       const historyPlan=panel.locator('.wtt-agent-plan').filter({hasText:'已完成 · 共 2 步'}).first();
       if(!await historyPlan.evaluate(el=>el.open))await historyPlan.locator(':scope > summary').click();
+      await historyPlan.locator('.wtt-agent-step-number').first().waitFor();
       assert.deepEqual(await historyPlan.locator('.wtt-agent-step-number').allTextContents(),['1','2']);
       const historySteps=historyPlan.getByRole('list',{name:'任务步骤'});
       assert.equal(await historySteps.getByRole('listitem').count(),2);
@@ -938,7 +939,10 @@ try {
       if(process.env.WTT_SMOKE_ARTIFACTS)await panel.screenshot({path:path.join(process.env.WTT_SMOKE_ARTIFACTS,'历史任务与步骤.png')});
       const historyViewport=page.viewportSize();
       await page.setViewportSize({width:390,height:844});
-      assert(await historyPlan.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+      // Wait for the floating panel's ResizeObserver to apply the new canvas width.
+      await page.waitForFunction(()=>document.querySelector('.wtt-agent-float.is-open')?.clientWidth<=390);
+      const historyWidth=await historyPlan.evaluate(el=>({scroll:el.scrollWidth,visible:el.clientWidth}));
+      assert(historyWidth.scroll<=historyWidth.visible+1,JSON.stringify(historyWidth));
       await historyPlan.locator('.wtt-agent-step-details > summary').last().press('Enter');
       await historyPlan.locator('.wtt-agent-step-details[open] p').waitFor();
       if(process.env.WTT_SMOKE_ARTIFACTS)await panel.screenshot({path:path.join(process.env.WTT_SMOKE_ARTIFACTS,'窄屏步骤详情.png')});

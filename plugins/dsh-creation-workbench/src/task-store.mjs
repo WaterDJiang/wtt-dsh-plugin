@@ -42,11 +42,10 @@ export class TaskStore {
     return row;
   }
 
-  #value(row, detail = false) {
+  #value(row, detail = false, files = this.files.list(row.requirement_id, row.id)) {
     const snapshot = JSON.parse(row.input_json);
     const artifacts = this.db.prepare(`SELECT v.id AS versionId,v.number,v.markdown_path AS markdownPath,v.word_path AS wordPath
       FROM task_artifacts a JOIN outline_versions v ON v.id=a.version_id WHERE a.task_id=? ORDER BY v.number`).all(row.id).map(value => ({ ...value }));
-    const files = this.files.list(row.requirement_id, row.id);
     const task = { id: row.id, requirementId: row.requirement_id, kind: row.kind, title: row.title,
       instruction: row.instruction, status: artifacts.length || files.length ? 'output' : row.status, dispatchStatus: row.status, requestId: row.request_id,
       sessionId: row.session_id, error: row.error, createdAt: row.created_at, updatedAt: row.updated_at,
@@ -71,11 +70,12 @@ export class TaskStore {
 
   get(taskId) { return this.#value(this.#row(taskId), true); }
 
-  list(requirementId) {
+  list(requirementId, canvasFiles) {
     requirementId = id(requirementId, '需求标识');
     if (!this.store.getRequirement(requirementId)) throw new Error('需求不存在');
+    const filesByTask = Map.groupBy(canvasFiles ?? this.files.list(requirementId), file => file.taskId);
     return this.db.prepare('SELECT * FROM course_tasks WHERE requirement_id=? ORDER BY created_at DESC,id DESC')
-      .all(requirementId).map(row => this.#value(row));
+      .all(requirementId).map(row => this.#value(row, false, filesByTask.get(row.id) || []));
   }
 
   fingerprint(input) {

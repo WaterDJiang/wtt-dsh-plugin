@@ -15,7 +15,12 @@ const parse = JSON.parse;
 const summary = ({cardId,requirementId,title,hash,versionId,outputCardId})=>({cardId,requirementId,title,hash,versionId,outputCardId});
 const openPlans = "('approval','running','paused')";
 const planOrder = "CASE WHEN state='approval' THEN 0 WHEN state IN ('done','stopped') THEN 2 ELSE 1 END,rowid DESC";
+// A step can freeze up to 24 sources. The task UI only reads their references.
+const sourceBodyPaths = Array.from({length:24},(_,index)=>"'$.sources["+index+"].content'").join(',');
 const activePhases = ['awaiting-input','awaiting-approval','generating','unknown','failed'];
+const maxConcurrentPlans = 3;
+const wakeCommands = new Set(['approve-plan','approve-step','confirm-versions','accept-result','review-again',
+  'resume','mode','use-version','keep-version','recheck','accept-change','reject-change']);
 
 function limitSourceContent(sources) {
   let remaining=60000;
@@ -51,6 +56,8 @@ function versionSet(step) {
 export class ProjectAgent {
   constructor(service,host) {
     this.service=service; this.host=host; this.db=service.store.db; this.activeTurns=new Set(); this.stops=new Map();
+    this.pendingPlans=new Set();
+    this.runningPlans=new Set();
     this.db.exec(`CREATE TABLE IF NOT EXISTS pa_session(singleton INTEGER PRIMARY KEY CHECK(singleton=1),session_id TEXT);
       CREATE TABLE IF NOT EXISTS pa_templates(id TEXT PRIMARY KEY,name TEXT NOT NULL UNIQUE,steps TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS pa_owned_sessions(id TEXT PRIMARY KEY);
@@ -294,11 +301,51 @@ export class ProjectAgent {
     const completed=this.db.prepare("SELECT task_id FROM pa_steps WHERE state='done' AND task_id IS NOT NULL ORDER BY rowid DESC LIMIT 100").all();
     return this.pendingEvents().map(({key})=>({key,type:'pending'})).concat(completed.map(r=>({key:'task:'+r.task_id,type:'completed'})));
   }
-  progress(){
+  progress(pending=this.pendingEvents(),canvasId){
     const counts=this.db.prepare("SELECT count(*) AS total,count(*) FILTER(WHERE state NOT IN ('done','stopped')) AS active,count(*) FILTER(WHERE state='approval') AS approvals FROM pa_plans").get();
-    const steps=this.db.prepare(`SELECT count(task_id) AS assigned,count(*) FILTER(WHERE state='done') AS completed,
-      count(*) FILTER(WHERE state='blocked') AS blocked,count(*) FILTER(WHERE state='stopped') AS stopped FROM pa_steps`).get();
-    return {...counts,waiting:new Set(this.pendingEvents().map(e=>e.planId)).size,signature:[steps.assigned,steps.completed,steps.blocked,steps.stopped].join('/')};
+    const steps=this.db.prepare(`SELECT count(s.task_id) AS assigned,count(*) FILTER(WHERE s.state='done') AS completed,
+      count(*) FILTER(WHERE s.state='blocked') AS blocked,count(*) FILTER(WHERE s.state='stopped') AS stopped
+      FROM pa_steps s ${canvasId?'JOIN course_tasks t ON t.id=s.task_id WHERE t.requirement_id=?':''}`).get(...(canvasId?[canvasId]:[]));
+    return {...counts,waiting:new Set(pending.map(e=>e.planId)).size,signature:[steps.assigned,steps.completed,steps.blocked,steps.stopped].join('/')};
+  }
+  taskPage({page=0,filter='all',query='',planId},pending=this.pendingEvents()){
+    if(!Number.isSafeInteger(page)||page<0||page>1000000)throw Error('任务页码无效');
+    if(typeof query!=='string'||query.length>160)throw Error('搜索内容最多 160 个字符');
+    const conditions={
+      all:'1', waiting:'needsAction', running:"state='running' AND NOT needsAction",
+      history:"state IN ('done','stopped')",
+    };
+    if(typeof filter!=='string'||!Object.hasOwn(conditions,filter))throw Error('请选择有效的任务状态');
+    // Filter lightweight task rows before reading any step input or result versions.
+    const source=`WITH tasks AS (
+      SELECT *,rowid AS position,id IN (SELECT value FROM json_each(?)) AS needsAction
+      FROM pa_plans WHERE instr(lower(title),lower(?))>0
+    ) SELECT * FROM tasks WHERE ${conditions[filter]}`;
+    const args=[json(pending.map(event=>event.planId)),query.trim()];
+    const order="needsAction DESC,state IN ('done','stopped'),position DESC";
+    const {matched}=this.db.prepare(`SELECT count(*) AS matched FROM (${source})`).get(...args);
+    const focus=typeof planId==='string'&&this.db.prepare(`SELECT position FROM (
+      SELECT id,row_number() OVER (ORDER BY ${order})-1 AS position FROM (${source})
+    ) WHERE id=?`).get(...args,planId);
+    const current=focus?Math.floor(focus.position/20):Math.min(page,Math.max(0,Math.ceil(matched/20)-1));
+    const rows=this.db.prepare(source+' ORDER BY '+order+' LIMIT 20 OFFSET ?').all(...args,current*20);
+    const plans=rows.map(({position,needsAction,...plan})=>({
+      ...this.planView(plan),needsAction:Boolean(needsAction),
+    }));
+    return {plans,page:current,matched};
+  }
+  chatActivity(sessionId,pending){
+    if(!sessionId)return null;
+    // Keep chat tied to its own tasks. Prefer the earliest outstanding decision.
+    return this.db.prepare(`SELECT p.id,p.title,p.state,
+        p.id IN (SELECT value FROM json_each(?)) AS needsAction,
+        s.seq,s.state AS stepState,json_extract(s.data,'$.title') AS stepTitle
+      FROM pa_plans p JOIN pa_turns t ON t.id=p.id
+      LEFT JOIN pa_steps s ON s.id=(SELECT id FROM pa_steps WHERE plan_id=p.id
+        AND (state<>'done' OR handoff=1) ORDER BY seq LIMIT 1)
+      WHERE t.session_id=? AND p.state IN ('running','stopping')
+      ORDER BY needsAction DESC,p.rowid LIMIT 1`)
+      .get(json(pending.map(event=>event.planId)),sessionId)??null;
   }
   plans(page=0){
     if(!Number.isSafeInteger(page)||page<0||page>1000000)throw Error('委托页码无效');
@@ -331,23 +378,45 @@ export class ProjectAgent {
     const {kind,stepId,total,...plan}=row;
     return {total,page:index,item:{kind,stepId,plan:this.planView(plan)}};
   }
+  contextPlans(){
+    const rows=this.db.prepare(`SELECT p.id,p.title,p.state,
+      (SELECT json_extract(data,'$.title') FROM pa_steps WHERE plan_id=p.id AND (state!='done' OR handoff=1) ORDER BY seq LIMIT 1) AS next,
+      (SELECT json_extract(data,'$.title') FROM pa_steps WHERE plan_id=p.id AND handoff=1 ORDER BY seq LIMIT 1) AS handoff,
+      (SELECT coalesce(artifact_set,json_array(json(receipt))) FROM pa_steps WHERE plan_id=p.id AND receipt IS NOT NULL ORDER BY seq DESC LIMIT 1) AS lastResult
+      FROM pa_plans p ORDER BY ${planOrder} LIMIT 8`).all();
+    return rows.map(({next,handoff,lastResult,...plan})=>({...plan,next:next??undefined,handoff:handoff??undefined,
+      lastResult:lastResult?parse(lastResult):undefined}));
+  }
   planView(plan){
-    const describe=d=>({title:d.title,instruction:d.instruction,target:this.db.prepare('SELECT title FROM requirements WHERE id=?').get(d.requirementId)?.title||'已移除的画布',requirementId:d.requirementId,type:d.type,refs:d.sources.map(summary),deps:d.deps,
+    const titles=new Map();
+    const readTitle=this.db.prepare('SELECT title FROM requirements WHERE id=?');
+    const target=id=>{
+      if(!titles.has(id))titles.set(id,readTitle.get(id)?.title||'已移除的画布');
+      return titles.get(id);
+    };
+    const describe=d=>({title:d.title,instruction:d.instruction,target:target(d.requirementId),requirementId:d.requirementId,type:d.type,refs:d.sources.map(summary),deps:d.deps,
       executor:d.executor||'dsh',modelSelection:d.modelSelection,selectedSkills:d.selectedSkills||[],confirmVersion:!!d.confirmVersion,acceptance:d.acceptance});
-    const change=this.change(plan.id),steps=this.steps(plan.id);
+    const change=this.change(plan.id);
+    const steps=this.db.prepare(`SELECT s.id,s.plan_id,s.seq,s.state,s.receipt,s.artifact_set,s.task_id,s.authorized,
+        s.handoff,s.kept_version,s.revision_task,s.interaction,s.error,s.result_review_id,s.revision_count,
+        json_remove(s.data,${sourceBodyPaths}) AS data,o.id IS NOT NULL AS has_operation,b.card_id
+      FROM pa_steps s LEFT JOIN operations o ON o.id=coalesce(s.operation_id,s.id) AND o.kind='create-task'
+      LEFT JOIN output_card_tasks b ON b.task_id=s.task_id
+      WHERE s.plan_id=? ORDER BY s.seq`).all(plan.id)
+      .map(s=>({...s,data:parse(s.data),receipt:s.receipt?parse(s.receipt):null}));
     const active=!['done','stopped','stopping'].includes(plan.state);
     const lastLocked=active&&!change?steps.findLastIndex(s=>s.state!=='ready'||s.handoff||s.revision_task||this.started(s)):-1;
     return {...plan,editableFrom:active&&!change&&(steps.length<20||lastLocked<steps.length-1)?lastLocked+2:null,brief:steps.find(s=>s.data.brief)?.data.brief,scopeToken:this.approvalToken(plan.id,steps,change),change:change&&{id:change.id,start:change.start,summary:change.summary,
       steps:change.data.map(step=>({...describe(step),settingsEditable:active,modelEditable:active&&step.executor!=='codex'}))},
       steps:steps.map(s=>{
-        const binding=s.task_id?this.service.cards.binding(s.task_id):null;
         const receipts=readReceipts(s);
-        const cardId=binding?.outputCardId||s.receipt?.cardId;
+        const cardId=s.card_id||s.receipt?.cardId;
+        const settingsEditable=active&&this.canEditStep(s,change);
         const consumers=cardId&&active&&(s.handoff||s.receipt)?this.waitingConsumers(s):[];
         const choice=cardId&&active&&(s.handoff||consumers.length||['review-waiting','awaiting-version'].includes(s.state))
           ? [cardId,...receipts.filter(card=>card.cardId!==cardId).map(card=>card.cardId)].map(card=>this.versionChoice({...s,card_id:card})).find(Boolean):null;
         return {id:s.id,...describe(s.data),state:s.state,authorized:!!s.authorized,error:s.error,interaction:s.interaction,
-          settingsEditable:active&&this.canEditStep(s,change),modelEditable:active&&s.data.executor!=='codex'&&this.canEditStep(s,change),
+          settingsEditable,modelEditable:settingsEditable&&s.data.executor!=='codex',
           taskId:s.task_id,outputCardId:cardId,receipt:s.receipt,receipts,handoff:active&&Boolean(s.handoff),choice,consumers,
           resultReviewId:s.result_review_id,resultReview:this.results.view(s.result_review_id),revisionCount:s.revision_count,revising:Boolean(s.revision_task),
           canRecheck:s.state==='blocked'&&(!s.task_id||Boolean(this.db.prepare("SELECT 1 FROM course_tasks WHERE id=? AND status='draft'").get(s.task_id)))};
@@ -388,6 +457,7 @@ export class ProjectAgent {
     return row && {...row,data:parse(row.data)};
   }
   started(step){
+    if(step.has_operation!==undefined)return step.task_id||step.has_operation;
     return step.task_id||this.db.prepare("SELECT 1 FROM operations WHERE id=? AND kind='create-task'").get(step.operation_id||step.id);
   }
   canEditStep(step,change){
@@ -489,7 +559,7 @@ export class ProjectAgent {
       if(!plan)throw Error('委托不存在');return this.planView(plan);
     }
     if(action==='context') {
-      const context={current:{canvas:turn.requirementId,sources:turn.sources.map(summary)},canvases:this.db.prepare('SELECT id,title FROM requirements ORDER BY updated_at DESC,id').all(),settings:this.memory.effective([turn.requirementId,data.scope].filter(Boolean)),scopes:this.db.prepare('SELECT DISTINCT scope FROM pa_settings WHERE rev IS NOT NULL ORDER BY scope LIMIT 60').all().map(s=>s.scope),plans:this.plans().slice(0,8).map(p=>({id:p.id,title:p.title,state:p.state,next:p.steps.find(s=>s.state!=='done'||s.handoff)?.title,handoff:p.steps.find(s=>s.handoff)?.title,lastResult:p.steps.filter(s=>s.receipt).at(-1)?.receipts})),history:this.memory.search(data.query||turn.text).slice(0,2)};
+      const context={current:{canvas:turn.requirementId,sources:turn.sources.map(summary)},canvases:this.db.prepare('SELECT id,title FROM requirements ORDER BY updated_at DESC,id').all(),settings:this.memory.effective([turn.requirementId,data.scope].filter(Boolean)),scopes:this.db.prepare('SELECT DISTINCT scope FROM pa_settings WHERE rev IS NOT NULL ORDER BY scope LIMIT 60').all().map(s=>s.scope),plans:this.contextPlans(),history:this.memory.search(data.query||turn.text).slice(0,2)};
       return this.host.routes?this.host.routes(data.modelQuery).then(routes=>({...context,routes})):context;
     }
     if(action==='pause'||action==='stop')return this.control({id:data.planId,command:action});
@@ -542,7 +612,14 @@ export class ProjectAgent {
     try{await operation;}finally{this.stops.delete(id);}
   }
   async control(input) {
+    const result=await this.applyControl(input);
+    if(wakeCommands.has(input.command))this.host.wake?.(this.service,input.id);
+    return result;
+  }
+  async applyControl(input) {
     const {id,command,stepId,changeId,mode,scopeToken}=input;
+    // The task panel reloads its own filtered page after an action. Legacy callers expect the full page.
+    const response=()=>input.ackOnly===true?{saved:true}:this.plans();
     if(command==='take-over'){
       const current=this.takeOver(input);
       if(!current)throw Error('此卡没有可接管的委托步骤');
@@ -584,16 +661,16 @@ export class ProjectAgent {
         throw Error('本次验收已变化，请刷新后重新核对');
       if(command==='accept-result')this.results.acceptManually(next,plan);
       else this.results.retry(next,plan);
-      return this.plans();
+      return response();
     }
     if(command==='recheck'){
       const s=steps.find(s=>s.id===stepId);
       if(!s||s.state!=='blocked')throw Error('当前步骤已变化');
       const taskId=s.task_id||this.db.prepare("SELECT result_id FROM operations WHERE kind='create-task' AND id=?").get(s.operation_id||s.id)?.result_id;
       if(taskId&&this.service.tasks.get(taskId).dispatchStatus!=='draft')throw Error('已有发送记录，请核对原任务');
-      this.db.prepare("UPDATE pa_steps SET state='ready',error=NULL WHERE id=?").run(s.id);return this.plans();
+      this.db.prepare("UPDATE pa_steps SET state='ready',error=NULL WHERE id=?").run(s.id);return response();
     }
-    if(command==='accept-change'||command==='reject-change'){this.resolveChange(plan,changeId,command==='accept-change');return this.plans();}
+    if(command==='accept-change'||command==='reject-change'){this.resolveChange(plan,changeId,command==='accept-change');return response();}
     if(command==='approve-plan' && plan.state==='approval' && plan.mode==='plan'){
       this.db.prepare("UPDATE pa_steps SET authorized=1 WHERE plan_id=? AND state='ready' AND json_extract(data,'$.review')=0").run(id);setState('running');
     } else if(command==='approve-step' && plan.state==='running'){
@@ -609,36 +686,72 @@ export class ProjectAgent {
       setState('stopping');
       if(this.stops.has(id))await this.stops.get(id);
       if(this.db.prepare('SELECT state FROM pa_plans WHERE id=?').get(id).state==='stopping')await this.finishStop(id);
-      return this.plans();
+      return response();
     } else throw Error('委托状态已变化，请刷新');
     this.memory.event(randomUUID(),'授权与控制',plan.title,command,{planId:id,stepId});
-    return this.plans();
+    return response();
   }
   live(id){return !this.service.store.closed && this.db.prepare("SELECT 1 FROM pa_plans WHERE id=? AND state='running'").get(id);}
-  async tick() {
-    if(this.busy || this.service.store.closed)return;
-    this.busy=true;
-    try {
-      if(this.host.stopConfirmed)for(const {id} of this.db.prepare("SELECT id FROM pa_plans WHERE state='stopping'").all())await this.finishStop(id,true);
-      for(const {id,state} of this.db.prepare(`SELECT id,state FROM pa_plans p WHERE state IN ('running','paused') OR
+  async tick(planId) {
+    if(this.service.store.closed)return;
+    if(planId)this.pendingPlans.add(planId);
+    else {
+      const plans=this.db.prepare(`SELECT id FROM pa_plans p WHERE state IN ('running','paused','stopping') OR
         (state='approval' AND EXISTS (SELECT 1 FROM pa_steps s WHERE s.plan_id=p.id AND s.task_id IS NOT NULL AND s.state<>'done'))
-        ORDER BY rowid`).all()){
-        const pending=this.db.prepare(`SELECT s.*,o.result_id AS recovered_task FROM pa_steps s
-          LEFT JOIN operations o ON s.task_id IS NULL AND o.id=coalesce(s.operation_id,s.id) AND o.kind='create-task'
-          WHERE s.plan_id=? AND (s.state<>'done' OR s.handoff=1) ORDER BY s.seq LIMIT 1`).get(id);
-        const s=pending&&{...pending,data:parse(pending.data)};
-        const change=this.change(id);
-        if(!s){if(state==='running'&&!change){this.db.prepare("UPDATE pa_plans SET state='done' WHERE id=?").run(id);this.memory.event('done-'+id,'委托',this.db.prepare('SELECT title FROM pa_plans WHERE id=?').get(id).title,'已完成全部交付',{planId:id});}continue;}
-        const dispatch=state==='running'&&s.authorized&&!s.handoff&&(!change||s.seq<change.start);
-        if(s.state==='checking'){if(dispatch)await this.results.deliver(s);continue;}
-        if(['review-waiting','awaiting-version'].includes(s.state)||s.handoff)continue;
-        if(!s.task_id&&!s.recovered_task&&(!dispatch||s.state==='blocked'))continue;
-        try {await this.advance(id,s,dispatch);}
-        catch(e){if(!this.service.store.closed){this.db.prepare("UPDATE pa_steps SET state='blocked',error=? WHERE id=? AND state<>'done'").run(String(e.message).slice(0,1200),s.id);
-          this.memory.event('blocked-'+s.id,'步骤待核对',s.data.title,String(e.message).slice(0,1200),{planId:id,taskId:s.task_id});}}
+        ORDER BY rowid`).all();
+      for(const {id} of plans)this.pendingPlans.add(id);
+    }
+    const slots=Math.min(maxConcurrentPlans-this.runningPlans.size,this.pendingPlans.size);
+    if(slots)await Promise.all(Array.from({length:slots},()=>this.drainPlans()));
+    if(!this.service.store.closed)this.memory.project();
+  }
+  async drainPlans(){
+    // Set iterators also see wake-ups appended during an await. A busy plan keeps one follow-up.
+    for(const id of this.pendingPlans){
+      if(this.service.store.closed)return;
+      if(this.runningPlans.has(id))continue;
+      this.pendingPlans.delete(id);
+      this.runningPlans.add(id);
+      try{await this.tickPlan(id);}
+      finally{this.runningPlans.delete(id);}
+    }
+  }
+  async tickPlan(id){
+    // Re-read authorization and task ownership when the slot is free, never from a queued snapshot.
+    const plan=this.db.prepare('SELECT state,title FROM pa_plans WHERE id=?').get(id);
+    if(!plan||['stopped','done'].includes(plan.state))return;
+    if(plan.state==='stopping'){
+      if(this.host.stopConfirmed)await this.finishStop(id,true);
+      return;
+    }
+    const pending=this.db.prepare(`SELECT s.*,o.result_id AS recovered_task FROM pa_steps s
+      LEFT JOIN operations o ON s.task_id IS NULL AND o.id=coalesce(s.operation_id,s.id) AND o.kind='create-task'
+      WHERE s.plan_id=? AND (s.state<>'done' OR s.handoff=1) ORDER BY s.seq LIMIT 1`).get(id);
+    const change=this.change(id);
+    if(!pending){
+      if(plan.state==='running'&&!change){
+        this.db.prepare("UPDATE pa_plans SET state='done' WHERE id=?").run(id);
+        this.memory.event('done-'+id,'委托',plan.title,'已完成全部交付',{planId:id});
       }
-      this.memory.project();
-    } finally {this.busy=false;}
+      return;
+    }
+    if(['review-waiting','awaiting-version'].includes(pending.state)||pending.handoff)return;
+    const dispatch=plan.state==='running'&&pending.authorized&&(!change||pending.seq<change.start);
+    if(!pending.task_id&&!pending.recovered_task&&(!dispatch||pending.state==='blocked'))return;
+    const step={...pending,data:parse(pending.data)};
+    if(step.state==='checking'){
+      if(dispatch)await this.results.deliver(step);
+      return;
+    }
+    try{await this.advance(id,step,dispatch);}
+    catch(error){
+      if(this.service.store.closed)return;
+      const message=String(error.message).slice(0,1200);
+      const blocked=this.db.prepare(`UPDATE pa_steps SET state='blocked',error=?
+        WHERE id=? AND handoff=0 AND state IN ('ready','working','blocked')
+        AND EXISTS (SELECT 1 FROM pa_plans WHERE id=? AND state IN ${openPlans})`).run(message,step.id,id);
+      if(blocked.changes)this.memory.event('blocked-'+step.id,'步骤待核对',step.data.title,message,{planId:id,taskId:step.task_id});
+    }
   }
   dependencyReceipts(id,deps){
     if(!deps.length)return [];
@@ -719,9 +832,13 @@ export class ProjectAgent {
       if(revision)this.verifyRevisionBase(s,revision);
       if(external)await this.host.externalPreflight();
       const created=await this.host.createTask(this.service,{requirementId:d.requirementId,operationId:s.operation_id||s.id,selectedCardIds:[],generation,outputType:d.type,instruction,selectedSkills:d.selectedSkills||[],modelSelection:d.modelSelection??undefined},limitSourceContent([...new Map(sources.map(r=>[r.cardId,r])).values()]),settings,allowed,d.title,origin,d.executor);
-      if(!created)return;
+      if(!created||this.service.store.closed)return;
       task=created.task;
-      this.db.prepare("UPDATE pa_steps SET task_id=?,state='working',error=NULL WHERE id=?").run(task.id,s.id);
+      // Stop may already have recovered the new task from its operation and closed the step.
+      const bound=this.db.prepare(`UPDATE pa_steps SET task_id=?,state='working',error=NULL
+        WHERE id=? AND state NOT IN ('done','stopped') AND EXISTS (SELECT 1 FROM pa_plans WHERE id=? AND state IN ${openPlans})`)
+        .run(task.id,s.id,id);
+      if(!bound.changes)return;
       // The creation transaction froze these dependencies. Later edits affect future steps only.
       receipts=undefined;
     }

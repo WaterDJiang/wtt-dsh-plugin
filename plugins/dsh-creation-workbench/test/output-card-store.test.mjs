@@ -40,7 +40,13 @@ test('new text cards publish only a primary, preserve attachments and append V2/
   assert.equal(outputNodes(service, requirement.id)[0].kind, 'generation');
   assert.equal(outputNodes(service, requirement.id)[0].outputCard.versions.length, 0);
   const one = await file(first, 'primary.md', '# V1 正文', { primary: true });
+  const list = t.mock.method(service.tasks.files, 'list');
+  const delivery = t.mock.method(service.deliverables, 'info');
   const initial = outputNodes(service, requirement.id)[0], cardId = initial.outputCard.id;
+  assert.equal(list.mock.callCount(), 1, '画布、任务与版本共用一次文件清单');
+  assert.equal(delivery.mock.callCount(), 2, '主文件和附件只各核对一次交付副本');
+  list.mock.restore();
+  delivery.mock.restore();
   assert.equal(initial.outputCard.number, 1);
   assert.equal(initial.sourceId, `artifact:${one.id}`);
   assert.equal(initial.id, `output:${first.task.outputCardId}`);

@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { lstatSync } from 'node:fs';
 import path from 'node:path';
@@ -9,6 +9,23 @@ import { resultReviewSource } from './project-result-review.mjs';
 import { findCodex, ProjectCodexExecutor } from './project-codex-executor.mjs';
 import { normalizeModelCatalog } from './model-selection.mjs';
 import { extractSkillNames } from './skill-commands.mjs';
+
+// total_changes() tracks this connection. data_version also catches commits by other clients.
+const stateReaders = new WeakMap();
+function databaseRevision(db) {
+  let reader = stateReaders.get(db);
+  if (!reader) {
+    reader = { id: randomUUID(), read: db.prepare('SELECT total_changes() AS writes, data_version FROM pragma_data_version') };
+    stateReaders.set(db, reader);
+  }
+  return [reader.id, reader.read.get()];
+}
+
+function stateRevision(version, sessionId, running, {view, page, reviewPage, planId, filter, query, canvasId}) {
+  return createHash('sha256').update(JSON.stringify({
+    version, sessionId, running, view, page, reviewPage, planId, filter, query, canvasId,
+  })).digest('base64url');
+}
 
 export function readProjectPrompt(events, requestId) {
   let turn, matchedTurn, answer='';
@@ -64,9 +81,12 @@ export function projectAgents(ctx,projects,{catalogReady,verifyTaskSkills,taskCo
     const runner=forNativeSession(session);
     runner?.results.end(session.id);
     if(event.data?.reason?.kind==='aborted'&&event.data.reason.reason?.kind==='user')runner?.nativeInput(session.id);
-    if(runner)queueMicrotask(()=>{if(!closed)void runner.tick().catch(warn);});
+    if(runner)host.wake(runner.service);
   }));
   const host={
+    wake(service,planId){
+      queueMicrotask(()=>{if(!closed)void runners.get(service)?.tick(planId).catch(warn);});
+    },
     validateModel,
     bound(service,sessionId){owners.set(sessionId,projects.idOf(service));},
     sessionRunning(sessionId){
@@ -146,7 +166,7 @@ export function projectAgents(ctx,projects,{catalogReady,verifyTaskSkills,taskCo
     externalPreflight:()=>codex.preflight(),
     externalRunning:id=>codex.running(id),
     runExternal(service,...args){
-      void codex.start(service,...args).then(()=>{if(!closed)return runners.get(service)?.tick();}).catch(warn);
+      void codex.start(service,...args).then(()=>host.wake(service)).catch(warn);
     },
     stopExternal:(service,taskId)=>codex.stop(service,taskId),
     async verify(service,taskId){
@@ -257,13 +277,22 @@ export function projectAgents(ctx,projects,{catalogReady,verifyTaskSkills,taskCo
         case 'turn':return agent.turn(data);
         case 'progress':
         case 'state':{
+          // Read the version first so a concurrent commit can only cause another refresh.
+          const version=action==='state'&&!data.cardId&&!agent.db.isTransaction?databaseRevision(agent.db):null;
           const sessionId=agent.sessionId();
-          const info={...agent.progress(),running:host.sessionRunning(sessionId),
+          const running=host.sessionRunning(sessionId);
+          const revision=version?stateRevision(version,sessionId,running,data):undefined;
+          if(revision&&data.revision===revision)return {unchanged:true,revision};
+          const pending=agent.pendingEvents();
+          const info={...agent.progress(pending,data.canvasId),running,
             ...(data.cardId?{card:agent.cardHandoff(data)}:{})};
           if(action==='progress')return info;
-          const page=agent.planPage(data.planId)??Math.min(data.page??0,Math.max(0,Math.ceil(info.total/20)-1));
-          return {sessionId,...info,page,plans:!data.view||data.view==='plans'?agent.plans(page):[],
-            ...(data.view==='chat'?{review:agent.reviews(sessionId,data.reviewPage)}:{}),
+          const page=(data.view==='plans'?null:agent.planPage(data.planId))??Math.min(data.page??0,Math.max(0,Math.ceil(info.total/20)-1));
+          const listing=data.view==='plans'?agent.taskPage(data,pending):
+            {page,plans:data.view?[]:agent.plans(page)};
+          const review=data.view==='chat'?agent.reviews(sessionId,data.reviewPage):null;
+          return {sessionId,...info,revision,...listing,
+            ...(review?{review,activity:!review.item&&info.active?agent.chatActivity(sessionId,pending):null}:{}),
             suggestions:agent.db.prepare('SELECT * FROM pa_suggestions ORDER BY rowid DESC LIMIT 12').all().map(r=>({id:r.id,...JSON.parse(r.data)}))};
         }
         case 'control':{

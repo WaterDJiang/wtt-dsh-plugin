@@ -247,7 +247,7 @@ export class OutputCardStore {
       ...(!recorded ? { note: '未记录生成提示词' } : {}) };
   }
 
-  #node(card, version, raw, pending = this.#pendingTask(card)) {
+  #node(card, version, raw, pending = this.#pendingTask(card), versionFiles) {
     const actual = this.#source(card.requirementId, version.primaryRef, raw);
     const original = raw.nodes.find(node => node.id === card.nodeId);
     const firstTask = this.db.prepare(`SELECT t.input_json FROM output_card_tasks b
@@ -258,7 +258,7 @@ export class OutputCardStore {
     if (pending) node.pendingGeneration = this.#pendingGeneration(pending);
     if (version.primaryRef.startsWith('outline:')) node.wordPath = this.store.getVersion(actual.refId)?.wordPath || null;
     const annotated = this.store.slides?.annotate(node) || node;
-    return this.store.outcomes?.annotate(annotated, version, pending) || annotated;
+    return this.store.outcomes?.annotate(annotated, version, pending, versionFiles) || annotated;
   }
 
   #pendingTask(card, taskById) {
@@ -373,8 +373,10 @@ export class OutputCardStore {
     const visible = new Map();
     for (const row of cards) {
       const card = this.#card(row), version = card.versions.find(value => value.id === row.head_version_id);
-      if (version) nodes.push(this.#node(card, version, raw, this.#pendingTask(card, taskById)));
-      else {
+      if (version) {
+        const versionFiles = taskById.get(version.taskId)?.files;
+        nodes.push(this.#node(card, version, raw, this.#pendingTask(card, taskById), versionFiles));
+      } else {
         const task = this.#pendingTask(card);
         if (!task) {
           if(!this.db.prepare('SELECT 1 FROM output_card_drafts WHERE card_id=?').get(card.id))continue;

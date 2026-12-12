@@ -71,10 +71,11 @@ export class ArtifactStore {
     } catch (error) { return error.code === 'ENOENT' ? 'missing' : 'unavailable'; }
   }
 
-  #value(row) {
+  #value(row, { includeDelivery = true } = {}) {
+    const delivery = includeDelivery && this.store.deliverables?.info(`artifact:${row.id}`);
     return { id: row.id, requirementId: row.requirement_id, taskId: row.task_id, kind: row.kind, title: row.title,
       path: row.path, hash: row.hash, byteSize: row.byte_size, mime: row.mime, validation: JSON.parse(row.validation_json),
-      createdAt: row.created_at, sourceCardIds: JSON.parse(row.source_card_ids_json), status: this.#state(row), ...(this.store.deliverables?.info(`artifact:${row.id}`) ? { delivery: this.store.deliverables.info(`artifact:${row.id}`) } : {}) };
+      createdAt: row.created_at, sourceCardIds: JSON.parse(row.source_card_ids_json), status: this.#state(row), ...(delivery ? { delivery } : {}) };
   }
 
   #row(artifactId) {
@@ -96,8 +97,8 @@ export class ArtifactStore {
     return rows.map(row => this.#value(row));
   }
 
-  read(artifactId) {
-    const artifact = this.get(artifactId);
+  read(artifactId, options) {
+    const artifact = this.#value(this.#row(artifactId), options);
     if (artifact.status !== 'ready') throw new Error('产物文件缺失、外改或路径不可用，请核对后重新生产');
     const { file } = this.#inspect(artifact.path);
     const bytes = readFileSync(file);

@@ -13414,8 +13414,8 @@ function CanvasChrome({
   const controlsDisabled = Boolean(busy);
   const taskStatusId = (0, import_react16.useId)();
   const taskCount = pendingCount + completedCount;
-  const taskStatus = [pendingCount && `${pendingCount} \u4E2A\u4EFB\u52A1\u5F85\u786E\u8BA4`, completedCount && `${completedCount} \u4E2A\u65B0\u6210\u679C\u5F85\u67E5\u770B`].filter(Boolean).join("\uFF0C");
-  return /* @__PURE__ */ import_react16.default.createElement("div", { className: `wcc-studio-chrome${sidebar ? " is-panel-open" : ""}` }, /* @__PURE__ */ import_react16.default.createElement("div", { className: `wcc-studio-tools wcc-studio-surface${empty3 ? " is-empty" : ""}`, role: "toolbar", "aria-label": "\u767D\u677F\u5DE5\u5177", "aria-orientation": "vertical" }, TOOLS.map(([value, label2, shortcut], index2) => /* @__PURE__ */ import_react16.default.createElement(import_react16.default.Fragment, { key: value }, index2 === 2 && /* @__PURE__ */ import_react16.default.createElement("span", { className: "wcc-studio-divider is-horizontal", "aria-hidden": "true" }), /* @__PURE__ */ import_react16.default.createElement(ToolButton, { icon: value, label: label2, shortcut, active: tool === value, disabled: controlsDisabled, onClick: onTool || !["select", "hand"].includes(value) && onAddElement ? () => chooseTool(value) : void 0 }))), /* @__PURE__ */ import_react16.default.createElement("span", { className: "wcc-studio-divider is-horizontal", "aria-hidden": "true" }), /* @__PURE__ */ import_react16.default.createElement(ToolButton, { icon: "material", label: "\u6DFB\u52A0\u7D20\u6750", onClick: onAddMaterial, disabled: controlsDisabled }), projectAssistant), (!empty3 || canUndo || canRedo || hasTasks || taskCount > 0 || ["failed", "conflict", "saving"].includes(saveStatus)) && /* @__PURE__ */ import_react16.default.createElement("div", { className: "wcc-studio-status-dock wcc-studio-surface", role: "toolbar", "aria-label": "\u753B\u5E03\u64CD\u4F5C" }, /* @__PURE__ */ import_react16.default.createElement("span", { className: `wcc-studio-save-status is-${saveStatus}`, role: "status", "aria-live": "polite", title: status[0] }, /* @__PURE__ */ import_react16.default.createElement(CanvasIcon, { name: status[1], size: 14, className: saveStatus === "saving" ? "is-spinning" : "" }), /* @__PURE__ */ import_react16.default.createElement("span", null, status[0])), (saveStatus === "failed" || saveStatus === "conflict") && onRetry && /* @__PURE__ */ import_react16.default.createElement(UiButton, { variant: "custom", type: "button", className: "wcc-studio-retry", onClick: onRetry, disabled: controlsDisabled }, saveStatus === "conflict" ? "\u91CD\u65B0\u52A0\u8F7D" : "\u91CD\u8BD5"), /* @__PURE__ */ import_react16.default.createElement("span", { className: "wcc-studio-divider", "aria-hidden": "true" }), /* @__PURE__ */ import_react16.default.createElement(ToolButton, { icon: "undo", label: "\u64A4\u9500\u5E03\u5C40", shortcut: "\u2318/Ctrl Z", onClick: onUndo, disabled: !canUndo || controlsDisabled }), /* @__PURE__ */ import_react16.default.createElement(ToolButton, { icon: "redo", label: "\u91CD\u505A\u5E03\u5C40", shortcut: "\u2318/Ctrl Shift Z", onClick: onRedo, disabled: !canRedo || controlsDisabled }), /* @__PURE__ */ import_react16.default.createElement(ToolButton, { icon: "refresh", label: "\u5237\u65B0\u753B\u5E03", onClick: onRefresh, disabled: controlsDisabled }), /* @__PURE__ */ import_react16.default.createElement("span", { className: "wcc-studio-divider", "aria-hidden": "true" }), /* @__PURE__ */ import_react16.default.createElement(ToolButton, { icon: "inspect", label: "\u5185\u5BB9\u8BE6\u60C5", active: typeof sidebar === "string" ? sidebar === "inspect" : void 0, onClick: onInspect, className: "wcc-studio-panel-button" }, /* @__PURE__ */ import_react16.default.createElement("span", null, "\u5185\u5BB9")), /* @__PURE__ */ import_react16.default.createElement(ToolButton, { icon: "material", label: "\u521B\u4F5C\u4EFB\u52A1", active: sidebar === "tasks", onClick: onTasks, hint: taskStatus, descriptionId: taskStatus ? taskStatusId : void 0, className: "wcc-studio-panel-button" }, /* @__PURE__ */ import_react16.default.createElement("span", null, "\u4EFB\u52A1"), taskCount > 0 && /* @__PURE__ */ import_react16.default.createElement("span", { className: "wcc-studio-task-badge", "aria-hidden": "true" }, taskCount > 99 ? "99+" : taskCount)), /* @__PURE__ */ import_react16.default.createElement("span", { id: taskStatusId, className: "wtt-visually-hidden", role: "status" }, taskStatus)), !empty3 && /* @__PURE__ */ import_react16.default.createElement("div", { className: "wcc-studio-zoom-dock wcc-studio-surface", role: "toolbar", "aria-label": "\u753B\u5E03\u7F29\u653E\u4E0E\u5BFC\u822A" }, /* @__PURE__ */ import_react16.default.createElement(ToolButton, { icon: "minus", label: "\u7F29\u5C0F\u753B\u5E03", onClick: onZoomOut }), /* @__PURE__ */ import_react16.default.createElement(ZoomValue, { onReset: onZoom100 }), /* @__PURE__ */ import_react16.default.createElement(ToolButton, { icon: "plus", label: "\u653E\u5927\u753B\u5E03", onClick: onZoomIn }), /* @__PURE__ */ import_react16.default.createElement("span", { className: "wcc-studio-divider", "aria-hidden": "true" }), /* @__PURE__ */ import_react16.default.createElement(ToolButton, { icon: "fit", label: "\u67E5\u770B\u5168\u90E8\u5361\u7247", onClick: onFitAll }), /* @__PURE__ */ import_react16.default.createElement(ToolButton, { icon: "focus", label: "\u5B9A\u4F4D\u6240\u9009\u5361\u7247", onClick: onFitSelected, disabled: !hasSelection2 }), /* @__PURE__ */ import_react16.default.createElement(ToolButton, { icon: "map", label: "\u663E\u793A\u5C0F\u5730\u56FE", active: showMap, onClick: onToggleMap }), /* @__PURE__ */ import_react16.default.createElement(ToolButton, { icon: "arrange", label: "\u5FEB\u901F\u6392\u7248", onClick: onArrange, disabled: pickingReferences || !canArrange || controlsDisabled }, /* @__PURE__ */ import_react16.default.createElement("span", null, "\u6392\u7248"))), /* @__PURE__ */ import_react16.default.createElement("div", { className: "wcc-studio-navigation-hint", hidden: empty3, "aria-hidden": "true" }, "\u53CC\u6307\u6ED1\u52A8\uFF0F\u6EDA\u8F6E\u5E73\u79FB", /* @__PURE__ */ import_react16.default.createElement("span", null, "\xB7"), "\u634F\u5408\uFF0F\uFF0B\uFF0D\u7F29\u653E"));
+  const taskStatus2 = [pendingCount && `${pendingCount} \u4E2A\u4EFB\u52A1\u5F85\u786E\u8BA4`, completedCount && `${completedCount} \u4E2A\u65B0\u6210\u679C\u5F85\u67E5\u770B`].filter(Boolean).join("\uFF0C");
+  return /* @__PURE__ */ import_react16.default.createElement("div", { className: `wcc-studio-chrome${sidebar ? " is-panel-open" : ""}` }, /* @__PURE__ */ import_react16.default.createElement("div", { className: `wcc-studio-tools wcc-studio-surface${empty3 ? " is-empty" : ""}`, role: "toolbar", "aria-label": "\u767D\u677F\u5DE5\u5177", "aria-orientation": "vertical" }, TOOLS.map(([value, label2, shortcut], index2) => /* @__PURE__ */ import_react16.default.createElement(import_react16.default.Fragment, { key: value }, index2 === 2 && /* @__PURE__ */ import_react16.default.createElement("span", { className: "wcc-studio-divider is-horizontal", "aria-hidden": "true" }), /* @__PURE__ */ import_react16.default.createElement(ToolButton, { icon: value, label: label2, shortcut, active: tool === value, disabled: controlsDisabled, onClick: onTool || !["select", "hand"].includes(value) && onAddElement ? () => chooseTool(value) : void 0 }))), /* @__PURE__ */ import_react16.default.createElement("span", { className: "wcc-studio-divider is-horizontal", "aria-hidden": "true" }), /* @__PURE__ */ import_react16.default.createElement(ToolButton, { icon: "material", label: "\u6DFB\u52A0\u7D20\u6750", onClick: onAddMaterial, disabled: controlsDisabled }), projectAssistant), (!empty3 || canUndo || canRedo || hasTasks || taskCount > 0 || ["failed", "conflict", "saving"].includes(saveStatus)) && /* @__PURE__ */ import_react16.default.createElement("div", { className: "wcc-studio-status-dock wcc-studio-surface", role: "toolbar", "aria-label": "\u753B\u5E03\u64CD\u4F5C" }, /* @__PURE__ */ import_react16.default.createElement("span", { className: `wcc-studio-save-status is-${saveStatus}`, role: "status", "aria-live": "polite", title: status[0] }, /* @__PURE__ */ import_react16.default.createElement(CanvasIcon, { name: status[1], size: 14, className: saveStatus === "saving" ? "is-spinning" : "" }), /* @__PURE__ */ import_react16.default.createElement("span", null, status[0])), (saveStatus === "failed" || saveStatus === "conflict") && onRetry && /* @__PURE__ */ import_react16.default.createElement(UiButton, { variant: "custom", type: "button", className: "wcc-studio-retry", onClick: onRetry, disabled: controlsDisabled }, saveStatus === "conflict" ? "\u91CD\u65B0\u52A0\u8F7D" : "\u91CD\u8BD5"), /* @__PURE__ */ import_react16.default.createElement("span", { className: "wcc-studio-divider", "aria-hidden": "true" }), /* @__PURE__ */ import_react16.default.createElement(ToolButton, { icon: "undo", label: "\u64A4\u9500\u5E03\u5C40", shortcut: "\u2318/Ctrl Z", onClick: onUndo, disabled: !canUndo || controlsDisabled }), /* @__PURE__ */ import_react16.default.createElement(ToolButton, { icon: "redo", label: "\u91CD\u505A\u5E03\u5C40", shortcut: "\u2318/Ctrl Shift Z", onClick: onRedo, disabled: !canRedo || controlsDisabled }), /* @__PURE__ */ import_react16.default.createElement(ToolButton, { icon: "refresh", label: "\u5237\u65B0\u753B\u5E03", onClick: onRefresh, disabled: controlsDisabled }), /* @__PURE__ */ import_react16.default.createElement("span", { className: "wcc-studio-divider", "aria-hidden": "true" }), /* @__PURE__ */ import_react16.default.createElement(ToolButton, { icon: "inspect", label: "\u5185\u5BB9\u8BE6\u60C5", active: typeof sidebar === "string" ? sidebar === "inspect" : void 0, onClick: onInspect, className: "wcc-studio-panel-button" }, /* @__PURE__ */ import_react16.default.createElement("span", null, "\u5185\u5BB9")), /* @__PURE__ */ import_react16.default.createElement(ToolButton, { icon: "material", label: "\u521B\u4F5C\u4EFB\u52A1", active: sidebar === "tasks", onClick: onTasks, hint: taskStatus2, descriptionId: taskStatus2 ? taskStatusId : void 0, className: "wcc-studio-panel-button" }, /* @__PURE__ */ import_react16.default.createElement("span", null, "\u4EFB\u52A1"), taskCount > 0 && /* @__PURE__ */ import_react16.default.createElement("span", { className: "wcc-studio-task-badge", "aria-hidden": "true" }, taskCount > 99 ? "99+" : taskCount)), /* @__PURE__ */ import_react16.default.createElement("span", { id: taskStatusId, className: "wtt-visually-hidden", role: "status" }, taskStatus2)), !empty3 && /* @__PURE__ */ import_react16.default.createElement("div", { className: "wcc-studio-zoom-dock wcc-studio-surface", role: "toolbar", "aria-label": "\u753B\u5E03\u7F29\u653E\u4E0E\u5BFC\u822A" }, /* @__PURE__ */ import_react16.default.createElement(ToolButton, { icon: "minus", label: "\u7F29\u5C0F\u753B\u5E03", onClick: onZoomOut }), /* @__PURE__ */ import_react16.default.createElement(ZoomValue, { onReset: onZoom100 }), /* @__PURE__ */ import_react16.default.createElement(ToolButton, { icon: "plus", label: "\u653E\u5927\u753B\u5E03", onClick: onZoomIn }), /* @__PURE__ */ import_react16.default.createElement("span", { className: "wcc-studio-divider", "aria-hidden": "true" }), /* @__PURE__ */ import_react16.default.createElement(ToolButton, { icon: "fit", label: "\u67E5\u770B\u5168\u90E8\u5361\u7247", onClick: onFitAll }), /* @__PURE__ */ import_react16.default.createElement(ToolButton, { icon: "focus", label: "\u5B9A\u4F4D\u6240\u9009\u5361\u7247", onClick: onFitSelected, disabled: !hasSelection2 }), /* @__PURE__ */ import_react16.default.createElement(ToolButton, { icon: "map", label: "\u663E\u793A\u5C0F\u5730\u56FE", active: showMap, onClick: onToggleMap }), /* @__PURE__ */ import_react16.default.createElement(ToolButton, { icon: "arrange", label: "\u5FEB\u901F\u6392\u7248", onClick: onArrange, disabled: pickingReferences || !canArrange || controlsDisabled }, /* @__PURE__ */ import_react16.default.createElement("span", null, "\u6392\u7248"))), /* @__PURE__ */ import_react16.default.createElement("div", { className: "wcc-studio-navigation-hint", hidden: empty3, "aria-hidden": "true" }, "\u53CC\u6307\u6ED1\u52A8\uFF0F\u6EDA\u8F6E\u5E73\u79FB", /* @__PURE__ */ import_react16.default.createElement("span", null, "\xB7"), "\u634F\u5408\uFF0F\uFF0B\uFF0D\u7F29\u653E"));
 }
 function SelectionActions({
   x: x2,
@@ -13637,9 +13637,6 @@ function PlanDialog({ kind, plan, call, onSubmit, onClose, canvasTitle }) {
   );
 }
 
-// src/project-step-settings.jsx
-var import_react20 = __toESM(require("react"), 1);
-
 // src/skill-commands.mjs
 var SKILL_TOKEN = /(^|\s)\/([a-z0-9]+(?:-[a-z0-9]+)*)(?=\s|$)/g;
 function extractSkillNames(text2) {
@@ -13670,7 +13667,39 @@ function skillQueryAtCursor(text2, cursor) {
 }
 
 // src/project-step-settings.jsx
-function StepSettings({ step, plan, act, changeIndex, catalog, catalogError, busy, onClose }) {
+var import_react20 = __toESM(require("react"), 1);
+function StepSkills({ candidates, selected: selected2, onAdd: onAdd2, onRemove: onRemove2, busy }) {
+  const [query, setQuery] = (0, import_react20.useState)("");
+  const term = query.trim().toLowerCase();
+  const matching = candidates.filter((item) => skillSearchText(item).includes(term)).sort((a, b2) => Number(!!b2.favorite) - Number(!!a.favorite));
+  return /* @__PURE__ */ import_react20.default.createElement(import_react20.default.Fragment, null, /* @__PURE__ */ import_react20.default.createElement(
+    "input",
+    {
+      type: "search",
+      autoFocus: true,
+      "aria-label": "\u641C\u7D22\u6280\u80FD",
+      placeholder: "\u641C\u7D22\u6280\u80FD\u540D\u79F0\u6216\u7528\u9014",
+      value: query,
+      onChange: (e) => setQuery(e.target.value),
+      onKeyDown: (e) => {
+        if (e.key === "Enter") e.preventDefault();
+      }
+    }
+  ), /* @__PURE__ */ import_react20.default.createElement("div", { className: "wtt-step-skill-list", role: "group", "aria-label": "\u4F7F\u7528\u6280\u80FD" }, matching.map((item) => {
+    const checked = selected2.includes(item.name);
+    return /* @__PURE__ */ import_react20.default.createElement("label", { key: item.name }, /* @__PURE__ */ import_react20.default.createElement(
+      "input",
+      {
+        type: "checkbox",
+        checked,
+        disabled: busy || !checked && selected2.length >= 24,
+        "aria-label": skillLabel(item),
+        onChange: () => checked ? onRemove2(item.name) : onAdd2(item.name)
+      }
+    ), /* @__PURE__ */ import_react20.default.createElement("span", null, /* @__PURE__ */ import_react20.default.createElement("strong", null, skillLabel(item)), item.label && /* @__PURE__ */ import_react20.default.createElement("small", null, " /", item.name), item.description && /* @__PURE__ */ import_react20.default.createElement("small", { title: item.description }, item.description)));
+  }), !matching.length && /* @__PURE__ */ import_react20.default.createElement("small", { role: "status" }, "\u6CA1\u6709\u5339\u914D\u7684\u6280\u80FD")), selected2.length >= 24 && /* @__PURE__ */ import_react20.default.createElement("small", { role: "status" }, "\u6BCF\u6B65\u6700\u591A\u9009\u62E9 24 \u4E2A\u6280\u80FD"));
+}
+function StepSettings({ step, plan, act, changeIndex, skillsOnly, catalog, catalogError, catalogLoading, onRefreshSkills, busy, onClose }) {
   const ref = (0, import_react20.useRef)(null), titleId = (0, import_react20.useId)();
   const [scopeToken] = (0, import_react20.useState)(plan.scopeToken);
   const [instruction, setInstruction] = (0, import_react20.useState)(step.instruction);
@@ -13698,12 +13727,27 @@ function StepSettings({ step, plan, act, changeIndex, catalog, catalogError, bus
     setInstruction(removeSkillCommand(instruction, name2));
   }
   const candidates = [...new Map((catalog?.skills || []).map((item) => [item.name, item])).values()];
+  const available = candidates.filter((item) => !selected2.includes(item.name));
+  let placeholder = "\u9009\u62E9\u6280\u80FD\u2026";
+  if (catalogLoading) placeholder = "\u6B63\u5728\u8BFB\u53D6\u6280\u80FD\u2026";
+  else if (!candidates.length) placeholder = catalogError ? "\u6280\u80FD\u8BFB\u53D6\u5931\u8D25" : "\u6682\u65E0\u53EF\u9009\u6280\u80FD";
+  else if (!available.length) placeholder = "\u5DF2\u5168\u90E8\u9009\u4E2D";
   return /* @__PURE__ */ import_react20.default.createElement("dialog", { ref, "aria-labelledby": titleId, className: "wtt-dialog wtt-step-settings", onCancel: (event) => {
     event.preventDefault();
     if (!busy) onClose();
-  } }, /* @__PURE__ */ import_react20.default.createElement("form", { onSubmit: save }, /* @__PURE__ */ import_react20.default.createElement(DialogHeader, { title: "\u6B65\u9AA4\u8BBE\u7F6E", titleId, description: step.title, onClose, busy }), /* @__PURE__ */ import_react20.default.createElement(DialogBody, null, /* @__PURE__ */ import_react20.default.createElement("label", { className: "wtt-field" }, /* @__PURE__ */ import_react20.default.createElement("span", null, "\u8FD9\u4E00\u6B65\u600E\u4E48\u505A"), /* @__PURE__ */ import_react20.default.createElement("textarea", { autoFocus: true, required: true, maxLength: 4e3, rows: 4, value: instruction, onChange: (e) => setInstruction(e.target.value) })), step.executor !== "codex" && /* @__PURE__ */ import_react20.default.createElement("div", { className: "wtt-field" }, /* @__PURE__ */ import_react20.default.createElement("label", null, "\u4F7F\u7528\u6280\u80FD", /* @__PURE__ */ import_react20.default.createElement("select", { value: "", onChange: (e) => {
+  } }, /* @__PURE__ */ import_react20.default.createElement("form", { onSubmit: save }, /* @__PURE__ */ import_react20.default.createElement(DialogHeader, { title: skillsOnly ? "\u9009\u62E9\u6280\u80FD" : "\u6B65\u9AA4\u8BBE\u7F6E", titleId, description: step.title, onClose, busy }), /* @__PURE__ */ import_react20.default.createElement(DialogBody, null, !skillsOnly && /* @__PURE__ */ import_react20.default.createElement("label", { className: "wtt-field" }, /* @__PURE__ */ import_react20.default.createElement("span", null, "\u8FD9\u4E00\u6B65\u600E\u4E48\u505A"), /* @__PURE__ */ import_react20.default.createElement("textarea", { autoFocus: true, required: true, maxLength: 4e3, rows: 4, value: instruction, onChange: (e) => setInstruction(e.target.value) })), step.executor !== "codex" && /* @__PURE__ */ import_react20.default.createElement("div", { className: "wtt-field" }, !!selected2.length && /* @__PURE__ */ import_react20.default.createElement("div", { className: "wtt-selected-skills" }, selected2.map((name2) => /* @__PURE__ */ import_react20.default.createElement(UiButton, { size: "compact", key: name2, disabled: busy, "aria-label": "\u79FB\u9664\u6280\u80FD " + name2, onClick: () => remove2(name2) }, skillLabel(candidates.find((item) => item.name === name2) || { name: name2 }), " \xD7"))), skillsOnly && candidates.length > 0 ? /* @__PURE__ */ import_react20.default.createElement(
+    StepSkills,
+    {
+      candidates,
+      selected: selected2,
+      busy: busy || catalogLoading,
+      onAdd: (name2) => setSkills([...skills, name2]),
+      onRemove: remove2
+    }
+  ) : /* @__PURE__ */ import_react20.default.createElement("label", null, "\u4F7F\u7528\u6280\u80FD", /* @__PURE__ */ import_react20.default.createElement("select", { disabled: catalogLoading || !available.length || selected2.length >= 24, value: "", onChange: (e) => {
     if (e.target.value) setSkills([...skills, e.target.value]);
-  } }, /* @__PURE__ */ import_react20.default.createElement("option", { value: "" }, candidates.length ? "\u9009\u62E9\u6280\u80FD\u2026" : "\u6682\u65E0\u53EF\u9009\u6280\u80FD"), candidates.filter((item) => !selected2.includes(item.name)).map((item) => /* @__PURE__ */ import_react20.default.createElement("option", { key: item.name, value: item.name }, skillLabel(item))))), selected2.map((name2) => /* @__PURE__ */ import_react20.default.createElement(UiButton, { size: "compact", key: name2, "aria-label": "\u79FB\u9664\u6280\u80FD " + name2, onClick: () => remove2(name2) }, name2, " \xD7")), catalogError && /* @__PURE__ */ import_react20.default.createElement("small", { role: "alert" }, catalogError)), /* @__PURE__ */ import_react20.default.createElement("label", null, "\u6210\u679C\u5B8C\u6210\u540E", /* @__PURE__ */ import_react20.default.createElement("select", { value: manual ? "manual" : "auto", onChange: (e) => setManual(e.target.value === "manual") }, /* @__PURE__ */ import_react20.default.createElement("option", { value: "auto" }, "\u68C0\u67E5\u901A\u8FC7\u540E\u81EA\u52A8\u7EE7\u7EED"), /* @__PURE__ */ import_react20.default.createElement("option", { value: "manual" }, "\u7B49\u6211\u786E\u8BA4\u6210\u679C\u7248\u672C"))), error && /* @__PURE__ */ import_react20.default.createElement("p", { role: "alert" }, error)), /* @__PURE__ */ import_react20.default.createElement(DialogFooter, null, /* @__PURE__ */ import_react20.default.createElement(UiButton, { disabled: busy, onClick: onClose }, "\u53D6\u6D88"), /* @__PURE__ */ import_react20.default.createElement(UiButton, { variant: "primary", type: "submit", disabled: busy || !instruction.trim() }, "\u4FDD\u5B58\u6B65\u9AA4"))));
+  } }, /* @__PURE__ */ import_react20.default.createElement("option", { value: "" }, selected2.length >= 24 ? "\u6BCF\u6B65\u6700\u591A\u9009\u62E9 24 \u4E2A\u6280\u80FD" : placeholder), available.map((item) => /* @__PURE__ */ import_react20.default.createElement("option", { key: item.name, value: item.name }, skillLabel(item))))), catalogError && /* @__PURE__ */ import_react20.default.createElement("small", { role: "alert" }, catalogError), !catalogLoading && (catalogError || !candidates.length) && /* @__PURE__ */ import_react20.default.createElement(UiButton, { size: "compact", onClick: () => void onRefreshSkills().catch(() => {
+  }) }, "\u5237\u65B0\u6280\u80FD\u5217\u8868")), skillsOnly && !instruction.trim() && /* @__PURE__ */ import_react20.default.createElement("p", { role: "alert" }, "\u79FB\u9664\u540E\u63D0\u793A\u8BCD\u4E3A\u7A7A\uFF0C\u8BF7\u5728\u300C\u6B65\u9AA4\u8BBE\u7F6E\u300D\u91CC\u8865\u5145\u8FD9\u4E00\u6B65\u7684\u8981\u6C42\u3002"), !skillsOnly && /* @__PURE__ */ import_react20.default.createElement("label", null, "\u6210\u679C\u5B8C\u6210\u540E", /* @__PURE__ */ import_react20.default.createElement("select", { value: manual ? "manual" : "auto", onChange: (e) => setManual(e.target.value === "manual") }, /* @__PURE__ */ import_react20.default.createElement("option", { value: "auto" }, "\u68C0\u67E5\u901A\u8FC7\u540E\u81EA\u52A8\u7EE7\u7EED"), /* @__PURE__ */ import_react20.default.createElement("option", { value: "manual" }, "\u7B49\u6211\u786E\u8BA4\u6210\u679C\u7248\u672C"))), error && /* @__PURE__ */ import_react20.default.createElement("p", { role: "alert" }, error)), /* @__PURE__ */ import_react20.default.createElement(DialogFooter, null, /* @__PURE__ */ import_react20.default.createElement(UiButton, { disabled: busy, onClick: onClose }, "\u53D6\u6D88"), /* @__PURE__ */ import_react20.default.createElement(UiButton, { variant: "primary", type: "submit", disabled: busy || !instruction.trim() }, skillsOnly ? "\u4FDD\u5B58\u6280\u80FD" : "\u4FDD\u5B58\u6B65\u9AA4"))));
 }
 
 // src/project-agent-handoff.jsx
@@ -14052,27 +14096,17 @@ function ModeMenu({ value, onChange, label: label2 = "\u6267\u884C\u65B9\u5F0F" 
     onChange(id2);
   } }, name2, value === id2 ? " \u2713" : ""))));
 }
-function PlanStepDetails({ step, locate, plan, act, models, busy, changeIndex, stepNumber, showCanvas = false }) {
-  const [edit, setEdit] = (0, import_react23.useState)(false);
+function PlanStepDetails({ step, locate, plan, act, models, busy, changeIndex, stepNumber, showCanvas = false, onPlanDialog }) {
+  const edit = (skillsOnly) => onPlanDialog("step", plan, { step, changeIndex, skillsOnly });
+  const names = [.../* @__PURE__ */ new Set([...step.selectedSkills || [], ...extractSkillNames(step.instruction || "")])];
+  const labels4 = names.map((name2) => skillLabel(models.skills?.skills?.find((item) => item.name === name2) || { name: name2 }));
   const model = step.modelSelection;
   const executor = step.executor === "codex" ? "Codex CLI" : model ? [model.model, model.provider, EFFORT_LABELS[model.reasoningEffort] || model.reasoningEffort].filter(Boolean).join(" \xB7 ") : "DSH \u9ED8\u8BA4\u6A21\u578B";
   const selectModel = (modelSelection) => act(plan, "select-step-model", {
     ...changeIndex === void 0 ? { stepId: step.id } : { changeId: plan.change.id, changeIndex },
     modelSelection
   });
-  return /* @__PURE__ */ import_react23.default.createElement(import_react23.default.Fragment, null, /* @__PURE__ */ import_react23.default.createElement("div", { className: "wtt-agent-step-main" }, /* @__PURE__ */ import_react23.default.createElement("details", { className: "wtt-agent-step-details" }, /* @__PURE__ */ import_react23.default.createElement("summary", { title: step.title + " \xB7 " + step.target, "aria-label": stepNumber ? "\u7B2C " + stepNumber + " \u6B65 " + step.title : void 0 }, stepNumber ? /* @__PURE__ */ import_react23.default.createElement(import_react23.default.Fragment, null, /* @__PURE__ */ import_react23.default.createElement("span", { className: "wtt-agent-step-number", "aria-hidden": "true" }, stepNumber), /* @__PURE__ */ import_react23.default.createElement("span", { className: "wtt-agent-step-title" }, step.title)) : step.title + " \xB7 " + step.target + (step.executor === "codex" ? " \xB7 Codex" : "")), showCanvas && /* @__PURE__ */ import_react23.default.createElement("div", { className: "wtt-agent-step-note" }, "\u753B\u5E03 \xB7 ", step.target), /* @__PURE__ */ import_react23.default.createElement("p", null, step.instruction), !!step.selectedSkills?.length && /* @__PURE__ */ import_react23.default.createElement("div", { className: "wtt-agent-step-note" }, "\u4F7F\u7528\u6280\u80FD \xB7 ", step.selectedSkills.join("\u3001")), /* @__PURE__ */ import_react23.default.createElement("div", { className: "wtt-agent-step-note" }, step.confirmVersion ? "\u7B49\u4F60\u786E\u8BA4\u6210\u679C\u7248\u672C" : "\u68C0\u67E5\u901A\u8FC7\u540E\u81EA\u52A8\u7EE7\u7EED"), /* @__PURE__ */ import_react23.default.createElement("div", { className: "wtt-agent-step-note" }, "\u6267\u884C\u8005 \xB7 ", executor), step.modelEditable && model && /* @__PURE__ */ import_react23.default.createElement(UiButton, { variant: "ghost", size: "compact", disabled: busy, onClick: () => selectModel(null) }, "\u6062\u590D\u9ED8\u8BA4\u6A21\u578B"), !!step.deps.length && /* @__PURE__ */ import_react23.default.createElement("small", null, "\u4F9D\u8D56\u6B65\u9AA4 ", step.deps.join("\u3001")), step.acceptance && /* @__PURE__ */ import_react23.default.createElement("div", { className: "wtt-agent-step-note" }, "\u9A8C\u6536 \xB7 \u81F3\u5C11 ", step.acceptance.minCards, " \u5F20\u6B63\u5F0F\u6210\u679C", /* @__PURE__ */ import_react23.default.createElement("ul", null, step.acceptance.criteria.map((criterion, index2) => /* @__PURE__ */ import_react23.default.createElement("li", { key: index2 }, criterion)))), step.resultReview?.reason && step.resultReview.reason !== step.error && /* @__PURE__ */ import_react23.default.createElement("div", { className: "wtt-agent-step-note" }, step.resultReview.reason), !!step.refs?.length && /* @__PURE__ */ import_react23.default.createElement("details", null, /* @__PURE__ */ import_react23.default.createElement("summary", null, step.refs.length, " \u4EFD\u53C2\u8003\u8D44\u6599"), step.refs.map((ref) => /* @__PURE__ */ import_react23.default.createElement("div", { key: ref.cardId }, ref.title, ref.versionId && /* @__PURE__ */ import_react23.default.createElement(UiButton, { size: "compact", onClick: () => locate({ ...ref, cardId: ref.outputCardId }) }, "\u67E5\u770B\u5F15\u7528\u7248\u672C"))))), step.modelEditable && /* @__PURE__ */ import_react23.default.createElement("div", { className: "wtt-agent-step-model", role: "group", "aria-label": step.title + "\u7684\u6A21\u578B" }, !model && /* @__PURE__ */ import_react23.default.createElement("small", { className: "wtt-agent-step-note" }, "\u9ED8\u8BA4"), /* @__PURE__ */ import_react23.default.createElement(ModelSelection, { ...models, compact: true, selection: model, onChange: busy ? void 0 : selectModel }))), step.settingsEditable && /* @__PURE__ */ import_react23.default.createElement(UiButton, { size: "compact", onClick: () => setEdit(true) }, "\u6B65\u9AA4\u8BBE\u7F6E"), edit && step.settingsEditable && /* @__PURE__ */ import_react23.default.createElement(
-    StepSettings,
-    {
-      step,
-      plan,
-      act,
-      changeIndex,
-      catalog: models.skills,
-      catalogError: models.skillError,
-      busy,
-      onClose: () => setEdit(false)
-    }
-  ));
+  return /* @__PURE__ */ import_react23.default.createElement(import_react23.default.Fragment, null, /* @__PURE__ */ import_react23.default.createElement("div", { className: "wtt-agent-step-main" }, /* @__PURE__ */ import_react23.default.createElement("details", { className: "wtt-agent-step-details" }, /* @__PURE__ */ import_react23.default.createElement("summary", { title: step.title + " \xB7 " + step.target, "aria-label": stepNumber ? "\u7B2C " + stepNumber + " \u6B65 " + step.title : void 0 }, stepNumber ? /* @__PURE__ */ import_react23.default.createElement(import_react23.default.Fragment, null, /* @__PURE__ */ import_react23.default.createElement("span", { className: "wtt-agent-step-number", "aria-hidden": "true" }, stepNumber), /* @__PURE__ */ import_react23.default.createElement("span", { className: "wtt-agent-step-title" }, step.title)) : step.title + " \xB7 " + step.target + (step.executor === "codex" ? " \xB7 Codex" : "")), showCanvas && /* @__PURE__ */ import_react23.default.createElement("div", { className: "wtt-agent-step-note" }, "\u753B\u5E03 \xB7 ", step.target), /* @__PURE__ */ import_react23.default.createElement("p", null, step.instruction), !!labels4.length && /* @__PURE__ */ import_react23.default.createElement("div", { className: "wtt-agent-step-note" }, "\u4F7F\u7528\u6280\u80FD \xB7 ", labels4.join("\u3001")), /* @__PURE__ */ import_react23.default.createElement("div", { className: "wtt-agent-step-note" }, step.confirmVersion ? "\u7B49\u4F60\u786E\u8BA4\u6210\u679C\u7248\u672C" : "\u68C0\u67E5\u901A\u8FC7\u540E\u81EA\u52A8\u7EE7\u7EED"), (!stepNumber || step.modelEditable || model) && /* @__PURE__ */ import_react23.default.createElement("div", { className: "wtt-agent-step-note" }, "\u6267\u884C\u8005 \xB7 ", executor), step.modelEditable && model && /* @__PURE__ */ import_react23.default.createElement(UiButton, { variant: "ghost", size: "compact", disabled: busy, onClick: () => selectModel(null) }, "\u6062\u590D\u9ED8\u8BA4\u6A21\u578B"), !!step.deps.length && /* @__PURE__ */ import_react23.default.createElement("small", null, "\u4F9D\u8D56\u6B65\u9AA4 ", step.deps.join("\u3001")), step.acceptance && /* @__PURE__ */ import_react23.default.createElement("div", { className: "wtt-agent-step-note" }, "\u9A8C\u6536 \xB7 \u81F3\u5C11 ", step.acceptance.minCards, " \u5F20\u6B63\u5F0F\u6210\u679C", /* @__PURE__ */ import_react23.default.createElement("ul", null, step.acceptance.criteria.map((criterion, index2) => /* @__PURE__ */ import_react23.default.createElement("li", { key: index2 }, criterion)))), step.resultReview?.reason && step.resultReview.reason !== step.error && /* @__PURE__ */ import_react23.default.createElement("div", { className: "wtt-agent-step-note" }, step.resultReview.reason), !!step.refs?.length && /* @__PURE__ */ import_react23.default.createElement("details", null, /* @__PURE__ */ import_react23.default.createElement("summary", null, step.refs.length, " \u4EFD\u53C2\u8003\u8D44\u6599"), step.refs.map((ref) => /* @__PURE__ */ import_react23.default.createElement("div", { key: ref.cardId }, ref.title, ref.versionId && /* @__PURE__ */ import_react23.default.createElement(UiButton, { size: "compact", onClick: () => locate({ ...ref, cardId: ref.outputCardId }) }, "\u67E5\u770B\u5F15\u7528\u7248\u672C")))))), !step.modelEditable && stepNumber && (step.executor === "codex" || model || step.state === "working") && /* @__PURE__ */ import_react23.default.createElement("span", { className: "wtt-step-worker", title: executor }, step.executor === "codex" ? "Codex CLI" : model?.model || "DSH \u9ED8\u8BA4\u6A21\u578B"), step.settingsEditable && /* @__PURE__ */ import_react23.default.createElement("div", { className: "wtt-step-controls" }, step.modelEditable && /* @__PURE__ */ import_react23.default.createElement("div", { className: "wtt-agent-step-model", role: "group", "aria-label": step.title + "\u7684\u6A21\u578B" }, !model && /* @__PURE__ */ import_react23.default.createElement("small", { className: "wtt-agent-step-note" }, "\u9ED8\u8BA4"), /* @__PURE__ */ import_react23.default.createElement(ModelSelection, { ...models, compact: true, selection: model, onChange: busy ? void 0 : selectModel })), step.executor !== "codex" && /* @__PURE__ */ import_react23.default.createElement(UiButton, { size: "compact", disabled: busy, title: labels4.join("\u3001") || void 0, onClick: () => edit(true) }, labels4.length ? "\u6280\u80FD \xB7 " + labels4[0] + (labels4.length > 1 ? " +" + (labels4.length - 1) : "") : "\u9009\u62E9\u6280\u80FD"), /* @__PURE__ */ import_react23.default.createElement(UiButton, { size: "compact", disabled: busy, onClick: () => edit(false) }, "\u6B65\u9AA4\u8BBE\u7F6E")));
 }
 function ReviewActions({ kind, plan, stepId, act, busy }) {
   if (kind === "change") return /* @__PURE__ */ import_react23.default.createElement(import_react23.default.Fragment, null, /* @__PURE__ */ import_react23.default.createElement(UiButton, { variant: "primary", size: "compact", disabled: busy, onClick: () => act(plan, "accept-change", { changeId: plan.change.id }) }, "\u6279\u51C6\u53D8\u66F4"), /* @__PURE__ */ import_react23.default.createElement(UiButton, { size: "compact", disabled: busy, onClick: () => act(plan, "reject-change", { changeId: plan.change.id }) }, "\u4FDD\u7559\u539F\u8BA1\u5212"));
@@ -14091,6 +14125,7 @@ function ChatReview({ review, act, locate, busy, onPage, models, onPlanDialog })
       act,
       models,
       busy,
+      onPlanDialog,
       changeIndex: kind === "change" ? index2 : void 0
     }
   ), kind === "step" && step.error && /* @__PURE__ */ import_react23.default.createElement("small", null, step.error)))), /* @__PURE__ */ import_react23.default.createElement("div", { className: "wtt-agent-actions" }, kind === "plan" && /* @__PURE__ */ import_react23.default.createElement(PlanActions, { plan, onOpen: onPlanDialog, busy }), /* @__PURE__ */ import_react23.default.createElement(ReviewActions, { kind, plan, stepId, act, busy }), review.total > 1 && /* @__PURE__ */ import_react23.default.createElement("div", { className: "wtt-agent-review-pager", "aria-label": "\u5BF9\u8BDD\u5F85\u6388\u6743\u5206\u9875" }, /* @__PURE__ */ import_react23.default.createElement(UiButton, { size: "compact", disabled: busy || review.page === 0, onClick: () => onPage(review.page - 1) }, "\u4E0A\u4E00\u9879"), /* @__PURE__ */ import_react23.default.createElement("small", null, review.page + 1, " / ", review.total), /* @__PURE__ */ import_react23.default.createElement(UiButton, { size: "compact", disabled: busy || review.page + 1 === review.total, onClick: () => onPage(review.page + 1) }, "\u4E0B\u4E00\u9879"))));
@@ -14098,34 +14133,79 @@ function ChatReview({ review, act, locate, busy, onPage, models, onPlanDialog })
 function endedPlan(plan) {
   return plan.state === "done" || plan.state === "stopped";
 }
+function stepStatus(step) {
+  if (step.handoff) return "\u4F60\u6B63\u5728\u5904\u7406";
+  if (step.interaction) return "\u7B49\u4F60\u786E\u8BA4";
+  if (step.revising && step.state === "working") return "\u4FEE\u8BA2\u4E2D";
+  if (step.revising && step.state === "ready" && step.authorized) return "\u5F85\u4FEE\u8BA2";
+  return statuses[step.state];
+}
+function taskStatus(plan, next) {
+  if (plan.state === "stopping") return statuses.stopping;
+  if (plan.change) return "\u7B49\u4F60\u786E\u8BA4\u53D8\u66F4";
+  if (endedPlan(plan) || plan.state === "approval") return statuses[plan.state];
+  if (next?.interaction || next?.handoff) return stepStatus(next);
+  if (plan.state === "paused") return statuses.paused;
+  if (plan.steps.some((s) => s.choice && !s.handoff)) return "\u5F85\u9009\u62E9\u7248\u672C";
+  if (next?.state === "ready" && !next.authorized) return "\u7B49\u4F60\u786E\u8BA4\u5F00\u5DE5";
+  if (next?.error && next.state === "working") return "\u5F85\u6838\u5BF9";
+  return next ? stepStatus(next) : statuses[plan.state];
+}
 function Plans({ plans, act, locate, busy, focusPlan, models, onPlanDialog }) {
-  if (!plans?.length) return null;
+  const [initialPlan] = (0, import_react23.useState)(plans[0].id);
   return /* @__PURE__ */ import_react23.default.createElement("div", { className: "wtt-agent-plans" }, plans.map((p, index2) => {
     const next = p.steps.find((s) => s.state !== "done" || s.handoff), ended = endedPlan(p);
-    const targets = new Map(p.steps.map((step) => [step.requirementId, step.target]));
-    const canvasLabel = targets.size === 1 ? "\u753B\u5E03 \xB7 " + targets.values().next().value : "\u6D89\u53CA " + targets.size + " \u4E2A\u753B\u5E03";
+    const targets = new Set(p.steps.map((step) => step.requirementId));
+    const canvasLabel = targets.size === 1 ? "\u753B\u5E03 \xB7 " + p.steps[0].target : "\u6D89\u53CA " + targets.size + " \u4E2A\u753B\u5E03";
     const nextIndex = next ? p.steps.indexOf(next) + 1 : 0;
     const completed = p.steps.filter((step) => step.state === "done" && !step.handoff).length;
-    const waitingVersion = p.steps.some((s) => s.choice && !s.handoff);
-    const target = (ref) => locate(ref, p.id);
-    const stepStatus = (s) => s.state === "working" && s.revising ? "\u4FEE\u8BA2\u4E2D" : statuses[s.state];
-    const status = p.state === "running" && next?.interaction ? "\u5F85\u786E\u8BA4" : p.state === "running" && next?.handoff ? "\u4F60\u6B63\u5728\u5904\u7406" : p.state === "running" && waitingVersion ? "\u5F85\u9009\u62E9\u7248\u672C" : p.state === "running" && next && (["checking", "review-waiting", "awaiting-version", "blocked"].includes(next.state) || next.revising) ? stepStatus(next) : statuses[p.state];
-    return /* @__PURE__ */ import_react23.default.createElement(import_react23.default.Fragment, { key: p.id }, (index2 === 0 || endedPlan(plans[index2 - 1]) !== ended) && /* @__PURE__ */ import_react23.default.createElement("h3", { className: "wtt-agent-list-heading" }, ended ? "\u5386\u53F2\u4EFB\u52A1" : "\u5F53\u524D\u4EFB\u52A1"), /* @__PURE__ */ import_react23.default.createElement("details", { className: "wtt-agent-plan", open: focusPlan === p.id || !focusPlan && !ended && index2 === 0 || void 0 }, /* @__PURE__ */ import_react23.default.createElement("summary", null, /* @__PURE__ */ import_react23.default.createElement("strong", null, p.title), /* @__PURE__ */ import_react23.default.createElement("small", null, status, p.state === "done" && " \xB7 \u5171 " + p.steps.length + " \u6B65"), /* @__PURE__ */ import_react23.default.createElement("span", { className: "wtt-agent-plan-context" }, canvasLabel), !ended && next && /* @__PURE__ */ import_react23.default.createElement("span", { className: "wtt-agent-plan-next" }, "\u7B2C ", nextIndex, " \u6B65 \xB7 ", next.title), !ended && /* @__PURE__ */ import_react23.default.createElement("span", { className: "wtt-agent-plan-progress" }, /* @__PURE__ */ import_react23.default.createElement("progress", { value: completed, max: p.steps.length || 1, "aria-label": p.title + "\u8FDB\u5EA6" }), /* @__PURE__ */ import_react23.default.createElement("span", null, "\u5DF2\u5B8C\u6210 ", completed, "/", p.steps.length, " \u6B65"))), p.brief && /* @__PURE__ */ import_react23.default.createElement("p", { className: "wtt-agent-step-note" }, "\u672C\u6B21\u8981\u6C42 \xB7 ", p.brief), /* @__PURE__ */ import_react23.default.createElement("ol", { className: "wtt-agent-plan-steps", "aria-label": "\u4EFB\u52A1\u6B65\u9AA4" }, p.steps.map((s, i) => {
-      const receipts = s.receipts || [s.receipt].filter(Boolean);
-      const currentTarget = s.choice?.cardId || s.outputCardId;
-      const context = s.choice ? { ...s, receipt: receipts.find((card) => card.cardId === s.choice.cardId) || s.receipt } : s;
-      const canDecide = p.state === "running" && s.id === next?.id && s.state === "review-waiting" && !s.handoff && s.resultReviewId;
-      return /* @__PURE__ */ import_react23.default.createElement("li", { key: s.id, className: "wtt-agent-step" }, /* @__PURE__ */ import_react23.default.createElement(PlanStepDetails, { step: s, stepNumber: i + 1, showCanvas: targets.size > 1, locate: target, plan: p, act, models, busy }), /* @__PURE__ */ import_react23.default.createElement("small", { className: "wtt-agent-step-status", role: s.id === next?.id ? "status" : void 0 }, s.handoff ? "\u4F60\u6B63\u5728\u5904\u7406" : s.interaction ? "\u7B49\u4F60\u786E\u8BA4" : s.revising && s.state === "ready" && s.authorized ? "\u5F85\u4FEE\u8BA2" : stepStatus(s)), s.error && /* @__PURE__ */ import_react23.default.createElement("div", { className: "wtt-agent-step-note" }, s.error), !!receipts.length && /* @__PURE__ */ import_react23.default.createElement("div", { className: "wtt-agent-step-results", "aria-label": s.title + "\u6210\u679C" }, receipts.map((card) => /* @__PURE__ */ import_react23.default.createElement(UiButton, { key: card.cardId, size: "compact", onClick: () => target(card) }, receipts.length > 1 ? "\u67E5\u770B" + card.title + " \xB7 V" + card.number : "\u67E5\u770B\u6210\u679C V" + card.number))), s.canRecheck && /* @__PURE__ */ import_react23.default.createElement(UiButton, { disabled: busy, size: "compact", onClick: () => act(p, "recheck", { stepId: s.id }) }, "\u91CD\u65B0\u6838\u5BF9"), s.taskId && s.outputCardId && (!receipts.length || s.handoff || s.choice || canDecide) && /* @__PURE__ */ import_react23.default.createElement(UiButton, { size: "compact", onClick: () => target({ requirementId: s.requirementId, taskId: s.taskId, cardId: s.outputCardId }) }, s.executor === "codex" ? "\u67E5\u770B\u6267\u884C\u5361" : "\u6253\u5F00\u5361\u7247\u5BF9\u8BDD"), !ended && p.state !== "stopping" && /* @__PURE__ */ import_react23.default.createElement(StepHandoff, { step: context, busy, act: (command2) => act(p, command2, { stepId: s.id, cardId: currentTarget, requirementId: s.choice?.requirementId || s.requirementId, versionId: s.choice?.versionId }) }), p.state === "running" && s === next && s.state === "awaiting-version" && !s.handoff && !s.choice && /* @__PURE__ */ import_react23.default.createElement(UiButton, { variant: "primary", size: "compact", disabled: busy, onClick: () => act(p, "confirm-versions", {
-        stepId: s.id,
-        taskId: s.taskId,
-        versions: receipts.map(({ cardId, versionId, hash }) => ({ cardId, versionId, hash }))
-      }) }, receipts.length === 1 ? "\u786E\u8BA4\u91C7\u7528 V" + receipts[0].number : "\u786E\u8BA4\u91C7\u7528\u8FD9 " + receipts.length + " \u4EFD\u6210\u679C"), canDecide && /* @__PURE__ */ import_react23.default.createElement("div", { className: "wtt-agent-step-results" }, receipts.length >= s.acceptance?.minCards && !s.choice && /* @__PURE__ */ import_react23.default.createElement(UiButton, { variant: "primary", size: "compact", disabled: busy, onClick: () => act(p, "accept-result", { stepId: s.id, resultReviewId: s.resultReviewId }) }, "\u786E\u8BA4\u91C7\u7528\u6210\u679C"), !s.choice && /* @__PURE__ */ import_react23.default.createElement(UiButton, { size: "compact", disabled: busy, onClick: () => act(p, "review-again", { stepId: s.id, resultReviewId: s.resultReviewId }) }, "\u91CD\u65B0\u9A8C\u6536")), s.id === next?.id && p.state === "running" && s.state === "ready" && !s.authorized && !s.handoff && /* @__PURE__ */ import_react23.default.createElement(UiButton, { disabled: busy, size: "compact", onClick: () => act(p, "approve-step", { stepId: s.id }) }, "\u6267\u884C\u6B64\u9879"));
-    })), !ended && p.state !== "stopping" && p.change && /* @__PURE__ */ import_react23.default.createElement("div", null, /* @__PURE__ */ import_react23.default.createElement("strong", null, p.change.summary || "\u8303\u56F4\u53D8\u66F4 \xB7 \u4ECE\u7B2C " + p.change.start + " \u9879\u8D77"), !p.change.summary && !p.change.steps.length && /* @__PURE__ */ import_react23.default.createElement("p", null, "\u79FB\u9664\u7B2C ", p.change.start, " \u6B65\u53CA\u4E4B\u540E\u7684\u6B65\u9AA4"), p.change.steps.map((s, i) => /* @__PURE__ */ import_react23.default.createElement(PlanStepDetails, { key: p.change.id + ":" + i, step: s, locate: target, plan: p, act, models, busy, changeIndex: i })), /* @__PURE__ */ import_react23.default.createElement(ReviewActions, { kind: "change", plan: p, act, busy })), /* @__PURE__ */ import_react23.default.createElement("div", { className: "wtt-agent-actions" }, /* @__PURE__ */ import_react23.default.createElement(PlanActions, { plan: p, onOpen: onPlanDialog, busy })), !ended && /* @__PURE__ */ import_react23.default.createElement("div", { className: "wtt-agent-actions" }, p.state === "approval" && /* @__PURE__ */ import_react23.default.createElement(ReviewActions, { kind: "plan", plan: p, act, busy }), ["running", "paused"].includes(p.state) && /* @__PURE__ */ import_react23.default.createElement(UiButton, { disabled: busy, onClick: () => act(p, p.state === "paused" ? "resume" : "pause") }, p.state === "paused" ? "\u7EE7\u7EED\u5269\u4F59\u6B65\u9AA4" : "\u6682\u505C"), p.state !== "stopping" && /* @__PURE__ */ import_react23.default.createElement(ModeMenu, { label: "\u59D4\u6258\u6267\u884C\u65B9\u5F0F", value: p.mode, onChange: (mode) => act(p, "mode", { mode }) }), /* @__PURE__ */ import_react23.default.createElement(UiButton, { disabled: busy, onClick: () => act(p, "stop") }, p.state === "stopping" ? "\u91CD\u8BD5\u505C\u6B62" : "\u505C\u6B62\u4EFB\u52A1"))));
+    const worker = next?.executor === "codex" ? "Codex CLI" : next?.modelSelection?.model;
+    const summary = /* @__PURE__ */ import_react23.default.createElement("summary", null, /* @__PURE__ */ import_react23.default.createElement("span", { className: "wtt-task-heading" }, /* @__PURE__ */ import_react23.default.createElement(UiIcon, { name: "chevronRight", size: 15 }), /* @__PURE__ */ import_react23.default.createElement("strong", null, p.title), /* @__PURE__ */ import_react23.default.createElement("small", null, taskStatus(p, next), p.state === "done" && " \xB7 \u5171 " + p.steps.length + " \u6B65")), /* @__PURE__ */ import_react23.default.createElement("span", { className: "wtt-task-meta" }, /* @__PURE__ */ import_react23.default.createElement("span", { className: "wtt-agent-plan-context", title: canvasLabel }, canvasLabel), !ended && /* @__PURE__ */ import_react23.default.createElement("span", { className: "wtt-agent-plan-progress" }, /* @__PURE__ */ import_react23.default.createElement("progress", { value: completed, max: p.steps.length || 1, "aria-label": p.title + "\u8FDB\u5EA6" }), /* @__PURE__ */ import_react23.default.createElement("span", null, completed, "/", p.steps.length, " \u6B65"))), !ended && next && (next.title !== p.title || worker) && /* @__PURE__ */ import_react23.default.createElement("span", { className: "wtt-agent-plan-next" }, "\u7B2C ", nextIndex, " \u6B65 \xB7 ", next.title, worker && " \xB7 " + worker));
+    return /* @__PURE__ */ import_react23.default.createElement(import_react23.default.Fragment, { key: p.id }, (index2 === 0 || endedPlan(plans[index2 - 1]) !== ended) && /* @__PURE__ */ import_react23.default.createElement("h3", { className: "wtt-agent-list-heading" }, ended ? "\u5386\u53F2\u4EFB\u52A1" : "\u5F53\u524D\u4EFB\u52A1"), /* @__PURE__ */ import_react23.default.createElement(
+      LazyDetails,
+      {
+        className: "wtt-agent-plan",
+        "data-focused": focusPlan === p.id || void 0,
+        "data-state": p.needsAction ? "waiting" : p.state,
+        summary,
+        open: focusPlan === p.id || !focusPlan && !ended && p.id === initialPlan || void 0
+      },
+      /* @__PURE__ */ import_react23.default.createElement(
+        PlanBody,
+        {
+          plan: p,
+          next,
+          showCanvas: targets.size > 1,
+          act,
+          locate,
+          busy,
+          models,
+          onPlanDialog
+        }
+      )
+    ));
   }));
+}
+function PlanBody({ plan: p, next, showCanvas, act, locate, busy, models, onPlanDialog }) {
+  const target = (ref) => locate(ref, p.id);
+  const ended = endedPlan(p);
+  return /* @__PURE__ */ import_react23.default.createElement(import_react23.default.Fragment, null, p.brief && /* @__PURE__ */ import_react23.default.createElement("p", { className: "wtt-agent-step-note" }, "\u672C\u6B21\u8981\u6C42 \xB7 ", p.brief), /* @__PURE__ */ import_react23.default.createElement("ol", { className: "wtt-agent-plan-steps", "aria-label": "\u4EFB\u52A1\u6B65\u9AA4" }, p.steps.map((s, i) => {
+    const receipts = s.receipts || [s.receipt].filter(Boolean);
+    const currentTarget = s.choice?.cardId || s.outputCardId;
+    const context = s.choice ? { ...s, receipt: receipts.find((card) => card.cardId === s.choice.cardId) || s.receipt } : s;
+    const canDecide = p.state === "running" && s.id === next?.id && s.state === "review-waiting" && !s.handoff && s.resultReviewId;
+    return /* @__PURE__ */ import_react23.default.createElement("li", { key: s.id, className: "wtt-agent-step", "data-current": s === next && !ended || void 0, "data-state": s.state }, /* @__PURE__ */ import_react23.default.createElement(PlanStepDetails, { step: s, stepNumber: i + 1, showCanvas, locate: target, plan: p, act, models, busy, onPlanDialog }), /* @__PURE__ */ import_react23.default.createElement("small", { className: "wtt-agent-step-status", role: s.id === next?.id ? "status" : void 0 }, s === next && p.state === "running" && s.state === "ready" && !s.authorized ? "\u7B49\u4F60\u786E\u8BA4\u5F00\u5DE5" : stepStatus(s)), s.error && /* @__PURE__ */ import_react23.default.createElement("div", { className: "wtt-agent-step-note" }, s.error), !!receipts.length && /* @__PURE__ */ import_react23.default.createElement("div", { className: "wtt-agent-step-results", "aria-label": s.title + "\u6210\u679C" }, receipts.map((card) => /* @__PURE__ */ import_react23.default.createElement(UiButton, { key: card.cardId, size: "compact", onClick: () => target(card) }, receipts.length > 1 ? "\u67E5\u770B" + card.title + " \xB7 V" + card.number : "\u67E5\u770B\u6210\u679C V" + card.number)), p.state === "running" && s === next && s.state === "awaiting-version" && !s.handoff && !s.choice && /* @__PURE__ */ import_react23.default.createElement(UiButton, { variant: "primary", size: "compact", disabled: busy, onClick: () => act(p, "confirm-versions", {
+      stepId: s.id,
+      taskId: s.taskId,
+      versions: receipts.map(({ cardId, versionId, hash }) => ({ cardId, versionId, hash }))
+    }) }, receipts.length === 1 ? "\u786E\u8BA4\u91C7\u7528 V" + receipts[0].number : "\u786E\u8BA4\u91C7\u7528\u8FD9 " + receipts.length + " \u4EFD\u6210\u679C")), s.canRecheck && /* @__PURE__ */ import_react23.default.createElement(UiButton, { disabled: busy, size: "compact", onClick: () => act(p, "recheck", { stepId: s.id }) }, "\u91CD\u65B0\u6838\u5BF9"), s.taskId && s.outputCardId && (!receipts.length || s.handoff || s.choice || canDecide) && /* @__PURE__ */ import_react23.default.createElement(UiButton, { size: "compact", onClick: () => target({ requirementId: s.requirementId, taskId: s.taskId, cardId: s.outputCardId }) }, s.executor === "codex" ? "\u67E5\u770B\u6267\u884C\u5361" : "\u6253\u5F00\u5361\u7247\u5BF9\u8BDD"), !ended && p.state !== "stopping" && /* @__PURE__ */ import_react23.default.createElement(StepHandoff, { step: context, busy, act: (command2) => act(p, command2, { stepId: s.id, cardId: currentTarget, requirementId: s.choice?.requirementId || s.requirementId, versionId: s.choice?.versionId }) }), canDecide && /* @__PURE__ */ import_react23.default.createElement("div", { className: "wtt-agent-step-results" }, receipts.length >= s.acceptance?.minCards && !s.choice && /* @__PURE__ */ import_react23.default.createElement(UiButton, { variant: "primary", size: "compact", disabled: busy, onClick: () => act(p, "accept-result", { stepId: s.id, resultReviewId: s.resultReviewId }) }, "\u786E\u8BA4\u91C7\u7528\u6210\u679C"), !s.choice && /* @__PURE__ */ import_react23.default.createElement(UiButton, { size: "compact", disabled: busy, onClick: () => act(p, "review-again", { stepId: s.id, resultReviewId: s.resultReviewId }) }, "\u91CD\u65B0\u9A8C\u6536")), s.id === next?.id && p.state === "running" && s.state === "ready" && !s.authorized && !s.handoff && /* @__PURE__ */ import_react23.default.createElement(UiButton, { disabled: busy, size: "compact", onClick: () => act(p, "approve-step", { stepId: s.id }) }, "\u6267\u884C\u6B64\u9879"));
+  })), !ended && p.state !== "stopping" && p.change && /* @__PURE__ */ import_react23.default.createElement("div", null, /* @__PURE__ */ import_react23.default.createElement("strong", null, p.change.summary || "\u8303\u56F4\u53D8\u66F4 \xB7 \u4ECE\u7B2C " + p.change.start + " \u9879\u8D77"), !p.change.summary && !p.change.steps.length && /* @__PURE__ */ import_react23.default.createElement("p", null, "\u79FB\u9664\u7B2C ", p.change.start, " \u6B65\u53CA\u4E4B\u540E\u7684\u6B65\u9AA4"), p.change.steps.map((s, i) => /* @__PURE__ */ import_react23.default.createElement(PlanStepDetails, { key: p.change.id + ":" + i, step: s, locate: target, plan: p, act, models, busy, changeIndex: i, onPlanDialog })), /* @__PURE__ */ import_react23.default.createElement(ReviewActions, { kind: "change", plan: p, act, busy })), /* @__PURE__ */ import_react23.default.createElement("div", { className: "wtt-agent-actions wtt-task-footer" }, /* @__PURE__ */ import_react23.default.createElement(PlanActions, { plan: p, onOpen: onPlanDialog, busy }), !ended && /* @__PURE__ */ import_react23.default.createElement(import_react23.default.Fragment, null, p.state === "approval" && /* @__PURE__ */ import_react23.default.createElement(ReviewActions, { kind: "plan", plan: p, act, busy }), ["running", "paused"].includes(p.state) && /* @__PURE__ */ import_react23.default.createElement(UiButton, { disabled: busy, onClick: () => act(p, p.state === "paused" ? "resume" : "pause") }, p.state === "paused" ? "\u7EE7\u7EED\u5269\u4F59\u6B65\u9AA4" : "\u6682\u505C"), p.state !== "stopping" && /* @__PURE__ */ import_react23.default.createElement(ModeMenu, { label: "\u59D4\u6258\u6267\u884C\u65B9\u5F0F", value: p.mode, onChange: (mode) => act(p, "mode", { mode }) }), /* @__PURE__ */ import_react23.default.createElement(UiButton, { variant: "ghost", size: "compact", disabled: busy, onClick: () => act(p, "stop") }, p.state === "stopping" ? "\u91CD\u8BD5\u505C\u6B62" : "\u505C\u6B62\u4EFB\u52A1"))));
 }
 var ProjectAgentFloat = import_react23.default.memo(function ProjectAgentFloat2({
   skillCatalog,
   skillCatalogError,
+  skillCatalogLoading,
+  onRefreshSkills,
   onOpenWeChat,
   notices,
   project,
@@ -14152,42 +14232,69 @@ var ProjectAgentFloat = import_react23.default.memo(function ProjectAgentFloat2(
   const [position, setPosition] = (0, import_react23.useState)(() => stored(localStorage, key + ":pos", { x: 0.98, y: 0.66 }));
   const [windowSize, setWindowSize] = (0, import_react23.useState)(() => stored(localStorage, key + ":size", { w: 540, h: 680 }));
   const [size3, setSize] = (0, import_react23.useState)({ w: 0, h: 0 }), [session, setSession] = (0, import_react23.useState)(null), [state, setState] = (0, import_react23.useState)(null), [error, setError] = (0, import_react23.useState)(""), [busy, setBusy] = (0, import_react23.useState)(false);
-  const launcher = (0, import_react23.useRef)(null), drag = (0, import_react23.useRef)(null), resizeStart = (0, import_react23.useRef)(null), lastProgress = (0, import_react23.useRef)(""), alive = (0, import_react23.useRef)(true);
+  const launcher = (0, import_react23.useRef)(null), drag = (0, import_react23.useRef)(null), resizeStart = (0, import_react23.useRef)(null), lastProgress = (0, import_react23.useRef)(null), alive = (0, import_react23.useRef)(true);
   const panelId = (0, import_react23.useId)();
   const [canvas, setCanvas] = (0, import_react23.useState)(null);
   const call = (0, import_react23.useCallback)((action, data = {}) => request("project-agent-" + action, data), [request]);
   const [page, setPage] = (0, import_react23.useState)(0), [reviewPage, setReviewPage] = (0, import_react23.useState)(0), [waiting2, setWaiting] = (0, import_react23.useState)(0);
   const [returnPlan, setReturnPlan] = (0, import_react23.useState)(() => stored(sessionStorage, key + ":return-plan", null));
   const [focusPlan, setFocusPlan] = (0, import_react23.useState)(null);
+  const [filter2, setFilter] = (0, import_react23.useState)("all"), [query, setQuery] = (0, import_react23.useState)("");
+  const [search, setSearch] = (0, import_react23.useState)("");
+  const revision = (0, import_react23.useRef)(null);
+  const queue = (0, import_react23.useRef)(null);
+  (0, import_react23.useEffect)(() => {
+    if (search.trim() === query) return;
+    const timer2 = setTimeout(() => {
+      setQuery(search.trim());
+      setFocusPlan(null);
+      setPage(0);
+    }, 180);
+    return () => clearTimeout(timer2);
+  }, [search, query]);
+  function showTasks(id2 = null) {
+    setFilter("all");
+    setSearch("");
+    setQuery("");
+    setPage(0);
+    setFocusPlan(id2);
+    setTab("plans");
+  }
   const [planDialog, setPlanDialog] = (0, import_react23.useState)(null);
-  const openPlanDialog = (kind, plan) => setPlanDialog({ kind, plan });
+  const openPlanDialog = (kind, plan, options) => setPlanDialog({ kind, plan, ...options });
   const [starting, setStarting] = (0, import_react23.useState)(false), startPending = (0, import_react23.useRef)(false);
   const readEpoch = (0, import_react23.useRef)(0), sendEpoch = (0, import_react23.useRef)(0), sending = (0, import_react23.useRef)(0);
-  const view = (0, import_react23.useRef)({ tab, page, reviewPage, focusPlan });
-  view.current = { tab, page, reviewPage, focusPlan };
-  const refresh = (0, import_react23.useCallback)(async (full = true) => {
+  const view = (0, import_react23.useRef)(null);
+  view.current = { tab, page, reviewPage, focusPlan, filter: filter2, query };
+  const refresh = (0, import_react23.useCallback)(async (full = true, conditional = false) => {
     const epoch = ++readEpoch.current, sent = sendEpoch.current;
-    const { tab: tab2, page: page2, reviewPage: reviewPage2, focusPlan: focusPlan2 } = view.current;
+    const { tab: tab2, page: page2, reviewPage: reviewPage2, focusPlan: focusPlan2, filter: filter3, query: query2 } = view.current;
     const cardRead = cardId ? canvasActions.current.cardRead() : null;
-    const v2 = await call(full ? "state" : "progress", { ...full ? { page: page2, view: tab2, reviewPage: reviewPage2, planId: tab2 === "plans" ? focusPlan2 : void 0 } : {}, ...cardId ? { cardId, requirementId: requirement.id } : {} });
+    const data = full ? { page: page2, view: tab2, reviewPage: reviewPage2, ...tab2 === "plans" ? { planId: focusPlan2, filter: filter3, query: query2 } : {} } : {};
+    data.canvasId = requirement.id;
+    if (cardId) Object.assign(data, { cardId, requirementId: requirement.id });
+    else if (full && conditional && revision.current) data.revision = revision.current;
+    const v2 = await call(full ? "state" : "progress", data);
     if (!alive.current || epoch !== readEpoch.current) return;
-    if (full && (view.current.tab !== tab2 || view.current.page !== page2 || view.current.reviewPage !== reviewPage2 || view.current.focusPlan !== focusPlan2)) return;
+    if (full && (view.current.tab !== tab2 || view.current.page !== page2 || view.current.reviewPage !== reviewPage2 || view.current.focusPlan !== focusPlan2 || view.current.query !== query2 || view.current.filter !== filter3)) return;
+    if (v2.unchanged) return;
     if (full) {
-      setState({ ...v2, view: tab2 });
+      revision.current = v2.revision;
+      setState({ ...v2, view: tab2, query: query2, filter: filter3 });
       if (v2.page !== page2) setPage(v2.page);
       if (v2.review && v2.review.page !== reviewPage2) setReviewPage(v2.review.page);
       if (v2.sessionId && !startPending.current) setSession(v2.sessionId);
     }
     if (cardId) canvasActions.current.showCardStep(cardId, v2.card, cardRead);
     setWaiting(v2.waiting);
-    if (lastProgress.current && v2.signature !== lastProgress.current) canvasActions.current.refresh();
-    lastProgress.current = v2.signature;
+    if (lastProgress.current?.canvasId === requirement.id && v2.signature !== lastProgress.current.signature) canvasActions.current.refresh();
+    lastProgress.current = { canvasId: requirement.id, signature: v2.signature };
     if (sent === sendEpoch.current && !sending.current) {
       const follow = Boolean(v2.active || v2.running);
       setTracking(follow);
-      persist(sessionStorage, key + ":tracking", follow);
     }
   }, [call, key, cardId, requirement.id, canvasActions]);
+  (0, import_react23.useEffect)(() => persist(sessionStorage, key + ":tracking", tracking), [key, tracking]);
   (0, import_react23.useEffect)(() => {
     alive.current = true;
     return () => {
@@ -14229,21 +14336,32 @@ var ProjectAgentFloat = import_react23.default.memo(function ProjectAgentFloat2(
         live = false;
       };
     }
-    async function poll() {
+    let polling = false;
+    async function poll(conditional) {
+      if (polling || !live || document.hidden) return;
+      polling = true;
       try {
-        await refresh(open);
+        await refresh(open, conditional);
       } catch (e) {
         if (live) setError(e.message);
+      } finally {
+        polling = false;
       }
-      if (live && (open || tracking)) timer2 = setTimeout(poll, 2200);
+      if (live && !document.hidden) timer2 = setTimeout(() => poll(true), 2200);
     }
-    void poll();
+    const visibility = () => {
+      clearTimeout(timer2);
+      if (!document.hidden) void poll(false);
+    };
+    document.addEventListener("visibilitychange", visibility);
+    void poll(false);
     return () => {
       live = false;
       readEpoch.current++;
       clearTimeout(timer2);
+      document.removeEventListener("visibilitychange", visibility);
     };
-  }, [open, tracking, cardId, refresh, call, requirement.id, canvasActions, key, tab, page, reviewPage, focusPlan]);
+  }, [open, tracking, cardId, refresh, call, requirement.id, canvasActions, key, tab, page, reviewPage, focusPlan, filter2, query]);
   (0, import_react23.useLayoutEffect)(() => {
     if (!open) return;
     const el = launcher.current?.closest(".wtt-course-canvas");
@@ -14326,7 +14444,7 @@ var ProjectAgentFloat = import_react23.default.memo(function ProjectAgentFloat2(
     if (busy) return;
     setBusy(true);
     try {
-      await call("control", { id: p.id, scopeToken: p.scopeToken, command: command2, ...extra });
+      await call("control", { id: p.id, scopeToken: p.scopeToken, command: command2, ackOnly: true, ...extra });
       await refresh();
       setError("");
       return true;
@@ -14386,9 +14504,7 @@ var ProjectAgentFloat = import_react23.default.memo(function ProjectAgentFloat2(
         requirementId: requirement.id,
         refs: references.map(({ cardId: cardId2, requirementId, versionId, hash }) => ({ cardId: cardId2, requirementId, versionId, hash }))
       });
-      setFocusPlan(result.planId);
-      setPage(0);
-      setTab("plans");
+      showTasks(result.planId);
     } else {
       await call("control", { command: kind === "save" ? "save-template" : "edit-order", id: plan.id, scopeToken: plan.scopeToken, ...data });
     }
@@ -14441,8 +14557,7 @@ var ProjectAgentFloat = import_react23.default.memo(function ProjectAgentFloat2(
   const openAssistant = () => {
     const target = returnPlan || stored(sessionStorage, key + ":return-plan", null);
     if (!open && target) {
-      setTab("plans");
-      setFocusPlan(target);
+      showTasks(target);
       updateReturn(null);
     }
     toggle(!open);
@@ -14455,7 +14570,16 @@ var ProjectAgentFloat = import_react23.default.memo(function ProjectAgentFloat2(
     setFocusPlan(null);
     setPage(value);
   };
-  const models = { skills: skillCatalog, skillError: skillCatalogError, nativeSeat: nativeModelSeat, catalog: modelCatalog, loading: modelLoading, error: modelError, onRefresh: onRefreshModels, onOpenSettings: onOpenModelSettings };
+  const list = state?.view === "plans" && state.query === query && state.filter === filter2 && state.page === page ? state : null;
+  const matched = list?.matched ?? list?.total ?? 0;
+  const activity = tab === "chat" && state?.sessionId === session ? state?.activity : null;
+  const emptyText = { all: "\u8FD8\u6CA1\u6709\u4EFB\u52A1\u3002\u53BB\u804A\u5929\uFF0C\u544A\u8BC9\u5C0F\u74E6\u4F60\u60F3\u505A\u4EC0\u4E48\u3002", waiting: "\u6CA1\u6709\u9700\u8981\u4F60\u5904\u7406\u7684\u4EFB\u52A1", history: "\u8FD8\u6CA1\u6709\u5386\u53F2\u4EFB\u52A1", running: "\u6CA1\u6709\u6B63\u5728\u6267\u884C\u7684\u4EFB\u52A1" };
+  (0, import_react23.useLayoutEffect)(() => {
+    if (tab !== "plans" || !queue.current) return;
+    queue.current.scrollTop = 0;
+    if (focusPlan && list) queue.current.querySelector("details[data-focused]")?.scrollIntoView({ block: "nearest" });
+  }, [open, tab, filter2, query, page, focusPlan, Boolean(list)]);
+  const models = { skills: skillCatalog, nativeSeat: nativeModelSeat, catalog: modelCatalog, loading: modelLoading, error: modelError, onRefresh: onRefreshModels, onOpenSettings: onOpenModelSettings };
   return /* @__PURE__ */ import_react23.default.createElement(import_react23.default.Fragment, null, /* @__PURE__ */ import_react23.default.createElement(
     ToolButton,
     {
@@ -14493,10 +14617,47 @@ var ProjectAgentFloat = import_react23.default.memo(function ProjectAgentFloat2(
     /* @__PURE__ */ import_react23.default.createElement("section", { className: "wtt-agent-chat", "aria-label": projectAgentName + "\u5BF9\u8BDD", hidden: tab !== "chat" }, tab === "chat" && /* @__PURE__ */ import_react23.default.createElement("div", { className: "wtt-agent-chat-tools" }, /* @__PURE__ */ import_react23.default.createElement(UiButton, { size: "compact", disabled: !session, onClick: () => openPlanDialog("use") }, "\u4ECE\u6A21\u677F\u65B0\u5EFA\u4EFB\u52A1"), /* @__PURE__ */ import_react23.default.createElement(ModeMenu, { value: mode, onChange: (v2) => {
       setMode(v2);
       persist(localStorage, key + ":mode", v2);
-    } }), /* @__PURE__ */ import_react23.default.createElement(UiButton, { variant: "ghost", size: "compact", disabled: !session || starting || busy || state?.running, onClick: newConversation }, starting ? "\u6B63\u5728\u65B0\u5EFA\u2026" : "\u65B0\u5EFA\u5BF9\u8BDD")), tab === "chat" && state?.sessionId === session && /* @__PURE__ */ import_react23.default.createElement(ChatReview, { onPlanDialog: openPlanDialog, review: state?.review, act, locate, models, busy: busy || starting, onPage: setReviewPage }), session ? /* @__PURE__ */ import_react23.default.createElement(ProjectInputContext.Provider, { key: session, value: owner }, renderConversation({ identity: "project-agent:" + session, sessionId: session, label: projectAgentName, editing: false, onSettled: () => refresh().catch((e) => setError(e.message)) })) : !error && /* @__PURE__ */ import_react23.default.createElement("p", { className: "wtt-agent-empty", role: "status" }, "\u6B63\u5728\u6253\u5F00\u5BF9\u8BDD\u2026")),
-    tab === "plans" && /* @__PURE__ */ import_react23.default.createElement("section", { className: "wtt-agent-queue", "aria-label": "\u9879\u76EE\u4EFB\u52A1\u8FDB\u5EA6" }, /* @__PURE__ */ import_react23.default.createElement("div", { className: "wtt-agent-actions" }, /* @__PURE__ */ import_react23.default.createElement(UiButton, { size: "compact", disabled: !session, onClick: () => openPlanDialog("use") }, "\u4ECE\u6A21\u677F\u65B0\u5EFA\u4EFB\u52A1")), !state?.plans?.length && /* @__PURE__ */ import_react23.default.createElement("p", { className: "wtt-agent-empty" }, state?.view === "plans" ? "\u8FD8\u6CA1\u6709\u4EFB\u52A1\u3002\u53BB\u804A\u5929\uFF0C\u544A\u8BC9\u5C0F\u74E6\u4F60\u60F3\u505A\u4EC0\u4E48\u3002" : "\u6B63\u5728\u8BFB\u53D6\u4EFB\u52A1\u2026"), /* @__PURE__ */ import_react23.default.createElement(Plans, { onPlanDialog: openPlanDialog, plans: state?.plans, act, locate, models, busy, focusPlan }), state?.total > 20 && /* @__PURE__ */ import_react23.default.createElement("div", { className: "wtt-agent-actions", "aria-label": "\u4EFB\u52A1\u5206\u9875" }, /* @__PURE__ */ import_react23.default.createElement(UiButton, { size: "compact", disabled: page === 0, onClick: () => pageTo(page - 1) }, "\u4E0A\u4E00\u9875"), /* @__PURE__ */ import_react23.default.createElement("span", null, page + 1, " / ", Math.ceil(state.total / 20)), /* @__PURE__ */ import_react23.default.createElement(UiButton, { size: "compact", disabled: (page + 1) * 20 >= state.total, onClick: () => pageTo(page + 1) }, "\u4E0B\u4E00\u9875"))),
+    } }), /* @__PURE__ */ import_react23.default.createElement(UiButton, { variant: "ghost", size: "compact", disabled: !session || starting || busy || state?.running, onClick: newConversation }, starting ? "\u6B63\u5728\u65B0\u5EFA\u2026" : "\u65B0\u5EFA\u5BF9\u8BDD")), tab === "chat" && state?.sessionId === session && /* @__PURE__ */ import_react23.default.createElement(ChatReview, { onPlanDialog: openPlanDialog, review: state?.review, act, locate, models, busy: busy || starting, onPage: setReviewPage }), activity && /* @__PURE__ */ import_react23.default.createElement(UiButton, { variant: "ghost", size: "compact", className: "wtt-chat-activity", onClick: () => showTasks(activity.id) }, /* @__PURE__ */ import_react23.default.createElement("span", null, activity.title, activity.stepTitle && activity.stepTitle !== activity.title && " \xB7 " + activity.stepTitle), /* @__PURE__ */ import_react23.default.createElement("strong", null, activity.needsAction ? "\u53BB\u5904\u7406" : statuses[activity.stepState] || statuses[activity.state]), /* @__PURE__ */ import_react23.default.createElement(UiIcon, { name: "chevronRight", size: 14 })), session ? /* @__PURE__ */ import_react23.default.createElement(ProjectInputContext.Provider, { key: session, value: owner }, renderConversation({ identity: "project-agent:" + session, sessionId: session, label: projectAgentName, editing: false, onSettled: () => refresh().catch((e) => setError(e.message)) })) : !error && /* @__PURE__ */ import_react23.default.createElement("p", { className: "wtt-agent-empty", role: "status" }, "\u6B63\u5728\u6253\u5F00\u5BF9\u8BDD\u2026")),
+    tab === "plans" && /* @__PURE__ */ import_react23.default.createElement("section", { className: "wtt-agent-queue", "aria-label": "\u9879\u76EE\u4EFB\u52A1\u8FDB\u5EA6" }, /* @__PURE__ */ import_react23.default.createElement("div", { className: "wtt-task-tools" }, /* @__PURE__ */ import_react23.default.createElement("div", { className: "wtt-task-search" }, /* @__PURE__ */ import_react23.default.createElement(UiIcon, { name: "search" }), /* @__PURE__ */ import_react23.default.createElement(
+      "input",
+      {
+        type: "search",
+        "aria-label": "\u641C\u7D22\u4EFB\u52A1\u540D\u79F0",
+        placeholder: "\u641C\u7D22\u4EFB\u52A1\u540D\u79F0",
+        value: search,
+        maxLength: 160,
+        onChange: (e) => setSearch(e.target.value)
+      }
+    )), /* @__PURE__ */ import_react23.default.createElement(UiButton, { size: "compact", disabled: !session, onClick: () => openPlanDialog("use") }, "\u4ECE\u6A21\u677F\u65B0\u5EFA\u4EFB\u52A1")), /* @__PURE__ */ import_react23.default.createElement("div", { className: "wtt-task-filter", role: "group", "aria-label": "\u7B5B\u9009\u4EFB\u52A1" }, Object.entries({ all: "\u5168\u90E8", waiting: "\u5F85\u5904\u7406", running: "\u6267\u884C\u4E2D", history: "\u5386\u53F2" }).map(([value, label2]) => /* @__PURE__ */ import_react23.default.createElement(
+      UiButton,
+      {
+        variant: "ghost",
+        size: "compact",
+        key: value,
+        "aria-label": label2,
+        "aria-pressed": filter2 === value,
+        onClick: () => {
+          setFilter(value);
+          pageTo(0);
+        }
+      },
+      label2,
+      value === "waiting" && !query && waiting2 > 0 && /* @__PURE__ */ import_react23.default.createElement("span", null, waiting2)
+    ))), /* @__PURE__ */ import_react23.default.createElement("div", { className: "wtt-task-list", ref: queue, "aria-busy": !list }, !matched && /* @__PURE__ */ import_react23.default.createElement("p", { className: "wtt-agent-empty", role: "status" }, !list ? "\u6B63\u5728\u8BFB\u53D6\u4EFB\u52A1\u2026" : query ? "\u6CA1\u6709\u627E\u5230\u5339\u914D\u7684\u4EFB\u52A1" : emptyText[filter2]), !!list?.plans.length && /* @__PURE__ */ import_react23.default.createElement(Plans, { key: page, onPlanDialog: openPlanDialog, plans: list.plans, act, locate, models, busy, focusPlan }), matched > 20 && /* @__PURE__ */ import_react23.default.createElement("div", { className: "wtt-agent-actions", "aria-label": "\u4EFB\u52A1\u5206\u9875" }, /* @__PURE__ */ import_react23.default.createElement(UiButton, { size: "compact", disabled: page === 0, onClick: () => pageTo(page - 1) }, "\u4E0A\u4E00\u9875"), /* @__PURE__ */ import_react23.default.createElement("span", null, page + 1, " / ", Math.ceil(matched / 20)), /* @__PURE__ */ import_react23.default.createElement(UiButton, { size: "compact", disabled: (page + 1) * 20 >= matched, onClick: () => pageTo(page + 1) }, "\u4E0B\u4E00\u9875")))),
     tab === "memory" && /* @__PURE__ */ import_react23.default.createElement(import_react23.default.Fragment, null, /* @__PURE__ */ import_react23.default.createElement(ProjectMemoryPanel, { call, onChanged: () => refresh().catch((e) => setError(e.message)), suggestions: state?.suggestions, onLocate: locate }), session && /* @__PURE__ */ import_react23.default.createElement("div", { className: "wtt-agent-footer" }, /* @__PURE__ */ import_react23.default.createElement(UiButton, { size: "compact", disabled: starting || busy || state?.running, onClick: newConversation }, "\u5E26\u4E0A\u9879\u76EE\u7B14\u8BB0\u5F00\u59CB\u804A\u5929"))),
-    planDialog && /* @__PURE__ */ import_react23.default.createElement(PlanDialog, { ...planDialog, call, onSubmit: submitPlanDialog, canvasTitle: requirement.title, onClose: () => setPlanDialog(null) }),
+    planDialog?.kind === "step" ? /* @__PURE__ */ import_react23.default.createElement(
+      StepSettings,
+      {
+        ...planDialog,
+        act,
+        catalog: skillCatalog,
+        catalogLoading: skillCatalogLoading,
+        catalogError: skillCatalogError,
+        onRefreshSkills,
+        busy,
+        onClose: () => setPlanDialog(null)
+      }
+    ) : planDialog && /* @__PURE__ */ import_react23.default.createElement(PlanDialog, { ...planDialog, call, onSubmit: submitPlanDialog, canvasTitle: requirement.title, onClose: () => setPlanDialog(null) }),
     /* @__PURE__ */ import_react23.default.createElement(UiButton, { variant: "custom", className: "wtt-agent-resize", "aria-label": "\u8C03\u6574\u6D6E\u7A97\u5927\u5C0F", title: "\u62D6\u52A8\u8C03\u6574\u6D6E\u7A97\u5927\u5C0F", ...resizeGrip })
   )), canvas));
 });
@@ -55305,9 +55466,10 @@ function CanvasContent({
     setDocumentView(null);
   }
   agentActions.current = {
-    refresh: () => {
-      void refreshTasks();
-      void loadBoard({ preserveViewport: true, keepVisible: true });
+    refresh: async () => {
+      const epoch = epochRef.current;
+      const updated = await loadBoard({ preserveViewport: true, requireStableLayout: true });
+      if (!updated && mounted.current && epoch === epochRef.current) mediaBoardRefresh.current = true;
     },
     cardRead: () => assistantStepRead.current,
     showCardStep: (cardId, value, read) => {
@@ -55428,6 +55590,8 @@ function CanvasContent({
         ProjectAgentFloat,
         {
           skillCatalog,
+          skillCatalogLoading,
+          onRefreshSkills: refreshSkillCatalog,
           skillCatalogError,
           onOpenWeChat,
           chatRef: assistantChat,

@@ -45,6 +45,125 @@ async function fixture(t,mode='plan'){
   return {get agent(){return agent},get service(){return service},host,sent,a,b,root,session,turn,plan,propose,restart,publish};
 }
 
+test('独立计划最多三路派发，慢回执和失败不阻塞其他计划，排队时仍可暂停和停止',async t=>{
+  const f=await fixture(t,'auto');
+  const ids=[];
+  for(let index=0;index<6;index++){
+    const turn=f.agent.turn({sessionId:f.session,requirementId:f.a,mode:'auto',text:'独立任务 '+index});
+    f.agent.tool(f.session,'plan',turn.id,f.plan);
+    ids.push(turn.id);
+  }
+  const gates=ids.map(()=>Promise.withResolvers());
+  const ready=Promise.withResolvers(),last=Promise.withResolvers(),submitted=[];
+  f.host.prompt=async(_service,_session,{taskId})=>{
+    const index=ids.findIndex(id=>f.agent.steps(id)[0].task_id===taskId);
+    submitted.push(index);
+    if(submitted.length===3)ready.resolve();
+    if(index===5)last.resolve();
+    return gates[index].promise;
+  };
+  const first=f.agent.tick();
+  await ready.promise;
+  await f.agent.tick();
+  assert.deepEqual(submitted,[0,1,2]);
+  await f.agent.control({id:ids[3],command:'pause'});
+  await f.agent.control({id:ids[4],command:'stop'});
+  gates[2].reject(Error('模拟受理失败'));
+  await last.promise;
+  assert.deepEqual(submitted,[0,1,2,5]);
+  await f.agent.control({id:ids[0],command:'stop'});
+  gates[0].reject(Error('迟到的失败'));
+  gates[1].resolve({accepted:true});
+  gates[5].resolve({accepted:true});
+  await first;
+  assert.deepEqual(submitted,[0,1,2,5]);
+  assert.equal(f.agent.steps(ids[2])[0].state,'blocked');
+  assert.equal(f.agent.steps(ids[0])[0].state,'stopped');
+  assert.equal(f.agent.steps(ids[3])[0].task_id,null);
+  assert.equal(f.agent.steps(ids[4])[0].state,'stopped');
+});
+
+test('任务已创建但回执迟到时，停止从操作记录恢复任务且保留停止状态',async t=>{
+  const f=await fixture(t,'auto');
+  f.propose();
+  const created=Promise.withResolvers(),release=Promise.withResolvers();
+  const create=f.host.createTask;
+  f.host.createTask=async(...args)=>{
+    const result=create(...args);
+    created.resolve(result.task.id);
+    await release.promise;
+    return result;
+  };
+  const tick=f.agent.tick();
+  const taskId=await created.promise;
+  await f.agent.control({id:f.turn.id,command:'stop'});
+  release.resolve();
+  await tick;
+  f.restart();
+  const plan=f.agent.plans()[0];
+  assert.equal(plan.steps[0].taskId,taskId);
+  assert.equal(plan.steps[0].state,'stopped');
+  assert.equal(plan.state,'stopped');
+  assert.equal(f.sent.length,0);
+});
+
+test('批准计划、采集正式稿和确认版本唤醒同一计划，重复唤醒不重复派发',async t=>{
+  const f=await fixture(t);
+  const {id}=f.turn;
+  f.plan.steps[1].confirmVersion=true;
+  f.propose();
+  const wakes=[];
+  f.host.wake=(service,planId)=>{
+    assert.equal(service,f.service);
+    assert.equal(planId,id);
+    wakes.push(Promise.resolve().then(()=>f.agent.tick(planId)));
+  };
+  await f.agent.control({id,command:'approve-plan',scopeToken:f.agent.approvalToken(id)});
+  await Promise.all(wakes);
+  assert.equal(f.sent.length,1);
+  await f.publish(0,{primary:true});
+  await f.agent.tick();
+  await Promise.all(wakes);
+  assert.equal(f.sent.length,2);
+  await f.publish(1,{primary:true});
+  await f.agent.tick();
+  assert.equal(wakes.length,2);
+  const step=f.agent.plans()[0].steps[1];
+  assert.equal(step.state,'awaiting-version');
+  await f.agent.control({id,command:'confirm-versions',stepId:step.id,taskId:step.taskId,
+    scopeToken:f.agent.approvalToken(id),versions:step.receipts});
+  await Promise.all(wakes);
+  assert.equal(wakes.length,3);
+  assert.equal(f.agent.plans()[0].state,'done');
+  assert.equal(f.sent.length,2);
+});
+
+test('共享主会话的两份计划在异步投递和验收期间只能占用一轮',async t=>{
+  const f=await fixture(t,'auto');
+  f.plan.steps[0].acceptance={criteria:['已有正式稿']};
+  f.propose();
+  const second=f.agent.turn({sessionId:f.session,requirementId:f.a,mode:'auto',text:'另一份计划'});
+  f.agent.tool(f.session,'plan',second.id,f.plan);
+  const deliveries=[];
+  f.host.deliverReview=async(_service,session,reviewId)=>{
+    deliveries.push(reviewId);
+    await Promise.resolve();
+    assert(f.agent.results.admit(session,reviewId));
+    return 'sent';
+  };
+  await f.agent.tick();
+  await f.publish(0,{primary:true});
+  await f.publish(1,{primary:true});
+  await f.agent.tick();
+  await f.agent.tick();
+  await f.agent.tick();
+  assert.equal(deliveries.length,1);
+  f.agent.results.decide(f.session,{reviewId:deliveries[0],decision:'accept',reason:'已有正式稿'});
+  f.agent.results.end(f.session);
+  await f.agent.tick();
+  assert.equal(new Set(deliveries).size,2);
+});
+
 test('授权前独立选模型和推理等级，重开后各任务按冻结参数派发',async t=>{
   const f=await fixture(t), selected=[];
   const flash={provider:'dsh-fixture',model:'flash',reasoningEffort:'low'};

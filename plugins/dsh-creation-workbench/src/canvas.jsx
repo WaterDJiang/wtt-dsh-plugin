@@ -3392,7 +3392,11 @@ function CanvasContent({ fileRecycleSignal, fileOrganizationSignal, projectFileS
   function openAssets() {
     setAssetsOpen(true); setSidebar(false); setDeckPreview(null); setOutcomeView(null); setDocumentView(null)
   }
-  agentActions.current={refresh:()=>{void refreshTasks();void loadBoard({preserveViewport:true,keepVisible:true});},
+  agentActions.current={refresh:async()=>{
+      const epoch = epochRef.current
+      const updated = await loadBoard({preserveViewport:true,requireStableLayout:true})
+      if (!updated && mounted.current && epoch === epochRef.current) mediaBoardRefresh.current = true
+    },
     cardRead:()=>assistantStepRead.current,
     showCardStep:(cardId,value,read)=>{
       if(handoffScope.current!==cardId||handoffWrite.current||read!==assistantStepRead.current)return
@@ -3465,7 +3469,7 @@ function CanvasContent({ fileRecycleSignal, fileOrganizationSignal, projectFileS
         {emptyCanvas && !loading && !loadError && !pickingReferences && !creationMenu && !contextMenu && !dockOpen &&
           <CanvasMaterialEntry onAsk={() => assistantChat.current?.()} busy={Boolean(busy)} onPick={() => materialPicker.current?.click()}/>}
         <CanvasChrome empty={emptyCanvas} pickingReferences={pickingReferences} tool={tool} onTool={setTool} onZoomIn={() => void flow.zoomIn({ duration: 100 })} onZoomOut={() => void flow.zoomOut({ duration: 100 })}
-          projectAssistant={active && <ProjectAgentFloat skillCatalog={skillCatalog} skillCatalogError={skillCatalogError} onOpenWeChat={onOpenWeChat} chatRef={assistantChat} notices={desktopTaskNotices} project={project} requirement={requirement} selected={agentSelection.current} cardId={assistantCardId}
+          projectAssistant={active && <ProjectAgentFloat skillCatalog={skillCatalog} skillCatalogLoading={skillCatalogLoading} onRefreshSkills={refreshSkillCatalog} skillCatalogError={skillCatalogError} onOpenWeChat={onOpenWeChat} chatRef={assistantChat} notices={desktopTaskNotices} project={project} requirement={requirement} selected={agentSelection.current} cardId={assistantCardId}
             nativeModelSeat={nativeModelSeat} modelCatalog={modelCatalog} modelLoading={modelLoading} modelError={modelError} onRefreshModels={onRefreshModels} onOpenModelSettings={onOpenModelSettings}
             request={request} renderConversation={renderEditorConversation} canvasActions={agentActions} picking={pickingReferences && Boolean(referencePick.projectAssistant)}/>}
           onZoom100={zoom100} onFitAll={fitAllCards} onFitSelected={fitSelection}

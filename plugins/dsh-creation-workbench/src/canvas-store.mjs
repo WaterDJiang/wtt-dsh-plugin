@@ -413,6 +413,10 @@ export class CanvasStore {
       if (excerpt) edges.push({ id: `excerpt:${row.id}`, source: excerpt.source_card_id, target: `material:${row.id}`, provenance: true });
       for (const ref of refs) edges.push({ id: `material-source:${ref.cardId}:${row.id}`, source: ref.cardId, target: `material:${row.id}`, provenance: true });
     });
+    const files = this.store.tasks.files.list(requirement.id);
+    const tasks = this.store.tasks.list(requirement.id, files);
+    const boundTasks = new Set(tasks.filter(task => task.outputCardId).map(task => task.id));
+    const boundOutlines = new Set(tasks.flatMap(task => task.outputCardId ? task.artifacts.map(item => item.versionId) : []));
     for (const version of [...requirement.versions].sort((a, b) => a.number - b.number)) {
       const id = `outline:${version.id}`;
       const x = 410 + (version.number - 1) * 350;
@@ -420,8 +424,7 @@ export class CanvasStore {
         createdAt: version.createdAt,
         content: version.markdown, excerpt: version.markdown.slice(0, 180), path: version.markdownPath,
         sourceCardIds: version.sourceCardIds, sourceHash: version.hash, position: placements.get(id) || { x, y: 60 }, status: this.#fileState(version.markdownPath, version.hash) });
-      const taskId = this.db.prepare('SELECT task_id FROM task_artifacts WHERE version_id=?').get(version.id)?.task_id;
-      for (const source of version.sourceCardIds.length ? version.sourceCardIds : taskId && this.store.cards.binding(taskId) ? [] : [reqId]) {
+      for (const source of version.sourceCardIds.length ? version.sourceCardIds : boundOutlines.has(version.id) ? [] : [reqId]) {
         edges.push({ id: `source:${source}:${version.id}`, source, target: id, provenance: true });
       }
       if (version.wordPath) {
@@ -433,23 +436,23 @@ export class CanvasStore {
         edges.push({ id: `word:${version.id}`, source: id, target: wordId, provenance: true });
       }
     }
-    this.store.tasks.files.list(requirement.id).forEach((file, index) => {
+    files.forEach((file, index) => {
       const isText = ['.md', '.markdown', '.txt', '.json', '.jsonl', '.csv'].includes(path.extname(file.path).toLowerCase()) && file.byteSize <= MAX_BYTES;
       let content = `已登记 ${file.kind} 文件：${file.path}\n\n二进制或超出预览范围的文件未提取正文，请下载原文件阅读。`;
       let extracted = false;
-      let status = file.status;
       if (file.status === 'ready' && isText) {
-        try { content = this.store.tasks.files.read(file.id).bytes.toString('utf8'); extracted = true; }
-        catch { status = this.store.tasks.files.get(file.id).status; }
+        try { content = this.store.tasks.files.read(file.id, { includeDelivery: false }).bytes.toString('utf8'); extracted = true; }
+        catch { Object.assign(file, this.store.tasks.files.get(file.id)); }
       }
+      const { status } = file;
       const cardId = `artifact:${file.id}`;
       nodes.push({ ...file, id: cardId, refId: file.id, kind: 'artifact', artifactKind: file.kind, sourceHash: file.hash,
-        content, excerpt: extracted ? content.slice(0, 180) : file.path, extracted, status,
+        content, excerpt: extracted ? content.slice(0, 180) : file.path, extracted,
         ...(['image', 'video'].includes(file.kind) ? { generatedFile: { name: path.basename(file.path), path: file.path,
           mime: file.mime, hash: file.hash, sha256: file.hash, byteSize: file.byteSize, status,
           media: file.validation.media }, sourceStatus: status } : {}),
         position: placements.get(cardId) || { x: 410 + index % 3 * 350, y: 780 + Math.floor(index / 3) * (CARD_HEIGHT + 52) } });
-      for (const source of file.sourceCardIds.length ? file.sourceCardIds : this.store.cards.binding(file.taskId) ? [] : [reqId]) edges.push({ id: `file-source:${source}:${file.id}`, source, target: cardId, provenance: true });
+      for (const source of file.sourceCardIds.length ? file.sourceCardIds : boundTasks.has(file.taskId) ? [] : [reqId]) edges.push({ id: `file-source:${source}:${file.id}`, source, target: cardId, provenance: true });
     });
     layout.elements.forEach((element, index) => {
       const label = element.kind === 'shape' ? (element.shape === 'ellipse' ? '椭圆' : '矩形') : element.kind === 'note' ? '便签' : '文字';
@@ -464,7 +467,7 @@ export class CanvasStore {
     const userEdges = layout.edges.filter((edge) => known.has(edge.source) && known.has(edge.target) && !generatedPairs.has(`${edge.source}\0${edge.target}`));
     const sessionId = this.db.prepare('SELECT session_id FROM canvas_sessions WHERE reqid=?').get(requirement.id)?.session_id || null;
     return { requirementId: requirement.id, revision: layout.revision, sessionId, nodes, elements: layout.elements, layoutPositions: layout.positions, sizes: layout.sizes, edges: [...edges.filter((edge) => known.has(edge.source)), ...userEdges], groups: layout.groups, viewport: layout.viewport,
-      tasks: this.store.tasks.list(requirement.id) };
+      tasks };
   }
 
   setSession({ requirementId, sessionId }) {
