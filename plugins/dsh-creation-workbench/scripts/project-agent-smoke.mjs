@@ -51,7 +51,10 @@ export async function projectAgentModel(fixture){
           input={requirementId:canvas[1],taskId:task[1],primary:true,markdown:'# 微信验收采访稿',operationId:randomUUID()};
         }
       }
-      if(process.env.WTT_AGENT_FILM==='1'){
+      const available=(body.tools||[]).map(t=>t.name);
+      // Auxiliary model requests can include the same task ID, but cannot produce deliverables.
+      const canRegister=available.includes('course_register_artifacts')||available.includes('run_code');
+      if(process.env.WTT_AGENT_FILM==='1'&&(!task||canRegister)){
         const {filmReply}=await import('./project-film-smoke.mjs');
         ({name,input}=await filmReply({workspace:fixture.workspace,text,turn,task,canvas,ended}));
       }
@@ -90,7 +93,7 @@ export async function projectAgentModel(fixture){
                 data:JSON.stringify({cardId:original.cardId,versionId:original.versionId,instruction:'补写评分标准'})};
           }
         }
-        if(task&&canvas&&!ended){
+        if(task&&canvas&&!ended&&canRegister){
           const draft=text.includes('编写验收脚本和配套表');
           const revision=draft&&text.includes('本次修订要求：补写评分标准');
           const directory='courses/'+canvas[1]+'/tasks/'+task[1]+'/delivery';
@@ -109,7 +112,6 @@ export async function projectAgentModel(fixture){
           name=null;
         }
       }
-      const available=(body.tools||[]).map(t=>t.name);
       if(!available.includes(name)&&!available.includes('run_code'))name=null;
       if(name){
         const effort=body.thinking?.type==='disabled'?'off':body.output_config?.effort;

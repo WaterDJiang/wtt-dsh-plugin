@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { ProjectMemory } from './project-memory.mjs';
 import { projectAgentName } from './project-agent-name.mjs';
-import { ProjectResultReview, readReceipts } from './project-result-review.mjs';
+import { ProjectResultReview, readReceipts, requiresVersionConfirmation, stepInstruction } from './project-result-review.mjs';
 import { normalizeModelSelection } from './model-selection.mjs';
 import { extractSkillNames } from './skill-commands.mjs';
 
@@ -14,12 +14,23 @@ const json = JSON.stringify;
 const parse = JSON.parse;
 const summary = ({cardId,requirementId,title,hash,versionId,outputCardId})=>({cardId,requirementId,title,hash,versionId,outputCardId});
 const openPlans = "('approval','running','paused')";
+// Read only card metadata. A late version that did not become the card head is not a new canvas result.
+const outputFields = `c.id AS cardId,c.requirement_id AS requirementId,v.id AS versionId,v.number,
+  coalesce(n.title,f.title,c.title) AS title,b.title AS canvasTitle,s.plan_id AS planId`;
+const visibleOutput = `JOIN output_card_outputs o ON o.source_ref=v.primary_ref AND o.version_id=v.id
+    AND o.card_id=v.card_id AND o.role='primary' AND v.legacy=0
+  JOIN output_cards c ON c.id=v.card_id AND c.head_version_id=v.id
+    AND NOT EXISTS (SELECT 1 FROM canvas_hidden_nodes h WHERE h.requirement_id=c.requirement_id
+      AND h.node_id=coalesce(c.node_id,'output:'||c.id))
+  JOIN canvas_spaces b ON b.id=c.requirement_id
+  LEFT JOIN card_display_names n ON n.requirement_id=c.requirement_id AND n.node_id=coalesce(c.node_id,'output:'||c.id)
+  LEFT JOIN task_files f ON v.primary_ref LIKE 'artifact:%' AND f.id=substr(v.primary_ref,10)`;
 const planOrder = "CASE WHEN state='approval' THEN 0 WHEN state IN ('done','stopped') THEN 2 ELSE 1 END,rowid DESC";
 // A step can freeze up to 24 sources. The task UI only reads their references.
 const sourceBodyPaths = Array.from({length:24},(_,index)=>"'$.sources["+index+"].content'").join(',');
 const activePhases = ['awaiting-input','awaiting-approval','generating','unknown','failed'];
 const maxConcurrentPlans = 3;
-const wakeCommands = new Set(['approve-plan','approve-step','confirm-versions','accept-result','review-again',
+const wakeCommands = new Set(['approve-plan','approve-step','confirm-versions','request-revision','accept-result','review-again',
   'resume','mode','use-version','keep-version','recheck','accept-change','reject-change']);
 
 function limitSourceContent(sources) {
@@ -68,6 +79,8 @@ export class ProjectAgent {
         authorized INTEGER NOT NULL DEFAULT 0,state TEXT NOT NULL DEFAULT 'ready',task_id TEXT,receipt TEXT,error TEXT, UNIQUE(plan_id,seq));
       CREATE TABLE IF NOT EXISTS pa_changes(id TEXT PRIMARY KEY REFERENCES pa_turns(id),plan_id TEXT NOT NULL REFERENCES pa_plans(id),start INTEGER NOT NULL,data TEXT NOT NULL,state TEXT NOT NULL);
       CREATE INDEX IF NOT EXISTS pa_step_status ON pa_steps(state,task_id);
+      CREATE INDEX IF NOT EXISTS pa_version_task ON output_card_versions(task_id);
+      CREATE INDEX IF NOT EXISTS pa_task_creation ON operations(result_id) WHERE kind='create-task';
       CREATE UNIQUE INDEX IF NOT EXISTS pa_open_change ON pa_changes(plan_id) WHERE state='pending';
       CREATE TABLE IF NOT EXISTS pa_suggestions(id TEXT PRIMARY KEY,data TEXT NOT NULL);`);
     const columns=new Set(this.db.prepare('PRAGMA table_info(pa_steps)').all().map(c=>c.name));
@@ -170,7 +183,7 @@ export class ProjectAgent {
     const context={turnId:requestId,mode:turn.mode,canvas:{id:turn.requirementId,title:this.canvas(turn.requirementId).title},sources:turn.sources.map(summary)};
     if(turn.skills?.length)context.skills=turn.skills;
     if(turn.origin==='wechat')context.origin='微信';
-    return '[工作台发送现场] '+json(context)+'\n你叫'+projectAgentName+'，是 WTT 项目助手。使用 workbench_project，通过 context 查委托、有效设定及相关日志，必要时用 cards 找其他画布的卡、read-card 查指定版本节选，search 可按画布／版本筛选，evidence 用 eventId 读日志原文。生成成果用 plan 提交步骤，追加交付或更改尚未派发的范围用 amend。需要验收的步骤用 acceptance 声明可核对的条件、最少成果数。用户要求审片或采用具体版本后再继续时，该步设置 confirmVersion:true，下一步 dependsOn 引用它；开工前确认使用 review。选择特定模型或外部执行者前用 context 查询可用路线。发送现场的 skills 是用户为本轮调用的技能。委托步骤需要其中的技能时，写入该步骤的 selectedSkills，使子任务加载所选技能。按真实回执报告结果。多份匹配先请用户选择。用 suggest 提请用户保存长期设定，log 记录事实和原因。暂停和停止可调用对应工具。等待任务时说明进度，无须循环查询。';
+    return '[工作台发送现场] '+json(context)+'\n你叫'+projectAgentName+'，是 WTT 项目助手。使用 workbench_project，通过 context 查委托、有效设定及相关日志，必要时用 cards 找其他画布的卡、read-card 查指定版本节选，search 可按画布／版本筛选，evidence 用 eventId 读日志原文。创作任务必须用 plan 提交步骤，即使只写一段短文案也要提交 text 步骤，不能只在聊天中交稿。每步的独立成果由工作台登记到指定画布，未指定时放在发送时的画布。普通问答、查进度和澄清需求直接回复，不建计划、不生成卡片。追加交付或更改尚未派发的范围用 amend。需要验收的步骤用 acceptance 声明可核对的条件、最少成果数。用户要求审片或采用具体版本后再继续时，该步设置 confirmVersion:true，下一步 dependsOn 引用它；开工前确认使用 review。选择特定模型或外部执行者前用 context 查询可用路线。发送现场的 skills 是用户为本轮调用的技能。委托步骤需要其中的技能时，写入该步骤的 selectedSkills，使子任务加载所选技能。只有收到正式登记回执才能报告已生成成果卡，按回执说明画布、成果和版本。多份匹配先请用户选择。用 suggest 提请用户保存长期设定，log 记录事实和原因。暂停和停止可调用对应工具。等待任务时说明进度，无须循环查询。';
   }
   steps(id){return this.db.prepare('SELECT * FROM pa_steps WHERE plan_id=? ORDER BY seq').all(id).map(r=>({...r,data:parse(r.data),receipt:r.receipt?parse(r.receipt):null}));}
   waitingConsumers(step){
@@ -229,6 +242,16 @@ export class ProjectAgent {
       WHERE t.session_id=? AND p.state IN ${openPlans}`).all(sessionId);
     for(const row of rows)if(!requestIds||requestIds.some(id=>id!==row.requestId))this.takeOver(row);
   }
+  async requireSettled(taskIds){
+    for(const taskId of new Set(taskIds.filter(Boolean))){
+      const task=this.service.tasks.get(taskId);
+      if(task.input.projectExecutor==='codex'){
+        if(this.host.externalRunning?.(task.id))throw Error('Codex 仍在执行，请等待当前任务结束');
+      }else if(task.kind==='ai'&&(task.dispatchStatus==='submitting'||await this.host.pending?.(this.service,task)||
+        (task.sessionId&&this.host.settled&&!await this.host.settled(this.service,task))))
+        throw Error('卡片任务仍在运行或待确认，请先在原对话处理');
+    }
+  }
   async chooseVersion(input){
     const read=()=>this.cardHandoff(input);
     const current=read();
@@ -244,13 +267,7 @@ export class ProjectAgent {
       return read();
     }
     const step=this.linkedCard(input);
-    for(const taskId of new Set([current.taskId,current.choice.taskId].filter(Boolean))){
-      const task=this.service.tasks.get(taskId);
-      if(task.id===current.taskId && parse(step.data).executor==='codex') {
-        if(this.host.externalRunning?.(task.id))throw Error('Codex 仍在执行，请等待当前任务结束');
-      } else if(task.kind==='ai' && (task.dispatchStatus==='submitting'||await this.host.pending?.(this.service,task)||
-        (task.sessionId&&this.host.settled&&!await this.host.settled(this.service,task))))throw Error('卡片任务仍在运行或待确认，请先在原对话处理');
-    }
+    await this.requireSettled([current.taskId,current.choice.taskId]);
     const latest=read();
     if(!latest||json(latest)!==json(current)){
       if(latest&&!latest.handoff&&latest.receipt?.versionId===input.versionId)return latest;
@@ -267,7 +284,7 @@ export class ProjectAgent {
     const minCards=parse(step.data).acceptance?.minCards??1;
     const enough=receipts.length>=minCards;
     this.db.prepare("UPDATE pa_steps SET state=?,handoff=0,receipt=?,artifact_set=?,kept_version=?,revision_task=NULL,interaction=NULL,error=? WHERE id=?")
-      .run(enough?(parse(step.data).confirmVersion?'awaiting-version':'done'):'review-waiting',json(receipts[0]),json(receipts),json(kept),enough?null:'正式成果总数不足，请核对交付范围',input.stepId);
+      .run(enough?(requiresVersionConfirmation(parse(step.data))?'awaiting-version':'done'):'review-waiting',json(receipts[0]),json(receipts),json(kept),enough?null:'正式成果总数不足，请核对交付范围',input.stepId);
     this.memory.event(randomUUID(),'任务交接',current.title,`已采用 V${number}`,{planId:current.planId,taskId,cardId,versionId});
     return read();
   }
@@ -275,10 +292,10 @@ export class ProjectAgent {
     const ids=this.db.prepare('SELECT id FROM pa_steps WHERE plan_id=? ORDER BY seq').all(id);
     return hashScope(ids);
   }
-  approvalToken(id,steps=this.steps(id),change=this.change(id)){
+  approvalToken(id,steps=this.steps(id),change=this.change(id),mode=this.db.prepare('SELECT mode FROM pa_plans WHERE id=?').get(id)?.mode){
     const scope=steps.map(({id,data})=>({id,...(data.modelSelection&&{modelSelection:data.modelSelection}),...(data.configRevision&&{configRevision:data.configRevision})}));
     const proposedModels=change?.data.map(step=>step.configRevision?[step.modelSelection??null,step.configRevision]:step.modelSelection??null);
-    return hashScope(change ? [scope,change.id,proposedModels] : scope);
+    return hashScope(change ? [mode,scope,change.id,proposedModels] : [mode,scope]);
   }
   pendingEvents(){
     const rows=this.db.prepare(`SELECT p.id AS planId,p.state AS planState,s.id,s.state,s.authorized,s.interaction,s.task_id AS taskId,s.error,s.handoff
@@ -292,7 +309,9 @@ export class ProjectAgent {
       else if(row.planState==='approval')key='plan:'+row.planId;
       else if(row.interaction)key=json([row.taskId,row.interaction]);
       else if(row.handoff)key='handoff:'+row.id;
-      else if(row.planState==='running'&&(['blocked','review-waiting','awaiting-version'].includes(row.state)||!row.authorized||row.error))key=row.state+':'+row.id;
+      // Each revision creates a new task on the same step. Notify once for that delivery.
+      else if(row.planState==='running'&&['review-waiting','awaiting-version'].includes(row.state))key=row.state+':'+row.id+':'+row.taskId;
+      else if(row.planState==='running'&&(row.state==='blocked'||!row.authorized||row.error))key=row.state+':'+row.id;
       if(key)pending.push({planId:row.planId,key});
     }
     return pending;
@@ -301,12 +320,22 @@ export class ProjectAgent {
     const completed=this.db.prepare("SELECT task_id FROM pa_steps WHERE state='done' AND task_id IS NOT NULL ORDER BY rowid DESC LIMIT 100").all();
     return this.pendingEvents().map(({key})=>({key,type:'pending'})).concat(completed.map(r=>({key:'task:'+r.task_id,type:'completed'})));
   }
-  progress(pending=this.pendingEvents(),canvasId){
+  progress(pending=this.pendingEvents(),canvasId,afterOutput){
+    if(afterOutput!=null&&(!Number.isSafeInteger(afterOutput)||afterOutput<0))throw Error('成果位置无效');
+    const {outputCursor}=this.db.prepare('SELECT coalesce(max(rowid),0) AS outputCursor FROM output_card_versions').get();
+    // A revision rebinds the step to a new task. Its original creation operation still owns sibling cards.
+    const outputs=afterOutput!=null&&afterOutput<outputCursor?this.db.prepare(`SELECT ${outputFields}
+      FROM output_card_versions v ${visibleOutput}
+      LEFT JOIN operations op ON op.kind='create-task' AND op.result_id=v.task_id
+      JOIN pa_steps s ON s.task_id=v.task_id OR s.id=op.id
+      WHERE v.rowid>? AND v.rowid<=? ORDER BY v.rowid DESC LIMIT 24`).all(afterOutput,outputCursor).reverse():[];
     const counts=this.db.prepare("SELECT count(*) AS total,count(*) FILTER(WHERE state NOT IN ('done','stopped')) AS active,count(*) FILTER(WHERE state='approval') AS approvals FROM pa_plans").get();
     const steps=this.db.prepare(`SELECT count(s.task_id) AS assigned,count(*) FILTER(WHERE s.state='done') AS completed,
-      count(*) FILTER(WHERE s.state='blocked') AS blocked,count(*) FILTER(WHERE s.state='stopped') AS stopped
-      FROM pa_steps s ${canvasId?'JOIN course_tasks t ON t.id=s.task_id WHERE t.requirement_id=?':''}`).get(...(canvasId?[canvasId]:[]));
-    return {...counts,waiting:new Set(pending.map(e=>e.planId)).size,signature:[steps.assigned,steps.completed,steps.blocked,steps.stopped].join('/')};
+      count(*) FILTER(WHERE s.state='blocked') AS blocked,count(*) FILTER(WHERE s.state='stopped') AS stopped,
+      max(t.rowid) AS latestTask,max((SELECT max(rowid) FROM output_card_versions WHERE task_id=t.id)) AS latestVersion
+      FROM pa_steps s LEFT JOIN course_tasks t ON t.id=s.task_id ${canvasId?'WHERE t.requirement_id=?':''}`).get(...(canvasId?[canvasId]:[]));
+    return {...counts,waiting:new Set(pending.map(e=>e.planId)).size,outputCursor,outputs,
+      signature:[steps.assigned,steps.completed,steps.blocked,steps.stopped,steps.latestTask,steps.latestVersion].join('/')};
   }
   taskPage({page=0,filter='all',query='',planId},pending=this.pendingEvents()){
     if(!Number.isSafeInteger(page)||page<0||page>1000000)throw Error('任务页码无效');
@@ -334,18 +363,49 @@ export class ProjectAgent {
     }));
     return {plans,page:current,matched};
   }
-  chatActivity(sessionId,pending){
+  chatActivity(sessionId,pending,reviewPlanId=null){
     if(!sessionId)return null;
-    // Keep chat tied to its own tasks. Prefer the earliest outstanding decision.
-    return this.db.prepare(`SELECT p.id,p.title,p.state,
+    // A plan approval in the composer must not hide another task's result or question.
+    const row=this.db.prepare(`SELECT p.id,p.title,p.state,
         p.id IN (SELECT value FROM json_each(?)) AS needsAction,
-        s.seq,s.state AS stepState,json_extract(s.data,'$.title') AS stepTitle
+        s.id AS stepId,s.seq,s.state AS stepState,json_extract(s.data,'$.title') AS stepTitle,
+        s.handoff,s.interaction IS NOT NULL OR s.error='原任务待确认' AS question,
+        s.revision_task IS NOT NULL AS revising,
+        (SELECT count(*) FROM pa_steps WHERE plan_id=p.id) AS total,
+        s.authorized,s.task_id,s.result_review_id,s.receipt,s.artifact_set,s.kept_version
       FROM pa_plans p JOIN pa_turns t ON t.id=p.id
       LEFT JOIN pa_steps s ON s.id=(SELECT id FROM pa_steps WHERE plan_id=p.id
         AND (state<>'done' OR handoff=1) ORDER BY seq LIMIT 1)
-      WHERE t.session_id=? AND p.state IN ('running','stopping')
-      ORDER BY needsAction DESC,p.rowid LIMIT 1`)
-      .get(json(pending.map(event=>event.planId)),sessionId)??null;
+      WHERE t.session_id=? AND p.state IN ('running','stopping') AND p.id IS NOT ?
+      ORDER BY needsAction DESC,s.state IN ('awaiting-version','review-waiting') DESC,p.rowid LIMIT 1`)
+      .get(json(pending.map(event=>event.planId)),sessionId,reviewPlanId);
+    if(!row)return reviewPlanId?null:this.completedActivity(sessionId);
+    const {authorized,task_id,result_review_id,receipt,artifact_set,kept_version,...activity}=row;
+    if(!['awaiting-version','review-waiting'].includes(row.stepState)||row.handoff)return activity;
+    const receipts=readReceipts(row);
+    const choice=receipts.some(card=>this.versionChoice({...row,card_id:card.cardId}));
+    const changing=pending.some(event=>event.planId===row.id&&event.key.startsWith('change:'));
+    const canModify=Boolean(row.state==='running'&&authorized&&task_id&&receipts.length&&!choice&&!changing&&
+      (row.stepState==='awaiting-version'||result_review_id));
+    return {...activity,choice,changing,canModify,version:receipts[0]?.number,resultCount:receipts.length,
+      ...(canModify&&{taskId:task_id,versionIds:receipts.map(card=>card.versionId)})};
+  }
+  completedActivity(sessionId){
+    // Start from the actual latest turn, so a follow-up question never revives an old delivery.
+    const plan=this.db.prepare(`SELECT p.id,p.title,p.state FROM pa_plans p
+      WHERE p.id=(SELECT coalesce(a.plan_id,t.id) FROM pa_turns t
+        LEFT JOIN pa_changes a ON a.id=t.id AND a.state='accepted'
+        WHERE t.session_id=? ORDER BY t.rowid DESC LIMIT 1) AND p.state='done'`).get(sessionId);
+    if(!plan)return null;
+    const result=this.db.prepare(`SELECT ${outputFields},json_extract(s.data,'$.title') AS stepTitle
+      FROM pa_steps s JOIN json_each(coalesce(s.artifact_set,json_array(json(s.receipt)))) r
+      JOIN output_card_versions v ON v.id=json_extract(r.value,'$.versionId') AND v.card_id=json_extract(r.value,'$.cardId')
+      ${visibleOutput}
+      WHERE s.plan_id=? AND s.state='done' AND s.receipt IS NOT NULL
+      ORDER BY s.seq DESC,v.rowid DESC LIMIT 1`).get(plan.id);
+    if(!result)return null;
+    const {stepTitle,...latestOutput}=result;
+    return {...plan,stepTitle,latestOutput};
   }
   plans(page=0){
     if(!Number.isSafeInteger(page)||page<0||page>1000000)throw Error('委托页码无效');
@@ -395,7 +455,7 @@ export class ProjectAgent {
       return titles.get(id);
     };
     const describe=d=>({title:d.title,instruction:d.instruction,target:target(d.requirementId),requirementId:d.requirementId,type:d.type,refs:d.sources.map(summary),deps:d.deps,
-      executor:d.executor||'dsh',modelSelection:d.modelSelection,selectedSkills:d.selectedSkills||[],confirmVersion:!!d.confirmVersion,acceptance:d.acceptance});
+      executor:d.executor||'dsh',modelSelection:d.modelSelection,selectedSkills:d.selectedSkills||[],confirmVersion:requiresVersionConfirmation(d),acceptance:d.acceptance});
     const change=this.change(plan.id);
     const steps=this.db.prepare(`SELECT s.id,s.plan_id,s.seq,s.state,s.receipt,s.artifact_set,s.task_id,s.authorized,
         s.handoff,s.kept_version,s.revision_task,s.interaction,s.error,s.result_review_id,s.revision_count,
@@ -406,7 +466,7 @@ export class ProjectAgent {
       .map(s=>({...s,data:parse(s.data),receipt:s.receipt?parse(s.receipt):null}));
     const active=!['done','stopped','stopping'].includes(plan.state);
     const lastLocked=active&&!change?steps.findLastIndex(s=>s.state!=='ready'||s.handoff||s.revision_task||this.started(s)):-1;
-    return {...plan,editableFrom:active&&!change&&(steps.length<20||lastLocked<steps.length-1)?lastLocked+2:null,brief:steps.find(s=>s.data.brief)?.data.brief,scopeToken:this.approvalToken(plan.id,steps,change),change:change&&{id:change.id,start:change.start,summary:change.summary,
+    return {...plan,editableFrom:active&&!change&&(steps.length<20||lastLocked<steps.length-1)?lastLocked+2:null,brief:steps.find(s=>s.data.brief)?.data.brief,scopeToken:this.approvalToken(plan.id,steps,change,plan.mode),change:change&&{id:change.id,start:change.start,summary:change.summary,
       steps:change.data.map(step=>({...describe(step),settingsEditable:active,modelEditable:active&&step.executor!=='codex'}))},
       steps:steps.map(s=>{
         const receipts=readReceipts(s);
@@ -419,6 +479,7 @@ export class ProjectAgent {
           settingsEditable,modelEditable:settingsEditable&&s.data.executor!=='codex',
           taskId:s.task_id,outputCardId:cardId,receipt:s.receipt,receipts,handoff:active&&Boolean(s.handoff),choice,consumers,
           resultReviewId:s.result_review_id,resultReview:this.results.view(s.result_review_id),revisionCount:s.revision_count,revising:Boolean(s.revision_task),
+          ...(active&&s.state!=='done'&&s.data.userRevision&&{revisionInstruction:s.data.userRevision.instruction,revisionCardId:s.data.userRevision.cardId}),
           canRecheck:s.state==='blocked'&&(!s.task_id||Boolean(this.db.prepare("SELECT 1 FROM course_tasks WHERE id=? AND status='draft'").get(s.task_id)))};
       })};
   }
@@ -457,6 +518,7 @@ export class ProjectAgent {
     return row && {...row,data:parse(row.data)};
   }
   started(step){
+    if(step.revision_task)return true;
     if(step.has_operation!==undefined)return step.task_id||step.has_operation;
     return step.task_id||this.db.prepare("SELECT 1 FROM operations WHERE id=? AND kind='create-task'").get(step.operation_id||step.id);
   }
@@ -637,19 +699,42 @@ export class ProjectAgent {
     const steps=this.steps(id);
     if(['approve-plan','approve-step','accept-change'].includes(command) && this.approvalToken(id,steps)!==scopeToken)
       throw Error('批准范围已变化，请刷新后核对计划');
-    if(command==='confirm-versions'){
+    if(command==='confirm-versions'||command==='request-revision'){
+      const revise=command==='request-revision';
+      if(revise){
+        const step=steps.find(s=>s.state!=='done'||s.handoff);
+        if(plan.state!=='running'||!step||step.id!==stepId||step.handoff||step.task_id!==input.taskId||
+          !['awaiting-version','review-waiting'].includes(step.state))throw Error('待确认的成果已变化，请重新查看版本');
+        await this.requireSettled([step.task_id,readReceipts(step).find(card=>card.cardId===input.cardId)?.taskId]);
+        if(this.service.store.closed)throw Error('项目已关闭，请重新打开计划');
+      }
       this.results.transaction(()=>{
+        if(revise&&this.change(id))throw Error('请先处理计划变更，再提交修改意见');
         const currentSteps=this.steps(id),next=currentSteps.find(s=>s.state!=='done'||s.handoff);
-        if(!this.live(id)||!next||next.id!==stepId||next.handoff||next.state!=='awaiting-version'||!next.data.confirmVersion
+        const waiting=next?.state==='awaiting-version'&&requiresVersionConfirmation(next.data);
+        const reviewing=revise&&next?.state==='review-waiting'&&next.result_review_id&&next.result_review_id===input.resultReviewId;
+        if(!this.live(id)||!next||next.id!==stepId||next.handoff||(!waiting&&!reviewing)
+          ||(revise&&(!next.authorized||next.interaction||!next.task_id||next.revision_task||
+            (input.resultReviewId!=null&&input.resultReviewId!==next.result_review_id)))
           ||next.task_id!==input.taskId||this.approvalToken(id,currentSteps)!==scopeToken)
           throw Error('待确认的成果已变化，请重新查看版本');
         const receipts=readReceipts(next);
         if(!Array.isArray(input.versions)||input.versions.length!==receipts.length||receipts.some((card,i)=>
           ['cardId','versionId','hash'].some(key=>card[key]!==input.versions[i]?.[key])))
           throw Error('待确认的成果已变化，请重新查看版本');
-        if(receipts.length<(next.data.acceptance?.minCards??1)||receipts.some(card=>this.versionChoice({...next,card_id:card.cardId})))
+        if((!revise&&receipts.length<(next.data.acceptance?.minCards??1))||receipts.some(card=>this.versionChoice({...next,card_id:card.cardId})))
           throw Error('请先核对全部成果并选择版本');
-        this.freezeByCanvas(receipts,next.data.requirementId);
+        const verified=this.freezeByCanvas(receipts,next.data.requirementId);
+        if(revise){
+          const index=receipts.findIndex(card=>card.cardId===input.cardId),target=receipts[index];
+          if(!target)throw Error('请选择要修改的成果卡');
+          const head=this.revisionHead(target.cardId);
+          const kept=next.kept_version?.startsWith('{')?parse(next.kept_version)[target.cardId]:next.kept_version;
+          if(!head||(head!==target.versionId&&head!==kept))throw Error('原卡已出现新版，请先核对要修改的版本');
+          this.results.queueRevision(stepId,next.data,{...target,kind:verified[index].kind},input.instruction,head);
+          this.memory.event(randomUUID(),'请求修改',next.data.title,input.instruction,{planId:id,stepId,taskId:next.task_id,cardId:target.cardId,versionId:target.versionId});
+          return;
+        }
         this.db.prepare("UPDATE pa_steps SET state='done',error=NULL WHERE id=?").run(stepId);
         this.memory.event(randomUUID(),'采用成果版本',next.data.title,json(versionSet(next)),{planId:id,stepId,taskId:next.task_id});
       });
@@ -748,8 +833,8 @@ export class ProjectAgent {
       if(this.service.store.closed)return;
       const message=String(error.message).slice(0,1200);
       const blocked=this.db.prepare(`UPDATE pa_steps SET state='blocked',error=?
-        WHERE id=? AND handoff=0 AND state IN ('ready','working','blocked')
-        AND EXISTS (SELECT 1 FROM pa_plans WHERE id=? AND state IN ${openPlans})`).run(message,step.id,id);
+        WHERE id=? AND coalesce(operation_id,id)=? AND handoff=0 AND state IN ('ready','working','blocked')
+        AND EXISTS (SELECT 1 FROM pa_plans WHERE id=? AND state IN ${openPlans})`).run(message,step.id,step.operation_id||step.id,id);
       if(blocked.changes)this.memory.event('blocked-'+step.id,'步骤待核对',step.data.title,message,{planId:id,taskId:step.task_id});
     }
   }
@@ -767,7 +852,7 @@ export class ProjectAgent {
     const revision=s.revision_task&&parse(s.revision_task);
     const external=d.executor==='codex';
     let receipts;
-    const allowed=()=>dispatch&&this.live(id)&&this.db.prepare("SELECT authorized FROM pa_steps WHERE id=? AND handoff=0 AND state<>'done' AND NOT EXISTS (SELECT 1 FROM pa_changes WHERE plan_id=? AND state='pending' AND start<=?)").get(s.id,id,s.seq)?.authorized
+    const allowed=()=>dispatch&&this.live(id)&&this.db.prepare("SELECT authorized FROM pa_steps WHERE id=? AND coalesce(operation_id,id)=? AND handoff=0 AND state IN ('ready','working') AND NOT EXISTS (SELECT 1 FROM pa_changes WHERE plan_id=? AND state='pending' AND start<=?)").get(s.id,s.operation_id||s.id,id,s.seq)?.authorized
       &&(!receipts||json(receipts)===json(this.dependencyReceipts(id,d.deps)));
     const stillObserving=()=>!this.service.store.closed&&this.db.prepare(`SELECT 1 FROM pa_steps s JOIN pa_plans p ON p.id=s.plan_id
       WHERE s.id=? AND s.task_id=? AND (s.state<>'done' OR s.handoff=1) AND p.state IN ${openPlans}`).get(s.id,task.id);
@@ -828,7 +913,7 @@ export class ProjectAgent {
       }
       const origin=d.sessionId||this.db.prepare('SELECT session_id AS id FROM pa_turns WHERE id=?').get(id)?.id;
       const generation=revision?{mode:'revise',cardId:revision.cardId,baseVersionId:revision.versionId}:{mode:'new'};
-      const instruction=[d.instruction,d.brief&&'本次任务要求：'+d.brief,revision&&'本次修订要求：'+revision.instruction].filter(Boolean).join('\n\n');
+      const instruction=stepInstruction(d,revision);
       if(revision)this.verifyRevisionBase(s,revision);
       if(external)await this.host.externalPreflight();
       const created=await this.host.createTask(this.service,{requirementId:d.requirementId,operationId:s.operation_id||s.id,selectedCardIds:[],generation,outputType:d.type,instruction,selectedSkills:d.selectedSkills||[],modelSelection:d.modelSelection??undefined},limitSourceContent([...new Map(sources.map(r=>[r.cardId,r])).values()]),settings,allowed,d.title,origin,d.executor);
@@ -836,8 +921,8 @@ export class ProjectAgent {
       task=created.task;
       // Stop may already have recovered the new task from its operation and closed the step.
       const bound=this.db.prepare(`UPDATE pa_steps SET task_id=?,state='working',error=NULL
-        WHERE id=? AND state NOT IN ('done','stopped') AND EXISTS (SELECT 1 FROM pa_plans WHERE id=? AND state IN ${openPlans})`)
-        .run(task.id,s.id,id);
+        WHERE id=? AND coalesce(operation_id,id)=? AND state IN ('ready','working') AND EXISTS (SELECT 1 FROM pa_plans WHERE id=? AND state IN ${openPlans})`)
+        .run(task.id,s.id,s.operation_id||s.id,id);
       if(!bound.changes)return;
       // The creation transaction froze these dependencies. Later edits affect future steps only.
       receipts=undefined;
@@ -857,7 +942,7 @@ export class ProjectAgent {
       if(d.modelSelection)await this.host.selectModel(this.service,sessionId,d.modelSelection);
       await this.host.verify?.(this.service,task.id);
     }
-    const revisionEvidence=revision&&allowed()?this.verifyRevisionBase(s,revision):null;
+    const revisionEvidence=revision&&allowed()?this.verifyRevisionBase(s,revision,task.id):null;
     if(!allowed()||!this.service.tasks.claimDraftDispatch(task.id,sessionId))return;
     if(external){
       this.host.runExternal(this.service,task.id,prepared,d,binary,revisionEvidence);
@@ -869,9 +954,18 @@ export class ProjectAgent {
       this.service.tasks.setDispatch({taskId:task.id,status:'accepted'});
     }catch(e){this.service.tasks.setDispatch({taskId:task.id,status:'unknown',error:e.message});throw e;}
   }
-  verifyRevisionBase(step,revision){
+  revisionHead(cardId,ownTaskId=null){
+    const card=this.db.prepare(`SELECT c.head_version_id,EXISTS (
+      SELECT 1 FROM output_card_tasks b JOIN course_tasks t ON t.id=b.task_id
+      WHERE b.card_id=c.id AND b.request_sequence>c.head_sequence AND t.id IS NOT ?
+      AND t.status IN ('draft','submitting','accepted','unknown')
+    ) AS pending FROM output_cards c WHERE c.id=?`).get(ownTaskId,cardId);
+    if(card?.pending)throw Error('这张卡已有修改任务，请先在原卡核对进度');
+    return card?.head_version_id;
+  }
+  verifyRevisionBase(step,revision,ownTaskId){
     const target=readReceipts(step).find(card=>card.cardId===revision.cardId&&card.versionId===revision.versionId);
-    if(!target||this.db.prepare('SELECT head_version_id FROM output_cards WHERE id=?').get(target.cardId)?.head_version_id!==target.versionId)
+    if(!target||this.revisionHead(target.cardId,ownTaskId)!==(revision.headVersionId||target.versionId))
       throw Error('原卡已出现新版，请选择交付版本');
     return this.freezeByCanvas([target],step.data.requirementId)[0];
   }

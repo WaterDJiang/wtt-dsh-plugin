@@ -173,6 +173,24 @@ export async function checkProjectAgentLoop(page,canvas,api,fixture,model) {
   assert.deepEqual(task.input.sources.map(({versionId,hash})=>({versionId,hash})),first.receipts.map(({versionId,hash})=>({versionId,hash})));
   assert.equal(report.receipt.number,1);
   assert.equal(archive.receipt.number,1);
+  const checkCards=async()=>{
+    for(const [id,expected] of [[fixture.id,[report.receipt]],[fixture.other,[...first.receipts,archive.receipt]]]){
+      const url=new URL(api);
+      url.searchParams.set('canvas',id);
+      const result=await page.request.get(url.href);
+      assert(result.ok(),await result.text());
+      const board=await result.json();
+      const outputs=board.nodes.filter(n=>n.outputCard&&!n.outputCard.legacy);
+      assert.deepEqual(outputs.map(n=>n.outputCard.id).sort(),expected.map(r=>r.cardId).sort(),'每张成果卡只在其指定画布出现一次');
+      for(const receipt of expected){
+        const node=outputs.find(n=>n.outputCard.id===receipt.cardId);
+        assert.equal(node.outputCard.latestVersionId,receipt.versionId);
+        assert.equal(node.sourceHash,receipt.hash);
+      }
+    }
+  };
+  await checkCards();
+  assert.equal(await page.getByRole('combobox',{name:'当前画布',exact:true}).inputValue(),fixture.id,'后台出卡不自动切换画布');
   await launcher.click();
   await panel.getByRole('button',{name:'任务进度',exact:true}).click();
   const summary=panel.getByText('成果验收委托',{exact:true});
@@ -181,7 +199,18 @@ export async function checkProjectAgentLoop(page,canvas,api,fixture,model) {
   if(!await link.isVisible())await summary.click();
   await link.waitFor();
   if(files)await panel.screenshot({path:path.join(files,'cw127-completed.png')});
-  await link.click();
+  const receipt=first.receipts[0];
+  const [preview]=await Promise.all([page.waitForResponse(response=>{
+    const {pathname,searchParams}=new URL(response.url());
+    return pathname===api.pathname&&searchParams.get('requirementId')===fixture.other&&
+      (searchParams.get('outputCard')===receipt.cardId||searchParams.get('outputPending')===receipt.cardId);
+  }),link.click()]);
+  assert.equal(new URL(preview.url()).searchParams.get('cardVersion'),receipt.versionId,'查看成果要打开指定版本');
+  assert(preview.ok(),await preview.text());
+  const {card,version}=await preview.json();
+  assert.equal(version.id,receipt.versionId);
+  const selected=canvas.locator(`article.is-selected[data-card-id="${card.nodeId}"] select.wtt-version-select`);
+  assert.equal(await selected.inputValue(),receipt.versionId);
   await panel.waitFor({state:'hidden'});
   const selector=page.getByRole('combobox',{name:'当前画布',exact:true});
   await page.waitForFunction(id=>document.querySelector('select[aria-label="当前画布"]')?.value===id,fixture.other);
@@ -192,15 +221,28 @@ export async function checkProjectAgentLoop(page,canvas,api,fixture,model) {
   await link.waitFor();
   assert.equal(await panel.getByRole('button',{name:'任务进度',exact:true}).getAttribute('aria-pressed'),'true');
   await page.setViewportSize({width:440,height:680});
-  if(await nativeSidebar.isVisible())await nativeSidebar.click();
+  if(await canvas.evaluate(c=>c.clientWidth<280)&&await nativeSidebar.isVisible())await nativeSidebar.click();
   await page.waitForFunction(()=>{
     const assistant=document.querySelector('.wtt-agent-float.is-open');
     const heading=assistant?.querySelector('h2,h3');
     if(!heading)return false;
     const box=assistant.getBoundingClientRect(),label=heading.getBoundingClientRect();
-    return box.width<440&&box.left>=0&&box.right<=440&&assistant.contains(document.elementFromPoint(label.left+8,label.top+6));
+    return box.width>280&&box.width<440&&box.left>=0&&box.right<=440&&assistant.contains(document.elementFromPoint(label.left+8,label.top+6));
   });
   if(files)await page.screenshot({path:path.join(files,'cw127-return-narrow.png')});
+  const reportStep=panel.locator('.wtt-agent-step').filter({hasText:'本地 CLI 核验'});
+  await reportStep.getByRole('button',{name:'定位卡片',exact:true}).click();
+  await panel.waitFor({state:'hidden'});
+  await page.waitForFunction(({id,version})=>{
+    const target=document.querySelector('article.is-selected select.wtt-version-select');
+    if(!target||target.value!==version||document.querySelector('select[aria-label="当前画布"]')?.value!==id)return false;
+    const rect=target.closest('article').getBoundingClientRect(),area=target.closest('.react-flow').getBoundingClientRect();
+    const tools=target.closest('.wtt-course-canvas').querySelector('.wcc-studio-tools').getBoundingClientRect();
+    return rect.left>=Math.max(area.left,tools.right)-1&&rect.right<=area.right+1&&rect.top>=area.top-1&&rect.bottom<=area.bottom+1;
+  },{id:fixture.id,version:report.receipt.versionId});
+  assert.equal(await canvas.locator('.wcc-card-composer:visible').count(),0);
+  if(files)await page.screenshot({path:path.join(files,'窄屏跨画布定位.png')});
+  await launcher.click();
   await chatTab.click();
   await panel.getByRole('button',{name:'新建对话',exact:true}).click();
   const fresh=await state(value=>value.sessionId!==completed.sessionId);
@@ -210,6 +252,9 @@ export async function checkProjectAgentLoop(page,canvas,api,fixture,model) {
   await input.press('Enter');
   await panel.getByText('已核对工作台回执。',{exact:true}).waitFor();
   assert.deepEqual(model.defaultProbes,[model.routes[0].default]);
+  await checkCards();
+  assert.equal(await panel.locator('.wtt-chat-activity').getByRole('button',{name:/定位卡片/}).count(),0,'新会话不能带入旧会话的成果定位');
+  console.log('PASS 两个画布合计四份成果，单步两卡独立、修订不重复，普通问答不增加卡片');
   console.log('PASS 原生菜单逐节点保存模型及推理等级，窄窗选择、恢复默认和焦点通过');
   console.log('PASS 精确派发两种模型、同卡修订沿用、Codex 报告、跨画布返回及普通卡片与新对话模型独立');
 }

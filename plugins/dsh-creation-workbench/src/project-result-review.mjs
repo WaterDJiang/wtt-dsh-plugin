@@ -7,6 +7,11 @@ export const readReceipts = step => {
   const receipt = typeof step.receipt === 'string' ? JSON.parse(step.receipt) : step.receipt;
   return step.artifact_set ? JSON.parse(step.artifact_set) : receipt ? [receipt] : [];
 };
+// A requested change adds a gate to this instance only. Templates retain the original policy.
+export const requiresVersionConfirmation = data => !!(data.confirmVersion || data.userRevision);
+export const stepInstruction = (data, revision) => [
+  data.instruction, data.brief && '本次任务要求：' + data.brief, revision && '本次修订要求：' + revision.instruction,
+].filter(Boolean).join('\n\n');
 
 export class ProjectResultReview {
   constructor(runner) {
@@ -55,8 +60,8 @@ export class ProjectResultReview {
       if (!current) return;
       const reviewId = step.data.acceptance ? this.enqueue(current, step.data) : null;
       this.db.prepare('UPDATE pa_steps SET state=?,receipt=?,artifact_set=?,result_review_id=?,revision_task=NULL,error=NULL WHERE id=?')
-        .run(reviewId ? 'checking' : step.data.confirmVersion?'awaiting-version':'done', JSON.stringify(receipts[0]), JSON.stringify(receipts), reviewId, step.id);
-      return reviewId || !step.data.confirmVersion;
+        .run(reviewId ? 'checking' : requiresVersionConfirmation(step.data)?'awaiting-version':'done', JSON.stringify(receipts[0]), JSON.stringify(receipts), reviewId, step.id);
+      return reviewId || !requiresVersionConfirmation(step.data);
     });
     if(ready)this.runner.host.wake?.(this.runner.service,step.plan_id);
   }
@@ -181,11 +186,32 @@ export class ProjectResultReview {
     this.transaction(() => {
       const reason = '用户已核对并确认采用成果';
       if(!this.db.prepare(`UPDATE pa_steps SET state=?,error=NULL WHERE id=? AND result_review_id=? AND state='review-waiting'
-        AND handoff=0 AND EXISTS (SELECT 1 FROM pa_plans p WHERE p.id=pa_steps.plan_id AND p.state='running')`).run(step.data.confirmVersion?'awaiting-version':'done',step.id,row.id).changes)
+        AND handoff=0 AND EXISTS (SELECT 1 FROM pa_plans p WHERE p.id=pa_steps.plan_id AND p.state='running')`).run(requiresVersionConfirmation(step.data)?'awaiting-version':'done',step.id,row.id).changes)
         throw Error('本次验收已变化，请刷新后重新核对');
       this.db.prepare("UPDATE pa_result_reviews SET state='applied',decision='accept',reason=? WHERE id=?").run(reason,row.id);
       this.runner.memory.event('manual-review-'+row.id,'成果验收',step.data.title,reason,{planId:plan.id,taskId:row.task_id});
     });
+  }
+
+  queueRevision(stepId,data,target,instruction,headVersionId) {
+    if (!target) throw Error('请选择此次验收的准确卡片和版本');
+    if (typeof instruction!=='string' || !instruction.trim() || instruction.length>2800)
+      throw Error('修改意见需要 1–2800 个字符');
+    const maxLength = 8000 - stepInstruction(data,{instruction:''}).length;
+    if (instruction.length>maxLength) throw Error(`原步骤提示词较长，修改意见最多可填 ${maxLength} 个字符`);
+    const allowedSkills = [...(data.selectedSkills||[]),...extractSkillNames(data.instruction)];
+    if (extractSkillNames(instruction).some(skill=>!allowedSkills.includes(skill)))
+      throw Error('新增 Skill 需要重新授权，请只使用本步骤已有的技能');
+    if (data.executor==='codex' && target.kind!=='artifact') throw Error('当前外部路线只支持文本报告的修订');
+    // An explicit "keep V1" can base V3 on V1 while V2 remains the latest saved version.
+    const requested = !!headVersionId;
+    const revision = {cardId:target.cardId,versionId:target.versionId,instruction:instruction.trim(),headVersionId};
+    const operationId = randomUUID();
+    const next = requested ? {...data,userRevision:revision,configRevision:operationId} : data;
+    this.db.prepare(`UPDATE pa_steps SET state='ready',task_id=NULL,operation_id=?,revision_task=?,data=?,
+      revision_count=revision_count+?,result_review_id=CASE WHEN ? THEN NULL ELSE result_review_id END,
+      kept_version=CASE WHEN ? THEN kept_version ELSE NULL END,interaction=NULL,error=NULL WHERE id=?`)
+      .run(operationId,JSON.stringify(revision),JSON.stringify(next),Number(!requested),Number(requested),Number(requested),stepId);
   }
 
   decide(sessionId,{reviewId,decision,reason,cardId,versionId,instruction,steps,replaceFrom}) {
@@ -197,16 +223,8 @@ export class ProjectResultReview {
     const evidence = decision==='ask' ? [] : this.evidence(row);
     if (['accept','adjust'].includes(decision) && evidence.length < data.acceptance.minCards)
       throw Error('正式成果张数未达到验收要求，请修订或请用户处理');
-    if (decision==='revise') {
-      if (row.mode==='step' || row.revision_count>=maxRevisions) throw Error('当前档位或修订次数需要用户确认');
-      const target = evidence.find(card => card.cardId===cardId && card.versionId===versionId);
-      if (!target || typeof instruction!=='string' || !instruction.trim() || instruction.length>2800)
-        throw Error('请选择此次验收的准确卡片、版本和修订要求');
-      const allowedSkills = [...(data.selectedSkills||[]),...extractSkillNames(data.instruction)];
-      if (extractSkillNames(instruction).some(skill=>!allowedSkills.includes(skill)))
-        throw Error('新增 Skill 需要重新授权，请提交需要用户处理的决定');
-      if (data.executor==='codex' && target.kind!=='artifact') throw Error('当前外部路线只支持文本报告的修订');
-    }
+    if (decision==='revise' && (row.mode==='step' || row.revision_count>=maxRevisions))
+      throw Error('当前档位或修订次数需要用户确认');
     if (!['accept','revise','adjust','ask'].includes(decision)) throw Error('验收决定无效');
     return this.transaction(() => {
       if (!this.current(reviewId,sessionId)) throw Error('计划、任务或授权已变化，验收决定已失效');
@@ -219,13 +237,11 @@ export class ProjectResultReview {
       }
       this.db.prepare("UPDATE pa_result_reviews SET state='applied',decision=?,reason=? WHERE id=?").run(decision,reason,reviewId);
       if (decision==='revise') {
-        const revision = {cardId,versionId,instruction};
-        this.db.prepare(`UPDATE pa_steps SET state='ready',task_id=NULL,operation_id=?,revision_task=?,
-          revision_count=revision_count+1,kept_version=NULL,interaction=NULL,error=NULL WHERE id=?`)
-          .run(randomUUID(),JSON.stringify(revision),row.step_id);
+        const target = evidence.find(card => card.cardId===cardId && card.versionId===versionId);
+        this.queueRevision(row.step_id,data,target,instruction);
       } else {
         this.db.prepare('UPDATE pa_steps SET state=?,error=? WHERE id=?')
-          .run(decision==='ask' ? 'review-waiting' : data.confirmVersion?'awaiting-version':'done',decision==='ask' ? reason : null,row.step_id);
+          .run(decision==='ask' ? 'review-waiting' : requiresVersionConfirmation(data)?'awaiting-version':'done',decision==='ask' ? reason : null,row.step_id);
       }
       this.runner.memory.event('result-review-'+reviewId,'成果验收',data.title,reason,
         {planId:row.plan_id,taskId:row.task_id,cardId,versionId});

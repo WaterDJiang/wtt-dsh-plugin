@@ -9,6 +9,7 @@ import {PlanActions,PlanDialog} from './project-plan-dialog.jsx';
 import {extractSkillNames} from './skill-commands.mjs';
 import {skillLabel} from './skill-presentation.mjs';
 import {StepSettings} from './project-step-settings.jsx';
+import {canReview,ResultDecision,ResultLinks,RevisionDialog,OutputNotice} from './project-result-actions.jsx';
 import {StepHandoff} from './project-agent-handoff.jsx';
 import {creationSource, usableCreationSource} from './creation-context.mjs';
 import {EFFORT_LABELS} from './model-selection.mjs';
@@ -18,7 +19,7 @@ import { XiaowaLogo } from './ui/xiaowa-logo.jsx';
 import './project-agent.css';
 
 const labels={auto:'全自动',plan:'先规划后执行',step:'逐项确认'};
-const statuses={done:'已完成',running:'执行中',paused:'已暂停',approval:'等你确认计划',stopped:'已停止',stopping:'停止待核对',blocked:'待核对',working:'执行中',ready:'待执行',checking:'待验收','review-waiting':'需要你','awaiting-version':'等你确认成果版本'};
+const statuses={done:'已完成',running:'执行中',paused:'已暂停',approval:'等你确认计划',stopped:'已停止',stopping:'停止待核对',blocked:'待核对',working:'执行中',ready:'待执行',checking:'待验收','review-waiting':'等你验收','awaiting-version':'等你确认成果'};
 const reviewLabel='确认并开始';
 function stored(storage,key,fallback){try{return JSON.parse(storage.getItem(key))??fallback;}catch{return fallback;}}
 function persist(storage,key,value){try{storage.setItem(key,JSON.stringify(value));}catch{/* Position is optional in read-only browser storage. */}}
@@ -110,10 +111,42 @@ function ChatReview({review,act,locate,busy,onPage,models,onPlanDialog}){
     </div>
   </section>;
 }
+function ChatActivity({activity:a,showTasks,locate}){
+  const output=a.latestOutput;
+  if(output)return <div className="wtt-chat-activity">
+    <UiButton variant="ghost" size="compact" onClick={()=>showTasks(a.id)} title={a.title}>
+      <span className="wtt-chat-task">
+        <small>已完成 · {output.canvasTitle}</small>
+        <span>{output.title||a.stepTitle} · V{output.number}</span>
+      </span>
+      <UiIcon name="chevronRight" size={14}/>
+    </UiButton>
+    <UiButton variant="ghost" size="compact" onClick={()=>locate({...output,focusOnly:true},a.id)}><strong>定位卡片</strong></UiButton>
+  </div>;
+  const result=['review-waiting','awaiting-version'].includes(a.stepState)&&!a.handoff&&a.state==='running';
+  const action=a.state==='stopping'?'核对停止':a.handoff?'查看交接':a.question?'去回复'
+    :a.choice?'选择版本':a.changing?'查看变更':result?'查看并确认':a.needsAction?'查看待办':a.revising?'正在修改':statuses[a.stepState]||statuses[a.state];
+  const version=result&&(a.resultCount>1?a.resultCount+' 份成果':a.version?'V'+a.version:'');
+  return <div className="wtt-chat-activity" data-waiting={!!a.needsAction||undefined}>
+    <UiButton variant="ghost" size="compact" onClick={()=>showTasks(a.id)}>
+      <span className="wtt-chat-task" title={a.title}>
+        {a.seq&&<small>第 {a.seq}/{a.total} 步{version&&' · '+version}<span> · {a.title}</span></small>}
+        <span>{a.stepTitle||a.title}</span>
+      </span>
+      <strong>{action}</strong>
+      <UiIcon name="chevronRight" size={14}/>
+    </UiButton>
+    {a.canModify&&<UiButton variant="ghost" size="compact" aria-haspopup="dialog"
+      onClick={()=>showTasks(a.id,a)}>提修改意见</UiButton>}
+  </div>;
+}
 function endedPlan(plan){return plan.state==='done'||plan.state==='stopped';}
 function stepStatus(step){
   if(step.handoff)return '你正在处理';
-  if(step.interaction)return '等你确认';
+  if(step.choice)return '待选择版本';
+  if(step.state==='done'&&step.confirmVersion&&step.receipts.length)return step.receipts.length===1?'已采用 V'+step.receipts[0].number:'已采用 '+step.receipts.length+' 份成果';
+  if(step.interaction||step.error==='原任务待确认')return '等你回复';
+  if(step.revisionInstruction&&step.revising&&(step.state==='working'||step.state==='ready'&&step.authorized))return '正在修改';
   if(step.revising&&step.state==='working')return '修订中';
   if(step.revising&&step.state==='ready'&&step.authorized)return '待修订';
   return statuses[step.state];
@@ -122,7 +155,7 @@ function taskStatus(plan,next){
   if(plan.state==='stopping')return statuses.stopping;
   if(plan.change)return '等你确认变更';
   if(endedPlan(plan)||plan.state==='approval')return statuses[plan.state];
-  if(next?.interaction||next?.handoff)return stepStatus(next);
+  if(next?.interaction||next?.error==='原任务待确认'||next?.handoff)return stepStatus(next);
   if(plan.state==='paused')return statuses.paused;
   if(plan.steps.some(s=>s.choice&&!s.handoff))return '待选择版本';
   if(next?.state==='ready'&&!next.authorized)return '等你确认开工';
@@ -149,7 +182,7 @@ function Plans({plans,act,locate,busy,focusPlan,models,onPlanDialog}){
         <span className="wtt-agent-plan-context" title={canvasLabel}>{canvasLabel}</span>
         {!ended&&<span className="wtt-agent-plan-progress"><progress value={completed} max={p.steps.length||1} aria-label={p.title+'进度'}/><span>{completed}/{p.steps.length} 步</span></span>}
       </span>
-      {!ended&&next&&(next.title!==p.title||worker)&&<span className="wtt-agent-plan-next">第 {nextIndex} 步 · {next.title}{worker&&' · '+worker}</span>}
+      {!ended&&next&&(next.title!==p.title||worker)&&<span className="wtt-agent-plan-next" data-track={p.state==='running'&&!canReview(p,next)||undefined}>第 {nextIndex} 步 · {next.title}{worker&&' · '+worker}</span>}
     </summary>;
     return <React.Fragment key={p.id}>
       {(index===0||endedPlan(plans[index-1])!==ended)&&<h3 className="wtt-agent-list-heading">{ended?'历史任务':'当前任务'}</h3>}
@@ -165,37 +198,39 @@ function Plans({plans,act,locate,busy,focusPlan,models,onPlanDialog}){
 function PlanBody({plan:p,next,showCanvas,act,locate,busy,models,onPlanDialog}){
   const target=ref=>locate(ref,p.id);
   const ended=endedPlan(p);
+  const decision=canReview(p,next);
+  const reviewPanel=useRef(null);
   return <>
+      {decision&&<ResultDecision panelRef={reviewPanel} plan={p} step={next} act={act} locate={target} busy={busy} onPlanDialog={onPlanDialog}/>}
+      {next?.revisionInstruction&&!ended&&<details className="wtt-revision-note">
+        <summary>本次修改意见</summary>
+        <p>{next.revisionInstruction}</p>
+      </details>}
       {p.brief&&<p className="wtt-agent-step-note">本次要求 · {p.brief}</p>}
       <ol className="wtt-agent-plan-steps" aria-label="任务步骤">{p.steps.map((s,i)=>{
         const receipts=s.receipts||[s.receipt].filter(Boolean);
         const currentTarget=s.choice?.cardId||s.outputCardId;
         const context=s.choice?{...s,receipt:receipts.find(card=>card.cardId===s.choice.cardId)||s.receipt}:s;
-        const canDecide=p.state==='running'&&s.id===next?.id&&s.state==='review-waiting'&&!s.handoff&&s.resultReviewId;
-        return <li key={s.id} className="wtt-agent-step" data-current={s===next&&!ended||undefined} data-state={s.state}>
+        const here=decision&&s===next;
+        return <li key={s.id} className="wtt-agent-step" data-current={s===next&&!ended||undefined} data-state={s.state} data-choice={!!s.choice||undefined}>
           <PlanStepDetails step={s} stepNumber={i+1} showCanvas={showCanvas} locate={target} plan={p} act={act} models={models} busy={busy} onPlanDialog={onPlanDialog}/>
-          <small className="wtt-agent-step-status" role={s.id===next?.id?'status':undefined}>{s===next&&p.state==='running'&&s.state==='ready'&&!s.authorized?'等你确认开工':stepStatus(s)}</small>
-          {s.error&&<div className="wtt-agent-step-note">{s.error}</div>}
-          {!!receipts.length&&<div className="wtt-agent-step-results" aria-label={s.title+'成果'}>
-            {receipts.map(card=><UiButton key={card.cardId} size="compact" onClick={()=>target(card)}>
-              {receipts.length>1?'查看'+card.title+' · V'+card.number:'查看成果 V'+card.number}
-            </UiButton>)}
-            {p.state==='running'&&s===next&&s.state==='awaiting-version'&&!s.handoff&&!s.choice&&<UiButton variant="primary" size="compact" disabled={busy} onClick={()=>act(p,'confirm-versions',{
-              stepId:s.id,taskId:s.taskId,versions:receipts.map(({cardId,versionId,hash})=>({cardId,versionId,hash})),
-            })}>{receipts.length===1?'确认采用 V'+receipts[0].number:'确认采用这 '+receipts.length+' 份成果'}</UiButton>}
+          {here?<UiButton className="wtt-agent-step-status" size="compact" variant="ghost" onClick={()=>{
+            reviewPanel.current?.focus({preventScroll:true});
+            reviewPanel.current?.scrollIntoView({block:'nearest'});
+          }}>去确认<UiIcon name="chevronRight" size={14}/></UiButton>
+          :<small className="wtt-agent-step-status" role={s.id===next?.id?'status':undefined}>{s===next&&p.state==='running'&&s.state==='ready'&&!s.authorized?'等你确认开工':stepStatus(s)}</small>}
+          {s.error&&!here&&<div className="wtt-agent-step-note">{s.error}</div>}
+          {!!receipts.length&&!here&&<div className="wtt-agent-step-results" aria-label={s.title+'成果'}>
+            <ResultLinks receipts={receipts} locate={target}/>
           </div>}
           {s.canRecheck&&<UiButton disabled={busy} size="compact" onClick={()=>act(p,'recheck',{stepId:s.id})}>重新核对</UiButton>}
-          {s.taskId&&s.outputCardId&&(!receipts.length||s.handoff||s.choice||canDecide)&&
-            <UiButton size="compact" onClick={()=>target({requirementId:s.requirementId,taskId:s.taskId,cardId:s.outputCardId})}>{s.executor==='codex'?'查看执行卡':'打开卡片对话'}</UiButton>}
+          {s.taskId&&s.outputCardId&&(!receipts.length||s.handoff||s.choice||s.interaction||s.error||s.state==='review-waiting')&&
+            <UiButton size="compact" onClick={()=>target({requirementId:s.requirementId,taskId:s.taskId,cardId:s.outputCardId})}>{s.executor==='codex'?'查看执行卡':s.interaction||s.error==='原任务待确认'?'去卡片回复':'打开卡片对话'}</UiButton>}
           {!ended&&p.state!=='stopping'&&<StepHandoff step={context} busy={busy} act={command=>act(p,command,{stepId:s.id,cardId:currentTarget,requirementId:s.choice?.requirementId||s.requirementId,versionId:s.choice?.versionId})}/>}
-          {canDecide&&<div className="wtt-agent-step-results">
-            {receipts.length>=s.acceptance?.minCards&&!s.choice&&<UiButton variant="primary" size="compact" disabled={busy} onClick={()=>act(p,'accept-result',{stepId:s.id,resultReviewId:s.resultReviewId})}>确认采用成果</UiButton>}
-            {!s.choice&&<UiButton size="compact" disabled={busy} onClick={()=>act(p,'review-again',{stepId:s.id,resultReviewId:s.resultReviewId})}>重新验收</UiButton>}
-          </div>}
           {s.id===next?.id&&p.state==='running'&&s.state==='ready'&&!s.authorized&&!s.handoff&&<UiButton disabled={busy} size="compact" onClick={()=>act(p,'approve-step',{stepId:s.id})}>执行此项</UiButton>}
         </li>;
       })}</ol>
-      {!ended&&p.state!=='stopping'&&p.change&&<div><strong>{p.change.summary||'范围变更 · 从第 '+p.change.start+' 项起'}</strong>
+      {!ended&&p.state!=='stopping'&&p.change&&<div className="wtt-plan-change"><strong>{p.change.summary||'范围变更 · 从第 '+p.change.start+' 项起'}</strong>
         {!p.change.summary&&!p.change.steps.length&&<p>移除第 {p.change.start} 步及之后的步骤</p>}
         {p.change.steps.map((s,i)=><PlanStepDetails key={p.change.id+':'+i} step={s} locate={target} plan={p} act={act} models={models} busy={busy} changeIndex={i} onPlanDialog={onPlanDialog}/>)}
         <ReviewActions kind="change" plan={p} act={act} busy={busy}/></div>}
@@ -208,7 +243,7 @@ function PlanBody({plan:p,next,showCanvas,act,locate,busy,models,onPlanDialog}){
       </div>
   </>;
 }
-export const ProjectAgentFloat=React.memo(function ProjectAgentFloat({skillCatalog,skillCatalogError,skillCatalogLoading,onRefreshSkills,onOpenWeChat,notices,project,requirement,selected,request,renderConversation,canvasActions,picking,cardId,chatRef,
+export const ProjectAgentFloat=React.memo(function ProjectAgentFloat({skillCatalog,skillCatalogError,skillCatalogLoading,onRefreshSkills,onOpenWeChat,notices,project,requirement,selected,request,renderConversation,renderFactorySlot,canvasActions,picking,cardId,chatRef,
   nativeModelSeat,modelCatalog,modelLoading,modelError,onRefreshModels,onOpenModelSettings}){
   const key='wtt-project-agent:'+project.id;
   const [tracking,setTracking]=useState(()=>stored(sessionStorage,key+':tracking',false));
@@ -228,13 +263,19 @@ export const ProjectAgentFloat=React.memo(function ProjectAgentFloat({skillCatal
   const [filter,setFilter]=useState('all'),[query,setQuery]=useState('');
   const [search,setSearch]=useState('');
   const revision=useRef(null);
+  const [savedCursor]=useState(()=>stored(sessionStorage,key+':output',null));
+  const outputCursor=useRef(savedCursor);
+  const [delivery,setDelivery]=useState(null);
   const queue=useRef(null);
   useEffect(()=>{
     if(search.trim()===query)return;
     const timer=setTimeout(()=>{setQuery(search.trim());setFocusPlan(null);setPage(0);},180);
     return ()=>clearTimeout(timer);
   },[search,query]);
-  function showTasks(id=null){
+  const revisionIntent=useRef(null);
+  const [followup,setFollowup]=useState(0);
+  function showTasks(id=null,modify=null){
+    revisionIntent.current=modify;
     setFilter('all');setSearch('');setQuery('');setPage(0);setFocusPlan(id);setTab('plans');
   }
   const [planDialog,setPlanDialog]=useState(null);
@@ -249,6 +290,7 @@ export const ProjectAgentFloat=React.memo(function ProjectAgentFloat({skillCatal
     const cardRead=cardId?canvasActions.current.cardRead():null;
     const data=full?{page,view:tab,reviewPage,...(tab==='plans'?{planId:focusPlan,filter,query}:{})}:{};
     data.canvasId=requirement.id;
+    if(Number.isSafeInteger(outputCursor.current))data.afterOutput=outputCursor.current;
     if(cardId)Object.assign(data,{cardId,requirementId:requirement.id});
     else if(full&&conditional&&revision.current)data.revision=revision.current;
     const v=await call(full?'state':'progress',data);
@@ -257,13 +299,20 @@ export const ProjectAgentFloat=React.memo(function ProjectAgentFloat({skillCatal
     if(v.unchanged)return;
     if(full){
       revision.current=v.revision;
-      setState({...v,view:tab,query,filter});if(v.page!==page)setPage(v.page);
+      setState({...v,view:tab,query,filter,focusPlan});if(v.page!==page)setPage(v.page);
       if(v.review&&v.review.page!==reviewPage)setReviewPage(v.review.page);
       if(v.sessionId&&!startPending.current)setSession(v.sessionId);
     }
     if(cardId)canvasActions.current.showCardStep(cardId,v.card,cardRead);
     setWaiting(v.waiting);
-    if(lastProgress.current?.canvasId===requirement.id&&v.signature!==lastProgress.current.signature)canvasActions.current.refresh();
+    const outputs=v.outputs||[];
+    if(Number.isSafeInteger(v.outputCursor)&&v.outputCursor!==outputCursor.current){
+      outputCursor.current=v.outputCursor;
+      persist(sessionStorage,key+':output',v.outputCursor);
+      if(outputs.length)setDelivery({seq:v.outputCursor,outputs});
+    }
+    if((lastProgress.current?.canvasId===requirement.id&&lastProgress.current.signature!=null&&v.signature!==lastProgress.current.signature)
+      ||outputs.some(item=>item.requirementId===requirement.id))canvasActions.current.refresh();
     lastProgress.current={canvasId:requirement.id,signature:v.signature};
     if(sent===sendEpoch.current&&!sending.current){
       const follow=Boolean(v.active||v.running);
@@ -279,24 +328,15 @@ export const ProjectAgentFloat=React.memo(function ProjectAgentFloat({skillCatal
     return ()=>{live=false;};
   },[open,call]);
   useEffect(()=>{
-    if(!open&&!tracking&&!cardId)return;
     let live=true,timer;
-    if(!open&&!tracking){
-      const cardRead=canvasActions.current.cardRead();
-      call('card',{cardId,requirementId:requirement.id}).then(({card:value})=>{
-        if(!live)return;
-        canvasActions.current.showCardStep(cardId,value,cardRead);
-        if(value){setTracking(true);persist(sessionStorage,key+':tracking',true);}
-      }).catch(e=>{if(live)setError(e.message);});
-      return ()=>{live=false;};
-    }
     let polling=false;
     async function poll(conditional){
       if(polling||!live||document.hidden)return;
       polling=true;
       try {await refresh(open,conditional);}catch(e){if(live)setError(e.message);}
       finally {polling=false;}
-      if(live&&!document.hidden)timer=setTimeout(()=>poll(true),2200);
+      // A task can also start in another window or WeChat while this panel is closed.
+      if(live&&!document.hidden)timer=setTimeout(()=>poll(true),open||tracking?2200:15000);
     }
     const visibility=()=>{clearTimeout(timer);if(!document.hidden)void poll(false);};
     document.addEventListener('visibilitychange',visibility);
@@ -354,7 +394,26 @@ export const ProjectAgentFloat=React.memo(function ProjectAgentFloat({skillCatal
   const grip={onPointerDown:e=>{if(e.button!==0||e.target.closest('button'))return;drag.current={x:e.clientX,y:e.clientY,left:position.x*dx,top:position.y*dy};e.currentTarget.setPointerCapture(e.pointerId);},onPointerMove:move,
     onPointerUp:()=>{if(drag.current?.last)persist(localStorage,key+':pos',drag.current.last);drag.current=null;},onPointerCancel:()=>{drag.current=null;}};
   const toggle=v=>{setOpen(v);persist(sessionStorage,key+':open',v);};
-  const act=async(p,command,extra)=>{if(busy)return;setBusy(true);try{await call('control',{id:p.id,scopeToken:p.scopeToken,command,ackOnly:true,...extra});await refresh();setError('');return true;}catch(e){setError(e.message);await refresh().catch(()=>{});return e.message;}finally{setBusy(false);}};
+  const act=async(p,command,extra)=>{
+    if(busy)return;
+    setBusy(true);
+    try{
+      await call('control',{id:p.id,scopeToken:p.scopeToken,command,ackOnly:true,...extra});
+      setError('');
+      // The current item can leave the pending filter or move across pages on confirmation.
+      const follow=view.current.tab==='plans'&&['request-revision','confirm-versions','accept-result','review-again'].includes(command);
+      if(follow&&(view.current.filter!=='all'||view.current.focusPlan!==p.id))showTasks(p.id);
+      else{
+        await refresh().catch(e=>setError('操作已提交，进度读取失败。'+e.message));
+        if(follow&&view.current.focusPlan===p.id)setFollowup(n=>n+1);
+      }
+      return true;
+    }catch(e){
+      if(command!=='request-revision')setError(e.message);
+      await refresh().catch(()=>{});
+      return e.message;
+    }finally{setBusy(false);}
+  };
   async function newConversation(){
     if(!session||startPending.current||sending.current||busy||state?.running)return;
     startPending.current=true;setStarting(true);setError('');
@@ -409,25 +468,51 @@ export const ProjectAgentFloat=React.memo(function ProjectAgentFloat({skillCatal
     }
   };
   const updateReturn=planId=>{setReturnPlan(planId);persist(sessionStorage,key+':return-plan',planId);};
-  const locate=(ref,planId)=>{updateReturn(planId||null);toggle(false);canvasActions.current.locate(ref);};
+  const locate=(ref,planId)=>{
+    if(delivery?.outputs.some(o=>o.versionId===ref.versionId))setDelivery(null);
+    updateReturn(planId||null);toggle(false);canvasActions.current.locate(ref);
+  };
   const openAssistant=()=>{
     const target=returnPlan||stored(sessionStorage,key+':return-plan',null);
     if(!open&&target){showTasks(target);updateReturn(null);}
     toggle(!open);
   };
   useImperativeHandle(chatRef, () => () => { setTab('chat'); toggle(true); }, [key]);
-  const pageTo=value=>{setFocusPlan(null);setPage(value);};
-  const list=state?.view==='plans'&&state.query===query&&state.filter===filter&&state.page===page?state:null;
+  const pageTo=value=>{revisionIntent.current=null;setFocusPlan(null);setPage(value);};
+  const list=state?.view==='plans'&&state.focusPlan===focusPlan&&state.query===query&&state.filter===filter&&state.page===page?state:null;
   const matched=list?.matched??list?.total??0;
-  const activity=tab==='chat'&&state?.sessionId===session?state?.activity:null;
+  const activity=tab==='chat'&&state?.view==='chat'&&state.sessionId===session?state.activity:null;
   const emptyText={all:'还没有任务。去聊天，告诉小瓦你想做什么。',waiting:'没有需要你处理的任务',history:'还没有历史任务',running:'没有正在执行的任务'};
+  const focused=list?.plans.find(p=>p.id===focusPlan);
   useLayoutEffect(()=>{
-    if(tab!=='plans'||!queue.current)return;
-    queue.current.scrollTop=0;
-    if(focusPlan&&list)queue.current.querySelector('details[data-focused]')?.scrollIntoView({block:'nearest'});
-  },[open,tab,filter,query,page,focusPlan,Boolean(list)]);
+    const root=queue.current;
+    if(!open||tab!=='plans'||!root||!list)return;
+    root.scrollTop=0;
+    if(!focusPlan)return;
+    const detail=root.querySelector('details[data-focused]');
+    if(!detail)return;
+    const anchor=detail.querySelector('[data-choice]')||detail.querySelector('.wtt-plan-change')||
+      detail.querySelector('.wtt-result-decision')||detail.querySelector('[data-current]');
+    const top=detail.getBoundingClientRect().top-root.getBoundingClientRect().top;
+    if(top<0||top+detail.offsetHeight>root.clientHeight)root.scrollTop=top;
+    if(anchor&&anchor.getBoundingClientRect().bottom>root.getBoundingClientRect().bottom){
+      root.scrollTop+=anchor.getBoundingClientRect().top-root.getBoundingClientRect().top;
+    }
+  },[open,tab,filter,query,page,focusPlan,Boolean(list),followup]);
+  useEffect(()=>{
+    const intent=revisionIntent.current;
+    if(!list||!intent||intent.id!==focusPlan||tab!=='plans'||!open)return;
+    revisionIntent.current=null;
+    const step=focused?.steps.find(s=>s.state!=='done'||s.handoff);
+    if(step?.id===intent.stepId&&canReview(focused,step)&&!focused.change&&step.authorized&&step.taskId===intent.taskId&&
+      step.receipts.length===intent.resultCount&&step.receipts.every((card,i)=>card.versionId===intent.versionIds[i])){
+      setPlanDialog({kind:'revision',plan:focused,step});
+    }else setError('任务已变化，请先核对当前成果和版本。');
+  },[open,tab,list,focusPlan,focused]);
   const models={skills:skillCatalog,nativeSeat:nativeModelSeat,catalog:modelCatalog,loading:modelLoading,error:modelError,onRefresh:onRefreshModels,onOpenSettings:onOpenModelSettings};
   return <>
+    {delivery&&!picking&&<OutputNotice key={delivery.seq} delivery={delivery} renderFactorySlot={renderFactorySlot}
+      locate={locate} dismiss={()=>setDelivery(current=>current===delivery?null:current)}/>}
     <ToolButton label={'打开'+assistantName} buttonRef={launcher} className={`wtt-agent-launch${open?' is-active':''}`}
       expanded={open} controlsId={open?panelId:undefined} description={[!open&&returnPlan?'返回刚才的任务':'',waiting>0?waiting+' 项待确认':''].filter(Boolean).join('。')||undefined}
       hint={!open&&returnPlan?'返回任务':undefined} onClick={openAssistant}>
@@ -442,7 +527,7 @@ export const ProjectAgentFloat=React.memo(function ProjectAgentFloat({skillCatal
     </PanelHeader></div>
     <nav className="wtt-agent-nav" aria-label={assistantName+'视图'}>
       <UiButton variant="ghost" size="compact" aria-pressed={tab==='chat'} onClick={()=>setTab('chat')}>聊天</UiButton>
-      <UiButton variant="ghost" size="compact" aria-pressed={tab==='plans'} aria-label="任务进度" aria-description={waiting?waiting+' 项待确认':undefined} onClick={()=>setTab('plans')}>任务进度{waiting>0&&<span className="wtt-agent-tab-count" title={waiting+' 项待确认'}>{waiting}</span>}</UiButton>
+      <UiButton variant="ghost" size="compact" aria-pressed={tab==='plans'} aria-label="任务进度" aria-description={waiting?waiting+' 项待确认':undefined} onClick={()=>waiting&&(filter!=='all'||query||page||focusPlan)?showTasks():setTab('plans')}>任务进度{waiting>0&&<span className="wtt-agent-tab-count" title={waiting+' 项待确认'}>{waiting}</span>}</UiButton>
       <UiButton variant="ghost" size="compact" aria-pressed={tab==='memory'} aria-label="项目笔记" aria-description={state?.suggestions.length?state.suggestions.length+' 条建议待确认':undefined} onClick={()=>setTab('memory')}>项目笔记{state?.suggestions.length>0&&<span className="wtt-agent-tab-count">{state.suggestions.length}</span>}</UiButton>
     </nav>
     {error&&<div className="wtt-agent-feedback" role="alert"><span>{error}</span><UiButton size="compact" onClick={()=>setError('')}>关闭提示</UiButton></div>}
@@ -453,11 +538,7 @@ export const ProjectAgentFloat=React.memo(function ProjectAgentFloat({skillCatal
         <UiButton variant="ghost" size="compact" disabled={!session||starting||busy||state?.running} onClick={newConversation}>{starting?'正在新建…':'新建对话'}</UiButton>
       </div>}
       {tab==='chat'&&state?.sessionId===session&&<ChatReview onPlanDialog={openPlanDialog} review={state?.review} act={act} locate={locate} models={models} busy={busy||starting} onPage={setReviewPage}/>}
-      {activity&&<UiButton variant="ghost" size="compact" className="wtt-chat-activity" onClick={()=>showTasks(activity.id)}>
-        <span>{activity.title}{activity.stepTitle&&activity.stepTitle!==activity.title&&' · '+activity.stepTitle}</span>
-        <strong>{activity.needsAction?'去处理':statuses[activity.stepState]||statuses[activity.state]}</strong>
-        <UiIcon name="chevronRight" size={14}/>
-      </UiButton>}
+      {activity&&<ChatActivity activity={activity} showTasks={showTasks} locate={locate}/>}
       {session?<ProjectInputContext.Provider key={session} value={owner}>{renderConversation({identity:'project-agent:'+session,sessionId:session,label:assistantName,editing:false,onSettled:()=>refresh().catch(e=>setError(e.message))})}</ProjectInputContext.Provider>
         :!error&&<p className="wtt-agent-empty" role="status">正在打开对话…</p>}
     </section>
@@ -487,7 +568,9 @@ export const ProjectAgentFloat=React.memo(function ProjectAgentFloat({skillCatal
     </section>}
     {tab==='memory'&&<><ProjectMemoryPanel call={call} onChanged={()=>refresh().catch(e=>setError(e.message))} suggestions={state?.suggestions} onLocate={locate}/>
       {session&&<div className="wtt-agent-footer"><UiButton size="compact" disabled={starting||busy||state?.running} onClick={newConversation}>带上项目笔记开始聊天</UiButton></div>}</>}
-    {planDialog?.kind==='step'
+    {planDialog?.kind==='revision'
+      ? <RevisionDialog {...planDialog} act={act} busy={busy} onClose={()=>setPlanDialog(null)}/>
+      : planDialog?.kind==='step'
       ? <StepSettings {...planDialog} act={act} catalog={skillCatalog} catalogLoading={skillCatalogLoading}
           catalogError={skillCatalogError} onRefreshSkills={onRefreshSkills} busy={busy} onClose={()=>setPlanDialog(null)}/>
       : planDialog&&<PlanDialog {...planDialog} call={call} onSubmit={submitPlanDialog} canvasTitle={requirement.title} onClose={()=>setPlanDialog(null)}/>}

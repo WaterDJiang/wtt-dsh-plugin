@@ -26,10 +26,6 @@ const playwright = ['.runtime/canvas-smoke', '.runtime/jimeng-backend'].map(dir 
   new URL(`../${dir}/node_modules/playwright-core/index.mjs`, import.meta.url)).find(file => existsSync(file));
 assert(playwright, '缺少 Playwright Core，按 README 安装画布冒烟依赖');
 const { chromium } = await import(playwright.href);
-const macChrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
-const executablePath = process.env.WTT_SMOKE_CHROME || (existsSync(macChrome) ? macChrome : chromium.executablePath());
-assert(existsSync(executablePath), '请安装 Chrome，或设置 WTT_SMOKE_CHROME 指向 Chromium 可执行文件');
-
 async function seed(workspace) {
   const service = new WorkbenchService({ workspaceRoot: workspace });
   try {
@@ -592,7 +588,8 @@ try {
   await run(hostCommand, [...hostArguments, 'plugin', '--profile', 'web', 'add', candidate], { cwd: workspace, env, timeout: 30_000 });
   const checkedAssets=['src/canvas.jsx','src/canvas.css','dist/client.js',
     ...(wechatSmoke?['src/wechat-ilink.mjs','src/project-wechat.mjs','src/project-wechat-state.mjs','src/project-wechat-dispatch.mjs','src/project-wechat-language.mjs']:[]),
-    ...(loopSmoke?['src/project-agent.mjs','src/project-agent-host.mjs','src/project-result-review.mjs','src/project-codex-executor.mjs']:[])];
+    ...(process.env.WTT_AGENT_FILM==='1'?['src/project-agent.jsx','src/project-agent.css','src/project-result-actions.jsx']:[]),
+    ...(loopSmoke||process.env.WTT_AGENT_FILM==='1'?['src/project-agent.mjs','src/project-agent-host.mjs','src/project-result-review.mjs','src/project-codex-executor.mjs']:[])];
   for (const file of checkedAssets) assert.deepEqual(
     await readFile(path.join(candidate, file)), await readFile(path.join(env.DSH_HOME, 'profiles/web/node_modules/@wtt/dsh-creation-workbench', file)), `安装文件不一致：${file}`);
   const overlay = path.join(temporary, 'preview-fonts.json');
@@ -604,8 +601,8 @@ try {
     NODE_OPTIONS:['--import='+new URL('./project-wechat-fixture.mjs',import.meta.url).href,env.NODE_OPTIONS].filter(Boolean).join(' ')}:env;
   host = spawn(hostCommand, [...hostArguments, 'web', ...(patches.length ? ['--patch', overlay] : []), '--port', '0', '--no-open'], { cwd: workspace, env:hostEnv, stdio: ['ignore', 'pipe', 'pipe'] });
   const login = await loginUrl(host);
-  browser = await chromium.launch({ executablePath, headless: true });
-  const page = await browser.newPage({ viewport: { width: 1320, height: 940 } });
+  browser = await chromium.launch({ headless: true });
+  const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 1320, height: 940 } });
   page.setDefaultTimeout(12000);
   const errors = [], consoleMessages = [];
   page.on('pageerror', error => errors.push(error.message));
@@ -850,7 +847,7 @@ try {
         await launcher.click();await plansTab.click();await panel.getByText('原任务待确认',{exact:true}).waitFor({timeout:16000}).catch(async e=>{throw Error(e.message+' '+JSON.stringify({panel:await panel.innerText(),calls:agentModel.calls,state:await state()}));});
         assert.equal(agentModel.calls.filter(c=>c.name==='course_save_outline').length,0);
         if(checkHandoff)await panel.getByRole('button',{name:'暂停',exact:true}).click();
-        await panel.getByRole('button',{name:'打开卡片对话',exact:true}).first().click();
+        await panel.getByRole('button',{name:'去卡片回复',exact:true}).first().click();
         const answer=page.getByRole('radio',{name:'采用采访原文',exact:true}).last();
         await answer.click({timeout:20000});await answer.press('Enter');
       }

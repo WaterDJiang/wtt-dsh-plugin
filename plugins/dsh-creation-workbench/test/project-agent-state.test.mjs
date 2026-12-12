@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -32,8 +32,75 @@ function fixture(t) {
     {type:'text',title:'分镜',instruction:'画分镜',dependsOn:[1]},
   ]});
   const state = data => api.api(service,'state',{view:'plans',...data});
-  return {agent,db,state,native,requirementId,turn,workspaceRoot};
+  const progress = data => api.api(service,'progress',data);
+  return {agent,db,state,progress,native,requirementId,turn,workspaceRoot};
 }
+
+test('首次打开普通画布只读成果进度，不启动小瓦或初始化记忆',async t=>{
+  const workspaceRoot=mkdtempSync(path.join(tmpdir(),'wtt-agent-idle-'));
+  const service=new WorkbenchService({workspaceRoot});
+  const api=projectAgents({}, {records:new Map()}, {});
+  t.after(()=>{api.close();service.close();rmSync(workspaceRoot,{recursive:true,force:true});});
+  const changes=()=>service.store.db.prepare('SELECT total_changes() AS n').get().n;
+  const before=changes();
+  const state=await api.api(service,'progress');
+  assert.deepEqual(state.outputs,[]);
+  assert.equal(state.outputCursor,0);
+  assert.equal(api.existing(service),undefined);
+  assert.equal(changes(),before);
+  assert.equal(service.store.db.prepare("SELECT 1 FROM sqlite_schema WHERE name='pa_events'").get(),undefined);
+});
+
+test('小瓦仅增量提示正式上画布的卡片，聊天只保留本会话最近一轮的交付',async t=>{
+  const {agent,db,state,progress,requirementId,turn}=fixture(t);
+  const prompt=agent.promptContext('session',turn.id);
+  assert.match(prompt,/创作任务必须用 plan.*短文案/);
+  assert.match(prompt,/普通问答.*不生成卡片/);
+  for(const afterOutput of [-1,1.3,'2'])await assert.rejects(progress({afterOutput}),/成果位置/);
+  const {outputCursor:before,outputs}=await progress({});
+  assert.equal(before,0);
+  assert.deepEqual(outputs,[]);
+  const [step]=agent.steps(turn.id);
+  const other=agent.service.store.createCanvas({title:'其他画布',operationId:randomUUID()}).id;
+  const create=operationId=>agent.service.createTask({requirementId,operationId,outputType:'text',instruction:'写脚本',
+    selectedCardIds:[],selectedSkills:[],generation:{mode:'new'}});
+  async function publish({task,prepared}){
+    const sessionId=randomUUID(),relative=prepared.deliveryDirectory+'/剧本.md';
+    agent.service.tasks.bindSession({taskId:task.id,sessionId});
+    writeFileSync(path.join(agent.service.workspaceRoot,relative),'# 剧本正文');
+    await agent.service.tasks.files.register({taskId:task.id,title:'交付剧本',kind:'text',path:relative,primary:true,operationId:randomUUID()},{sessionId});
+    return agent.service.cards.binding(task.id);
+  }
+  const created=create(step.id),taskId=created.task.id;
+  const {outputCardId:cardId,cardVersionId:versionId}=await publish(created);
+  db.prepare("UPDATE pa_steps SET task_id=?,state='done',receipt=? WHERE id=?").run(taskId,JSON.stringify({versionId,cardId,number:1}),step.id);
+  db.prepare("UPDATE pa_plans SET state='done' WHERE id=?").run(turn.id);
+  assert.equal((await progress({afterOutput:before})).outputs[0].title,'交付剧本');
+  db.prepare("INSERT INTO card_display_names VALUES (?,?,'剧本定稿')").run(requirementId,'output:'+cardId);
+  const expected={cardId,versionId,requirementId,title:'剧本定稿',canvasTitle:'短片',planId:turn.id,number:1};
+  const initial=await state({view:'chat'});
+  assert.deepEqual(initial.outputs,[]);
+  assert.deepEqual(initial.activity,{id:turn.id,title:'制作视频',state:'done',stepTitle:'剧本',latestOutput:expected});
+  assert.equal(agent.chatActivity('other',[]),null);
+  const replay=await state({view:'chat',afterOutput:before,revision:initial.revision});
+  assert.deepEqual(replay.outputs.map(item=>({...item})),[expected]);
+  assert.equal(replay.outputCursor,1);
+  assert.deepEqual((await progress({afterOutput:0,canvasId:other})).outputs,replay.outputs);
+  const next=await state({view:'chat',afterOutput:replay.outputCursor,revision:replay.revision});
+  assert.deepEqual(next.outputs,[]);
+  assert.equal((await state({view:'chat',afterOutput:next.outputCursor,revision:next.revision})).unchanged,true);
+  await publish(create(randomUUID()));
+  const unrelated=await progress({afterOutput:next.outputCursor});
+  assert.equal(unrelated.outputCursor,2);
+  assert.deepEqual(unrelated.outputs,[]);
+  assert.equal(unrelated.signature,next.signature);
+  db.prepare("INSERT INTO canvas_hidden_nodes VALUES (?,?,'purged')").run(requirementId,'output:'+cardId);
+  assert.deepEqual((await progress({afterOutput:0})).outputs,[]);
+  assert.equal((await state({view:'chat'})).activity,null);
+  db.prepare("DELETE FROM canvas_hidden_nodes WHERE node_id=?").run('output:'+cardId);
+  agent.turn({sessionId:'session',requirementId,mode:'plan',text:'下一步要做什么？'});
+  assert.equal((await state({view:'chat'})).activity,null);
+});
 
 test('小瓦状态仅在同项目、同视图、同数据且宿主运行状态相同时跳过重读', async t => {
   const {agent,db,state,native,requirementId,turn,workspaceRoot} = fixture(t);
@@ -129,4 +196,23 @@ test('轻量步骤和助手上下文保留引用、接管、成果集合及已�
   assert.equal(handed.next,'剧本');
   assert.equal(handed.handoff,'剧本');
   assert.deepEqual(handed.lastResult,receipts);
+});
+
+test('同一聊天有新计划时仍可直达等待确认的成果，不把别的会话带进来',async t=>{
+  const {agent,db,state,turn,requirementId}=fixture(t);
+  await agent.control({id:turn.id,command:'approve-plan',scopeToken:agent.approvalToken(turn.id)});
+  const {id}=agent.steps(turn.id)[1];
+  db.prepare("UPDATE pa_steps SET state='done' WHERE seq=1").run();
+  db.prepare("UPDATE pa_steps SET state='awaiting-version',receipt=? WHERE id=?")
+    .run(JSON.stringify({number:2,versionId:'v2',cardId:'c'}),id);
+  const draft=agent.turn({sessionId:'session',requirementId,mode:'plan',text:'新任务',refs:[]});
+  await agent.tool('session','plan',draft.id,{title:'新任务',steps:[{type:'text',title:'写文案',instruction:'写一段文案'}]});
+  const {activity,review}=await state({view:'chat'});
+  assert.equal(review.item.plan.id,draft.id);
+  assert.equal(activity.id,turn.id);
+  assert.equal(activity.stepId,id);
+  assert.deepEqual([activity.seq,activity.total,activity.stepTitle,activity.resultCount,activity.version],[2,2,'分镜',1,2]);
+  assert.equal(agent.chatActivity('other',agent.pendingEvents()),null);
+  db.prepare("UPDATE pa_steps SET state='working',interaction='question' WHERE id=?").run(id);
+  assert.equal((await state({view:'chat'})).activity.question,1);
 });

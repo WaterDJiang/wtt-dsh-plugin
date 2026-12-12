@@ -21,9 +21,9 @@ function databaseRevision(db) {
   return [reader.id, reader.read.get()];
 }
 
-function stateRevision(version, sessionId, running, {view, page, reviewPage, planId, filter, query, canvasId}) {
+function stateRevision(version, sessionId, running, {view, page, reviewPage, planId, filter, query, canvasId, afterOutput}) {
   return createHash('sha256').update(JSON.stringify({
-    version, sessionId, running, view, page, reviewPage, planId, filter, query, canvasId,
+    version, sessionId, running, view, page, reviewPage, planId, filter, query, canvasId, afterOutput,
   })).digest('base64url');
 }
 
@@ -269,6 +269,11 @@ export function projectAgents(ctx,projects,{catalogReady,verifyTaskSkills,taskCo
     },
     async api(service,action,data={}){
       if(action==='card')return {card:runners.get(service)?.cardHandoff(data)??null};
+      // An idle canvas can watch for new deliveries without creating assistant memory or a runner.
+      if(action==='progress'&&!runners.has(service)&&!service.store.db.prepare("SELECT 1 FROM sqlite_schema WHERE name='pa_plans'").get()){
+        const {outputCursor}=service.store.db.prepare('SELECT coalesce(max(rowid),0) AS outputCursor FROM output_card_versions').get();
+        return {total:0,active:0,approvals:0,waiting:0,running:false,signature:null,outputCursor,outputs:[],card:null};
+      }
       const agent=get(service);
       switch(action){
         case 'templates':return planTemplates(agent);
@@ -284,15 +289,16 @@ export function projectAgents(ctx,projects,{catalogReady,verifyTaskSkills,taskCo
           const revision=version?stateRevision(version,sessionId,running,data):undefined;
           if(revision&&data.revision===revision)return {unchanged:true,revision};
           const pending=agent.pendingEvents();
-          const info={...agent.progress(pending,data.canvasId),running,
+          const info={...agent.progress(pending,data.canvasId,data.afterOutput),running,
             ...(data.cardId?{card:agent.cardHandoff(data)}:{})};
           if(action==='progress')return info;
           const page=(data.view==='plans'?null:agent.planPage(data.planId))??Math.min(data.page??0,Math.max(0,Math.ceil(info.total/20)-1));
           const listing=data.view==='plans'?agent.taskPage(data,pending):
             {page,plans:data.view?[]:agent.plans(page)};
           const review=data.view==='chat'?agent.reviews(sessionId,data.reviewPage):null;
+          const activity=review?agent.chatActivity(sessionId,pending,review.item?.plan.id):null;
           return {sessionId,...info,revision,...listing,
-            ...(review?{review,activity:!review.item&&info.active?agent.chatActivity(sessionId,pending):null}:{}),
+            ...(review?{review,activity:review.item&&!activity?.needsAction?null:activity}:{}),
             suggestions:agent.db.prepare('SELECT * FROM pa_suggestions ORDER BY rowid DESC LIMIT 12').all().map(r=>({id:r.id,...JSON.parse(r.data)}))};
         }
         case 'control':{

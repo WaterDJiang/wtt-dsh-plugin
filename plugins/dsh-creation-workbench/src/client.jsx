@@ -202,7 +202,7 @@ function RenameRequirementDialog({ value, onChange, busy, error, onClose, onSubm
   </dialog>
 }
 
-function WorkbenchPage({ project, active, onChooseProject, onOpenProject, onStart, onStartCanvas, onRestoreCanvas, onPrepareContinuation, onOpenNativeConversation, onWatchTaskSessions, acquirePreviewSession, acquireEditingSession,nativeEditorBridge,SessionProvider, renderSlot,
+function WorkbenchPage({ project, active, onChooseProject, onOpenProject, onStart, onStartCanvas, onRestoreCanvas, onPrepareContinuation, onOpenNativeConversation, onWatchTaskSessions, acquirePreviewSession, acquireEditingSession,nativeEditorBridge,SessionProvider, renderSlot, renderFactorySlot,
   nativeModelSeat, modelCatalog, modelSelection, onModelChange, onRefreshModels, onOpenModelSettings, onOpenMediaSettings, onWatchMediaSettings, modelLoading, modelError, nativeSessionStatuses, desktopTaskNotices }) {
   const outlineTitleId = useId()
   const [showWeChat,setShowWeChat] = useState(false)
@@ -323,8 +323,12 @@ function WorkbenchPage({ project, active, onChooseProject, onOpenProject, onStar
   const dirtyRef = useRef(dirty)
   dirtyRef.current = dirty
 
-  async function chooseRequirement(requirement) {
+  async function chooseRequirement(requirement, asset) {
     await creationDrafts.current.get(selectedId)?.beforeDocumentLeave?.()
+    if (asset?.cardId) {
+      if (!creationDrafts.current.has(requirement.id)) creationDrafts.current.set(requirement.id, { drafts: new Map(), attempts: new Map(), activeKey: null, visible: false })
+      creationDrafts.current.get(requirement.id).pendingAsset = asset
+    }
     const latest = [...(requirement.versions || [])].sort((a, b) => b.number - a.number)[0]
     setSelectedId(requirement.id)
     setVersionId(latest?.id || null)
@@ -344,6 +348,7 @@ function WorkbenchPage({ project, active, onChooseProject, onOpenProject, onStar
       if (!mounted.current) return
       setWorkspace(data)
       if (initial && data.requirements?.length) await chooseRequirement(data.requirements[0])
+      return data
     } catch (cause) {
       if (mounted.current) setLoadError(messageOf(cause))
     } finally {
@@ -605,10 +610,16 @@ function WorkbenchPage({ project, active, onChooseProject, onOpenProject, onStar
     setNotice('')
   }
 
-  async function selectRequirement(requirement) {
+  async function selectRequirement(requirement, asset) {
     if (requirement.id === selectedId) return
     if (dirty && !window.confirm('当前编辑尚未保存。切换画布会放弃这次编辑，继续切换？')) return
-    try{await chooseRequirement(requirement)}catch(cause){setError(`文档草稿尚未保存：${messageOf(cause)}。请先在右栏保存。`)}
+    try{await chooseRequirement(requirement,asset)}catch(cause){setError(`文档草稿尚未保存：${messageOf(cause)}。请先在右栏保存。`)}
+  }
+  async function navigateToAsset(requirementId,cardId,versionId,taskId,agentAction){
+    const match=item=>item.id===requirementId
+    const target=workspace.requirements.find(match)||(await load())?.requirements.find(match)
+    if(!target){setError('找不到成果所在的画布，请刷新后重试。');return}
+    await selectRequirement(target,{cardId,versionId,taskId,agentAction})
   }
   async function showList(){try{await creationCache?.beforeDocumentLeave?.();setView('list')}catch(cause){setError(`文档草稿尚未保存：${messageOf(cause)}。请先在右栏保存。`)}}
 
@@ -685,7 +696,7 @@ function WorkbenchPage({ project, active, onChooseProject, onOpenProject, onStar
 
     {view === 'canvas' && selected && <CourseCanvas renderEditorConversation={renderEditorConversation} renderNativePreview={renderNativePreview} fileRecycleSignal={fileRecycleSignal} fileOrganizationSignal={fileOrganizationSignal} key={selected.id} onCloseRecycle={()=>setRecycleRequest(null)} recycleRequest={recycleRequest} onFilesChanged={()=>setFileRefresh(v=>v+1)} projectFileSelection={projectFileSelection} onCloseProjectFile={()=>setProjectFileSelection(null)} onAddProjectFile={addProjectFile} fileAddRequest={fileAddRequest} projectBar={projectBar} onOpenWeChat={()=>setShowWeChat(true)} project={project} projectId={project.id} dependencies={workspace.dependencies} active={active} requirement={selected} request={request} draftCache={draftCache} creationCache={creationCache} onChanged={() => load()} onStart={startCanvas} conversation={conversation} conversationSessionId={reference?.sessionId} refreshSignal={canvasSignals[selected.id] || 0} onSessionRestore={(sessionId, options) => restoreCanvasSession(sessionId, selected.id, options)}
       onPreviewProjectFile={previewProjectFile} onLocateProjectFile={locateProjectFile} onPinProjectFile={pinProjectFile}
-      onAssetNavigate={(requirementId, cardId, versionId,taskId) => { const target = workspace.requirements.find(item => item.id === requirementId); if (!target) return; if (!creationDrafts.current.has(requirementId)) creationDrafts.current.set(requirementId, { drafts: new Map(), attempts: new Map(), activeKey: null, visible: false }); creationDrafts.current.get(requirementId).pendingAsset = { cardId, versionId,taskId }; selectRequirement(target) }}
+      onAssetNavigate={navigateToAsset} renderFactorySlot={renderFactorySlot}
       nativeModelSeat={nativeModelSeat} desktopTaskNotices={desktopTaskNotices} onOpenMediaSettings={onOpenMediaSettings} onWatchMediaSettings={onWatchMediaSettings} modelCatalog={modelCatalog} modelSelection={modelSelection} onModelChange={onModelChange} onRefreshModels={onRefreshModels} onOpenModelSettings={onOpenModelSettings} modelLoading={modelLoading} modelError={modelError} nativeSessionStatuses={nativeSessionStatuses} onWatchTaskSessions={onWatchTaskSessions} onPrepareContinuation={onPrepareContinuation}
       onOpenNativeConversation={onOpenNativeConversation && (sessionId => {
         if (!active || canvasSessions.current.get(selectedId)?.sessionId !== sessionId) throw new Error('请重新打开此版本的原对话。')

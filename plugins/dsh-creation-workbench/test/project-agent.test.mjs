@@ -745,6 +745,210 @@ test('步骤设置使旧审批失效；人工关口在重启、暂停、换版�
   assert.equal(f.service.tasks.get(f.sent[1].prepared.taskId).input.sources[0].versionId,v2.version.id);
 });
 
+function requestRevision(f,index=0,instruction='压缩开头，保留时间和地点'){
+  const {id,scopeToken,steps:[step]}=f.agent.plans()[0];
+  return {id,scopeToken,command:'request-revision',stepId:step.id,taskId:step.taskId,resultReviewId:step.resultReviewId,
+    cardId:step.receipts[index].cardId,instruction,versions:step.receipts.map(({cardId,versionId,hash})=>({cardId,versionId,hash}))};
+}
+
+test('画布增量按正式卡去重，附件不提示，跨画布修订仅刷新目标并保留同批未改的卡',async t=>{
+  const f=await fixture(t,'auto');
+  f.plan.steps=[{...f.plan.steps[0],confirmVersion:true}];
+  const progress=(canvas=f.b,afterOutput=0)=>f.agent.progress([],canvas,afterOutput);
+  f.propose();await f.agent.tick();
+  const dispatched=progress(),source=progress(f.a);
+  await f.publish(0,{presentation:'attachment'});
+  assert.deepEqual(progress().outputs,[]);
+  assert.equal(progress().signature,dispatched.signature);
+  await f.publish(0,{primary:true,title:'主稿'});
+  await f.publish(0,{title:'副稿'});
+  await f.agent.tick();
+  const first=progress();
+  assert.deepEqual(first.outputs.map(x=>[x.title,x.number,x.canvasTitle]),[['主稿',1,'制作'],['副稿',1,'制作']]);
+  assert.notEqual(first.signature,dispatched.signature);
+  assert.equal(progress(f.a).signature,source.signature);
+  await f.agent.control(requestRevision(f,1));await f.agent.tick();
+  const replacing=progress();
+  assert.notEqual(replacing.signature,first.signature);
+  assert.deepEqual(replacing.outputs,first.outputs);
+  await f.publish(1,{primary:true,title:'修订稿'});await f.agent.tick();
+  const revised=progress(),delta=progress(f.a,first.outputCursor);
+  assert.notEqual(revised.signature,replacing.signature);
+  assert.equal(delta.signature,source.signature);
+  assert.deepEqual(revised.outputs.map(x=>[x.title,x.number]),[['主稿',1],['修订稿',2]]);
+  assert.deepEqual(delta.outputs,[revised.outputs[1]]);
+  assert.equal(delta.outputs[0].cardId,first.outputs[1].cardId);
+  assert.equal(delta.outputs[0].versionId,f.agent.plans()[0].steps[0].receipts[1].versionId);
+  const confirm=requestRevision(f,1);
+  await f.agent.control({...confirm,command:'confirm-versions'});await f.agent.tick();
+  const activity=f.agent.chatActivity(f.session,[]);
+  assert.equal(activity.state,'done');
+  assert.deepEqual(activity.latestOutput,{...delta.outputs[0]});
+  f.restart();
+  assert.deepEqual(progress(f.b,revised.outputCursor).outputs,[]);
+  assert.deepEqual(f.agent.chatActivity(f.session,[]),activity);
+});
+
+test('待确认的多份成果按指定卡修改，保留同组成果、模型与技能，重开后采用最新版本才继续',async t=>{
+  const f=await fixture(t,'auto'),modelSelection={provider:'fixture',model:'pro'};
+  Object.assign(f.plan.steps[0],{confirmVersion:true,modelSelection,selectedSkills:['qa-layout']});
+  const created=[],create=f.host.createTask,wake=[];
+  f.host.selectModel=async()=>{};
+  f.host.createTask=(svc,input,...args)=>{created.push(input);return create(svc,input,...args);};
+  f.host.wake=(_service,id)=>wake.push(id);
+  f.propose();await f.agent.tick();await f.publish(0,{primary:true});await f.publish(0,{title:'配套表'});await f.agent.tick();
+  const pendingKey=()=>f.agent.attention().find(event=>event.type==='pending')?.key;
+  const initialNotification=pendingKey();
+  const change=requestRevision(f,1,'改为两栏'),{id,cardId,versions}=change;
+  const [first,second]=f.agent.plans()[0].steps[0].receipts;
+  assert.equal(second.cardId,cardId);
+  await f.agent.control(change);
+  assert.equal(wake.at(-1),id);
+  await assert.rejects(f.agent.control(change),/成果已变化/);
+  await assert.rejects(f.agent.control({...change,command:'confirm-versions'}),/成果已变化/);
+  const turn=f.agent.turn({sessionId:f.session,requirementId:f.a,mode:'auto',text:'试图替换正在修改的步骤'});
+  assert.throws(()=>f.agent.tool(f.session,'amend',turn.id,{planId:id,replaceFrom:1,steps:f.plan.steps}),/只能变更未派发/);
+  f.restart();
+  const pending=f.agent.plans()[0].steps[0];
+  assert.equal(pending.revisionInstruction,change.instruction);
+  assert.equal(pending.revisionCardId,cardId);
+  assert.equal(pending.settingsEditable,false);
+  await f.agent.tick();await f.agent.tick();
+  assert.equal(f.sent.length,2);
+  assert.deepEqual(created[1].modelSelection,modelSelection);
+  assert.deepEqual(created[1].selectedSkills,['qa-layout']);
+  assert.deepEqual(created[1].generation,{mode:'revise',cardId,baseVersionId:versions[1].versionId});
+  assert.match(created[1].instruction,/本次修订要求：改为两栏/);
+  await f.publish(1,{primary:true});await f.agent.tick();
+  const revised=f.agent.plans()[0].steps[0];
+  assert.deepEqual(revised.receipts[0],first);
+  assert.equal(revised.receipts[1].number,2);
+  assert.equal(revised.state,'awaiting-version');
+  assert.equal(revised.revisionCount,0);
+  const secondNotification=pendingKey();
+  assert.ok(secondNotification&&secondNotification!==initialNotification);
+  assert.equal(pendingKey(),secondNotification);
+  await f.agent.control(requestRevision(f,1,'修改列名'));await f.agent.tick();
+  assert.equal(created[2].generation.baseVersionId,revised.receipts[1].versionId);
+  await f.publish(2,{primary:true});await f.agent.tick();await f.agent.tick();
+  assert.equal(f.sent.length,3);
+  const final=requestRevision(f,1);
+  await f.agent.control({...final,command:'confirm-versions'});
+  await assert.rejects(f.agent.control(final),/成果已变化/);
+  f.restart();await f.agent.tick();await f.agent.tick();
+  assert.equal(f.sent.length,4);
+  assert.deepEqual(f.service.tasks.get(f.sent[3].prepared.taskId).input.sources.map(({versionId,hash})=>({versionId,hash})),
+    final.versions.map(({versionId,hash})=>({versionId,hash})));
+});
+
+test('复核待处理时提意见，自动修订和复核通过仍需人工确认，模板保留原策略',async t=>{
+  const f=await fixture(t,'auto');
+  f.host.deliverReview=async(_service,session,id)=>{assert(f.agent.results.admit(session,id));return 'sent';};
+  f.plan.steps[0].acceptance={criteria:['内容完整']};
+  f.propose();await f.agent.tick();
+  async function review(index,decision){
+    await f.publish(index,{primary:true});await f.agent.tick();await f.agent.tick();
+    const step=f.agent.plans()[0].steps[0];
+    f.agent.results.decide(f.session,{reviewId:step.resultReviewId,decision,reason:'核对交付',cardId:step.receipt.cardId,
+      versionId:step.receipt.versionId,instruction:'写明采访时间'});
+    f.agent.results.end(f.session);
+  }
+  await review(0,'ask');
+  const request=requestRevision(f);
+  await assert.rejects(f.agent.control({...request,resultReviewId:randomUUID()}),/成果已变化/);
+  await f.agent.control(request);await f.agent.tick();
+  await review(1,'revise');
+  f.restart();await f.agent.tick();
+  await review(2,'accept');await f.agent.tick();
+  const {id,scopeToken,steps:[step]}=f.agent.plans()[0];
+  assert.equal(step.state,'awaiting-version');
+  assert.equal(step.revisionCount,1);
+  assert.equal(step.confirmVersion,true);
+  assert.equal(step.receipt.number,3);
+  assert.equal(f.sent.length,3);
+  const {templateId}=await f.agent.control({id,scopeToken,command:'save-template',name:'保留原流程'});
+  const template=f.agent.db.prepare('SELECT steps FROM pa_templates WHERE id=?').get(templateId);
+  assert.equal(JSON.parse(template.steps)[0].confirmVersion,false);
+  assert(!template.steps.includes(request.instruction));
+  await f.agent.control({...requestRevision(f),command:'confirm-versions'});await f.agent.tick();
+  assert.equal(f.sent.length,4);
+});
+
+test('修改意见校验执行权限、用户接管、正式版本、技能和当前范围，拒绝过期调用',async t=>{
+  const f=await fixture(t,'auto');
+  f.plan.steps[0].confirmVersion=true;
+  f.propose();await f.agent.tick();await f.publish(0,{primary:true});await f.agent.tick();
+  const change=requestRevision(f),{id,stepId,taskId,cardId,versions}=change;
+  for(const invalid of [{instruction:'  '},{instruction:'长'.repeat(2801)},{instruction:'/wtt-new-skill 不在授权内'},
+    {scopeToken:'旧范围'},{taskId:randomUUID()},{cardId:randomUUID()},{stepId:randomUUID()},
+    {versions:[]},{versions:[{...versions[0],hash:'旧文件'}]}]){
+    await assert.rejects(f.agent.control({...change,...invalid}),/修改意见|新增 Skill|成果已变化|请选择要修改/);
+  }
+  await f.agent.control({command:'pause',id});
+  await assert.rejects(f.agent.control(change),/成果已变化/);
+  await f.agent.control({command:'resume',id});
+  await f.agent.control({command:'mode',mode:'step',id});
+  await assert.rejects(f.agent.control(change),/成果已变化/);
+  const current=requestRevision(f);
+  const amendment=f.agent.turn({sessionId:f.session,requirementId:f.a,mode:'plan',text:'补一个片尾'});
+  f.agent.tool(f.session,'amend',amendment.id,{planId:id,steps:[{title:'片尾',type:'text',instruction:'写片尾'}]});
+  const withChange=requestRevision(f);
+  await assert.rejects(f.agent.control(withChange),/处理计划变更/);
+  await f.agent.control({id,command:'reject-change',changeId:amendment.id});
+  await assert.rejects(f.agent.control(withChange),/成果已变化/);
+  f.host.settled=async()=>false;
+  await assert.rejects(f.agent.control(current),/仍在运行/);
+  f.host.settled=async()=>true;
+  f.host.pending=async()=>({callId:'待回答'});
+  await assert.rejects(f.agent.control(current),/仍在运行/);
+  f.host.pending=async()=>null;
+  const uploaded=await uploadRevision(f,taskId,2);
+  await assert.rejects(f.agent.control(current),/选择版本/);
+  const select={id,stepId,cardId,requirementId:f.b};
+  await f.agent.control({...select,command:'take-over'});
+  await assert.rejects(f.agent.control(current),/成果已变化/);
+  await f.agent.control({...select,command:'use-version',versionId:uploaded.version.id});
+  await assert.rejects(f.agent.control(current),/成果已变化/);
+  const valid=requestRevision(f);
+  const {task}=f.service.createTask({requirementId:f.b,operationId:randomUUID(),outputType:'text',selectedSkills:[],
+    instruction:'另一次手动修改',selectedCardIds:[],generation:{mode:'revise',cardId,baseVersionId:uploaded.version.id}});
+  await assert.rejects(f.agent.control(valid),/已有修改任务/);
+  f.service.tasks.cancelDraft(task.id);
+  await f.agent.control(valid);
+  await f.agent.control({id,command:'mode',mode:'step'});
+  await f.agent.tick();assert.equal(f.sent.length,1);
+  await f.agent.control({id,command:'stop'});
+  await assert.rejects(f.agent.control(valid),/已结束/);
+  f.restart();await f.agent.tick();assert.equal(f.sent.length,1);
+});
+
+test('保留旧版后按用户选定版本修改，原卡新版仍可查，结算检查期间的接管优先',async t=>{
+  const f=await fixture(t,'auto');
+  f.plan.steps[0].confirmVersion=true;
+  f.propose();await f.agent.tick();await f.publish(0,{primary:true});await f.agent.tick();
+  const {id,taskId,cardId,stepId,versions}=requestRevision(f);
+  const uploaded=await uploadRevision(f,taskId,2);
+  const ref={id,stepId,cardId,requirementId:f.b};
+  await f.agent.control({...ref,command:'keep-version',versionId:uploaded.version.id});
+  await f.agent.control(requestRevision(f));
+  f.restart();await f.agent.tick();
+  const task=f.service.tasks.get(f.sent[1].prepared.taskId);
+  assert.equal(task.input.revision.versionId,versions[0].versionId);
+  await f.publish(1,{primary:true});await f.agent.tick();
+  const {card,version}=f.service.cards.describe({requirementId:f.b,cardId});
+  assert.equal(version.number,3);
+  assert.equal(version.baseVersionId,versions[0].versionId);
+  assert(card.versions.some(v=>v.id===uploaded.version.id));
+  const check=Promise.withResolvers(),ready=Promise.withResolvers();
+  f.host.settled=async()=>{ready.resolve();return check.promise;};
+  const late=f.agent.control(requestRevision(f));
+  await ready.promise;
+  await f.agent.control({...ref,command:'take-over'});
+  check.resolve(true);
+  await assert.rejects(late,/成果已变化/);
+  await f.agent.tick();assert.equal(f.sent.length,2);
+});
+
 test('历史计划保存为项目模板，新要求和素材绑定新实例，关口及配置保留',async t=>{
   const f=await fixture(t);
   const model={provider:'fixture',model:'pro'};
