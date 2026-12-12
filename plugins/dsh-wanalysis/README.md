@@ -83,7 +83,7 @@ npm pack --ignore-scripts
 将生成的 `.tgz` 复制到目标电脑。在安装包所在目录执行下方命令（文件名以实际生成的为准）。Web 版将 `desktop` 换为 `web`。
 
 ```sh
-dsh plugin --profile desktop add "$PWD/wtt-dsh-wanalysis-0.5.26.tgz"
+dsh plugin --profile desktop add "$PWD/wtt-dsh-wanalysis-0.5.27.tgz"
 ```
 
 ### 安装后第一次打开
@@ -95,7 +95,7 @@ dsh plugin --profile desktop add "$PWD/wtt-dsh-wanalysis-0.5.26.tgz"
 - **搜股票**　在搜索框输入 `000001` 或「平安银行」，点选结果。
 - **取行情**　从自选或搜索结果点开一只股票，已有行情先显示，需要时后台更新。看到该股的交易日期和 K 线后，切到 **周线**。想建立整个市场的归档，可点 **同步选项 → 同步全部 A 股**。批量同步最多同时更新 3 只。收盘后再次同步时，会复用当天已完整归档的行情，只补缺少的数据。
 - **看历史**　点「全部」加载本机已归档的历史，点「放大」缩短区间。拖动图底缩略图中的选区查看更早的行情，点「最近」返回末尾。
-- **加副图**　点 **指标 → 算法库 → 筹码集中度**，或勾选 **RSI支撑压力**。副图用「买」「卖」标出买卖点，日线主图标出与小时线的共振。点开提示可核对日期、判断依据和原始数值。成交量也可单独开启。详见 [RSI支撑压力使用说明](docs/rsi-support-resistance.md)。
+- **加副图**　点 **指标 → 算法库 → 筹码集中度**，或勾选 **RSI支撑压力**。RSI 副图在价格创新低、RSI14 未创新低的当根标出普通底背离。日线主图另标与小时线的共振。点开提示可核对日期、判断依据和原始数值。成交量也可单独开启。详见 [RSI支撑压力使用说明](docs/rsi-support-resistance.md)。
 - **查财报**　点顶部的 **资料**，看最新已归档财报的报告期和公告日。
 
 [看图操作指南](docs/first-chart.md) · [RSI支撑压力使用说明](docs/rsi-support-resistance.md) · [数据库、模型与常见问题](docs/data-and-support.md)
