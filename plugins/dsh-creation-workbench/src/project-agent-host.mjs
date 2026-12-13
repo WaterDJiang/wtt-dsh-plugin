@@ -8,7 +8,7 @@ import {projectAssistants} from './project-assistants.mjs';
 import { ProjectAgent } from './project-agent.mjs';
 import { resultReviewSource } from './project-result-review.mjs';
 import { findCodex, ProjectCodexExecutor } from './project-codex-executor.mjs';
-import { normalizeModelCatalog } from './model-selection.mjs';
+import { readHostModelCatalog } from './model-selection.mjs';
 import { extractSkillNames } from './skill-commands.mjs';
 
 // total_changes() tracks this connection. data_version also catches commits by other clients.
@@ -75,7 +75,7 @@ export function projectAgents(ctx,projects,{catalogReady,verifyTaskSkills,taskCo
     return result.agent;
   }
   async function validateModel(selection){
-    const catalog=normalizeModelCatalog(await controller('sessionController').modelCatalog());
+    const catalog=await readHostModelCatalog(ctx);
     const model=catalog.groups.find(group=>group.id===selection.provider)?.models.find(option=>option.id===selection.model);
     if(!model||(selection.reasoningEffort&&!model.reasoning?.efforts.some(effort=>effort.id===selection.reasoningEffort)))
       throw Error('指定模型或推理等级当前不可用，请核对 DSH 模型设置后重试');
@@ -139,7 +139,7 @@ export function projectAgents(ctx,projects,{catalogReady,verifyTaskSkills,taskCo
       const filter=typeof query==='string'?query.slice(0,120).toLowerCase():'';
       const executors=[{id:'dsh',available:true},{id:'codex',available:Boolean(getService('subprocess')?.spawn && await findCodex()),type:'text',authorization:'确认后执行'}];
       try{
-        const catalog=normalizeModelCatalog(await controller('sessionController').modelCatalog());
+        const catalog=await readHostModelCatalog(ctx);
         const models=catalog.groups.flatMap(group=>group.models.map(model=>({provider:group.id,model:model.id,name:model.name,
           ...(model.reasoning?{efforts:model.reasoning.efforts.map(effort=>effort.id)}:{})})));
         const matches=filter?models.filter(model=>[model.provider,model.model,model.name].some(value=>value.toLowerCase().includes(filter))):models;

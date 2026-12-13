@@ -185,6 +185,16 @@ async function checkSend(page, canvas, cases, api) {
     await card.waitFor(); await card.locator('.wcc-card-body').click({ position: { x: 30, y: 160 } });
     const composer = canvas.locator('.wcc-card-composer:visible');
     const draft=composer.locator('textarea').first();
+    if (entry.type === 'text') {
+      const model = composer.locator('.wcc-native-model-selection button').first();
+      await model.click();
+      const menu = page.getByRole('menu').filter({ has: page.getByRole('menuitem') }).last();
+      await menu.getByRole('menuitem').first().click();
+      await page.getByRole('menuitemradio', { name: /deepseek/i }).first().waitFor();
+      await page.keyboard.press('Escape');
+      await page.keyboard.press('Escape');
+      console.log('PASS 卡片打开原生模型菜单');
+    }
     await draft.fill('合成发送刷新，不调用模型');
     assert.equal(await draft.inputValue(),'合成发送刷新，不调用模型','原创作框保留草稿，不插入小瓦指令');
     assert.equal(await composer.locator('.wtt-agent-input-actions,.wtt-agent-welcome,.wtt-agent-review').count(),0);
@@ -1241,6 +1251,7 @@ try {
       assert.equal(await canvas.locator('.wtt-agent-float.is-open,.wtt-agent-welcome,.wtt-agent-input-actions').count(),0);
       console.log('PASS 画布独立使用，未打开小瓦、创建会话或触发助手执行');
     }
+    assert.deepEqual(await page.locator('.wtt-model-feedback').allTextContents(), [], '工作台不应显示模型目录读取错误');
     assert.deepEqual(errors, [], '页面不应抛出运行错误');
     assert.equal(consoleMessages.filter(message => message.includes('500')).length, sendCases ? 1 : 0, '仅允许合成刷新故障的一条500资源日志');
     assert.deepEqual(consoleMessages.filter(message => !message.includes('500')), [], '不应出现其他控制台错误或警告');

@@ -1,5 +1,25 @@
 export const EFFORT_LABELS = { off: '关闭', minimal: '极低', low: '低', medium: '中', high: '高', xhigh: '更高', max: '最高' };
 
+// 0.3 将目录从会话迁至独立服务。只在接口缺失时兼容 0.2，不重发失败的请求。
+function requestCatalog(models, session) {
+  if (typeof models?.catalog === 'function') return models.catalog();
+  if (typeof session?.modelCatalog === 'function') return session.modelCatalog();
+  throw new Error('DSH 模型目录尚未加载，请刷新模型。');
+}
+
+export async function readRemoteModelCatalog(ctx) {
+  const models = ctx.get ? ctx.get('remote.models') : ctx.remote.models;
+  const result = await requestCatalog(models, ctx.remote.session);
+  if (result?.ok !== true) throw new Error(result?.error?.message || 'DSH 模型目录读取失败，请检查连接后刷新。');
+  return result.value;
+}
+
+export async function readHostModelCatalog(ctx) {
+  const models = ctx.get ? ctx.get('modelController') : ctx.modelController;
+  const session = ctx.get ? ctx.get('sessionController') : ctx.sessionController;
+  return normalizeModelCatalog(await requestCatalog(models, session));
+}
+
 function identifier(value, label, maxLength = 256) {
   if (typeof value !== 'string' || !value.trim() || value.trim().length > maxLength || /[\u0000-\u001f\u007f]/u.test(value)) {
     throw new Error(`模型选择的${label}无效，请重新选择模型。`);

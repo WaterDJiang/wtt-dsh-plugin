@@ -1,6 +1,31 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizeModelCatalog, normalizeModelSelection, openNativeModelSettings } from '../src/model-selection.mjs';
+import { normalizeModelCatalog, normalizeModelSelection, openNativeModelSettings, readRemoteModelCatalog, readHostModelCatalog } from '../src/model-selection.mjs';
+
+test('model catalog follows the host generation on both sides and preserves the receiver', async () => {
+  const value = { default: { provider: 'local', model: 'draft' }, routableProviders: ['local'],
+    groups: [{ id: 'local', models: [{ id: 'draft' }] }] };
+  for (const legacy of [false, true]) {
+    const key = legacy ? 'modelCatalog' : 'catalog';
+    const client = { value, [key]() { return { ok: true, value: this.value }; } };
+    const server = { value, [key]() { return this.value; } };
+    const unused = { modelCatalog: () => assert.fail('duplicate catalog request') };
+    const services = legacy ? { sessionController: server } : {
+      'remote.models': client, modelController: server, sessionController: unused,
+    };
+    const ctx = { get: name => services[name], remote: { session: legacy ? client : unused } };
+    assert.equal(await readRemoteModelCatalog(ctx), value);
+    assert.deepEqual((await readHostModelCatalog(ctx)).default, value.default);
+  }
+});
+
+test('real catalog failures do not fall back to another route or hide the error', async () => {
+  const session = { modelCatalog: () => assert.fail('unexpected fallback') };
+  const models = { catalog: () => ({ ok: false, error: { message: '目录暂不可用' } }) };
+  await assert.rejects(readRemoteModelCatalog({ remote: { models, session } }), /目录暂不可用/);
+  await assert.rejects(readHostModelCatalog({ modelController: { catalog() { throw Error('目录超时'); } }, sessionController: session }), /目录超时/);
+  await assert.rejects(readRemoteModelCatalog({ remote: { session: {} } }), /请刷新模型/);
+});
 
 test('task model snapshots retain identifiers without credentials or endpoint settings', () => {
   const source = { provider: ' local-route ', model: ' vendor/text ', reasoningEffort: ' high ', apiKey: 'not-a-real-key', baseURL: 'https://example.invalid/v1' };

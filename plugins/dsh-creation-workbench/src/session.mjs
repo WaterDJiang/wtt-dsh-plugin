@@ -1,4 +1,4 @@
-import { normalizeModelSelection } from './model-selection.mjs';
+import { normalizeModelSelection, readRemoteModelCatalog } from './model-selection.mjs';
 import { queuedQuestionCalls } from './skill-interactions.mjs';
 
 // DSH 0.3 单独提供会话状态服务，0.2 将它放在 uiSession 上。
@@ -84,7 +84,7 @@ function valueOf(result) {
 }
 
 async function availableSession(ctx, { cwd, agentPreset }, existingSessionId) {
-  const catalog = valueOf(await ctx.remote.session.modelCatalog());
+  const catalog = await readRemoteModelCatalog(ctx);
   if (!catalog.routableProviders.length) {
     throw new Error('尚未配置模型。请先在 DSH 中添加 API Key 或登录，再开始创作。');
   }

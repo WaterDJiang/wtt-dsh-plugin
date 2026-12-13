@@ -48,6 +48,7 @@ function NativeModelSelection({ Component, seat, catalog, current, model, loadin
   }
   return <div className="wcc-native-model-selection">
     <Component locked={!onChange} available directory={directory}
+      useMobile={seat.useMobile} useDocumentPortal={seat.useDocumentPortal}
       load={() => { if (!loading) void onRefresh?.() }} select={select}
       t={seat.t} resolveText={seat.resolveText} renderSlot={renderDraftModelLabel} />
     {!loading && (failure || !snapshot.groups.length) && onOpenSettings &&

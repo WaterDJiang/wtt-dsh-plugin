@@ -133,14 +133,14 @@ var require_with_selector_development = __commonJS({
         return x2 === y2 && (0 !== x2 || 1 / x2 === 1 / y2) || x2 !== x2 && y2 !== y2;
       }
       "undefined" !== typeof __REACT_DEVTOOLS_GLOBAL_HOOK__ && "function" === typeof __REACT_DEVTOOLS_GLOBAL_HOOK__.registerInternalModuleStart && __REACT_DEVTOOLS_GLOBAL_HOOK__.registerInternalModuleStart(Error());
-      var React63 = require("react"), shim = require_shim(), objectIs = "function" === typeof Object.is ? Object.is : is, useSyncExternalStore7 = shim.useSyncExternalStore, useRef54 = React63.useRef, useEffect57 = React63.useEffect, useMemo15 = React63.useMemo, useDebugValue3 = React63.useDebugValue;
+      var React63 = require("react"), shim = require_shim(), objectIs = "function" === typeof Object.is ? Object.is : is, useSyncExternalStore7 = shim.useSyncExternalStore, useRef54 = React63.useRef, useEffect57 = React63.useEffect, useMemo16 = React63.useMemo, useDebugValue3 = React63.useDebugValue;
       exports.useSyncExternalStoreWithSelector = function(subscribe, getSnapshot, getServerSnapshot, selector2, isEqual) {
         var instRef = useRef54(null);
         if (null === instRef.current) {
           var inst = { hasValue: false, value: null };
           instRef.current = inst;
         } else inst = instRef.current;
-        instRef = useMemo15(
+        instRef = useMemo16(
           function() {
             function memoizedSelector(nextSnapshot) {
               if (!hasMemo) {
@@ -3368,6 +3368,17 @@ var import_react73 = __toESM(require("react"), 1);
 
 // src/model-selection.mjs
 var EFFORT_LABELS = { off: "\u5173\u95ED", minimal: "\u6781\u4F4E", low: "\u4F4E", medium: "\u4E2D", high: "\u9AD8", xhigh: "\u66F4\u9AD8", max: "\u6700\u9AD8" };
+function requestCatalog(models, session) {
+  if (typeof models?.catalog === "function") return models.catalog();
+  if (typeof session?.modelCatalog === "function") return session.modelCatalog();
+  throw new Error("DSH \u6A21\u578B\u76EE\u5F55\u5C1A\u672A\u52A0\u8F7D\uFF0C\u8BF7\u5237\u65B0\u6A21\u578B\u3002");
+}
+async function readRemoteModelCatalog(ctx) {
+  const models = ctx.get ? ctx.get("remote.models") : ctx.remote.models;
+  const result = await requestCatalog(models, ctx.remote.session);
+  if (result?.ok !== true) throw new Error(result?.error?.message || "DSH \u6A21\u578B\u76EE\u5F55\u8BFB\u53D6\u5931\u8D25\uFF0C\u8BF7\u68C0\u67E5\u8FDE\u63A5\u540E\u5237\u65B0\u3002");
+  return result.value;
+}
 function identifier(value, label2, maxLength = 256) {
   if (typeof value !== "string" || !value.trim() || value.trim().length > maxLength || /[\u0000-\u001f\u007f]/u.test(value)) {
     throw new Error(`\u6A21\u578B\u9009\u62E9\u7684${label2}\u65E0\u6548\uFF0C\u8BF7\u91CD\u65B0\u9009\u62E9\u6A21\u578B\u3002`);
@@ -3563,7 +3574,7 @@ function valueOf(result) {
   return result.value;
 }
 async function availableSession(ctx, { cwd, agentPreset }, existingSessionId) {
-  const catalog = valueOf(await ctx.remote.session.modelCatalog());
+  const catalog = await readRemoteModelCatalog(ctx);
   if (!catalog.routableProviders.length) {
     throw new Error("\u5C1A\u672A\u914D\u7F6E\u6A21\u578B\u3002\u8BF7\u5148\u5728 DSH \u4E2D\u6DFB\u52A0 API Key \u6216\u767B\u5F55\uFF0C\u518D\u5F00\u59CB\u521B\u4F5C\u3002");
   }
@@ -14292,6 +14303,8 @@ function NativeModelSelection({ Component, seat, catalog, current, model, loadin
       locked: !onChange,
       available: true,
       directory,
+      useMobile: seat.useMobile,
+      useDocumentPortal: seat.useDocumentPortal,
       load: () => {
         if (!loading) void onRefresh?.();
       },
@@ -59520,6 +59533,11 @@ function WorkbenchPage({
   }, spellCheck: false, placeholder: "\u7C98\u8D34\u5DF2\u6709\u5927\u7EB2\uFF0C\u6216\u901A\u8FC7\u300C\u751F\u6210\u8BFE\u7A0B\u5927\u7EB2\u300D\u8C03\u7528\u8BFE\u7A0B\u6280\u80FD\u3002\u652F\u6301 Markdown\uFF1B\u4FDD\u5B58\u65F6\u4F1A\u521B\u5EFA\u72EC\u7ACB\u7248\u672C\u3002" })), /* @__PURE__ */ import_react73.default.createElement("div", { className: "wtt-editor-footer" }, /* @__PURE__ */ import_react73.default.createElement("p", null, activeVersion ? `v${activeVersion.number} \xB7 ${formatTime(activeVersion.createdAt)}` : "\u4FDD\u5B58\u540E\u53EF\u4EE5\u5BFC\u51FA\u5BF9\u5E94\u7684 Word \u6587\u4EF6\u3002"), /* @__PURE__ */ import_react73.default.createElement("div", { className: "wtt-editor-actions" }, /* @__PURE__ */ import_react73.default.createElement(UiButton, { variant: "quiet", className: "wtt-button", disabled: Boolean(busy) || !activeVersion, onClick: exportWord }, busy === "export-word" ? "\u6B63\u5728\u5BFC\u51FA\u2026" : "\u5BFC\u51FA Word"), /* @__PURE__ */ import_react73.default.createElement(UiButton, { variant: "primary", className: "wtt-button wtt-button-primary", disabled: Boolean(busy) || !markdown.trim() || Boolean(activeVersion && !dirty), onClick: saveOutline }, busy === "save-outline" ? "\u6B63\u5728\u4FDD\u5B58\u2026" : "\u4FDD\u5B58\u65B0\u7248\u672C"))), dirty && activeVersion && /* @__PURE__ */ import_react73.default.createElement("p", { className: "wtt-unsaved-hint" }, "\u7F16\u8F91\u5185\u5BB9\u5C1A\u672A\u4FDD\u5B58\uFF1B\u5BFC\u51FA Word \u4F7F\u7528\u5F53\u524D\u5DF2\u4FDD\u5B58\u7684 v", activeVersion.number, "\u3002\u4FDD\u5B58\u65B0\u7248\u672C\u540E\u518D\u5BFC\u51FA\uFF0C\u53EF\u5305\u542B\u672C\u6B21\u4FEE\u6539\u3002"), activeVersion?.wordPath && /* @__PURE__ */ import_react73.default.createElement("div", { className: "wtt-word-file" }, /* @__PURE__ */ import_react73.default.createElement("div", null, /* @__PURE__ */ import_react73.default.createElement("strong", null, "Word \xB7 \u5927\u7EB2 v", activeVersion.number), /* @__PURE__ */ import_react73.default.createElement("p", { title: activeVersion.wordPath }, activeVersion.wordPath)), /* @__PURE__ */ import_react73.default.createElement("a", { className: "wtt-button", href: endpoint({ download: activeVersion.id }, project.id).toString(), download: true }, "\u4E0B\u8F7D Word"))), error && /* @__PURE__ */ import_react73.default.createElement("div", { className: "wtt-feedback wtt-feedback-error", role: "alert" }, /* @__PURE__ */ import_react73.default.createElement(UserError, { error, announce: false })), notice && /* @__PURE__ */ import_react73.default.createElement("div", { className: "wtt-feedback wtt-feedback-success", role: "status" }, notice)))), showNew && /* @__PURE__ */ import_react73.default.createElement(RenameRequirementDialog, { creating: true, value: form.title, onChange: (title) => setForm({ title }), busy: busy === "create", error: formError, onClose: () => setShowNew(false), onSubmit: createRequirement }), backgroundEdit && /* @__PURE__ */ import_react73.default.createElement(BackgroundDialog, { values: backgroundEdit, setValues: setBackgroundEdit, busy: busy === "background", error: backgroundError, onClose: () => setBackgroundEdit(null), onSubmit: saveBackground }), rename && /* @__PURE__ */ import_react73.default.createElement(RenameRequirementDialog, { value: rename.title, onChange: (title) => setRename((previous) => ({ ...previous, title })), busy: busy === "rename", error: renameError, onClose: () => setRename(null), onSubmit: renameRequirement }), active && showWeChat && /* @__PURE__ */ import_react73.default.createElement(ProjectWeChatDialog, { projectId: project.id, canvasId: selected2?.id, request: apiRequest, onClose: () => setShowWeChat(false) }))));
 }
 function ProjectWorkbench(props) {
+  const nativeModelSeat = (0, import_react73.useMemo)(() => props.nativeModelSeat && {
+    ...props.nativeModelSeat,
+    useMobile: props.useMobile,
+    useDocumentPortal: props.useDocumentPortal
+  }, [props.nativeModelSeat, props.useMobile, props.useDocumentPortal]);
   const [registry, setRegistry] = (0, import_react73.useState)(null);
   const [opened, setOpened] = (0, import_react73.useState)([]);
   const [loading, setLoading] = (0, import_react73.useState)(true);
@@ -59626,6 +59644,7 @@ function ProjectWorkbench(props) {
     WorkbenchPage,
     {
       ...props,
+      nativeModelSeat,
       project: item,
       active: registry?.activeProjectId === item.id,
       onChooseProject: chooseProject,
@@ -59724,11 +59743,7 @@ function apply2(ctx) {
       browseDirectory,
       nativeModelSeat,
       desktopTaskNotices,
-      onLoadModels: async () => {
-        const result = await ctx.remote.session.modelCatalog();
-        if (result?.ok !== true) throw new Error(result?.error?.message || "DSH \u6A21\u578B\u76EE\u5F55\u8BFB\u53D6\u5931\u8D25\uFF0C\u8BF7\u68C0\u67E5\u8FDE\u63A5\u540E\u5237\u65B0\u3002");
-        return normalizeModelCatalog(result.value);
-      },
+      onLoadModels: async () => normalizeModelCatalog(await readRemoteModelCatalog(ctx)),
       onOpenModelSettings: () => openNativeModelSettings(ctx),
       onOpenMediaSettings: () => {
         openNativeModelSettings(ctx);

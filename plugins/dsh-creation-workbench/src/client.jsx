@@ -8,7 +8,7 @@ import { createMediaSettingsOperations } from './media-service-operations.mjs';
 import { DialogBody, DialogFooter, DialogHeader, UiButton } from './ui/controls.jsx'
 import { CanvasPopover } from './ui/canvas-popover.jsx'
 import { UserError } from './user-feedback.jsx'
-import React, { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
+import React, { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import './workbench.css'
 import './theme.css'
 import { startCourseSession } from './session.mjs'
@@ -23,7 +23,7 @@ import { ProjectExplorer, ProjectFilePreview } from './project-explorer.jsx'
 import {remapProjectFilePath} from './project-file-paths.mjs'
 import { ProjectPicker } from './project-picker.jsx'
 import { ProjectWeChatDialog } from './project-wechat-dialog.jsx'
-import { normalizeModelCatalog, openNativeModelSettings } from './model-selection.mjs'
+import { normalizeModelCatalog, openNativeModelSettings, readRemoteModelCatalog } from './model-selection.mjs'
 import { createNativeModelSeat } from './model-selection.jsx'
 import { CANVAS_CONVERSATION_SLOT, CANVAS_CONVERSATION_CHILDREN, registerCanvasConversation, registerConversationFilePreview } from './embedded-conversation.jsx'
 import { conversationFileSelection, nativeConversationFilePath } from './conversation-file.mjs'
@@ -758,6 +758,9 @@ function WorkbenchPage({ project, active, onChooseProject, onOpenProject, onStar
 }
 
 function ProjectWorkbench(props) {
+  const nativeModelSeat = useMemo(() => props.nativeModelSeat && ({
+    ...props.nativeModelSeat, useMobile: props.useMobile, useDocumentPortal: props.useDocumentPortal,
+  }), [props.nativeModelSeat, props.useMobile, props.useDocumentPortal])
   const [registry, setRegistry] = useState(null)
   const [opened, setOpened] = useState([])
   const [loading, setLoading] = useState(true)
@@ -864,7 +867,7 @@ function ProjectWorkbench(props) {
     </div>}
     {registry && error && <div className="wtt-project-warning" role="alert">{error}<UiButton variant="ghost" size="compact" onClick={() => setError('')} aria-label="关闭项目提示">×</UiButton></div>}
     {opened.map(item => <div key={item.id} className="wtt-project-surface" hidden={registry?.activeProjectId !== item.id}>
-      <WorkbenchPage {...props} project={item} active={registry?.activeProjectId === item.id} onChooseProject={chooseProject} onOpenProject={openProject}
+      <WorkbenchPage {...props} nativeModelSeat={nativeModelSeat} project={item} active={registry?.activeProjectId === item.id} onChooseProject={chooseProject} onOpenProject={openProject}
         modelCatalog={modelCatalog} modelSelection={modelSelection} onModelChange={setModelSelection} onRefreshModels={loadModels} onOpenModelSettings={openModelSettings} modelLoading={modelLoading} modelError={modelError} nativeSessionStatuses={nativeSessionStatuses} />
     </div>)}
     {pickerOpen && <ProjectPicker currentProject={project} projects={registry?.projects || []}
@@ -940,11 +943,7 @@ export function apply(ctx) {
       onWatchTaskSessions: (scope, onChange, onError) => watchCourseTaskSessions(ctx, scope, onChange, onError),
       browseDirectory,
       nativeModelSeat, desktopTaskNotices,
-      onLoadModels: async () => {
-        const result = await ctx.remote.session.modelCatalog()
-        if (result?.ok !== true) throw new Error(result?.error?.message || 'DSH 模型目录读取失败，请检查连接后刷新。')
-        return normalizeModelCatalog(result.value)
-      },
+      onLoadModels: async () => normalizeModelCatalog(await readRemoteModelCatalog(ctx)),
       onOpenModelSettings: () => openNativeModelSettings(ctx),
       onOpenMediaSettings: () => {
         openNativeModelSettings(ctx);
