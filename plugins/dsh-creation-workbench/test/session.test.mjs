@@ -379,7 +379,7 @@ test('embedded conversation opens its Client reference before admitting the prom
   ctx.sessions = { retain: (id, options) => { ctx.calls.push(['retain', id, options]); return reference; } };
   assert.equal(await acquireCourseConversation(ctx, { cwd: '/work', prompt: '需求' }), reference);
   assert.deepEqual(ctx.calls.map(call => call[0]), ['workspace', 'create', 'retain', 'prompt']);
-  assert.deepEqual(ctx.calls[2], ['retain', 'test-session', { source: 'wttCourseCanvas' }]);
+  assert.deepEqual(ctx.calls[2], ['retain', 'test-session', { source: 'wttCourseCanvas', facets: { conversation: true } }]);
 });
 
 test('failed embedded attachment releases its reference without admitting a prompt', async () => {

@@ -10,7 +10,8 @@ import {extractSkillNames} from './skill-commands.mjs';
 import {skillLabel} from './skill-presentation.mjs';
 import {StepSettings} from './project-step-settings.jsx';
 import {canReview,reviewTarget,ResultDecision,ResultLinks,RevisionDialog,OutputNotice} from './project-result-actions.jsx';
-import {StepHandoff} from './project-agent-handoff.jsx';
+import {StepHandoff,ReplacementDialog} from './project-agent-handoff.jsx';
+import {TaskControlDialog} from './task-control.jsx';
 import {creationSource} from './creation-context.mjs';
 import {EFFORT_LABELS} from './model-selection.mjs';
 import {ModelSelection} from './model-selection.jsx';
@@ -152,6 +153,7 @@ function ChatReview({review,act,locate,busy,onPage,models,onPlanDialog}){
         {editing?'收起设置':canAdjust?'调整分工':'查看设置'}
       </UiButton>
       {editing&&kind==='plan'&&<PlanActions plan={plan} onOpen={onPlanDialog} busy={busy}/>}
+      <UiButton size="compact" variant="ghost" disabled={busy} onClick={()=>act(plan,'stop')}>停止任务</UiButton>
       {review.total>1&&<div className="wtt-agent-review-pager" aria-label="对话待授权分页">
         <UiButton size="compact" disabled={busy||review.page===0} onClick={()=>onPage(review.page-1)}>上一项</UiButton>
         <small>{review.page+1} / {review.total}</small>
@@ -174,8 +176,8 @@ function ChatActivity({activity:a,showTasks,locate,inlineDecision,editOutput}){
     <UiButton variant="ghost" size="compact" onClick={()=>locate({...output,focusOnly:true},a.id)}><strong>定位卡片</strong></UiButton>
   </div>;
   const result=['review-waiting','awaiting-version'].includes(a.stepState)&&!a.handoff&&a.state==='running';
-  const action=a.state==='stopping'?'核对停止':a.handoff?'查看交接':a.question?'去回复'
-    :a.choice?'选择版本':a.changing?'查看变更':result?'查看并确认':a.needsAction?'查看待办':a.revising?'正在修改':statuses[a.stepState]||statuses[a.state];
+  const action=a.state==='stopping'?'核对停止':a.handoff?'选择成果':a.question?'去回复'
+    :a.state==='paused'?'查看暂停任务':a.choice?'选择版本':a.changing?'查看变更':result?'查看并确认':a.needsAction?'查看待办':a.revising?'正在修改':statuses[a.stepState]||statuses[a.state];
   const version=result&&(a.resultCount>1?a.resultCount+' 份成果':a.version?'V'+a.version:'');
   return <div className="wtt-chat-activity" data-waiting={!!a.needsAction||undefined}>
     <UiButton variant="ghost" size="compact" onClick={()=>showTasks(a.id)}>
@@ -221,6 +223,7 @@ function ConversationWork({activity,plan,act,showTasks,locate,busy,onPlanDialog,
     <ChatActivity activity={activity} inlineDecision={decision} showTasks={showTasks} locate={locate}
       editOutput={!busy&&activity.canReviseCompleted&&activity.latestOutput?.requirementId===canvasId&&step
         ?()=>onRevise(plan,step):null}/>
+    {plan&&!endedPlan(plan)&&<TaskControls plan={plan} step={step} act={act} busy={busy} onOpen={onPlanDialog} compact/>}
     {plan&&<div className="wtt-work-detail">
       <UiButton className="wtt-work-toggle" size="compact" variant="ghost" onClick={()=>setExpanded(v=>!v)} aria-expanded={expanded}>
         <UiIcon name={expanded?'chevronDown':'chevronRight'} size={14}/>
@@ -241,8 +244,27 @@ function ConversationWork({activity,plan,act,showTasks,locate,busy,onPlanDialog,
   </div>;
 }
 function endedPlan(plan){return plan.state==='done'||plan.state==='stopped';}
+function TaskControls({plan,step,act,busy,onOpen,compact=false}){
+  const stopping=plan.state==='stopping';
+  const target=stopping?plan.steps.find(s=>s.stopTarget):step;
+  const waiting=target?.interaction||target?.error==='原任务待确认'||target?.phase?.startsWith('awaiting');
+  const status=stopping?'后续步骤已拦截，等待卡片停止':waiting?'等待你在卡片回复':
+    target?.phase==='generating'?'卡片正在生成':target?.phase==='unknown'?'卡片状态待核对':target?.handoff?'等待你交回成果，后续步骤未启动':
+    plan.state==='paused'?'已暂停后续步骤':taskStatus(plan,target);
+  return <div className="wtt-task-controls">
+    <span role="status">{target&&`第 ${plan.steps.indexOf(target)+1} 步 · ${target.target} · `}{status}</span>
+    {target?.taskId&&target.executor!=='codex'&&<UiButton variant="ghost" size="compact"
+      onClick={()=>onOpen('control',plan,{step:target})}>{stopping?'核对停止范围':'查看执行状态'}</UiButton>}
+    {!compact&&['running','paused'].includes(plan.state)&&<UiButton size="compact" disabled={busy}
+      title="暂停后续派发，已开始的卡片继续执行" onClick={()=>act(plan,plan.state==='paused'?'resume':'pause')}>
+      {plan.state==='paused'?'继续剩余步骤':'暂停'}</UiButton>}
+    <UiButton className="wtt-task-stop" variant="ghost" size="compact" disabled={busy}
+      title="停止此任务及关联的卡片执行，保留已有成果" onClick={()=>act(plan,'stop')}>{stopping?'重试停止':'停止任务'}</UiButton>
+  </div>;
+}
 function stepStatus(step){
-  if(step.handoff)return '你正在处理';
+  if(step.stopTarget)return '等待停止确认';
+  if(step.handoff)return step.phase==='generating'?'卡片执行中':'待交回成果';
   if(step.choice)return '待选择版本';
   if(step.state==='done'&&step.confirmVersion&&step.receipts.length)return step.receipts.length===1?'已采用 V'+step.receipts[0].number:'已采用 '+step.receipts.length+' 份成果';
   if(step.interaction||step.error==='原任务待确认')return '等你回复';
@@ -266,7 +288,7 @@ function Plans({plans,act,locate,busy,focusPlan,models,onPlanDialog}){
   // Default to the first live plan only on entry. Incoming work must not collapse the user's selection.
   const [initialPlan]=useState(plans[0].id);
   return <div className="wtt-agent-plans">{plans.map((p,index)=>{
-    const next=p.steps.find(s=>s.state!=='done'||s.handoff),ended=endedPlan(p);
+    const next=p.steps.find(s=>s.stopTarget)||p.steps.find(s=>s.state!=='done'||s.handoff),ended=endedPlan(p);
     const targets=new Set(p.steps.map(step=>step.requirementId));
     const canvasLabel=targets.size===1?'画布 · '+p.steps[0].target:'涉及 '+targets.size+' 个画布';
     const nextIndex=next?p.steps.indexOf(next)+1:0;
@@ -301,6 +323,7 @@ function PlanBody({plan:p,next,showCanvas,act,locate,busy,models,onPlanDialog}){
   const decision=canReview(p,next);
   const reviewPanel=useRef(null);
   return <>
+      {!ended&&<TaskControls plan={p} step={next} act={act} busy={busy} onOpen={onPlanDialog}/>}
       {decision&&<ResultDecision panelRef={reviewPanel} plan={p} step={next} act={act} locate={target} busy={busy} onPlanDialog={onPlanDialog}/>}
       {next?.revisionInstruction&&!ended&&<details className="wtt-revision-note">
         <summary>本次修改意见</summary>
@@ -319,14 +342,19 @@ function PlanBody({plan:p,next,showCanvas,act,locate,busy,models,onPlanDialog}){
             reviewPanel.current?.scrollIntoView({block:'nearest'});
           }}>去确认<UiIcon name="chevronRight" size={14}/></UiButton>
           :<small className="wtt-agent-step-status" role={s.id===next?.id?'status':undefined}>{s===next&&p.state==='running'&&s.state==='ready'&&!s.authorized?'等你确认开工':stepStatus(s)}</small>}
-          {s.error&&!here&&<div className="wtt-agent-step-note">{s.error}</div>}
+          {s.error&&!here&&(s.handoff&&s.error.length>100
+            ?<details className="wtt-agent-step-note"><summary>查看上次处理详情</summary>{s.error}</details>
+            :<div className="wtt-agent-step-note">{s.error}</div>)}
           {!!receipts.length&&!here&&<div className="wtt-agent-step-results" aria-label={s.title+'成果'}>
             <ResultLinks receipts={receipts} locate={target}/>
           </div>}
           {s.canRecheck&&<UiButton disabled={busy} size="compact" onClick={()=>act(p,'recheck',{stepId:s.id})}>重新核对</UiButton>}
           {s.taskId&&s.outputCardId&&(!receipts.length||s.handoff||s.choice||s.interaction||s.error||s.state==='review-waiting')&&
             <UiButton size="compact" onClick={()=>target({requirementId:s.requirementId,taskId:s.taskId,cardId:s.outputCardId,openChat:s.executor!=='codex'})}>{s.executor==='codex'?'查看执行卡':s.interaction||s.error==='原任务待确认'?'去卡片回复':'打开卡片对话'}</UiButton>}
-          {!ended&&p.state!=='stopping'&&<StepHandoff step={context} busy={busy} act={command=>act(p,command,{stepId:s.id,cardId:currentTarget,requirementId:s.choice?.requirementId||s.requirementId,versionId:s.choice?.versionId})}/>}
+          {!ended&&p.state!=='stopping'&&<StepHandoff step={context} busy={busy} call={models.call}
+            onReplace={()=>onPlanDialog('replacement',p,{step:s})}
+            act={command=>act(p,command,{stepId:s.id,cardId:currentTarget,requirementId:s.choice?.requirementId||s.requirementId,versionId:s.choice?.versionId})}/>}
+          {here&&receipts.length>0&&<UiButton size="compact" disabled={busy} onClick={()=>onPlanDialog('replacement',p,{step:s})}>换一张成果卡</UiButton>}
           {s.id===next?.id&&p.state==='running'&&s.state==='ready'&&!s.authorized&&!s.handoff&&<UiButton disabled={busy} size="compact" onClick={()=>act(p,'approve-step',{stepId:s.id})}>执行此项</UiButton>}
         </li>;
       })}</ol>
@@ -337,8 +365,7 @@ function PlanBody({plan:p,next,showCanvas,act,locate,busy,models,onPlanDialog}){
       <div className="wtt-agent-actions wtt-task-footer">
         <PlanActions plan={p} onOpen={onPlanDialog} busy={busy}/>
         {!ended&&<>{p.state==='approval'&&<ReviewActions kind="plan" plan={p} act={act} busy={busy}/>}
-        {['running','paused'].includes(p.state)&&<UiButton disabled={busy} onClick={()=>act(p,p.state==='paused'?'resume':'pause')}>{p.state==='paused'?'继续剩余步骤':'暂停'}</UiButton>}
-        {p.state!=='stopping'&&<ModeMenu label="委托执行方式" value={p.mode} onChange={mode=>act(p,'mode',{mode})}/>}<UiButton variant="ghost" size="compact" disabled={busy} onClick={()=>act(p,'stop')}>{p.state==='stopping'?'重试停止':'停止任务'}</UiButton>
+        {p.state!=='stopping'&&<ModeMenu label="委托执行方式" value={p.mode} onChange={mode=>act(p,'mode',{mode})}/>}
         </>}
       </div>
   </>;
@@ -541,7 +568,7 @@ export const ProjectAgentFloat=React.memo(function ProjectAgentFloat({skillCatal
       await call('control',{id:p.id,scopeToken:p.scopeToken,command,ackOnly:true,...extra});
       setError('');
       // The current item can leave the pending filter or move across pages on confirmation.
-      const follow=view.current.tab==='plans'&&['request-revision','confirm-versions','accept-result','review-again'].includes(command);
+      const follow=view.current.tab==='plans'&&['replace-result','use-version','request-revision','confirm-versions','accept-result','review-again'].includes(command);
       if(follow&&(view.current.filter!=='all'||view.current.focusPlan!==p.id))showTasks(p.id);
       else{
         await refresh().catch(e=>setError('操作已提交，进度读取失败。'+e.message));
@@ -591,7 +618,7 @@ export const ProjectAgentFloat=React.memo(function ProjectAgentFloat({skillCatal
     }
     await refresh();
   }
-  const models={team,skills:skillCatalog,nativeSeat:nativeModelSeat,catalog:modelCatalog,loading:modelLoading,error:modelError,onRefresh:onRefreshModels,onOpenSettings:onOpenModelSettings};
+  const models={call,team,skills:skillCatalog,nativeSeat:nativeModelSeat,catalog:modelCatalog,loading:modelLoading,error:modelError,onRefresh:onRefreshModels,onOpenSettings:onOpenModelSettings};
   const chat=tab==='chat'&&state?.view==='chat'&&state.sessionId===session?state:null;
   const activity=chat?.activity;
   const item=chat?.review?.item;
@@ -747,7 +774,13 @@ export const ProjectAgentFloat=React.memo(function ProjectAgentFloat({skillCatal
     </section>}
     {tab==='memory'&&<><ProjectMemoryPanel call={call} onChanged={()=>refresh().catch(e=>setError(e.message))} suggestions={state?.suggestions} onLocate={locate}/>
       {session&&<div className="wtt-agent-footer"><UiButton size="compact" disabled={starting||busy||state?.running} onClick={()=>newConversation()}>带上项目笔记开始聊天</UiButton></div>}</>}
-    {planDialog?.kind==='revision'
+    {planDialog?.kind==='control'
+      ? <TaskControlDialog taskId={planDialog.step.stopTarget||planDialog.step.taskId} requirementId={planDialog.step.requirementId}
+          onStopPlan={planDialog.plan.state==='stopping'?undefined:()=>{setPlanDialog(null);return act(planDialog.plan,'stop');}}
+          request={request} onClose={()=>setPlanDialog(null)} onChanged={()=>refresh()}/>
+      : planDialog?.kind==='replacement'
+      ? <ReplacementDialog {...planDialog} call={call} act={act} busy={busy} onClose={()=>setPlanDialog(null)}/>
+      : planDialog?.kind==='revision'
       ? <RevisionDialog {...planDialog} act={act} busy={busy} onClose={()=>setPlanDialog(null)}/>
       : planDialog?.kind==='step'
       ? <StepSettings {...planDialog} act={act} catalog={skillCatalog} catalogLoading={skillCatalogLoading}

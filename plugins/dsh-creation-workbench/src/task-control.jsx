@@ -3,7 +3,7 @@ import { DialogFooter, DialogHeader, UiButton } from './ui/controls.jsx'
 import { UserError } from './user-feedback.jsx'
 import './canvas-recycle.css'
 
-export function TaskControlDialog({ taskId, requirementId, request, onClose, onChanged, onRemove }) {
+export function TaskControlDialog({ taskId, requirementId, request, onClose, onChanged, onRemove, onStopPlan }) {
   const dialog = useRef(null), mounted = useRef(false), epoch = useRef(0)
   const budgetFormId = useId()
   const [model, setModel] = useState(null), [loading, setLoading] = useState(true)
@@ -23,6 +23,7 @@ export function TaskControlDialog({ taskId, requirementId, request, onClose, onC
   }, [taskId, requirementId])
   async function act() {
     if (busy || loading || !model) return
+    if (model.canStop && onStopPlan) return onStopPlan()
     setBusy(true); setError('')
     try {
       if (model.canStop) {
@@ -50,7 +51,7 @@ export function TaskControlDialog({ taskId, requirementId, request, onClose, onC
   }
   const removable = model && !model.stopping && ['unknown', 'paused', 'cancelled', 'idle', 'failed', 'succeeded'].includes(model.state)
   const budgetLimits = model?.budgetLimits
-  const action = model?.canStop ? model.stopLabel : model?.job?.canResume ? '继续跟进' : removable && onRemove && !budgetLimits ? '移除卡片' : null
+  const action = model?.canStop ? (onStopPlan ? '停止本计划' : model.stopLabel) : model?.job?.canResume ? '继续跟进' : removable && onRemove && !budgetLimits ? '移除卡片' : null
   return <dialog ref={dialog} className="wtt-recycle-dialog" aria-labelledby="wtt-task-control-title"
     aria-busy={busy || loading} onKeyDown={event => event.stopPropagation()}
     onCancel={event => { event.preventDefault(); if (!busy) onClose() }}>

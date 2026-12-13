@@ -132,8 +132,9 @@ async function verifySessionProject(ctx, { cwd, projectId }, sessionId, retainEr
 }
 
 async function retainCourseSession(ctx, sessionId, source, verify) {
+  const options = source === 'wttCourseCanvas' ? { source, facets: { conversation: true } } : { source };
   try {
-    return ctx.sessions.retain(sessionId, { source });
+    return ctx.sessions.retain(sessionId, options);
   } catch (cause) {
     // The client catalog can lag the host, particularly during startup or reconnect.
     if (!verify || cause?.message !== `sessions.retain: unknown session ${sessionId}`) throw cause;
@@ -142,7 +143,7 @@ async function retainCourseSession(ctx, sessionId, source, verify) {
   }
   await ctx.sessions.refresh();
   try {
-    return ctx.sessions.retain(sessionId, { source });
+    return ctx.sessions.retain(sessionId, options);
   } catch (cause) {
     if (cause?.message === `sessions.retain: unknown session ${sessionId}`) await verify(cause);
     throw cause;

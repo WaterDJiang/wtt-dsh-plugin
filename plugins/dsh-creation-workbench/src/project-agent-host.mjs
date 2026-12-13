@@ -234,7 +234,7 @@ export function projectAgents(ctx,projects,{catalogReady,verifyTaskSkills,taskCo
         return;
       }
       const input={requirementId,taskId}, current=await taskControl.inspect(service,input);
-      if(current.canStop&&current.relatedCount>1)throw Error('原会话还关联其他任务，请在原对话核对停止范围');
+      if(current.canStop&&current.relatedCount>1)throw Error('后续步骤已暂停。此对话关联多项任务，请点「核对停止范围」确认。');
       const outcome=current.canStop?await taskControl.stop(service,{...input,token:current.token}):current;
       if(outcome.stopping||!await host.stopConfirmed(service,requirementId,taskId)){
         throw Error('原任务尚未确认停止，请核对原对话或重试停止');
@@ -302,6 +302,13 @@ export function projectAgents(ctx,projects,{catalogReady,verifyTaskSkills,taskCo
       }
       const agent=get(service);
       switch(action){
+        case 'replacements':return agent.replacements(data);
+        case 'check-handoff':{
+          const current=agent.cardHandoff(data);
+          if(!current?.choice||current.choice.versionId!==data.versionId)return {available:false,error:'版本已变化，请重新核对。'};
+          const {node}=service.cards.describe(current.choice);
+          return {available:!!node.sourceHash&&!['missing','changed','modified','unavailable'].includes(node.status)};
+        }
         case 'assistants':
         case 'reset-assistant':
         case 'save-assistant':return projectAssistants(agent,action,data);

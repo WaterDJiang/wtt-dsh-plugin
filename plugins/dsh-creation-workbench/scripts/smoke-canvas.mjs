@@ -46,6 +46,18 @@ async function seed(workspace) {
     service.canvas.saveBoard({ requirementId: id, expectedRevision: service.canvas.getBoard(id).revision,
       positions: { [nodeId]: { x: 80, y: 150 } }, viewport: { x: 0, y: 0, zoom: 0.8 } });
     const other = scenario==='agent' ? service.store.createCanvas({title:'项目助手目标画布',operationId:randomUUID()}).id : null;
+    if(other&&process.env.WTT_AGENT_REPLACE==='1'){
+      const {task,prepared}=service.createTask({requirementId:other,instruction:'独立修订卡',operationId:randomUUID(),
+        outputType:'text',selectedCardIds:[],sourceRefs:[],selectedSkills:[],generation:{mode:'new'}});
+      const file=prepared.deliveryDirectory+'/revision.md',sessionId=randomUUID();
+      await writeFile(path.join(workspace,file),'# 独立修订稿');
+      service.tasks.bindSession({taskId:task.id,sessionId});
+      await service.tasks.files.register({taskId:task.id,path:file,title:'独立修订稿',kind:'text',primary:true,operationId:randomUUID()},{sessionId});
+      const {outputCardId,cardVersionId}=service.cards.binding(task.id);
+      const {node}=service.cards.describe({requirementId:other,cardId:outputCardId,versionId:cardVersionId});
+      await service.cardFiles.upload({requirementId:other,nodeId:node.id,versionId:cardVersionId,headVersionId:cardVersionId,
+        sourceHash:node.sourceHash,filename:'final.md',bytes:Buffer.from('# 独立修订定稿'),operationId:randomUUID()});
+    }
     if(other)service.canvas.addMaterial({requirementId:id,title:'采访乙',content:'验收第二份来源',operationId:randomUUID()});
     const reference=other&&process.env.WTT_AGENT_UI_SMOKE==='1'
       ?service.canvas.addMaterial({requirementId:other,title:'项目资料丙',content:'跨画布引用验收',operationId:randomUUID()}).material:null;
@@ -1063,7 +1075,16 @@ try {
         const result=await page.request.post(upload.href,{headers:{'Content-Type':'application/octet-stream'},data:Buffer.from('# 用户确认的脚本 V2')});
         assert(result.ok(),await result.text());
         adoptedVersion=(await result.json()).versionId;
-        await card.getByRole('button',{name:'交回助手 · V2',exact:true}).click();
+        if(process.env.WTT_AGENT_REPLACE==='1'){
+          await panel.getByRole('button',{name:'换一张成果卡',exact:true}).click();
+          const dialog=page.getByRole('dialog',{name:'换一张成果卡'});
+          const [revision]=await dialog.getByRole('combobox').last().selectOption({index:1});
+          assert(revision&&revision!==adoptedVersion);
+          adoptedVersion=revision;
+          if(process.env.WTT_SMOKE_ARTIFACTS)await page.screenshot({path:path.join(process.env.WTT_SMOKE_ARTIFACTS,'换卡确认.png')});
+          await dialog.getByRole('button',{name:'确认采用 V2',exact:true}).click();
+          await dialog.waitFor({state:'hidden'});
+        }else await card.getByRole('button',{name:'交回助手 · V2',exact:true}).click();
         await panel.getByRole('button',{name:'查看成果 V2',exact:true}).waitFor();
         assert.equal((await state()).plans[0].steps[1].taskId,null);
         await panel.getByRole('button',{name:'继续剩余步骤',exact:true}).click();
@@ -1095,7 +1116,7 @@ try {
         const task=await (await page.request.get(taskURL.href)).json();
         assert.equal(task.input.sources[0].versionId,adoptedVersion);
         assert.equal(task.input.sources[0].hash,receipts[0].hash);
-        console.log('PASS 暂停同步、卡片接管与交回 V2、继续后仅派发一次并冻结对应版本和哈希');
+        console.log('PASS 暂停同步、卡片接管与'+(process.env.WTT_AGENT_REPLACE==='1'?'换卡确认':'交回')+' V2、继续后仅派发一次并冻结对应版本和哈希');
       }
       await launcher.click();
       await plansTab.click();await panel.getByText('已完成 · 共 2 步',{exact:true}).waitFor();

@@ -620,6 +620,77 @@ async function uploadRevision(f,taskId,number){
   return f.service.cards.describe({requirementId:f.b,cardId:outputCardId,versionId});
 }
 
+test('接管后的停止先阻断后续步骤，共享会话未确认时保留核对入口，重启仍可停止',async t=>{
+  const f=await fixture(t,'auto');f.propose();await f.agent.tick();
+  const id=f.turn.id,{taskId}=f.sent[0].prepared;
+  await f.publish(0,{primary:true});await f.agent.tick();
+  f.agent.takeOver({id,taskId,requirementId:f.b});
+  const seen=[];
+  f.host.stop=async(_service,canvas,task)=>{
+    seen.push([canvas,task]);
+    if(seen.length===1)throw Error('共享会话需要确认');
+  };
+  await assert.rejects(f.agent.control({id,command:'stop'}),/共享会话/);
+  const pending=f.agent.plans()[0];
+  assert.equal(pending.state,'stopping');assert.equal(pending.steps[0].stopTarget,taskId);
+  f.restart();await f.agent.tick();await f.agent.control({id,command:'stop'});await f.agent.tick();
+  assert.deepEqual(seen,[[f.b,taskId],[f.b,taskId]]);
+  assert.equal(f.agent.plans()[0].state,'stopped');assert.equal(f.sent.length,1);
+  assert.equal(f.agent.plans()[0].steps[0].receipts.length,1);
+});
+
+test('接管后同卡另启的任务需用户确认范围，停止计划不会直接取消它',async t=>{
+  const f=await fixture(t,'auto');f.propose();await f.agent.tick();
+  const id=f.turn.id,{taskId}=f.sent[0].prepared;
+  await f.publish(0,{primary:true});await f.agent.tick();
+  const {cardId,choice}=f.agent.takeOver({id,taskId,requirementId:f.b});
+  const {task}=f.service.createTask({requirementId:f.b,operationId:randomUUID(),outputType:'text',selectedSkills:[],
+    instruction:'独立修改',selectedCardIds:[],generation:{mode:'revise',cardId,baseVersionId:choice.versionId}});
+  const stops=[];f.host.stop=async(_service,_canvas,target)=>stops.push(target);
+  await assert.rejects(f.agent.control({id,command:'stop'}),/另一项任务/);
+  assert.deepEqual(stops,[taskId]);
+  assert.equal(f.agent.plans()[0].steps[0].stopTarget,task.id);
+  f.service.tasks.cancelDraft(task.id);
+  f.host.stopConfirmed=async()=>true;
+  await f.agent.tick();
+  assert.equal(f.agent.plans()[0].state,'stopped');
+  assert.equal(f.sent.length,1);
+});
+
+test('失效成果可手动换同画布修订卡，过期或伪造选择无效，后续只采用已确认版本一次',async t=>{
+  const f=await fixture(t,'auto');f.propose();await f.agent.tick();
+  const id=f.turn.id,{taskId}=f.sent[0].prepared;
+  await f.publish(0,{primary:true});await f.agent.tick();
+  const original=f.agent.takeOver({id,taskId,requirementId:f.b});
+  const source={id,stepId:original.stepId,cardId:original.cardId,taskId,requirementId:f.b};
+  const file=f.service.store.db.prepare('SELECT path FROM task_files WHERE task_id=?').get(taskId);
+  rmSync(path.resolve(f.root,file.path));
+  await assert.rejects(f.agent.control({...source,command:'use-version',versionId:original.choice.versionId}),/丢失|变更|不存在/);
+  const turn=f.agent.turn({sessionId:f.session,requirementId:f.b,mode:'auto',text:'独立制作新版'});
+  f.agent.tool(f.session,'plan',turn.id,{title:'新版',steps:[{...f.plan.steps[0],title:'独立修订'}]});
+  await f.agent.tick();await f.publish(1,{primary:true});await f.agent.tick();
+  const select=()=>{
+    const {cards,token}=f.agent.replacements(source);
+    assert.equal(cards.length,1);
+    const [card]=cards;
+    return {...source,command:'replace-result',token,replacementId:card.cardId,versionId:card.versionId,hash:card.hash};
+  };
+  const old=select();
+  const revised=await uploadRevision(f,f.sent[1].prepared.taskId,2);
+  await assert.rejects(f.agent.control(old),/已变化/);
+  const current=select();
+  await assert.rejects(f.agent.control({...current,hash:'invalid'}),/变化/);
+  await assert.rejects(f.agent.control({...current,replacementId:original.cardId}),/变化/);
+  assert.equal(f.sent.length,2);
+  await f.agent.control(current);
+  await assert.rejects(f.agent.control(current),/变化/);
+  f.restart();await f.agent.tick();await f.agent.tick();
+  assert.equal(f.sent.length,3);
+  const input=f.service.tasks.get(f.sent[2].prepared.taskId).input.sources[0];
+  assert.equal(input.versionId,revised.version.id);assert.equal(input.hash,revised.node.sourceHash);
+  assert.equal(f.service.cards.binding(taskId).outputCardId,original.cardId);
+});
+
 test('暂停仍同步成果，接管和交回保留版本与单次派发，原任务可准确打开',async t=>{
   const f=await fixture(t,'auto');f.propose();await f.agent.tick();
   const {taskId}=f.sent[0].prepared,id=f.turn.id;

@@ -57,7 +57,7 @@ var require_use_sync_external_store_shim_development = __commonJS({
             "The result of getSnapshot should be cached to avoid an infinite loop"
           ), didWarnUncachedGetSnapshot = true);
         }
-        cachedValue = useState56({
+        cachedValue = useState57({
           inst: { value, getSnapshot }
         });
         var inst = cachedValue[0].inst, forceUpdate = cachedValue[1];
@@ -69,7 +69,7 @@ var require_use_sync_external_store_shim_development = __commonJS({
           },
           [subscribe, value, getSnapshot]
         );
-        useEffect57(
+        useEffect58(
           function() {
             checkIfSnapshotChanged(inst) && forceUpdate({ inst });
             return subscribe(function() {
@@ -95,7 +95,7 @@ var require_use_sync_external_store_shim_development = __commonJS({
         return getSnapshot();
       }
       "undefined" !== typeof __REACT_DEVTOOLS_GLOBAL_HOOK__ && "function" === typeof __REACT_DEVTOOLS_GLOBAL_HOOK__.registerInternalModuleStart && __REACT_DEVTOOLS_GLOBAL_HOOK__.registerInternalModuleStart(Error());
-      var React63 = require("react"), objectIs = "function" === typeof Object.is ? Object.is : is, useState56 = React63.useState, useEffect57 = React63.useEffect, useLayoutEffect12 = React63.useLayoutEffect, useDebugValue3 = React63.useDebugValue, didWarnOld18Alpha = false, didWarnUncachedGetSnapshot = false, shim = "undefined" === typeof window || "undefined" === typeof window.document || "undefined" === typeof window.document.createElement ? useSyncExternalStore$1 : useSyncExternalStore$2;
+      var React63 = require("react"), objectIs = "function" === typeof Object.is ? Object.is : is, useState57 = React63.useState, useEffect58 = React63.useEffect, useLayoutEffect12 = React63.useLayoutEffect, useDebugValue3 = React63.useDebugValue, didWarnOld18Alpha = false, didWarnUncachedGetSnapshot = false, shim = "undefined" === typeof window || "undefined" === typeof window.document || "undefined" === typeof window.document.createElement ? useSyncExternalStore$1 : useSyncExternalStore$2;
       exports.useSyncExternalStore = void 0 !== React63.useSyncExternalStore ? React63.useSyncExternalStore : shim;
       "undefined" !== typeof __REACT_DEVTOOLS_GLOBAL_HOOK__ && "function" === typeof __REACT_DEVTOOLS_GLOBAL_HOOK__.registerInternalModuleStop && __REACT_DEVTOOLS_GLOBAL_HOOK__.registerInternalModuleStop(Error());
     })();
@@ -132,9 +132,9 @@ var require_with_selector_development = __commonJS({
         return x2 === y2 && (0 !== x2 || 1 / x2 === 1 / y2) || x2 !== x2 && y2 !== y2;
       }
       "undefined" !== typeof __REACT_DEVTOOLS_GLOBAL_HOOK__ && "function" === typeof __REACT_DEVTOOLS_GLOBAL_HOOK__.registerInternalModuleStart && __REACT_DEVTOOLS_GLOBAL_HOOK__.registerInternalModuleStart(Error());
-      var React63 = require("react"), shim = require_shim(), objectIs = "function" === typeof Object.is ? Object.is : is, useSyncExternalStore7 = shim.useSyncExternalStore, useRef54 = React63.useRef, useEffect57 = React63.useEffect, useMemo16 = React63.useMemo, useDebugValue3 = React63.useDebugValue;
+      var React63 = require("react"), shim = require_shim(), objectIs = "function" === typeof Object.is ? Object.is : is, useSyncExternalStore7 = shim.useSyncExternalStore, useRef55 = React63.useRef, useEffect58 = React63.useEffect, useMemo16 = React63.useMemo, useDebugValue3 = React63.useDebugValue;
       exports.useSyncExternalStoreWithSelector = function(subscribe, getSnapshot, getServerSnapshot, selector2, isEqual) {
-        var instRef = useRef54(null);
+        var instRef = useRef55(null);
         if (null === instRef.current) {
           var inst = { hasValue: false, value: null };
           instRef.current = inst;
@@ -175,7 +175,7 @@ var require_with_selector_development = __commonJS({
           [getSnapshot, getServerSnapshot, selector2, isEqual]
         );
         var value = useSyncExternalStore7(subscribe, instRef[0], instRef[1]);
-        useEffect57(
+        useEffect58(
           function() {
             inst.hasValue = true;
             inst.value = value;
@@ -3615,8 +3615,9 @@ async function verifySessionProject(ctx, { cwd, projectId }, sessionId, retainEr
   }
 }
 async function retainCourseSession(ctx, sessionId, source, verify) {
+  const options = source === "wttCourseCanvas" ? { source, facets: { conversation: true } } : { source };
   try {
-    return ctx.sessions.retain(sessionId, { source });
+    return ctx.sessions.retain(sessionId, options);
   } catch (cause) {
     if (!verify || cause?.message !== `sessions.retain: unknown session ${sessionId}`) throw cause;
     await verify(cause);
@@ -3624,7 +3625,7 @@ async function retainCourseSession(ctx, sessionId, source, verify) {
   }
   await ctx.sessions.refresh();
   try {
-    return ctx.sessions.retain(sessionId, { source });
+    return ctx.sessions.retain(sessionId, options);
   } catch (cause) {
     if (cause?.message === `sessions.retain: unknown session ${sessionId}`) await verify(cause);
     throw cause;
@@ -4217,7 +4218,7 @@ function CanvasMaterialEntry({ busy, onPick, onAsk }) {
 }
 
 // src/project-agent.jsx
-var import_react26 = __toESM(require("react"), 1);
+var import_react27 = __toESM(require("react"), 1);
 var import_react_dom2 = require("react-dom");
 
 // src/canvas-chrome.jsx
@@ -14065,10 +14066,180 @@ function RevisionDialog({ plan, step, act, busy, onClose }) {
 
 // src/project-agent-handoff.jsx
 var import_react22 = __toESM(require("react"), 1);
-function StepHandoff({ step, act, busy, offerTakeover = false }) {
+function StepHandoff({ step, act, busy, offerTakeover = false, call, onReplace }) {
   const { handoff, choice, receipt, consumers } = step;
+  const [check, setCheck] = (0, import_react22.useState)(null);
+  const versionId = handoff && choice?.versionId;
+  const stepId = step.stepId || step.id;
+  const [retry, setRetry] = (0, import_react22.useState)(0);
+  (0, import_react22.useEffect)(() => {
+    if (!versionId || !call) return;
+    let live = true;
+    setCheck(null);
+    call("check-handoff", { stepId, cardId: choice.cardId, requirementId: choice.requirementId, versionId }).then(({ available, error }) => {
+      if (live) setCheck({ versionId, available, error });
+    }).catch((e) => {
+      if (live) setCheck({ versionId, error: e.message });
+    });
+    return () => {
+      live = false;
+    };
+  }, [call, versionId, stepId, choice?.cardId, choice?.requirementId, retry]);
+  const checked = check?.versionId === versionId && check;
+  const invalid = checked && !checked.available;
   if (!handoff && !choice && !offerTakeover) return null;
-  return /* @__PURE__ */ import_react22.default.createElement("div", { className: "wtt-agent-handoff" }, /* @__PURE__ */ import_react22.default.createElement("span", { role: "status" }, handoff ? "\u4F60\u6B63\u5728\u5904\u7406" : choice ? `\u5DF2\u6709 V${choice.number} \xB7 \u5F53\u524D\u4F7F\u7528 V${receipt.number}` : projectAgentName + "\u5728\u8DDF\u8FDB"), choice && /* @__PURE__ */ import_react22.default.createElement(UiButton, { size: "compact", variant: "primary", disabled: busy, onClick: () => act("use-version") }, handoff ? `\u4EA4\u56DE\u52A9\u624B \xB7 V${choice.number}` : `\u91C7\u7528 V${choice.number}`), choice && !handoff && /* @__PURE__ */ import_react22.default.createElement(UiButton, { size: "compact", disabled: busy, onClick: () => act("keep-version") }, "\u4FDD\u7559 V", receipt.number), !handoff && !choice && offerTakeover && /* @__PURE__ */ import_react22.default.createElement(UiButton, { size: "compact", disabled: busy, onClick: () => act("take-over") }, "\u63A5\u7BA1\u8FD9\u4E00\u6B65"), handoff && choice && consumers?.length > 0 && /* @__PURE__ */ import_react22.default.createElement("small", null, "\u63A5\u4E0B\u6765 \xB7 ", consumers.join("\u3001")));
+  return /* @__PURE__ */ import_react22.default.createElement("div", { className: "wtt-agent-handoff" }, (!handoff || offerTakeover) && /* @__PURE__ */ import_react22.default.createElement("span", { role: "status" }, handoff ? "\u4F60\u6B63\u5728\u5904\u7406" : choice ? `\u5DF2\u6709 V${choice.number} \xB7 \u5F53\u524D\u4F7F\u7528 V${receipt.number}` : projectAgentName + "\u5728\u8DDF\u8FDB"), invalid && /* @__PURE__ */ import_react22.default.createElement(import_react22.default.Fragment, null, /* @__PURE__ */ import_react22.default.createElement("span", { role: "alert" }, checked.error || `V${choice.number} \u6587\u4EF6\u5DF2\u4E22\u5931\u6216\u53D8\u66F4\u3002\u8BF7\u4FDD\u5B58\u65B0\u7248\uFF0C\u6216\u5728\u5C0F\u74E6\u300C\u4EFB\u52A1\u8FDB\u5EA6\u300D\u6362\u4E00\u5F20\u6210\u679C\u5361\u3002`), /* @__PURE__ */ import_react22.default.createElement(UiButton, { size: "compact", variant: "ghost", onClick: () => setRetry((v2) => v2 + 1) }, "\u91CD\u65B0\u6838\u5BF9")), choice && !invalid && /* @__PURE__ */ import_react22.default.createElement(UiButton, { size: "compact", variant: "primary", disabled: busy || !!(versionId && call && !checked), onClick: () => act("use-version") }, handoff ? `\u4EA4\u56DE\u52A9\u624B \xB7 V${choice.number}` : `\u91C7\u7528 V${choice.number}`), handoff && onReplace && /* @__PURE__ */ import_react22.default.createElement(UiButton, { size: "compact", variant: invalid ? "primary" : "quiet", disabled: busy, onClick: onReplace }, "\u6362\u4E00\u5F20\u6210\u679C\u5361"), choice && !handoff && /* @__PURE__ */ import_react22.default.createElement(UiButton, { size: "compact", disabled: busy, onClick: () => act("keep-version") }, "\u4FDD\u7559 V", receipt.number), !handoff && !choice && offerTakeover && /* @__PURE__ */ import_react22.default.createElement(UiButton, { size: "compact", disabled: busy, onClick: () => act("take-over") }, "\u63A5\u7BA1\u8FD9\u4E00\u6B65"), handoff && choice && consumers?.length > 0 && /* @__PURE__ */ import_react22.default.createElement("small", null, "\u4E0B\u4E00\u6B65 \xB7 ", consumers[0]));
+}
+function ReplacementDialog({ plan, step, call, act, busy, onClose }) {
+  const dialog = (0, import_react22.useRef)(null), titleId = (0, import_react22.useId)();
+  const [from2, setFrom] = (0, import_react22.useState)(step.choice?.cardId || step.receipts[0]?.cardId || step.outputCardId);
+  const [options, setOptions] = (0, import_react22.useState)(null), [selected2, setSelected] = (0, import_react22.useState)(""), [error, setError] = (0, import_react22.useState)("");
+  const [retry, setRetry] = (0, import_react22.useState)(0);
+  const scope = { id: plan.id, stepId: step.id, taskId: step.taskId, cardId: from2 };
+  (0, import_react22.useEffect)(() => {
+    dialog.current?.showModal();
+  }, []);
+  (0, import_react22.useEffect)(() => {
+    let live = true;
+    setSelected("");
+    setOptions(null);
+    setError("");
+    call("replacements", scope).then((result) => {
+      if (live) setOptions(result);
+    }).catch((e) => {
+      if (live) setError(e.message);
+    });
+    return () => {
+      live = false;
+    };
+  }, [call, plan.id, step.id, step.taskId, from2, retry]);
+  const card = options?.cards.find((c) => c.versionId === selected2);
+  const next = plan.steps.slice(plan.steps.indexOf(step) + 1).find((s) => s.state !== "done");
+  async function confirm() {
+    if (!card || busy) return;
+    const saved = await act(plan, "replace-result", { ...scope, token: options.token, replacementId: card.cardId, versionId: card.versionId, hash: card.hash });
+    if (saved === true) onClose();
+    else setError(saved || "\u8BF7\u91CD\u65B0\u6838\u5BF9\u4EFB\u52A1\u3002");
+  }
+  return /* @__PURE__ */ import_react22.default.createElement(
+    "dialog",
+    {
+      ref: dialog,
+      className: "wtt-dialog wtt-step-settings",
+      "aria-labelledby": titleId,
+      onCancel: (e) => {
+        e.preventDefault();
+        if (!busy) onClose();
+      }
+    },
+    /* @__PURE__ */ import_react22.default.createElement(DialogHeader, { title: "\u6362\u4E00\u5F20\u6210\u679C\u5361", titleId, description: step.title, onClose, busy }),
+    /* @__PURE__ */ import_react22.default.createElement(DialogBody, null, step.receipts.length > 1 && /* @__PURE__ */ import_react22.default.createElement("label", { className: "wtt-field" }, "\u66FF\u6362\u54EA\u4EFD\u6210\u679C", /* @__PURE__ */ import_react22.default.createElement("select", { disabled: busy, value: from2, onChange: (e) => {
+      setOptions(null);
+      setFrom(e.target.value);
+    } }, step.receipts.map((c) => /* @__PURE__ */ import_react22.default.createElement("option", { key: c.cardId, value: c.cardId }, c.title, " \xB7 V", c.number)))), /* @__PURE__ */ import_react22.default.createElement("label", { className: "wtt-field" }, "\u4ECE\u300C", step.target, "\u300D\u9009\u62E9\u540C\u7C7B\u578B\u6210\u679C", /* @__PURE__ */ import_react22.default.createElement("select", { value: selected2, disabled: busy || !options?.cards.length, onChange: (e) => setSelected(e.target.value) }, /* @__PURE__ */ import_react22.default.createElement("option", { value: "" }, !options ? "\u6B63\u5728\u6838\u5BF9\u2026" : options.cards.length ? "\u9009\u62E9\u6210\u679C\u5361\u548C\u7248\u672C" : "\u6CA1\u6709\u5176\u4ED6\u53EF\u7528\u6210\u679C\uFF0C\u8BF7\u5728\u753B\u5E03\u4FDD\u5B58\u65B0\u7248"), options?.cards.map((c) => /* @__PURE__ */ import_react22.default.createElement("option", { key: c.versionId, value: c.versionId }, c.title, " \xB7 V", c.number)))), card && /* @__PURE__ */ import_react22.default.createElement("p", null, "\u91C7\u7528\u300C", card.title, "\u300DV", card.number, "\uFF0C\u539F\u5361\u4FDD\u7559\u3002", plan.state === "paused" ? "\u4EFB\u52A1\u4ECD\u4F1A\u6682\u505C\u3002" : next ? "\u4E0B\u4E00\u6B65 \xB7 " + next.title : "\u8FD9\u662F\u6700\u540E\u4E00\u6B65\u3002"), error && /* @__PURE__ */ import_react22.default.createElement("p", { role: "alert" }, error)),
+    /* @__PURE__ */ import_react22.default.createElement(DialogFooter, null, /* @__PURE__ */ import_react22.default.createElement(UiButton, { disabled: busy, onClick: () => setRetry((v2) => v2 + 1) }, "\u5237\u65B0"), /* @__PURE__ */ import_react22.default.createElement(UiButton, { disabled: busy, onClick: onClose }, "\u53D6\u6D88"), /* @__PURE__ */ import_react22.default.createElement(UiButton, { variant: "primary", disabled: busy || !card, onClick: confirm }, card ? "\u786E\u8BA4\u91C7\u7528 V" + card.number : "\u786E\u8BA4\u91C7\u7528"))
+  );
+}
+
+// src/task-control.jsx
+var import_react23 = __toESM(require("react"), 1);
+function TaskControlDialog({ taskId, requirementId, request, onClose, onChanged, onRemove: onRemove2, onStopPlan }) {
+  const dialog = (0, import_react23.useRef)(null), mounted = (0, import_react23.useRef)(false), epoch = (0, import_react23.useRef)(0);
+  const budgetFormId = (0, import_react23.useId)();
+  const [model, setModel] = (0, import_react23.useState)(null), [loading, setLoading] = (0, import_react23.useState)(true);
+  const [busy, setBusy] = (0, import_react23.useState)(false), [error, setError] = (0, import_react23.useState)("");
+  async function inspect() {
+    const read = ++epoch.current;
+    setLoading(true);
+    setError("");
+    try {
+      const next = await request("inspect-task-control", { taskId, requirementId });
+      if (mounted.current && epoch.current === read) setModel(next);
+    } catch (cause) {
+      if (mounted.current && epoch.current === read) setError(cause.message);
+    } finally {
+      if (mounted.current && epoch.current === read) setLoading(false);
+    }
+  }
+  (0, import_react23.useEffect)(() => {
+    mounted.current = true;
+    dialog.current?.showModal();
+    void inspect();
+    return () => {
+      mounted.current = false;
+      epoch.current++;
+    };
+  }, [taskId, requirementId]);
+  async function act() {
+    if (busy || loading || !model) return;
+    if (model.canStop && onStopPlan) return onStopPlan();
+    setBusy(true);
+    setError("");
+    try {
+      if (model.canStop) {
+        const next = await request("stop-task-control", { taskId, requirementId, token: model.token });
+        if (mounted.current) setModel(next);
+      } else if (model.job?.canResume) {
+        await request("resume-media", { taskId });
+        await inspect();
+      } else {
+        onClose();
+        onRemove2?.();
+        return;
+      }
+      await onChanged();
+    } catch (cause) {
+      if (mounted.current) setError(cause.message);
+    } finally {
+      if (mounted.current) setBusy(false);
+    }
+  }
+  async function saveBudget(event) {
+    event.preventDefault();
+    if (busy || loading || !model?.budgetLimits?.length) return;
+    const values = new FormData(event.currentTarget);
+    const limits = model.budgetLimits.map(({ key, limit }) => ({ key, previous: limit, value: Number(values.get(key)) }));
+    setBusy(true);
+    setError("");
+    try {
+      await request("raise-task-budget", { taskId, requirementId, token: model.token, limits });
+      await onChanged();
+      if (mounted.current) onClose();
+    } catch (cause) {
+      if (mounted.current) setError(cause.message);
+    } finally {
+      if (mounted.current) setBusy(false);
+    }
+  }
+  const removable = model && !model.stopping && ["unknown", "paused", "cancelled", "idle", "failed", "succeeded"].includes(model.state);
+  const budgetLimits = model?.budgetLimits;
+  const action = model?.canStop ? onStopPlan ? "\u505C\u6B62\u672C\u8BA1\u5212" : model.stopLabel : model?.job?.canResume ? "\u7EE7\u7EED\u8DDF\u8FDB" : removable && onRemove2 && !budgetLimits ? "\u79FB\u9664\u5361\u7247" : null;
+  return /* @__PURE__ */ import_react23.default.createElement(
+    "dialog",
+    {
+      ref: dialog,
+      className: "wtt-recycle-dialog",
+      "aria-labelledby": "wtt-task-control-title",
+      "aria-busy": busy || loading,
+      onKeyDown: (event) => event.stopPropagation(),
+      onCancel: (event) => {
+        event.preventDefault();
+        if (!busy) onClose();
+      }
+    },
+    /* @__PURE__ */ import_react23.default.createElement(DialogHeader, { title: "\u4EFB\u52A1\u63A7\u5236", titleId: "wtt-task-control-title", onClose, busy }),
+    /* @__PURE__ */ import_react23.default.createElement("div", { className: "wtt-recycle-body" }, loading && /* @__PURE__ */ import_react23.default.createElement("p", { role: "status" }, "\u6B63\u5728\u6838\u5BF9\u4EFB\u52A1\u2026"), model && /* @__PURE__ */ import_react23.default.createElement(import_react23.default.Fragment, null, /* @__PURE__ */ import_react23.default.createElement("strong", null, model.title), /* @__PURE__ */ import_react23.default.createElement("p", { role: "status" }, model.message), budgetLimits && /* @__PURE__ */ import_react23.default.createElement("form", { id: budgetFormId, onSubmit: saveBudget }, budgetLimits.map(({ key, label: label2, used, limit, unit }) => /* @__PURE__ */ import_react23.default.createElement("div", { key }, /* @__PURE__ */ import_react23.default.createElement("p", null, label2, "\u5DF2\u7528 ", used.toLocaleString(), " / ", limit.toLocaleString(), " ", unit), /* @__PURE__ */ import_react23.default.createElement("label", { className: "wtt-field" }, label2, "\u65B0\u4E0A\u9650\uFF08", unit, "\uFF09", /* @__PURE__ */ import_react23.default.createElement("input", { name: key, type: "number", inputMode: "numeric", min: Math.floor(used) + 1, step: "1", disabled: busy || loading, required: true }))))), model.relatedCount > 1 && /* @__PURE__ */ import_react23.default.createElement("details", { open: true }, /* @__PURE__ */ import_react23.default.createElement("summary", null, "\u540C\u4E00\u5BF9\u8BDD\u5173\u8054 ", model.relatedCount, " \u9879\u4EFB\u52A1"), /* @__PURE__ */ import_react23.default.createElement("ul", null, model.relatedTasks.map((task) => /* @__PURE__ */ import_react23.default.createElement("li", { key: task.id }, task.title))), model.relatedCount > model.relatedTasks.length && /* @__PURE__ */ import_react23.default.createElement("p", null, "\u53E6\u6709 ", model.relatedCount - model.relatedTasks.length, " \u9879"))), error && /* @__PURE__ */ import_react23.default.createElement(UserError, { error })),
+    /* @__PURE__ */ import_react23.default.createElement(DialogFooter, null, /* @__PURE__ */ import_react23.default.createElement(UiButton, { size: "compact", disabled: busy || loading, onClick: () => void inspect() }, "\u91CD\u65B0\u6838\u5BF9"), /* @__PURE__ */ import_react23.default.createElement(UiButton, { size: "compact", disabled: busy, onClick: onClose }, "\u5173\u95ED"), budgetLimits && /* @__PURE__ */ import_react23.default.createElement(UiButton, { size: "compact", variant: "primary", type: "submit", form: budgetFormId, disabled: busy || loading }, "\u4FDD\u5B58\u65B0\u4E0A\u9650"), action && /* @__PURE__ */ import_react23.default.createElement(
+      UiButton,
+      {
+        size: "compact",
+        variant: model.canStop ? "danger" : "primary",
+        disabled: busy || loading,
+        onClick: () => void act()
+      },
+      busy ? "\u6B63\u5728\u5904\u7406\u2026" : action
+    ))
+  );
 }
 
 // src/creation-context.mjs
@@ -14256,7 +14427,7 @@ function visibleCreationPosition(anchor, cards, viewport, size3, width = OUTPUT_
 }
 
 // src/model-selection.jsx
-var import_react23 = __toESM(require("react"), 1);
+var import_react24 = __toESM(require("react"), 1);
 var MODEL_SLOT = "conversation.input.model";
 var noSubscription = () => () => {
 };
@@ -14274,8 +14445,8 @@ function createNativeModelSeat(slots, locale) {
   };
 }
 function NativeModelSelection({ Component, seat, catalog, current, model, loading, failure, onChange, onRefresh, onOpenSettings }) {
-  (0, import_react23.useSyncExternalStore)(seat.subscribeLocale, seat.getLocale);
-  const snapshot = (0, import_react23.useMemo)(() => ({
+  (0, import_react24.useSyncExternalStore)(seat.subscribeLocale, seat.getLocale);
+  const snapshot = (0, import_react24.useMemo)(() => ({
     current: current ?? null,
     routable: loading ? null : Boolean(model),
     groups: catalog?.groups ?? [],
@@ -14284,7 +14455,7 @@ function NativeModelSelection({ Component, seat, catalog, current, model, loadin
     pending: null,
     error: failure || null
   }), [catalog, current, model, loading, failure]);
-  const directory = (0, import_react23.useMemo)(() => ({ subscribe: noSubscription, getSnapshot: () => snapshot }), [snapshot]);
+  const directory = (0, import_react24.useMemo)(() => ({ subscribe: noSubscription, getSnapshot: () => snapshot }), [snapshot]);
   async function select(next) {
     if (!onChange) return;
     if (next.provider !== current?.provider || next.model !== current?.model) {
@@ -14296,7 +14467,7 @@ function NativeModelSelection({ Component, seat, catalog, current, model, loadin
     onChange(next);
     return { ok: true };
   }
-  return /* @__PURE__ */ import_react23.default.createElement("div", { className: "wcc-native-model-selection" }, /* @__PURE__ */ import_react23.default.createElement(
+  return /* @__PURE__ */ import_react24.default.createElement("div", { className: "wcc-native-model-selection" }, /* @__PURE__ */ import_react24.default.createElement(
     Component,
     {
       locked: !onChange,
@@ -14312,11 +14483,11 @@ function NativeModelSelection({ Component, seat, catalog, current, model, loadin
       resolveText: seat.resolveText,
       renderSlot: renderDraftModelLabel
     }
-  ), !loading && (failure || !snapshot.groups.length) && onOpenSettings && /* @__PURE__ */ import_react23.default.createElement(UiButton, { variant: "quiet", size: "compact", type: "button", onClick: onOpenSettings }, "\u6A21\u578B\u8BBE\u7F6E"));
+  ), !loading && (failure || !snapshot.groups.length) && onOpenSettings && /* @__PURE__ */ import_react24.default.createElement(UiButton, { variant: "quiet", size: "compact", type: "button", onClick: onOpenSettings }, "\u6A21\u578B\u8BBE\u7F6E"));
 }
 function ModelSelection({ catalog, selection: selection2, onChange, onRefresh, onOpenSettings, loading = false, error, compact = false, nativeSeat, frozen = false }) {
-  const id2 = (0, import_react23.useId)();
-  const NativeComponent = (0, import_react23.useSyncExternalStore)(nativeSeat?.subscribe ?? noSubscription, nativeSeat?.getSnapshot ?? noSnapshot, noSnapshot);
+  const id2 = (0, import_react24.useId)();
+  const NativeComponent = (0, import_react24.useSyncExternalStore)(nativeSeat?.subscribe ?? noSubscription, nativeSeat?.getSnapshot ?? noSnapshot, noSnapshot);
   let normalized = null;
   let catalogError = "";
   if (catalog) {
@@ -14335,10 +14506,10 @@ function ModelSelection({ catalog, selection: selection2, onChange, onRefresh, o
   const failure = error?.message || (typeof error === "string" ? error : "") || catalogError;
   const effortLabel = current?.reasoningEffort ? EFFORT_LABELS[current.reasoningEffort] || current.reasoningEffort : "\u9ED8\u8BA4";
   if (NativeComponent && frozen) {
-    return /* @__PURE__ */ import_react23.default.createElement("span", { className: "wcc-model-selection-state", title: "\u539F\u4EFB\u52A1\u6A21\u578B\u5DF2\u9501\u5B9A" }, model?.name || current?.model, " \xB7 ", effortLabel, " \xB7 \u5DF2\u9501\u5B9A");
+    return /* @__PURE__ */ import_react24.default.createElement("span", { className: "wcc-model-selection-state", title: "\u539F\u4EFB\u52A1\u6A21\u578B\u5DF2\u9501\u5B9A" }, model?.name || current?.model, " \xB7 ", effortLabel, " \xB7 \u5DF2\u9501\u5B9A");
   }
   if (NativeComponent) {
-    return /* @__PURE__ */ import_react23.default.createElement(
+    return /* @__PURE__ */ import_react24.default.createElement(
       NativeModelSelection,
       {
         Component: NativeComponent,
@@ -14361,32 +14532,32 @@ function ModelSelection({ catalog, selection: selection2, onChange, onRefresh, o
     if (nextModel.reasoning?.defaultEffort) next.reasoningEffort = nextModel.reasoning.defaultEffort;
     onChange?.(next);
   }
-  const fields = /* @__PURE__ */ import_react23.default.createElement(import_react23.default.Fragment, null, /* @__PURE__ */ import_react23.default.createElement("div", { className: "wcc-model-selection-heading" }, /* @__PURE__ */ import_react23.default.createElement("span", null, "\u521B\u4F5C\u6A21\u578B"), /* @__PURE__ */ import_react23.default.createElement("div", null, onRefresh && /* @__PURE__ */ import_react23.default.createElement(UiButton, { variant: "quiet", type: "button", onClick: onRefresh, disabled: loading, "aria-label": "\u5237\u65B0\u6A21\u578B\u76EE\u5F55" }, loading ? "\u8BFB\u53D6\u4E2D\u2026" : "\u5237\u65B0"), onOpenSettings && /* @__PURE__ */ import_react23.default.createElement(UiButton, { variant: "quiet", type: "button", onClick: onOpenSettings }, "\u6A21\u578B\u8BBE\u7F6E"))), /* @__PURE__ */ import_react23.default.createElement("div", { className: "wcc-model-selection-fields" }, /* @__PURE__ */ import_react23.default.createElement("label", { htmlFor: `${id2}-provider` }, "\u63D0\u4F9B\u5546", /* @__PURE__ */ import_react23.default.createElement("select", { id: `${id2}-provider`, "aria-label": "\u6A21\u578B\u63D0\u4F9B\u5546", value: current?.provider || "", disabled, onChange: (event) => {
+  const fields = /* @__PURE__ */ import_react24.default.createElement(import_react24.default.Fragment, null, /* @__PURE__ */ import_react24.default.createElement("div", { className: "wcc-model-selection-heading" }, /* @__PURE__ */ import_react24.default.createElement("span", null, "\u521B\u4F5C\u6A21\u578B"), /* @__PURE__ */ import_react24.default.createElement("div", null, onRefresh && /* @__PURE__ */ import_react24.default.createElement(UiButton, { variant: "quiet", type: "button", onClick: onRefresh, disabled: loading, "aria-label": "\u5237\u65B0\u6A21\u578B\u76EE\u5F55" }, loading ? "\u8BFB\u53D6\u4E2D\u2026" : "\u5237\u65B0"), onOpenSettings && /* @__PURE__ */ import_react24.default.createElement(UiButton, { variant: "quiet", type: "button", onClick: onOpenSettings }, "\u6A21\u578B\u8BBE\u7F6E"))), /* @__PURE__ */ import_react24.default.createElement("div", { className: "wcc-model-selection-fields" }, /* @__PURE__ */ import_react24.default.createElement("label", { htmlFor: `${id2}-provider` }, "\u63D0\u4F9B\u5546", /* @__PURE__ */ import_react24.default.createElement("select", { id: `${id2}-provider`, "aria-label": "\u6A21\u578B\u63D0\u4F9B\u5546", value: current?.provider || "", disabled, onChange: (event) => {
     const next = groups.find((group) => group.id === event.target.value);
     chooseModel(next, next?.models[0]);
-  } }, !current && /* @__PURE__ */ import_react23.default.createElement("option", { value: "" }, loading ? "\u6B63\u5728\u8BFB\u53D6\u2026" : "\u9009\u62E9\u63D0\u4F9B\u5546"), current && !provider && /* @__PURE__ */ import_react23.default.createElement("option", { value: current.provider, disabled: true }, current.provider, "\uFF08\u5F53\u524D\u4E0D\u53EF\u7528\uFF09"), groups.map((group) => /* @__PURE__ */ import_react23.default.createElement("option", { key: group.id, value: group.id }, group.name)))), /* @__PURE__ */ import_react23.default.createElement("label", { htmlFor: `${id2}-model` }, "\u6A21\u578B", /* @__PURE__ */ import_react23.default.createElement("select", { id: `${id2}-model`, "aria-label": "\u521B\u4F5C\u6A21\u578B", value: current?.model || "", disabled: disabled || !provider, onChange: (event) => chooseModel(provider, provider?.models.find((item) => item.id === event.target.value)) }, !current && /* @__PURE__ */ import_react23.default.createElement("option", { value: "" }, "\u9009\u62E9\u6A21\u578B"), current && !model && /* @__PURE__ */ import_react23.default.createElement("option", { value: current.model, disabled: true }, current.model, "\uFF08\u5F53\u524D\u4E0D\u53EF\u7528\uFF09"), provider?.models.map((item) => /* @__PURE__ */ import_react23.default.createElement("option", { key: item.id, value: item.id }, item.name)))), (efforts.length > 0 || current?.reasoningEffort) && /* @__PURE__ */ import_react23.default.createElement("label", { htmlFor: `${id2}-effort` }, "\u63A8\u7406\u7B49\u7EA7", /* @__PURE__ */ import_react23.default.createElement("select", { id: `${id2}-effort`, "aria-label": "\u6A21\u578B\u63A8\u7406\u7B49\u7EA7", disabled: disabled || !model, value: current?.reasoningEffort || "", onChange: (event) => {
+  } }, !current && /* @__PURE__ */ import_react24.default.createElement("option", { value: "" }, loading ? "\u6B63\u5728\u8BFB\u53D6\u2026" : "\u9009\u62E9\u63D0\u4F9B\u5546"), current && !provider && /* @__PURE__ */ import_react24.default.createElement("option", { value: current.provider, disabled: true }, current.provider, "\uFF08\u5F53\u524D\u4E0D\u53EF\u7528\uFF09"), groups.map((group) => /* @__PURE__ */ import_react24.default.createElement("option", { key: group.id, value: group.id }, group.name)))), /* @__PURE__ */ import_react24.default.createElement("label", { htmlFor: `${id2}-model` }, "\u6A21\u578B", /* @__PURE__ */ import_react24.default.createElement("select", { id: `${id2}-model`, "aria-label": "\u521B\u4F5C\u6A21\u578B", value: current?.model || "", disabled: disabled || !provider, onChange: (event) => chooseModel(provider, provider?.models.find((item) => item.id === event.target.value)) }, !current && /* @__PURE__ */ import_react24.default.createElement("option", { value: "" }, "\u9009\u62E9\u6A21\u578B"), current && !model && /* @__PURE__ */ import_react24.default.createElement("option", { value: current.model, disabled: true }, current.model, "\uFF08\u5F53\u524D\u4E0D\u53EF\u7528\uFF09"), provider?.models.map((item) => /* @__PURE__ */ import_react24.default.createElement("option", { key: item.id, value: item.id }, item.name)))), (efforts.length > 0 || current?.reasoningEffort) && /* @__PURE__ */ import_react24.default.createElement("label", { htmlFor: `${id2}-effort` }, "\u63A8\u7406\u7B49\u7EA7", /* @__PURE__ */ import_react24.default.createElement("select", { id: `${id2}-effort`, "aria-label": "\u6A21\u578B\u63A8\u7406\u7B49\u7EA7", disabled: disabled || !model, value: current?.reasoningEffort || "", onChange: (event) => {
     const next = { provider: current.provider, model: current.model };
     if (event.target.value) next.reasoningEffort = event.target.value;
     onChange?.(next);
-  } }, /* @__PURE__ */ import_react23.default.createElement("option", { value: "" }, "\u6A21\u578B\u9ED8\u8BA4"), current?.reasoningEffort && !efforts.some((item) => item.id === current.reasoningEffort) && /* @__PURE__ */ import_react23.default.createElement("option", { value: current.reasoningEffort, disabled: true }, current.reasoningEffort, "\uFF08\u5F53\u524D\u4E0D\u53EF\u7528\uFF09"), efforts.map((item) => /* @__PURE__ */ import_react23.default.createElement("option", { key: item.id, value: item.id }, EFFORT_LABELS[item.id] || item.name))))), /* @__PURE__ */ import_react23.default.createElement("p", { className: "wcc-model-selection-hint" }, "\u7528\u4E8E\u4E4B\u540E\u53D1\u8D77\u7684\u521B\u4F5C\uFF1B\u5DF2\u6709\u4EFB\u52A1\u7EE7\u7EED\u4F7F\u7528\u521B\u5EFA\u65F6\u7684\u6A21\u578B\u3002"));
+  } }, /* @__PURE__ */ import_react24.default.createElement("option", { value: "" }, "\u6A21\u578B\u9ED8\u8BA4"), current?.reasoningEffort && !efforts.some((item) => item.id === current.reasoningEffort) && /* @__PURE__ */ import_react24.default.createElement("option", { value: current.reasoningEffort, disabled: true }, current.reasoningEffort, "\uFF08\u5F53\u524D\u4E0D\u53EF\u7528\uFF09"), efforts.map((item) => /* @__PURE__ */ import_react24.default.createElement("option", { key: item.id, value: item.id }, EFFORT_LABELS[item.id] || item.name))))), /* @__PURE__ */ import_react24.default.createElement("p", { className: "wcc-model-selection-hint" }, "\u7528\u4E8E\u4E4B\u540E\u53D1\u8D77\u7684\u521B\u4F5C\uFF1B\u5DF2\u6709\u4EFB\u52A1\u7EE7\u7EED\u4F7F\u7528\u521B\u5EFA\u65F6\u7684\u6A21\u578B\u3002"));
   const modelLabel = loading ? "\u8BFB\u53D6\u6A21\u578B\u2026" : model?.name || current?.model || "\u9009\u62E9\u6A21\u578B";
   const modelState = failure ? "\u52A0\u8F7D\u5931\u8D25" : !loading && !groups.length ? "\u672A\u914D\u7F6E" : unavailable ? "\u4E0D\u53EF\u7528" : normalized?.failures.length ? "\u90E8\u5206\u4E0D\u53EF\u7528" : "";
-  const diagnostics = /* @__PURE__ */ import_react23.default.createElement(import_react23.default.Fragment, null, failure && /* @__PURE__ */ import_react23.default.createElement(UserError, { className: "wcc-model-selection-error", error: failure }), !loading && !failure && !groups.length && /* @__PURE__ */ import_react23.default.createElement("p", { className: "wcc-model-selection-error", role: "status" }, "\u5C1A\u65E0\u53EF\u7528\u6A21\u578B\uFF0C\u8BF7\u6253\u5F00\u6A21\u578B\u8BBE\u7F6E\u6DFB\u52A0\u63D0\u4F9B\u5546\u3002"), unavailable && (groups.length > 0 || !compact) && /* @__PURE__ */ import_react23.default.createElement("p", { className: "wcc-model-selection-error", role: "status" }, "\u8FD9\u4E2A\u6A21\u578B\u76EE\u524D\u4E0D\u53EF\u7528\u3002\u8BF7\u68C0\u67E5\u8FDE\u63A5\u8BBE\u7F6E\uFF0C\u6216\u4E3A\u65B0\u4EFB\u52A1\u9009\u62E9\u5176\u4ED6\u6A21\u578B\u3002"), normalized?.failures.map((item, index2) => /* @__PURE__ */ import_react23.default.createElement("p", { className: "wcc-model-selection-error", key: `${item.id}-${index2}`, role: "status" }, item.name, "\uFF1A", item.message)));
-  return /* @__PURE__ */ import_react23.default.createElement("section", { className: `wcc-model-selection${compact ? " is-compact" : ""}`, "aria-label": "\u521B\u4F5C\u6A21\u578B", "aria-busy": loading }, compact ? /* @__PURE__ */ import_react23.default.createElement("details", { className: "wcc-model-selection-disclosure", onKeyDown: (event) => {
+  const diagnostics = /* @__PURE__ */ import_react24.default.createElement(import_react24.default.Fragment, null, failure && /* @__PURE__ */ import_react24.default.createElement(UserError, { className: "wcc-model-selection-error", error: failure }), !loading && !failure && !groups.length && /* @__PURE__ */ import_react24.default.createElement("p", { className: "wcc-model-selection-error", role: "status" }, "\u5C1A\u65E0\u53EF\u7528\u6A21\u578B\uFF0C\u8BF7\u6253\u5F00\u6A21\u578B\u8BBE\u7F6E\u6DFB\u52A0\u63D0\u4F9B\u5546\u3002"), unavailable && (groups.length > 0 || !compact) && /* @__PURE__ */ import_react24.default.createElement("p", { className: "wcc-model-selection-error", role: "status" }, "\u8FD9\u4E2A\u6A21\u578B\u76EE\u524D\u4E0D\u53EF\u7528\u3002\u8BF7\u68C0\u67E5\u8FDE\u63A5\u8BBE\u7F6E\uFF0C\u6216\u4E3A\u65B0\u4EFB\u52A1\u9009\u62E9\u5176\u4ED6\u6A21\u578B\u3002"), normalized?.failures.map((item, index2) => /* @__PURE__ */ import_react24.default.createElement("p", { className: "wcc-model-selection-error", key: `${item.id}-${index2}`, role: "status" }, item.name, "\uFF1A", item.message)));
+  return /* @__PURE__ */ import_react24.default.createElement("section", { className: `wcc-model-selection${compact ? " is-compact" : ""}`, "aria-label": "\u521B\u4F5C\u6A21\u578B", "aria-busy": loading }, compact ? /* @__PURE__ */ import_react24.default.createElement("details", { className: "wcc-model-selection-disclosure", onKeyDown: (event) => {
     if (event.key === "Escape" && event.currentTarget.open) {
       event.preventDefault();
       event.stopPropagation();
       event.currentTarget.open = false;
       event.currentTarget.querySelector("summary")?.focus();
     }
-  } }, /* @__PURE__ */ import_react23.default.createElement("summary", { "aria-label": [`\u521B\u4F5C\u6A21\u578B\uFF1A${modelLabel}`, effortLabel, modelState].filter(Boolean).join(" \xB7 "), title: [provider?.name || current?.provider, modelLabel, `\u63A8\u7406\uFF1A${effortLabel}`, !onChange && "\u539F\u4EFB\u52A1\u6A21\u578B\u5DF2\u9501\u5B9A"].filter(Boolean).join(" \xB7 ") }, /* @__PURE__ */ import_react23.default.createElement("span", { className: "wcc-model-selection-current" }, modelLabel), /* @__PURE__ */ import_react23.default.createElement("span", { className: "wcc-model-selection-effort" }, "\xB7 ", effortLabel), modelState && /* @__PURE__ */ import_react23.default.createElement("span", { className: "wcc-model-selection-state" }, modelState), !onChange && current && /* @__PURE__ */ import_react23.default.createElement("span", { className: "wcc-model-selection-state" }, "\u5DF2\u9501\u5B9A"), /* @__PURE__ */ import_react23.default.createElement("span", { className: "wcc-model-selection-chevron", "aria-hidden": "true" }, "\u2304")), /* @__PURE__ */ import_react23.default.createElement("div", { className: "wcc-model-selection-expanded" }, fields, diagnostics)) : /* @__PURE__ */ import_react23.default.createElement(import_react23.default.Fragment, null, fields, diagnostics));
+  } }, /* @__PURE__ */ import_react24.default.createElement("summary", { "aria-label": [`\u521B\u4F5C\u6A21\u578B\uFF1A${modelLabel}`, effortLabel, modelState].filter(Boolean).join(" \xB7 "), title: [provider?.name || current?.provider, modelLabel, `\u63A8\u7406\uFF1A${effortLabel}`, !onChange && "\u539F\u4EFB\u52A1\u6A21\u578B\u5DF2\u9501\u5B9A"].filter(Boolean).join(" \xB7 ") }, /* @__PURE__ */ import_react24.default.createElement("span", { className: "wcc-model-selection-current" }, modelLabel), /* @__PURE__ */ import_react24.default.createElement("span", { className: "wcc-model-selection-effort" }, "\xB7 ", effortLabel), modelState && /* @__PURE__ */ import_react24.default.createElement("span", { className: "wcc-model-selection-state" }, modelState), !onChange && current && /* @__PURE__ */ import_react24.default.createElement("span", { className: "wcc-model-selection-state" }, "\u5DF2\u9501\u5B9A"), /* @__PURE__ */ import_react24.default.createElement("span", { className: "wcc-model-selection-chevron", "aria-hidden": "true" }, "\u2304")), /* @__PURE__ */ import_react24.default.createElement("div", { className: "wcc-model-selection-expanded" }, fields, diagnostics)) : /* @__PURE__ */ import_react24.default.createElement(import_react24.default.Fragment, null, fields, diagnostics));
 }
 
 // src/project-agent-header.jsx
-var import_react24 = __toESM(require("react"), 1);
+var import_react25 = __toESM(require("react"), 1);
 function RecentChats({ call, session, blocked, choose }) {
-  const [result, setResult] = (0, import_react24.useState)({});
-  (0, import_react24.useEffect)(() => {
+  const [result, setResult] = (0, import_react25.useState)({});
+  (0, import_react25.useEffect)(() => {
     let live = true;
     call("history").then((data) => {
       if (live) setResult(data);
@@ -14397,10 +14568,10 @@ function RecentChats({ call, session, blocked, choose }) {
       live = false;
     };
   }, [call, session]);
-  if (result.error) return /* @__PURE__ */ import_react24.default.createElement("div", { role: "alert" }, result.error);
-  if (!result.sessions) return /* @__PURE__ */ import_react24.default.createElement("div", { role: "status" }, "\u6B63\u5728\u8BFB\u53D6\u5BF9\u8BDD\u2026");
-  if (!result.sessions.length) return /* @__PURE__ */ import_react24.default.createElement("div", { role: "status" }, "\u8FD8\u6CA1\u6709\u5BF9\u8BDD");
-  return result.sessions.map((item) => /* @__PURE__ */ import_react24.default.createElement(
+  if (result.error) return /* @__PURE__ */ import_react25.default.createElement("div", { role: "alert" }, result.error);
+  if (!result.sessions) return /* @__PURE__ */ import_react25.default.createElement("div", { role: "status" }, "\u6B63\u5728\u8BFB\u53D6\u5BF9\u8BDD\u2026");
+  if (!result.sessions.length) return /* @__PURE__ */ import_react25.default.createElement("div", { role: "status" }, "\u8FD8\u6CA1\u6709\u5BF9\u8BDD");
+  return result.sessions.map((item) => /* @__PURE__ */ import_react25.default.createElement(
     UiButton,
     {
       key: item.id,
@@ -14409,8 +14580,8 @@ function RecentChats({ call, session, blocked, choose }) {
       disabled: blocked && session !== item.id,
       onClick: () => choose(item.id)
     },
-    /* @__PURE__ */ import_react24.default.createElement("span", null, /* @__PURE__ */ import_react24.default.createElement("strong", null, item.title), item.canvasTitle && /* @__PURE__ */ import_react24.default.createElement("small", null, item.canvasTitle)),
-    item.id === session && /* @__PURE__ */ import_react24.default.createElement(UiIcon, { name: "check" })
+    /* @__PURE__ */ import_react25.default.createElement("span", null, /* @__PURE__ */ import_react25.default.createElement("strong", null, item.title), item.canvasTitle && /* @__PURE__ */ import_react25.default.createElement("small", null, item.canvasTitle)),
+    item.id === session && /* @__PURE__ */ import_react25.default.createElement(UiIcon, { name: "check" })
   ));
 }
 function AgentHeader({
@@ -14436,8 +14607,8 @@ function AgentHeader({
   modeLabels,
   onMode
 }) {
-  const more = (0, import_react24.useRef)(null), recent = (0, import_react24.useRef)(null);
-  const [menu, setMenu] = (0, import_react24.useState)("");
+  const more = (0, import_react25.useRef)(null), recent = (0, import_react25.useRef)(null);
+  const [menu, setMenu] = (0, import_react25.useState)("");
   const history2 = menu === "history", anchor = history2 ? recent : more;
   const close2 = () => setMenu("");
   const toggle = (key) => setMenu((v2) => v2 === key ? "" : key);
@@ -14446,7 +14617,7 @@ function AgentHeader({
     fn();
   };
   const icon = { iconOnly: true, variant: "ghost", size: "compact" };
-  return /* @__PURE__ */ import_react24.default.createElement("nav", { className: "wtt-agent-grip wtt-agent-nav", "aria-label": projectAgentName + "\u89C6\u56FE", ...grip }, /* @__PURE__ */ import_react24.default.createElement(
+  return /* @__PURE__ */ import_react25.default.createElement("nav", { className: "wtt-agent-grip wtt-agent-nav", "aria-label": projectAgentName + "\u89C6\u56FE", ...grip }, /* @__PURE__ */ import_react25.default.createElement(
     UiButton,
     {
       ...icon,
@@ -14456,9 +14627,9 @@ function AgentHeader({
       "aria-pressed": tab === "chat",
       onClick: onChat
     },
-    tab !== "chat" && /* @__PURE__ */ import_react24.default.createElement(UiIcon, { name: "back" }),
-    /* @__PURE__ */ import_react24.default.createElement(XiaowaLogo, null)
-  ), /* @__PURE__ */ import_react24.default.createElement(
+    tab !== "chat" && /* @__PURE__ */ import_react25.default.createElement(UiIcon, { name: "back" }),
+    /* @__PURE__ */ import_react25.default.createElement(XiaowaLogo, null)
+  ), /* @__PURE__ */ import_react25.default.createElement(
     PanelHeader,
     {
       title: projectAgentName,
@@ -14470,7 +14641,7 @@ function AgentHeader({
       expandLabel: "\u653E\u5927\u5BF9\u8BDD",
       restoreLabel: "\u8FD8\u539F\u6D6E\u7A97"
     },
-    /* @__PURE__ */ import_react24.default.createElement(
+    /* @__PURE__ */ import_react25.default.createElement(
       UiButton,
       {
         ...icon,
@@ -14480,13 +14651,13 @@ function AgentHeader({
         className: "wtt-agent-inbox",
         onClick: onPlans
       },
-      /* @__PURE__ */ import_react24.default.createElement(UiIcon, { name: "document" }),
-      waiting2 > 0 && /* @__PURE__ */ import_react24.default.createElement("span", { className: "wtt-agent-badge" }, waiting2)
+      /* @__PURE__ */ import_react25.default.createElement(UiIcon, { name: "document" }),
+      waiting2 > 0 && /* @__PURE__ */ import_react25.default.createElement("span", { className: "wtt-agent-badge" }, waiting2)
     ),
-    /* @__PURE__ */ import_react24.default.createElement(UiButton, { ...icon, ref: recent, title: "\u6700\u8FD1\u5BF9\u8BDD", "aria-label": "\u6700\u8FD1\u5BF9\u8BDD", "aria-expanded": history2, onClick: () => toggle("history") }, /* @__PURE__ */ import_react24.default.createElement("svg", { width: "17", height: "17", viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "1.7", strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": "true" }, /* @__PURE__ */ import_react24.default.createElement("path", { d: "M3 5v5h5M3.5 10A9 9 0 1 1 4 16M12 7v5l3 2" }))),
-    tab === "chat" && /* @__PURE__ */ import_react24.default.createElement(UiButton, { ...icon, title: "\u65B0\u5EFA\u5BF9\u8BDD", "aria-label": "\u65B0\u5EFA\u5BF9\u8BDD", disabled: blocked, onClick: () => onSession() }, /* @__PURE__ */ import_react24.default.createElement("svg", { width: "17", height: "17", viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "1.7", strokeLinejoin: "round", "aria-hidden": "true" }, /* @__PURE__ */ import_react24.default.createElement("path", { d: "M12 4H5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-7M10 11l8-8 3 3-8 8-4 1z" }))),
-    /* @__PURE__ */ import_react24.default.createElement(UiButton, { ...icon, ref: more, "aria-label": "\u66F4\u591A", title: "\u66F4\u591A", "aria-expanded": menu === "more" || menu === "mode", onClick: () => toggle("more") }, /* @__PURE__ */ import_react24.default.createElement(UiIcon, { name: "more" }))
-  ), menu && /* @__PURE__ */ import_react24.default.createElement(
+    /* @__PURE__ */ import_react25.default.createElement(UiButton, { ...icon, ref: recent, title: "\u6700\u8FD1\u5BF9\u8BDD", "aria-label": "\u6700\u8FD1\u5BF9\u8BDD", "aria-expanded": history2, onClick: () => toggle("history") }, /* @__PURE__ */ import_react25.default.createElement("svg", { width: "17", height: "17", viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "1.7", strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": "true" }, /* @__PURE__ */ import_react25.default.createElement("path", { d: "M3 5v5h5M3.5 10A9 9 0 1 1 4 16M12 7v5l3 2" }))),
+    tab === "chat" && /* @__PURE__ */ import_react25.default.createElement(UiButton, { ...icon, title: "\u65B0\u5EFA\u5BF9\u8BDD", "aria-label": "\u65B0\u5EFA\u5BF9\u8BDD", disabled: blocked, onClick: () => onSession() }, /* @__PURE__ */ import_react25.default.createElement("svg", { width: "17", height: "17", viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "1.7", strokeLinejoin: "round", "aria-hidden": "true" }, /* @__PURE__ */ import_react25.default.createElement("path", { d: "M12 4H5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-7M10 11l8-8 3 3-8 8-4 1z" }))),
+    /* @__PURE__ */ import_react25.default.createElement(UiButton, { ...icon, ref: more, "aria-label": "\u66F4\u591A", title: "\u66F4\u591A", "aria-expanded": menu === "more" || menu === "mode", onClick: () => toggle("more") }, /* @__PURE__ */ import_react25.default.createElement(UiIcon, { name: "more" }))
+  ), menu && /* @__PURE__ */ import_react25.default.createElement(
     CanvasPopover,
     {
       key: menu,
@@ -14504,11 +14675,11 @@ function AgentHeader({
         }
       }
     },
-    history2 ? /* @__PURE__ */ import_react24.default.createElement(RecentChats, { call, session, blocked, choose: (id2) => {
+    history2 ? /* @__PURE__ */ import_react25.default.createElement(RecentChats, { call, session, blocked, choose: (id2) => {
       close2();
       if (id2 === session) onChat();
       else onSession(id2);
-    } }) : menu === "mode" ? /* @__PURE__ */ import_react24.default.createElement("div", { role: "menu", "aria-label": "\u6267\u884C\u65B9\u5F0F", className: "wtt-agent-mode-options" }, Object.entries(modeLabels).map(([id2, name2]) => /* @__PURE__ */ import_react24.default.createElement(
+    } }) : menu === "mode" ? /* @__PURE__ */ import_react25.default.createElement("div", { role: "menu", "aria-label": "\u6267\u884C\u65B9\u5F0F", className: "wtt-agent-mode-options" }, Object.entries(modeLabels).map(([id2, name2]) => /* @__PURE__ */ import_react25.default.createElement(
       UiButton,
       {
         key: id2,
@@ -14518,22 +14689,22 @@ function AgentHeader({
         onClick: invoke(() => onMode(id2))
       },
       name2,
-      mode === id2 && /* @__PURE__ */ import_react24.default.createElement(UiIcon, { name: "check" })
-    ))) : /* @__PURE__ */ import_react24.default.createElement(import_react24.default.Fragment, null, /* @__PURE__ */ import_react24.default.createElement(UiButton, { variant: "ghost", onClick: invoke(onTeam) }, "\u7BA1\u7406\u52A9\u624B"), tab === "chat" && /* @__PURE__ */ import_react24.default.createElement(UiButton, { variant: "ghost", "aria-haspopup": "menu", "aria-label": "\u6267\u884C\u65B9\u5F0F \xB7 " + modeLabels[mode], onClick: () => setMenu("mode") }, "\u6267\u884C\u65B9\u5F0F ", /* @__PURE__ */ import_react24.default.createElement("small", null, modeLabels[mode]), /* @__PURE__ */ import_react24.default.createElement(UiIcon, { name: "chevronRight", size: 14 })), tab === "chat" && /* @__PURE__ */ import_react24.default.createElement(UiButton, { variant: "ghost", disabled: !session, onClick: invoke(onTemplate) }, "\u4ECE\u6A21\u677F\u65B0\u5EFA\u4EFB\u52A1"), /* @__PURE__ */ import_react24.default.createElement(UiButton, { variant: "ghost", "aria-label": "\u9879\u76EE\u7B14\u8BB0", onClick: invoke(onNotes) }, "\u9879\u76EE\u7B14\u8BB0", suggestions > 0 && /* @__PURE__ */ import_react24.default.createElement("small", null, suggestions, " \u6761\u5F85\u786E\u8BA4")), /* @__PURE__ */ import_react24.default.createElement(UiButton, { variant: "ghost", "aria-haspopup": "dialog", onClick: invoke(onWeChat) }, "\u7528\u5FAE\u4FE1\u627E\u5C0F\u74E6"))
+      mode === id2 && /* @__PURE__ */ import_react25.default.createElement(UiIcon, { name: "check" })
+    ))) : /* @__PURE__ */ import_react25.default.createElement(import_react25.default.Fragment, null, /* @__PURE__ */ import_react25.default.createElement(UiButton, { variant: "ghost", onClick: invoke(onTeam) }, "\u7BA1\u7406\u52A9\u624B"), tab === "chat" && /* @__PURE__ */ import_react25.default.createElement(UiButton, { variant: "ghost", "aria-haspopup": "menu", "aria-label": "\u6267\u884C\u65B9\u5F0F \xB7 " + modeLabels[mode], onClick: () => setMenu("mode") }, "\u6267\u884C\u65B9\u5F0F ", /* @__PURE__ */ import_react25.default.createElement("small", null, modeLabels[mode]), /* @__PURE__ */ import_react25.default.createElement(UiIcon, { name: "chevronRight", size: 14 })), tab === "chat" && /* @__PURE__ */ import_react25.default.createElement(UiButton, { variant: "ghost", disabled: !session, onClick: invoke(onTemplate) }, "\u4ECE\u6A21\u677F\u65B0\u5EFA\u4EFB\u52A1"), /* @__PURE__ */ import_react25.default.createElement(UiButton, { variant: "ghost", "aria-label": "\u9879\u76EE\u7B14\u8BB0", onClick: invoke(onNotes) }, "\u9879\u76EE\u7B14\u8BB0", suggestions > 0 && /* @__PURE__ */ import_react25.default.createElement("small", null, suggestions, " \u6761\u5F85\u786E\u8BA4")), /* @__PURE__ */ import_react25.default.createElement(UiButton, { variant: "ghost", "aria-haspopup": "dialog", onClick: invoke(onWeChat) }, "\u7528\u5FAE\u4FE1\u627E\u5C0F\u74E6"))
   ));
 }
 
 // src/project-assistants.jsx
-var import_react25 = __toESM(require("react"), 1);
+var import_react26 = __toESM(require("react"), 1);
 var empty2 = { defaults: [], assistants: [] };
 var newAssistant = { name: "", role: "", instruction: "", modelSelection: null, selectedSkills: [] };
 function useProjectAssistants(call, projectId, active = true) {
-  const api = (0, import_react25.useRef)(call), epoch = (0, import_react25.useRef)(0);
+  const api = (0, import_react26.useRef)(call), epoch = (0, import_react26.useRef)(0);
   api.current = call;
-  const [record, setRecord] = (0, import_react25.useState)(null), [view, setView] = (0, import_react25.useState)(null);
-  const [loading, setLoading] = (0, import_react25.useState)(false), [error, setError] = (0, import_react25.useState)("");
+  const [record, setRecord] = (0, import_react26.useState)(null), [view, setView] = (0, import_react26.useState)(null);
+  const [loading, setLoading] = (0, import_react26.useState)(false), [error, setError] = (0, import_react26.useState)("");
   const data = record?.projectId === projectId ? record.data : empty2;
-  const run3 = (0, import_react25.useCallback)(async (action = "assistants", payload) => {
+  const run3 = (0, import_react26.useCallback)(async (action = "assistants", payload) => {
     const sequence = ++epoch.current;
     setLoading(true);
     setError("");
@@ -14549,7 +14720,7 @@ function useProjectAssistants(call, projectId, active = true) {
       if (sequence === epoch.current) setLoading(false);
     }
   }, [projectId]);
-  (0, import_react25.useEffect)(() => {
+  (0, import_react26.useEffect)(() => {
     if (active) void run3();
     else setView(null);
     return () => {
@@ -14580,8 +14751,8 @@ function StepAssistantPicker({ team, plan, step, act, busy, changeIndex }) {
     ...changeIndex === void 0 ? { stepId: step.id } : { changeId: plan.change.id, changeIndex },
     assistantId
   });
-  if (!team.assistants.length && team.error) return /* @__PURE__ */ import_react25.default.createElement(UiButton, { size: "compact", title: team.error, onClick: team.openManager }, "\u91CD\u65B0\u8BFB\u53D6\u52A9\u624B");
-  return /* @__PURE__ */ import_react25.default.createElement(
+  if (!team.assistants.length && team.error) return /* @__PURE__ */ import_react26.default.createElement(UiButton, { size: "compact", title: team.error, onClick: team.openManager }, "\u91CD\u65B0\u8BFB\u53D6\u52A9\u624B");
+  return /* @__PURE__ */ import_react26.default.createElement(
     "select",
     {
       className: "wtt-assistant-select",
@@ -14591,24 +14762,24 @@ function StepAssistantPicker({ team, plan, step, act, busy, changeIndex }) {
       onChange: (event) => change(event.target.value),
       title: step.assistantInstruction || "\u6309\u52A9\u624B\u7684\u6A21\u578B\u3001\u6280\u80FD\u548C\u5DE5\u4F5C\u8981\u6C42\u6267\u884C\u8FD9\u4E00\u6B65"
     },
-    /* @__PURE__ */ import_react25.default.createElement("option", { value: "" }, "\u5C0F\u74E6"),
-    missing && /* @__PURE__ */ import_react25.default.createElement("option", { disabled: true, value: current }, step.assistantName || "\u539F\u52A9\u624B", " \xB7 \u4E0D\u53EF\u7528"),
-    team.assistants.map((item) => /* @__PURE__ */ import_react25.default.createElement("option", { key: item.id, value: item.id }, item.name))
+    /* @__PURE__ */ import_react26.default.createElement("option", { value: "" }, "\u5C0F\u74E6"),
+    missing && /* @__PURE__ */ import_react26.default.createElement("option", { disabled: true, value: current }, step.assistantName || "\u539F\u52A9\u624B", " \xB7 \u4E0D\u53EF\u7528"),
+    team.assistants.map((item) => /* @__PURE__ */ import_react26.default.createElement("option", { key: item.id, value: item.id }, item.name))
   );
 }
 function AssistantSkills({ catalog, catalogLoading, catalogError, onRefreshSkills, assistant, update, busy }) {
-  const [expanded, setExpanded] = (0, import_react25.useState)(false);
-  const candidates = (0, import_react25.useMemo)(() => [...new Map((catalog?.skills || []).map((item) => [item.name, item])).values()], [catalog]);
+  const [expanded, setExpanded] = (0, import_react26.useState)(false);
+  const candidates = (0, import_react26.useMemo)(() => [...new Map((catalog?.skills || []).map((item) => [item.name, item])).values()], [catalog]);
   const skills = assistant.selectedSkills || [];
   const selected2 = [.../* @__PURE__ */ new Set([...skills, ...extractSkillNames(assistant.instruction)])];
   const remove2 = (name2) => {
     update("selectedSkills")(skills.filter((value) => value !== name2));
     update("instruction")(removeSkillCommand(assistant.instruction, name2));
   };
-  return /* @__PURE__ */ import_react25.default.createElement("div", { className: "wtt-field" }, /* @__PURE__ */ import_react25.default.createElement("div", { className: "wtt-team-skills" }, /* @__PURE__ */ import_react25.default.createElement(UiButton, { size: "compact", disabled: busy, "aria-expanded": expanded, onClick: () => setExpanded(!expanded) }, "\u5E38\u7528\u6280\u80FD", selected2.length ? " \xB7 " + selected2.length : "", /* @__PURE__ */ import_react25.default.createElement(UiIcon, { name: "chevronDown", size: 14 })), /* @__PURE__ */ import_react25.default.createElement("div", { className: "wtt-selected-skills" }, selected2.map((name2) => {
+  return /* @__PURE__ */ import_react26.default.createElement("div", { className: "wtt-field" }, /* @__PURE__ */ import_react26.default.createElement("div", { className: "wtt-team-skills" }, /* @__PURE__ */ import_react26.default.createElement(UiButton, { size: "compact", disabled: busy, "aria-expanded": expanded, onClick: () => setExpanded(!expanded) }, "\u5E38\u7528\u6280\u80FD", selected2.length ? " \xB7 " + selected2.length : "", /* @__PURE__ */ import_react26.default.createElement(UiIcon, { name: "chevronDown", size: 14 })), /* @__PURE__ */ import_react26.default.createElement("div", { className: "wtt-selected-skills" }, selected2.map((name2) => {
     const item = candidates.find((value) => value.name === name2);
-    return /* @__PURE__ */ import_react25.default.createElement(UiButton, { size: "compact", key: name2, disabled: busy, "aria-label": "\u79FB\u9664\u6280\u80FD " + name2, onClick: () => remove2(name2) }, item ? skillLabel(item) : name2 + (!catalogLoading && catalog ? " \xB7 \u4E0D\u53EF\u7528" : ""), " \xD7");
-  }))), expanded && /* @__PURE__ */ import_react25.default.createElement(import_react25.default.Fragment, null, catalogError && /* @__PURE__ */ import_react25.default.createElement("small", { role: "alert" }, catalogError), catalogLoading ? /* @__PURE__ */ import_react25.default.createElement("small", { role: "status" }, "\u6B63\u5728\u8BFB\u53D6\u6280\u80FD\u2026") : candidates.length ? /* @__PURE__ */ import_react25.default.createElement(
+    return /* @__PURE__ */ import_react26.default.createElement(UiButton, { size: "compact", key: name2, disabled: busy, "aria-label": "\u79FB\u9664\u6280\u80FD " + name2, onClick: () => remove2(name2) }, item ? skillLabel(item) : name2 + (!catalogLoading && catalog ? " \xB7 \u4E0D\u53EF\u7528" : ""), " \xD7");
+  }))), expanded && /* @__PURE__ */ import_react26.default.createElement(import_react26.default.Fragment, null, catalogError && /* @__PURE__ */ import_react26.default.createElement("small", { role: "alert" }, catalogError), catalogLoading ? /* @__PURE__ */ import_react26.default.createElement("small", { role: "status" }, "\u6B63\u5728\u8BFB\u53D6\u6280\u80FD\u2026") : candidates.length ? /* @__PURE__ */ import_react26.default.createElement(
     StepSkills,
     {
       candidates,
@@ -14617,12 +14788,12 @@ function AssistantSkills({ catalog, catalogLoading, catalogError, onRefreshSkill
       onAdd: (name2) => update("selectedSkills")([...skills, name2]),
       onRemove: remove2
     }
-  ) : /* @__PURE__ */ import_react25.default.createElement(UiButton, { size: "compact", onClick: () => void onRefreshSkills().catch(() => {
+  ) : /* @__PURE__ */ import_react26.default.createElement(UiButton, { size: "compact", onClick: () => void onRefreshSkills().catch(() => {
   }) }, "\u5237\u65B0\u6280\u80FD\u5217\u8868")));
 }
 function AssistantDirectory({ team, models, projectName: projectName2, ...skillProps }) {
-  const titleId = (0, import_react25.useId)(), panel = (0, import_react25.useRef)(null), pending = (0, import_react25.useRef)(false), back = (0, import_react25.useRef)(null);
-  const [scope, setScope] = (0, import_react25.useState)("workspace"), [editing, setEditing] = (0, import_react25.useState)(null);
+  const titleId = (0, import_react26.useId)(), panel = (0, import_react26.useRef)(null), pending = (0, import_react26.useRef)(false), back = (0, import_react26.useRef)(null);
+  const [scope, setScope] = (0, import_react26.useState)("workspace"), [editing, setEditing] = (0, import_react26.useState)(null);
   const local = scope === "project", list = local ? team.assistants : team.defaults;
   const busy = team.loading, assistant = editing?.assistant;
   const update = (field) => (value) => setEditing((old) => ({ ...old, assistant: { ...old.assistant, [field]: value } }));
@@ -14644,7 +14815,7 @@ function AssistantDirectory({ team, models, projectName: projectName2, ...skillP
       pending.current = false;
     }
   };
-  (0, import_react25.useLayoutEffect)(() => {
+  (0, import_react26.useLayoutEffect)(() => {
     const element = panel.current;
     const document2 = element.ownerDocument, previous = document2.activeElement;
     const covered = [...element.parentElement.children].filter((el) => el !== element && !el.inert);
@@ -14658,12 +14829,12 @@ function AssistantDirectory({ team, models, projectName: projectName2, ...skillP
       if (previous?.isConnected) previous.focus({ preventScroll: true });
     };
   }, []);
-  (0, import_react25.useLayoutEffect)(() => {
+  (0, import_react26.useLayoutEffect)(() => {
     panel.current.querySelector(".wtt-ui-dialog-body").scrollTop = 0;
     const field = assistant ? panel.current.querySelector("input:not([readonly])") : back.current;
     (field || panel.current).focus({ preventScroll: true });
   }, [!!assistant, scope]);
-  return /* @__PURE__ */ import_react25.default.createElement(
+  return /* @__PURE__ */ import_react26.default.createElement(
     "section",
     {
       ref: panel,
@@ -14679,10 +14850,10 @@ function AssistantDirectory({ team, models, projectName: projectName2, ...skillP
         }
       }
     },
-    /* @__PURE__ */ import_react25.default.createElement("form", { onSubmit: (e) => {
+    /* @__PURE__ */ import_react26.default.createElement("form", { onSubmit: (e) => {
       e.preventDefault();
       if (assistant) void save(false);
-    } }, /* @__PURE__ */ import_react25.default.createElement(
+    } }, /* @__PURE__ */ import_react26.default.createElement(
       DialogHeader,
       {
         titleId,
@@ -14691,7 +14862,7 @@ function AssistantDirectory({ team, models, projectName: projectName2, ...skillP
         onClose: team.closeManager,
         busy: busy && !!assistant
       }
-    ), /* @__PURE__ */ import_react25.default.createElement(DialogBody, null, team.error && /* @__PURE__ */ import_react25.default.createElement("p", { role: "alert" }, team.error), assistant ? /* @__PURE__ */ import_react25.default.createElement("fieldset", { disabled: busy, className: "wtt-team-fields" }, /* @__PURE__ */ import_react25.default.createElement("label", { className: "wtt-field" }, "\u52A9\u624B\u540D\u79F0", /* @__PURE__ */ import_react25.default.createElement(
+    ), /* @__PURE__ */ import_react26.default.createElement(DialogBody, null, team.error && /* @__PURE__ */ import_react26.default.createElement("p", { role: "alert" }, team.error), assistant ? /* @__PURE__ */ import_react26.default.createElement("fieldset", { disabled: busy, className: "wtt-team-fields" }, /* @__PURE__ */ import_react26.default.createElement("label", { className: "wtt-field" }, "\u52A9\u624B\u540D\u79F0", /* @__PURE__ */ import_react26.default.createElement(
       "input",
       {
         required: true,
@@ -14704,7 +14875,7 @@ function AssistantDirectory({ team, models, projectName: projectName2, ...skillP
         value: assistant.name,
         onChange: (e) => update("name")(e.target.value)
       }
-    )), /* @__PURE__ */ import_react25.default.createElement("label", { className: "wtt-field" }, "\u8D1F\u8D23\u4EC0\u4E48", /* @__PURE__ */ import_react25.default.createElement(
+    )), /* @__PURE__ */ import_react26.default.createElement("label", { className: "wtt-field" }, "\u8D1F\u8D23\u4EC0\u4E48", /* @__PURE__ */ import_react26.default.createElement(
       "input",
       {
         required: true,
@@ -14714,7 +14885,7 @@ function AssistantDirectory({ team, models, projectName: projectName2, ...skillP
         placeholder: "\u6574\u7406\u811A\u672C\u548C\u5206\u955C",
         onChange: (e) => update("role")(e.target.value)
       }
-    )), /* @__PURE__ */ import_react25.default.createElement("div", { className: "wtt-team-model", role: "group", "aria-label": "\u6B65\u9AA4\u9ED8\u8BA4\u6A21\u578B" }, /* @__PURE__ */ import_react25.default.createElement("span", null, "\u6B65\u9AA4\u6A21\u578B"), /* @__PURE__ */ import_react25.default.createElement(ModelSelection, { ...models, compact: true, selection: assistant.modelSelection, onChange: busy ? void 0 : update("modelSelection") }), assistant.modelSelection && /* @__PURE__ */ import_react25.default.createElement(UiButton, { size: "compact", variant: "ghost", onClick: () => update("modelSelection")(null) }, "\u6062\u590D\u9ED8\u8BA4\u6A21\u578B")), /* @__PURE__ */ import_react25.default.createElement(AssistantSkills, { ...skillProps, busy, assistant, update }), /* @__PURE__ */ import_react25.default.createElement("label", { className: "wtt-field" }, "\u5DE5\u4F5C\u8981\u6C42\uFF08\u63D0\u793A\u8BCD\uFF09", /* @__PURE__ */ import_react25.default.createElement(
+    )), /* @__PURE__ */ import_react26.default.createElement("div", { className: "wtt-team-model", role: "group", "aria-label": "\u6B65\u9AA4\u9ED8\u8BA4\u6A21\u578B" }, /* @__PURE__ */ import_react26.default.createElement("span", null, "\u6B65\u9AA4\u6A21\u578B"), /* @__PURE__ */ import_react26.default.createElement(ModelSelection, { ...models, compact: true, selection: assistant.modelSelection, onChange: busy ? void 0 : update("modelSelection") }), assistant.modelSelection && /* @__PURE__ */ import_react26.default.createElement(UiButton, { size: "compact", variant: "ghost", onClick: () => update("modelSelection")(null) }, "\u6062\u590D\u9ED8\u8BA4\u6A21\u578B")), /* @__PURE__ */ import_react26.default.createElement(AssistantSkills, { ...skillProps, busy, assistant, update }), /* @__PURE__ */ import_react26.default.createElement("label", { className: "wtt-field" }, "\u5DE5\u4F5C\u8981\u6C42\uFF08\u63D0\u793A\u8BCD\uFF09", /* @__PURE__ */ import_react26.default.createElement(
       "textarea",
       {
         required: true,
@@ -14724,7 +14895,7 @@ function AssistantDirectory({ team, models, projectName: projectName2, ...skillP
         value: assistant.instruction,
         onChange: (e) => update("instruction")(e.target.value)
       }
-    ))) : /* @__PURE__ */ import_react25.default.createElement(import_react25.default.Fragment, null, /* @__PURE__ */ import_react25.default.createElement("div", { className: "wtt-team-scopes", role: "group", "aria-label": "\u52A9\u624B\u914D\u7F6E\u8303\u56F4" }, /* @__PURE__ */ import_react25.default.createElement(UiButton, { ref: back, size: "compact", variant: "ghost", "aria-pressed": !local, onClick: () => setScope("workspace") }, "\u5DE5\u4F5C\u53F0\u9ED8\u8BA4"), /* @__PURE__ */ import_react25.default.createElement(UiButton, { size: "compact", variant: "ghost", "aria-pressed": local, onClick: () => setScope("project") }, "\u4EC5\u672C\u9879\u76EE")), list.map((item) => /* @__PURE__ */ import_react25.default.createElement(
+    ))) : /* @__PURE__ */ import_react26.default.createElement(import_react26.default.Fragment, null, /* @__PURE__ */ import_react26.default.createElement("div", { className: "wtt-team-scopes", role: "group", "aria-label": "\u52A9\u624B\u914D\u7F6E\u8303\u56F4" }, /* @__PURE__ */ import_react26.default.createElement(UiButton, { ref: back, size: "compact", variant: "ghost", "aria-pressed": !local, onClick: () => setScope("workspace") }, "\u5DE5\u4F5C\u53F0\u9ED8\u8BA4"), /* @__PURE__ */ import_react26.default.createElement(UiButton, { size: "compact", variant: "ghost", "aria-pressed": local, onClick: () => setScope("project") }, "\u4EC5\u672C\u9879\u76EE")), list.map((item) => /* @__PURE__ */ import_react26.default.createElement(
       UiButton,
       {
         className: "wtt-team-row",
@@ -14734,14 +14905,14 @@ function AssistantDirectory({ team, models, projectName: projectName2, ...skillP
         "aria-label": "\u7F16\u8F91" + item.name,
         onClick: () => edit(item)
       },
-      /* @__PURE__ */ import_react25.default.createElement("span", null, /* @__PURE__ */ import_react25.default.createElement("strong", null, item.name), /* @__PURE__ */ import_react25.default.createElement("small", null, item.role)),
-      local && /* @__PURE__ */ import_react25.default.createElement("small", null, item.overridden ? "\u5DF2\u8C03\u6574" : "\u8DDF\u968F\u9ED8\u8BA4"),
-      /* @__PURE__ */ import_react25.default.createElement(UiIcon, { name: "chevronRight", size: 15 })
-    )), busy && !list.length && /* @__PURE__ */ import_react25.default.createElement("p", { role: "status" }, "\u6B63\u5728\u8BFB\u53D6\u52A9\u624B\u2026"), !busy && !team.error && !list.length && /* @__PURE__ */ import_react25.default.createElement("p", null, "\u8FD8\u6CA1\u6709\u52A9\u624B\uFF0C\u5728\u5DE5\u4F5C\u53F0\u9ED8\u8BA4\u91CC\u6DFB\u52A0\u3002"))), /* @__PURE__ */ import_react25.default.createElement(DialogFooter, null, !assistant && team.error && /* @__PURE__ */ import_react25.default.createElement(UiButton, { disabled: busy, onClick: () => void team.run() }, "\u91CD\u65B0\u8BFB\u53D6"), assistant && local && assistant.overridden && /* @__PURE__ */ import_react25.default.createElement(UiButton, { size: "compact", variant: "ghost", disabled: busy, onClick: () => void save(true) }, "\u6062\u590D\u5DE5\u4F5C\u53F0\u9ED8\u8BA4"), /* @__PURE__ */ import_react25.default.createElement(UiButton, { disabled: busy && !!assistant, onClick: cancel }, assistant ? "\u53D6\u6D88" : "\u5173\u95ED"), assistant ? /* @__PURE__ */ import_react25.default.createElement(UiButton, { type: "submit", variant: "primary", disabled: busy || !assistant.name.trim() || !assistant.role.trim() || !assistant.instruction.trim() }, local ? "\u4EC5\u4FDD\u5B58\u5230\u672C\u9879\u76EE" : "\u4FDD\u5B58\u4E3A\u5DE5\u4F5C\u53F0\u9ED8\u8BA4") : !local && /* @__PURE__ */ import_react25.default.createElement(UiButton, { variant: "primary", disabled: busy || !team.revision, onClick: () => edit(newAssistant) }, "\u65B0\u5EFA\u52A9\u624B")))
+      /* @__PURE__ */ import_react26.default.createElement("span", null, /* @__PURE__ */ import_react26.default.createElement("strong", null, item.name), /* @__PURE__ */ import_react26.default.createElement("small", null, item.role)),
+      local && /* @__PURE__ */ import_react26.default.createElement("small", null, item.overridden ? "\u5DF2\u8C03\u6574" : "\u8DDF\u968F\u9ED8\u8BA4"),
+      /* @__PURE__ */ import_react26.default.createElement(UiIcon, { name: "chevronRight", size: 15 })
+    )), busy && !list.length && /* @__PURE__ */ import_react26.default.createElement("p", { role: "status" }, "\u6B63\u5728\u8BFB\u53D6\u52A9\u624B\u2026"), !busy && !team.error && !list.length && /* @__PURE__ */ import_react26.default.createElement("p", null, "\u8FD8\u6CA1\u6709\u52A9\u624B\uFF0C\u5728\u5DE5\u4F5C\u53F0\u9ED8\u8BA4\u91CC\u6DFB\u52A0\u3002"))), /* @__PURE__ */ import_react26.default.createElement(DialogFooter, null, !assistant && team.error && /* @__PURE__ */ import_react26.default.createElement(UiButton, { disabled: busy, onClick: () => void team.run() }, "\u91CD\u65B0\u8BFB\u53D6"), assistant && local && assistant.overridden && /* @__PURE__ */ import_react26.default.createElement(UiButton, { size: "compact", variant: "ghost", disabled: busy, onClick: () => void save(true) }, "\u6062\u590D\u5DE5\u4F5C\u53F0\u9ED8\u8BA4"), /* @__PURE__ */ import_react26.default.createElement(UiButton, { disabled: busy && !!assistant, onClick: cancel }, assistant ? "\u53D6\u6D88" : "\u5173\u95ED"), assistant ? /* @__PURE__ */ import_react26.default.createElement(UiButton, { type: "submit", variant: "primary", disabled: busy || !assistant.name.trim() || !assistant.role.trim() || !assistant.instruction.trim() }, local ? "\u4EC5\u4FDD\u5B58\u5230\u672C\u9879\u76EE" : "\u4FDD\u5B58\u4E3A\u5DE5\u4F5C\u53F0\u9ED8\u8BA4") : !local && /* @__PURE__ */ import_react26.default.createElement(UiButton, { variant: "primary", disabled: busy || !team.revision, onClick: () => edit(newAssistant) }, "\u65B0\u5EFA\u52A9\u624B")))
   );
 }
 function AssistantManager(props) {
-  return props.team?.open ? /* @__PURE__ */ import_react25.default.createElement(AssistantDirectory, { ...props }) : null;
+  return props.team?.open ? /* @__PURE__ */ import_react26.default.createElement(AssistantDirectory, { ...props }) : null;
 }
 
 // src/project-agent.jsx
@@ -14763,13 +14934,13 @@ function persist(storage, key, value) {
   }
 }
 function ModeMenu({ value, onChange, label: label2 = "\u6267\u884C\u65B9\u5F0F" }) {
-  const anchor = (0, import_react26.useRef)(null), [open, setOpen] = (0, import_react26.useState)(false);
-  return /* @__PURE__ */ import_react26.default.createElement(import_react26.default.Fragment, null, /* @__PURE__ */ import_react26.default.createElement(UiButton, { ref: anchor, size: "compact", "aria-label": label2 + " \xB7 " + labels2[value], "aria-expanded": open, onClick: () => setOpen((v2) => !v2) }, labels2[value], " \u2304"), open && /* @__PURE__ */ import_react26.default.createElement(CanvasPopover, { className: "wtt-agent-mode", anchorRef: anchor, onDismiss: () => setOpen(false), onKeyDown: (e) => {
+  const anchor = (0, import_react27.useRef)(null), [open, setOpen] = (0, import_react27.useState)(false);
+  return /* @__PURE__ */ import_react27.default.createElement(import_react27.default.Fragment, null, /* @__PURE__ */ import_react27.default.createElement(UiButton, { ref: anchor, size: "compact", "aria-label": label2 + " \xB7 " + labels2[value], "aria-expanded": open, onClick: () => setOpen((v2) => !v2) }, labels2[value], " \u2304"), open && /* @__PURE__ */ import_react27.default.createElement(CanvasPopover, { className: "wtt-agent-mode", anchorRef: anchor, onDismiss: () => setOpen(false), onKeyDown: (e) => {
     if (e.key === "Escape") {
       setOpen(false);
       anchor.current?.focus();
     }
-  }, role: "menu" }, Object.entries(labels2).map(([id2, name2]) => /* @__PURE__ */ import_react26.default.createElement(UiButton, { key: id2, role: "menuitemradio", "aria-checked": value === id2, onClick: () => {
+  }, role: "menu" }, Object.entries(labels2).map(([id2, name2]) => /* @__PURE__ */ import_react27.default.createElement(UiButton, { key: id2, role: "menuitemradio", "aria-checked": value === id2, onClick: () => {
     setOpen(false);
     onChange(id2);
   } }, name2, value === id2 ? " \u2713" : ""))));
@@ -14784,15 +14955,15 @@ function PlanStepDetails({ step, locate, plan, act, models, busy, changeIndex, s
     ...changeIndex === void 0 ? { stepId: step.id } : { changeId: plan.change.id, changeIndex },
     modelSelection
   });
-  return /* @__PURE__ */ import_react26.default.createElement(import_react26.default.Fragment, null, /* @__PURE__ */ import_react26.default.createElement("div", { className: "wtt-agent-step-main" }, /* @__PURE__ */ import_react26.default.createElement("details", { className: "wtt-agent-step-details" }, /* @__PURE__ */ import_react26.default.createElement("summary", { title: step.title + " \xB7 " + step.target, "aria-label": stepNumber ? "\u7B2C " + stepNumber + " \u6B65 " + step.title : void 0 }, stepNumber ? /* @__PURE__ */ import_react26.default.createElement(import_react26.default.Fragment, null, /* @__PURE__ */ import_react26.default.createElement("span", { className: "wtt-agent-step-number", "aria-hidden": "true" }, stepNumber), /* @__PURE__ */ import_react26.default.createElement("span", { className: "wtt-agent-step-title" }, step.title)) : step.title + " \xB7 " + step.target + (step.executor === "codex" ? " \xB7 Codex" : "")), showCanvas && /* @__PURE__ */ import_react26.default.createElement("div", { className: "wtt-agent-step-note" }, "\u753B\u5E03 \xB7 ", step.target), step.assistantInstruction && /* @__PURE__ */ import_react26.default.createElement("p", { className: "wtt-agent-step-note" }, step.assistantInstruction), /* @__PURE__ */ import_react26.default.createElement("p", null, step.instruction), !!labels4.length && /* @__PURE__ */ import_react26.default.createElement("div", { className: "wtt-agent-step-note" }, "\u4F7F\u7528\u6280\u80FD \xB7 ", labels4.join("\u3001")), /* @__PURE__ */ import_react26.default.createElement("div", { className: "wtt-agent-step-note" }, step.confirmVersion ? "\u7B49\u4F60\u786E\u8BA4\u6210\u679C\u7248\u672C" : "\u68C0\u67E5\u901A\u8FC7\u540E\u81EA\u52A8\u7EE7\u7EED"), (!stepNumber || step.modelEditable || model) && /* @__PURE__ */ import_react26.default.createElement("div", { className: "wtt-agent-step-note" }, "\u6267\u884C\u8005 \xB7 ", executor), step.modelEditable && model && /* @__PURE__ */ import_react26.default.createElement(UiButton, { variant: "ghost", size: "compact", disabled: busy, onClick: () => selectModel(null) }, "\u6062\u590D\u9ED8\u8BA4\u6A21\u578B"), !!step.deps.length && /* @__PURE__ */ import_react26.default.createElement("small", null, "\u4F9D\u8D56\u6B65\u9AA4 ", step.deps.join("\u3001")), step.acceptance && /* @__PURE__ */ import_react26.default.createElement("div", { className: "wtt-agent-step-note" }, "\u9A8C\u6536 \xB7 \u81F3\u5C11 ", step.acceptance.minCards, " \u5F20\u6B63\u5F0F\u6210\u679C", /* @__PURE__ */ import_react26.default.createElement("ul", null, step.acceptance.criteria.map((criterion, index2) => /* @__PURE__ */ import_react26.default.createElement("li", { key: index2 }, criterion)))), step.resultReview?.reason && step.resultReview.reason !== step.error && /* @__PURE__ */ import_react26.default.createElement("div", { className: "wtt-agent-step-note" }, step.resultReview.reason), !!step.refs?.length && /* @__PURE__ */ import_react26.default.createElement("details", null, /* @__PURE__ */ import_react26.default.createElement("summary", null, step.refs.length, " \u4EFD\u53C2\u8003\u8D44\u6599"), step.refs.map((ref) => /* @__PURE__ */ import_react26.default.createElement("div", { key: ref.cardId }, ref.title, ref.versionId && /* @__PURE__ */ import_react26.default.createElement(UiButton, { size: "compact", onClick: () => locate({ ...ref, cardId: ref.outputCardId }) }, "\u67E5\u770B\u5F15\u7528\u7248\u672C")))))), step.assistantName && (!step.settingsEditable || step.executor === "codex") && /* @__PURE__ */ import_react26.default.createElement("span", { className: "wtt-step-worker" }, step.assistantName), !step.modelEditable && stepNumber && (step.executor === "codex" || model || step.state === "working") && /* @__PURE__ */ import_react26.default.createElement("span", { className: "wtt-step-worker", title: executor }, step.executor === "codex" ? "Codex CLI" : model?.model || "DSH \u9ED8\u8BA4\u6A21\u578B"), step.settingsEditable && /* @__PURE__ */ import_react26.default.createElement("div", { className: "wtt-step-controls" }, step.executor !== "codex" && /* @__PURE__ */ import_react26.default.createElement(StepAssistantPicker, { team: models.team, ...{ step, plan, act, busy, changeIndex } }), step.modelEditable && /* @__PURE__ */ import_react26.default.createElement("div", { className: "wtt-agent-step-model", role: "group", "aria-label": step.title + "\u7684\u6A21\u578B" }, !model && /* @__PURE__ */ import_react26.default.createElement("small", { className: "wtt-agent-step-note" }, "\u9ED8\u8BA4"), /* @__PURE__ */ import_react26.default.createElement(ModelSelection, { ...models, compact: true, selection: model, onChange: busy ? void 0 : selectModel })), step.executor !== "codex" && /* @__PURE__ */ import_react26.default.createElement(UiButton, { size: "compact", disabled: busy, title: labels4.join("\u3001") || void 0, onClick: () => edit(true) }, labels4.length ? "\u6280\u80FD \xB7 " + labels4[0] + (labels4.length > 1 ? " +" + (labels4.length - 1) : "") : "\u9009\u62E9\u6280\u80FD"), /* @__PURE__ */ import_react26.default.createElement(UiButton, { size: "compact", disabled: busy, onClick: () => edit(false) }, "\u6B65\u9AA4\u8BBE\u7F6E")));
+  return /* @__PURE__ */ import_react27.default.createElement(import_react27.default.Fragment, null, /* @__PURE__ */ import_react27.default.createElement("div", { className: "wtt-agent-step-main" }, /* @__PURE__ */ import_react27.default.createElement("details", { className: "wtt-agent-step-details" }, /* @__PURE__ */ import_react27.default.createElement("summary", { title: step.title + " \xB7 " + step.target, "aria-label": stepNumber ? "\u7B2C " + stepNumber + " \u6B65 " + step.title : void 0 }, stepNumber ? /* @__PURE__ */ import_react27.default.createElement(import_react27.default.Fragment, null, /* @__PURE__ */ import_react27.default.createElement("span", { className: "wtt-agent-step-number", "aria-hidden": "true" }, stepNumber), /* @__PURE__ */ import_react27.default.createElement("span", { className: "wtt-agent-step-title" }, step.title)) : step.title + " \xB7 " + step.target + (step.executor === "codex" ? " \xB7 Codex" : "")), showCanvas && /* @__PURE__ */ import_react27.default.createElement("div", { className: "wtt-agent-step-note" }, "\u753B\u5E03 \xB7 ", step.target), step.assistantInstruction && /* @__PURE__ */ import_react27.default.createElement("p", { className: "wtt-agent-step-note" }, step.assistantInstruction), /* @__PURE__ */ import_react27.default.createElement("p", null, step.instruction), !!labels4.length && /* @__PURE__ */ import_react27.default.createElement("div", { className: "wtt-agent-step-note" }, "\u4F7F\u7528\u6280\u80FD \xB7 ", labels4.join("\u3001")), /* @__PURE__ */ import_react27.default.createElement("div", { className: "wtt-agent-step-note" }, step.confirmVersion ? "\u7B49\u4F60\u786E\u8BA4\u6210\u679C\u7248\u672C" : "\u68C0\u67E5\u901A\u8FC7\u540E\u81EA\u52A8\u7EE7\u7EED"), (!stepNumber || step.modelEditable || model) && /* @__PURE__ */ import_react27.default.createElement("div", { className: "wtt-agent-step-note" }, "\u6267\u884C\u8005 \xB7 ", executor), step.modelEditable && model && /* @__PURE__ */ import_react27.default.createElement(UiButton, { variant: "ghost", size: "compact", disabled: busy, onClick: () => selectModel(null) }, "\u6062\u590D\u9ED8\u8BA4\u6A21\u578B"), !!step.deps.length && /* @__PURE__ */ import_react27.default.createElement("small", null, "\u4F9D\u8D56\u6B65\u9AA4 ", step.deps.join("\u3001")), step.acceptance && /* @__PURE__ */ import_react27.default.createElement("div", { className: "wtt-agent-step-note" }, "\u9A8C\u6536 \xB7 \u81F3\u5C11 ", step.acceptance.minCards, " \u5F20\u6B63\u5F0F\u6210\u679C", /* @__PURE__ */ import_react27.default.createElement("ul", null, step.acceptance.criteria.map((criterion, index2) => /* @__PURE__ */ import_react27.default.createElement("li", { key: index2 }, criterion)))), step.resultReview?.reason && step.resultReview.reason !== step.error && /* @__PURE__ */ import_react27.default.createElement("div", { className: "wtt-agent-step-note" }, step.resultReview.reason), !!step.refs?.length && /* @__PURE__ */ import_react27.default.createElement("details", null, /* @__PURE__ */ import_react27.default.createElement("summary", null, step.refs.length, " \u4EFD\u53C2\u8003\u8D44\u6599"), step.refs.map((ref) => /* @__PURE__ */ import_react27.default.createElement("div", { key: ref.cardId }, ref.title, ref.versionId && /* @__PURE__ */ import_react27.default.createElement(UiButton, { size: "compact", onClick: () => locate({ ...ref, cardId: ref.outputCardId }) }, "\u67E5\u770B\u5F15\u7528\u7248\u672C")))))), step.assistantName && (!step.settingsEditable || step.executor === "codex") && /* @__PURE__ */ import_react27.default.createElement("span", { className: "wtt-step-worker" }, step.assistantName), !step.modelEditable && stepNumber && (step.executor === "codex" || model || step.state === "working") && /* @__PURE__ */ import_react27.default.createElement("span", { className: "wtt-step-worker", title: executor }, step.executor === "codex" ? "Codex CLI" : model?.model || "DSH \u9ED8\u8BA4\u6A21\u578B"), step.settingsEditable && /* @__PURE__ */ import_react27.default.createElement("div", { className: "wtt-step-controls" }, step.executor !== "codex" && /* @__PURE__ */ import_react27.default.createElement(StepAssistantPicker, { team: models.team, ...{ step, plan, act, busy, changeIndex } }), step.modelEditable && /* @__PURE__ */ import_react27.default.createElement("div", { className: "wtt-agent-step-model", role: "group", "aria-label": step.title + "\u7684\u6A21\u578B" }, !model && /* @__PURE__ */ import_react27.default.createElement("small", { className: "wtt-agent-step-note" }, "\u9ED8\u8BA4"), /* @__PURE__ */ import_react27.default.createElement(ModelSelection, { ...models, compact: true, selection: model, onChange: busy ? void 0 : selectModel })), step.executor !== "codex" && /* @__PURE__ */ import_react27.default.createElement(UiButton, { size: "compact", disabled: busy, title: labels4.join("\u3001") || void 0, onClick: () => edit(true) }, labels4.length ? "\u6280\u80FD \xB7 " + labels4[0] + (labels4.length > 1 ? " +" + (labels4.length - 1) : "") : "\u9009\u62E9\u6280\u80FD"), /* @__PURE__ */ import_react27.default.createElement(UiButton, { size: "compact", disabled: busy, onClick: () => edit(false) }, "\u6B65\u9AA4\u8BBE\u7F6E")));
 }
 function ReviewActions({ kind, plan, stepId, act, busy, baseVersion }) {
-  if (kind === "change") return /* @__PURE__ */ import_react26.default.createElement(import_react26.default.Fragment, null, /* @__PURE__ */ import_react26.default.createElement(UiButton, { variant: "primary", size: "compact", disabled: busy, onClick: () => act(plan, "accept-change", { changeId: plan.change.id }) }, "\u6279\u51C6\u53D8\u66F4"), /* @__PURE__ */ import_react26.default.createElement(UiButton, { size: "compact", disabled: busy, onClick: () => act(plan, "reject-change", { changeId: plan.change.id }) }, "\u4FDD\u7559\u539F\u8BA1\u5212"));
-  return /* @__PURE__ */ import_react26.default.createElement(UiButton, { variant: "primary", size: "compact", disabled: busy, onClick: () => act(plan, kind === "plan" ? "approve-plan" : "approve-step", kind === "step" ? { stepId } : void 0) }, baseVersion ? "\u786E\u8BA4\u4FEE\u6539 V" + baseVersion : kind === "plan" ? reviewLabel : "\u6267\u884C\u6B64\u9879");
+  if (kind === "change") return /* @__PURE__ */ import_react27.default.createElement(import_react27.default.Fragment, null, /* @__PURE__ */ import_react27.default.createElement(UiButton, { variant: "primary", size: "compact", disabled: busy, onClick: () => act(plan, "accept-change", { changeId: plan.change.id }) }, "\u6279\u51C6\u53D8\u66F4"), /* @__PURE__ */ import_react27.default.createElement(UiButton, { size: "compact", disabled: busy, onClick: () => act(plan, "reject-change", { changeId: plan.change.id }) }, "\u4FDD\u7559\u539F\u8BA1\u5212"));
+  return /* @__PURE__ */ import_react27.default.createElement(UiButton, { variant: "primary", size: "compact", disabled: busy, onClick: () => act(plan, kind === "plan" ? "approve-plan" : "approve-step", kind === "step" ? { stepId } : void 0) }, baseVersion ? "\u786E\u8BA4\u4FEE\u6539 V" + baseVersion : kind === "plan" ? reviewLabel : "\u6267\u884C\u6B64\u9879");
 }
 function useWorkViewport(expanded, delivery) {
-  const ref = (0, import_react26.useRef)(null);
-  (0, import_react26.useLayoutEffect)(() => {
+  const ref = (0, import_react27.useRef)(null);
+  (0, import_react27.useLayoutEffect)(() => {
     if (!ref.current) return;
     const node = ref.current, chat = node.closest(".wtt-agent-chat");
     const tools = chat?.querySelector(".wtt-agent-input-tools");
@@ -14815,7 +14986,7 @@ function useWorkViewport(expanded, delivery) {
   return ref;
 }
 function ChatReview({ review, act, locate, busy, onPage, models, onPlanDialog }) {
-  const [editing, setEditing] = (0, import_react26.useState)(false);
+  const [editing, setEditing] = (0, import_react27.useState)(false);
   const section = useWorkViewport(editing, review.item?.plan.id);
   if (!review?.item) return null;
   const { plan, kind, stepId } = review.item;
@@ -14823,7 +14994,7 @@ function ChatReview({ review, act, locate, busy, onPage, models, onPlanDialog })
   const revision = steps.length === 1 && steps[0].revising && steps[0].revisionInstruction ? steps[0] : null;
   const base2 = revision?.receipts.find((item) => item.cardId === revision.revisionCardId);
   const canAdjust = steps.some((step) => step.settingsEditable);
-  return /* @__PURE__ */ import_react26.default.createElement("section", { ref: section, className: "wtt-agent-review", "aria-label": "\u5BF9\u8BDD\u6388\u6743" }, /* @__PURE__ */ import_react26.default.createElement("div", { className: "wtt-agent-review-heading" }, /* @__PURE__ */ import_react26.default.createElement("strong", { title: plan.title }, plan.title), /* @__PURE__ */ import_react26.default.createElement("small", { role: "status" }, base2 ? "\u5728\u539F\u5361\u4E0A\u751F\u6210\u65B0\u7248" : kind === "change" ? plan.change.summary || "\u8303\u56F4\u53D8\u66F4 \xB7 \u4ECE\u7B2C " + plan.change.start + " \u9879\u8D77" : kind === "step" ? "\u5F85\u786E\u8BA4\u6B65\u9AA4" : "\u8BA1\u5212\u5DF2\u5199\u597D\uFF0C\u7B49\u4F60\u786E\u8BA4")), plan.brief && /* @__PURE__ */ import_react26.default.createElement("p", { className: "wtt-agent-step-note" }, "\u672C\u6B21\u8981\u6C42 \xB7 ", plan.brief), !editing ? /* @__PURE__ */ import_react26.default.createElement("ol", { className: "wtt-brief-steps", "aria-label": "\u8BA1\u5212\u5206\u5DE5" }, steps.map((step, index2) => /* @__PURE__ */ import_react26.default.createElement("li", { key: step.id || index2 }, /* @__PURE__ */ import_react26.default.createElement("span", { className: "wtt-brief-index" }, kind === "step" ? plan.steps.indexOf(step) + 1 : index2 + 1), /* @__PURE__ */ import_react26.default.createElement("span", null, step.title, step.confirmVersion && /* @__PURE__ */ import_react26.default.createElement("small", null, "\u5B8C\u6210\u540E\u7B49\u4F60\u786E\u8BA4"), step.error && /* @__PURE__ */ import_react26.default.createElement("small", { role: "alert" }, step.error)), /* @__PURE__ */ import_react26.default.createElement("span", { className: "wtt-brief-who" }, step.assistantName || (step.executor === "codex" ? "Codex CLI" : projectAgentName))))) : /* @__PURE__ */ import_react26.default.createElement("div", { className: "wtt-agent-review-steps" }, base2 && /* @__PURE__ */ import_react26.default.createElement("p", null, "\u4FEE\u6539\u8981\u6C42 \xB7 ", revision.revisionInstruction), steps.map((step, index2) => /* @__PURE__ */ import_react26.default.createElement("div", { key: step.id || index2 }, /* @__PURE__ */ import_react26.default.createElement(
+  return /* @__PURE__ */ import_react27.default.createElement("section", { ref: section, className: "wtt-agent-review", "aria-label": "\u5BF9\u8BDD\u6388\u6743" }, /* @__PURE__ */ import_react27.default.createElement("div", { className: "wtt-agent-review-heading" }, /* @__PURE__ */ import_react27.default.createElement("strong", { title: plan.title }, plan.title), /* @__PURE__ */ import_react27.default.createElement("small", { role: "status" }, base2 ? "\u5728\u539F\u5361\u4E0A\u751F\u6210\u65B0\u7248" : kind === "change" ? plan.change.summary || "\u8303\u56F4\u53D8\u66F4 \xB7 \u4ECE\u7B2C " + plan.change.start + " \u9879\u8D77" : kind === "step" ? "\u5F85\u786E\u8BA4\u6B65\u9AA4" : "\u8BA1\u5212\u5DF2\u5199\u597D\uFF0C\u7B49\u4F60\u786E\u8BA4")), plan.brief && /* @__PURE__ */ import_react27.default.createElement("p", { className: "wtt-agent-step-note" }, "\u672C\u6B21\u8981\u6C42 \xB7 ", plan.brief), !editing ? /* @__PURE__ */ import_react27.default.createElement("ol", { className: "wtt-brief-steps", "aria-label": "\u8BA1\u5212\u5206\u5DE5" }, steps.map((step, index2) => /* @__PURE__ */ import_react27.default.createElement("li", { key: step.id || index2 }, /* @__PURE__ */ import_react27.default.createElement("span", { className: "wtt-brief-index" }, kind === "step" ? plan.steps.indexOf(step) + 1 : index2 + 1), /* @__PURE__ */ import_react27.default.createElement("span", null, step.title, step.confirmVersion && /* @__PURE__ */ import_react27.default.createElement("small", null, "\u5B8C\u6210\u540E\u7B49\u4F60\u786E\u8BA4"), step.error && /* @__PURE__ */ import_react27.default.createElement("small", { role: "alert" }, step.error)), /* @__PURE__ */ import_react27.default.createElement("span", { className: "wtt-brief-who" }, step.assistantName || (step.executor === "codex" ? "Codex CLI" : projectAgentName))))) : /* @__PURE__ */ import_react27.default.createElement("div", { className: "wtt-agent-review-steps" }, base2 && /* @__PURE__ */ import_react27.default.createElement("p", null, "\u4FEE\u6539\u8981\u6C42 \xB7 ", revision.revisionInstruction), steps.map((step, index2) => /* @__PURE__ */ import_react27.default.createElement("div", { key: step.id || index2 }, /* @__PURE__ */ import_react27.default.createElement(
     PlanStepDetails,
     {
       step,
@@ -14835,15 +15006,15 @@ function ChatReview({ review, act, locate, busy, onPage, models, onPlanDialog })
       onPlanDialog,
       changeIndex: kind === "change" ? index2 : void 0
     }
-  ), kind === "step" && step.error && /* @__PURE__ */ import_react26.default.createElement("small", null, step.error)))), /* @__PURE__ */ import_react26.default.createElement("div", { className: "wtt-agent-actions" }, /* @__PURE__ */ import_react26.default.createElement(ReviewActions, { kind, plan, stepId, act, busy, baseVersion: base2?.number }), /* @__PURE__ */ import_react26.default.createElement(UiButton, { size: "compact", variant: "ghost", "aria-expanded": editing, onClick: () => setEditing(!editing) }, editing ? "\u6536\u8D77\u8BBE\u7F6E" : canAdjust ? "\u8C03\u6574\u5206\u5DE5" : "\u67E5\u770B\u8BBE\u7F6E"), editing && kind === "plan" && /* @__PURE__ */ import_react26.default.createElement(PlanActions, { plan, onOpen: onPlanDialog, busy }), review.total > 1 && /* @__PURE__ */ import_react26.default.createElement("div", { className: "wtt-agent-review-pager", "aria-label": "\u5BF9\u8BDD\u5F85\u6388\u6743\u5206\u9875" }, /* @__PURE__ */ import_react26.default.createElement(UiButton, { size: "compact", disabled: busy || review.page === 0, onClick: () => onPage(review.page - 1) }, "\u4E0A\u4E00\u9879"), /* @__PURE__ */ import_react26.default.createElement("small", null, review.page + 1, " / ", review.total), /* @__PURE__ */ import_react26.default.createElement(UiButton, { size: "compact", disabled: busy || review.page + 1 === review.total, onClick: () => onPage(review.page + 1) }, "\u4E0B\u4E00\u9879"))));
+  ), kind === "step" && step.error && /* @__PURE__ */ import_react27.default.createElement("small", null, step.error)))), /* @__PURE__ */ import_react27.default.createElement("div", { className: "wtt-agent-actions" }, /* @__PURE__ */ import_react27.default.createElement(ReviewActions, { kind, plan, stepId, act, busy, baseVersion: base2?.number }), /* @__PURE__ */ import_react27.default.createElement(UiButton, { size: "compact", variant: "ghost", "aria-expanded": editing, onClick: () => setEditing(!editing) }, editing ? "\u6536\u8D77\u8BBE\u7F6E" : canAdjust ? "\u8C03\u6574\u5206\u5DE5" : "\u67E5\u770B\u8BBE\u7F6E"), editing && kind === "plan" && /* @__PURE__ */ import_react27.default.createElement(PlanActions, { plan, onOpen: onPlanDialog, busy }), /* @__PURE__ */ import_react27.default.createElement(UiButton, { size: "compact", variant: "ghost", disabled: busy, onClick: () => act(plan, "stop") }, "\u505C\u6B62\u4EFB\u52A1"), review.total > 1 && /* @__PURE__ */ import_react27.default.createElement("div", { className: "wtt-agent-review-pager", "aria-label": "\u5BF9\u8BDD\u5F85\u6388\u6743\u5206\u9875" }, /* @__PURE__ */ import_react27.default.createElement(UiButton, { size: "compact", disabled: busy || review.page === 0, onClick: () => onPage(review.page - 1) }, "\u4E0A\u4E00\u9879"), /* @__PURE__ */ import_react27.default.createElement("small", null, review.page + 1, " / ", review.total), /* @__PURE__ */ import_react27.default.createElement(UiButton, { size: "compact", disabled: busy || review.page + 1 === review.total, onClick: () => onPage(review.page + 1) }, "\u4E0B\u4E00\u9879"))));
 }
 function ChatActivity({ activity: a, showTasks, locate, inlineDecision, editOutput }) {
   const output = a.latestOutput;
-  if (output) return /* @__PURE__ */ import_react26.default.createElement("div", { className: "wtt-chat-activity" }, /* @__PURE__ */ import_react26.default.createElement(UiButton, { variant: "ghost", size: "compact", onClick: () => locate(output, a.id), title: "\u67E5\u770B\u6210\u679C" }, /* @__PURE__ */ import_react26.default.createElement("span", { className: "wtt-chat-task" }, /* @__PURE__ */ import_react26.default.createElement("small", null, "\u5DF2\u5B8C\u6210 \xB7 ", output.canvasTitle), /* @__PURE__ */ import_react26.default.createElement("span", null, output.title || a.stepTitle, " \xB7 V", output.number)), /* @__PURE__ */ import_react26.default.createElement(UiIcon, { name: "chevronRight", size: 14 })), editOutput && /* @__PURE__ */ import_react26.default.createElement(UiButton, { variant: "ghost", size: "compact", onClick: editOutput }, "\u7EE7\u7EED\u4FEE\u6539"), /* @__PURE__ */ import_react26.default.createElement(UiButton, { variant: "ghost", size: "compact", onClick: () => locate({ ...output, focusOnly: true }, a.id) }, /* @__PURE__ */ import_react26.default.createElement("strong", null, "\u5B9A\u4F4D\u5361\u7247")));
+  if (output) return /* @__PURE__ */ import_react27.default.createElement("div", { className: "wtt-chat-activity" }, /* @__PURE__ */ import_react27.default.createElement(UiButton, { variant: "ghost", size: "compact", onClick: () => locate(output, a.id), title: "\u67E5\u770B\u6210\u679C" }, /* @__PURE__ */ import_react27.default.createElement("span", { className: "wtt-chat-task" }, /* @__PURE__ */ import_react27.default.createElement("small", null, "\u5DF2\u5B8C\u6210 \xB7 ", output.canvasTitle), /* @__PURE__ */ import_react27.default.createElement("span", null, output.title || a.stepTitle, " \xB7 V", output.number)), /* @__PURE__ */ import_react27.default.createElement(UiIcon, { name: "chevronRight", size: 14 })), editOutput && /* @__PURE__ */ import_react27.default.createElement(UiButton, { variant: "ghost", size: "compact", onClick: editOutput }, "\u7EE7\u7EED\u4FEE\u6539"), /* @__PURE__ */ import_react27.default.createElement(UiButton, { variant: "ghost", size: "compact", onClick: () => locate({ ...output, focusOnly: true }, a.id) }, /* @__PURE__ */ import_react27.default.createElement("strong", null, "\u5B9A\u4F4D\u5361\u7247")));
   const result = ["review-waiting", "awaiting-version"].includes(a.stepState) && !a.handoff && a.state === "running";
-  const action = a.state === "stopping" ? "\u6838\u5BF9\u505C\u6B62" : a.handoff ? "\u67E5\u770B\u4EA4\u63A5" : a.question ? "\u53BB\u56DE\u590D" : a.choice ? "\u9009\u62E9\u7248\u672C" : a.changing ? "\u67E5\u770B\u53D8\u66F4" : result ? "\u67E5\u770B\u5E76\u786E\u8BA4" : a.needsAction ? "\u67E5\u770B\u5F85\u529E" : a.revising ? "\u6B63\u5728\u4FEE\u6539" : statuses[a.stepState] || statuses[a.state];
+  const action = a.state === "stopping" ? "\u6838\u5BF9\u505C\u6B62" : a.handoff ? "\u9009\u62E9\u6210\u679C" : a.question ? "\u53BB\u56DE\u590D" : a.state === "paused" ? "\u67E5\u770B\u6682\u505C\u4EFB\u52A1" : a.choice ? "\u9009\u62E9\u7248\u672C" : a.changing ? "\u67E5\u770B\u53D8\u66F4" : result ? "\u67E5\u770B\u5E76\u786E\u8BA4" : a.needsAction ? "\u67E5\u770B\u5F85\u529E" : a.revising ? "\u6B63\u5728\u4FEE\u6539" : statuses[a.stepState] || statuses[a.state];
   const version2 = result && (a.resultCount > 1 ? a.resultCount + " \u4EFD\u6210\u679C" : a.version ? "V" + a.version : "");
-  return /* @__PURE__ */ import_react26.default.createElement("div", { className: "wtt-chat-activity", "data-waiting": !!a.needsAction || void 0 }, /* @__PURE__ */ import_react26.default.createElement(UiButton, { variant: "ghost", size: "compact", onClick: () => showTasks(a.id) }, /* @__PURE__ */ import_react26.default.createElement("span", { className: "wtt-chat-task", title: a.title }, a.seq && /* @__PURE__ */ import_react26.default.createElement("small", null, "\u7B2C ", a.seq, "/", a.total, " \u6B65", version2 && " \xB7 " + version2, /* @__PURE__ */ import_react26.default.createElement("span", null, " \xB7 ", a.title)), /* @__PURE__ */ import_react26.default.createElement("span", null, a.stepTitle || a.title)), /* @__PURE__ */ import_react26.default.createElement("strong", null, action), /* @__PURE__ */ import_react26.default.createElement(UiIcon, { name: "chevronRight", size: 14 })), !inlineDecision && a.canModify && /* @__PURE__ */ import_react26.default.createElement(
+  return /* @__PURE__ */ import_react27.default.createElement("div", { className: "wtt-chat-activity", "data-waiting": !!a.needsAction || void 0 }, /* @__PURE__ */ import_react27.default.createElement(UiButton, { variant: "ghost", size: "compact", onClick: () => showTasks(a.id) }, /* @__PURE__ */ import_react27.default.createElement("span", { className: "wtt-chat-task", title: a.title }, a.seq && /* @__PURE__ */ import_react27.default.createElement("small", null, "\u7B2C ", a.seq, "/", a.total, " \u6B65", version2 && " \xB7 " + version2, /* @__PURE__ */ import_react27.default.createElement("span", null, " \xB7 ", a.title)), /* @__PURE__ */ import_react27.default.createElement("span", null, a.stepTitle || a.title)), /* @__PURE__ */ import_react27.default.createElement("strong", null, action), /* @__PURE__ */ import_react27.default.createElement(UiIcon, { name: "chevronRight", size: 14 })), !inlineDecision && a.canModify && /* @__PURE__ */ import_react27.default.createElement(
     UiButton,
     {
       variant: "ghost",
@@ -14855,9 +15026,9 @@ function ChatActivity({ activity: a, showTasks, locate, inlineDecision, editOutp
   ));
 }
 function ChatPreview({ kind, href, open }) {
-  const [text2, setText] = (0, import_react26.useState)("");
-  const [failed, setFailed] = (0, import_react26.useState)(false);
-  (0, import_react26.useEffect)(() => {
+  const [text2, setText] = (0, import_react27.useState)("");
+  const [failed, setFailed] = (0, import_react27.useState)(false);
+  (0, import_react27.useEffect)(() => {
     if (kind !== "text") return;
     const controller = new AbortController();
     fetch(href, { credentials: "same-origin", signal: controller.signal }).then(async (response) => {
@@ -14871,16 +15042,16 @@ function ChatPreview({ kind, href, open }) {
     return () => controller.abort();
   }, [kind, href]);
   if (failed || kind === "text" && !text2) return null;
-  return /* @__PURE__ */ import_react26.default.createElement("button", { type: "button", className: "wtt-chat-preview", "aria-label": "\u6253\u5F00\u6210\u679C\u9884\u89C8", onClick: open }, kind === "image" ? /* @__PURE__ */ import_react26.default.createElement("img", { src: href, alt: "\u672C\u7248\u5BA1\u7247\u9884\u89C8", decoding: "async", onError: () => setFailed(true) }) : /* @__PURE__ */ import_react26.default.createElement("span", null, text2));
+  return /* @__PURE__ */ import_react27.default.createElement("button", { type: "button", className: "wtt-chat-preview", "aria-label": "\u6253\u5F00\u6210\u679C\u9884\u89C8", onClick: open }, kind === "image" ? /* @__PURE__ */ import_react27.default.createElement("img", { src: href, alt: "\u672C\u7248\u5BA1\u7247\u9884\u89C8", decoding: "async", onError: () => setFailed(true) }) : /* @__PURE__ */ import_react27.default.createElement("span", null, text2));
 }
 function ConversationWork({ activity, plan, act, showTasks, locate, busy, onPlanDialog, onRevise, canvasId, preview }) {
-  const [expanded, setExpanded] = (0, import_react26.useState)(false);
+  const [expanded, setExpanded] = (0, import_react27.useState)(false);
   const section = useWorkViewport(expanded, activity.stepState);
   const step = plan?.steps.find((item) => item.id === activity.stepId);
   const decision = plan && canReview(plan, step);
   const target = (ref) => locate(ref, activity.id);
   const result = activity.latestOutput || decision && step.receipts[0];
-  return /* @__PURE__ */ import_react26.default.createElement("div", { className: "wtt-conversation-work", ref: section }, preview && result && /* @__PURE__ */ import_react26.default.createElement(ChatPreview, { key: preview.href, ...preview, open: () => target(result) }), /* @__PURE__ */ import_react26.default.createElement(
+  return /* @__PURE__ */ import_react27.default.createElement("div", { className: "wtt-conversation-work", ref: section }, preview && result && /* @__PURE__ */ import_react27.default.createElement(ChatPreview, { key: preview.href, ...preview, open: () => target(result) }), /* @__PURE__ */ import_react27.default.createElement(
     ChatActivity,
     {
       activity,
@@ -14889,7 +15060,7 @@ function ConversationWork({ activity, plan, act, showTasks, locate, busy, onPlan
       locate,
       editOutput: !busy && activity.canReviseCompleted && activity.latestOutput?.requirementId === canvasId && step ? () => onRevise(plan, step) : null
     }
-  ), plan && /* @__PURE__ */ import_react26.default.createElement("div", { className: "wtt-work-detail" }, /* @__PURE__ */ import_react26.default.createElement(UiButton, { className: "wtt-work-toggle", size: "compact", variant: "ghost", onClick: () => setExpanded((v2) => !v2), "aria-expanded": expanded }, /* @__PURE__ */ import_react26.default.createElement(UiIcon, { name: expanded ? "chevronDown" : "chevronRight", size: 14 }), expanded ? "\u6536\u8D77\u5206\u5DE5" : "\u67E5\u770B\u5206\u5DE5", /* @__PURE__ */ import_react26.default.createElement("small", null, plan.steps.filter((item) => item.state === "done").length, " / ", plan.steps.length, " \u6B65")), expanded && /* @__PURE__ */ import_react26.default.createElement("ol", { "aria-label": "\u672C\u6B21\u5206\u5DE5" }, plan.steps.map((item, index2) => /* @__PURE__ */ import_react26.default.createElement("li", { key: item.id }, /* @__PURE__ */ import_react26.default.createElement("span", null, index2 + 1), /* @__PURE__ */ import_react26.default.createElement("details", null, /* @__PURE__ */ import_react26.default.createElement("summary", null, /* @__PURE__ */ import_react26.default.createElement("b", null, item.title), /* @__PURE__ */ import_react26.default.createElement("small", null, item.assistantName || (item.executor === "codex" ? "Codex CLI" : projectAgentName), " \xB7 ", stepStatus(item))), /* @__PURE__ */ import_react26.default.createElement("p", null, [item.modelSelection?.model, ...item.selectedSkills || []].filter(Boolean).join(" \xB7 ")), item.assistantInstruction && /* @__PURE__ */ import_react26.default.createElement("p", null, item.assistantInstruction), /* @__PURE__ */ import_react26.default.createElement("p", null, item.instruction), !!item.receipts?.length && /* @__PURE__ */ import_react26.default.createElement(ResultLinks, { receipts: item.receipts, locate: target })))))), decision && /* @__PURE__ */ import_react26.default.createElement(
+  ), plan && !endedPlan(plan) && /* @__PURE__ */ import_react27.default.createElement(TaskControls, { plan, step, act, busy, onOpen: onPlanDialog, compact: true }), plan && /* @__PURE__ */ import_react27.default.createElement("div", { className: "wtt-work-detail" }, /* @__PURE__ */ import_react27.default.createElement(UiButton, { className: "wtt-work-toggle", size: "compact", variant: "ghost", onClick: () => setExpanded((v2) => !v2), "aria-expanded": expanded }, /* @__PURE__ */ import_react27.default.createElement(UiIcon, { name: expanded ? "chevronDown" : "chevronRight", size: 14 }), expanded ? "\u6536\u8D77\u5206\u5DE5" : "\u67E5\u770B\u5206\u5DE5", /* @__PURE__ */ import_react27.default.createElement("small", null, plan.steps.filter((item) => item.state === "done").length, " / ", plan.steps.length, " \u6B65")), expanded && /* @__PURE__ */ import_react27.default.createElement("ol", { "aria-label": "\u672C\u6B21\u5206\u5DE5" }, plan.steps.map((item, index2) => /* @__PURE__ */ import_react27.default.createElement("li", { key: item.id }, /* @__PURE__ */ import_react27.default.createElement("span", null, index2 + 1), /* @__PURE__ */ import_react27.default.createElement("details", null, /* @__PURE__ */ import_react27.default.createElement("summary", null, /* @__PURE__ */ import_react27.default.createElement("b", null, item.title), /* @__PURE__ */ import_react27.default.createElement("small", null, item.assistantName || (item.executor === "codex" ? "Codex CLI" : projectAgentName), " \xB7 ", stepStatus(item))), /* @__PURE__ */ import_react27.default.createElement("p", null, [item.modelSelection?.model, ...item.selectedSkills || []].filter(Boolean).join(" \xB7 ")), item.assistantInstruction && /* @__PURE__ */ import_react27.default.createElement("p", null, item.assistantInstruction), /* @__PURE__ */ import_react27.default.createElement("p", null, item.instruction), !!item.receipts?.length && /* @__PURE__ */ import_react27.default.createElement(ResultLinks, { receipts: item.receipts, locate: target })))))), decision && /* @__PURE__ */ import_react27.default.createElement(
     ResultDecision,
     {
       inline: true,
@@ -14906,8 +15077,44 @@ function ConversationWork({ activity, plan, act, showTasks, locate, busy, onPlan
 function endedPlan(plan) {
   return plan.state === "done" || plan.state === "stopped";
 }
+function TaskControls({ plan, step, act, busy, onOpen, compact = false }) {
+  const stopping = plan.state === "stopping";
+  const target = stopping ? plan.steps.find((s) => s.stopTarget) : step;
+  const waiting2 = target?.interaction || target?.error === "\u539F\u4EFB\u52A1\u5F85\u786E\u8BA4" || target?.phase?.startsWith("awaiting");
+  const status = stopping ? "\u540E\u7EED\u6B65\u9AA4\u5DF2\u62E6\u622A\uFF0C\u7B49\u5F85\u5361\u7247\u505C\u6B62" : waiting2 ? "\u7B49\u5F85\u4F60\u5728\u5361\u7247\u56DE\u590D" : target?.phase === "generating" ? "\u5361\u7247\u6B63\u5728\u751F\u6210" : target?.phase === "unknown" ? "\u5361\u7247\u72B6\u6001\u5F85\u6838\u5BF9" : target?.handoff ? "\u7B49\u5F85\u4F60\u4EA4\u56DE\u6210\u679C\uFF0C\u540E\u7EED\u6B65\u9AA4\u672A\u542F\u52A8" : plan.state === "paused" ? "\u5DF2\u6682\u505C\u540E\u7EED\u6B65\u9AA4" : taskStatus(plan, target);
+  return /* @__PURE__ */ import_react27.default.createElement("div", { className: "wtt-task-controls" }, /* @__PURE__ */ import_react27.default.createElement("span", { role: "status" }, target && `\u7B2C ${plan.steps.indexOf(target) + 1} \u6B65 \xB7 ${target.target} \xB7 `, status), target?.taskId && target.executor !== "codex" && /* @__PURE__ */ import_react27.default.createElement(
+    UiButton,
+    {
+      variant: "ghost",
+      size: "compact",
+      onClick: () => onOpen("control", plan, { step: target })
+    },
+    stopping ? "\u6838\u5BF9\u505C\u6B62\u8303\u56F4" : "\u67E5\u770B\u6267\u884C\u72B6\u6001"
+  ), !compact && ["running", "paused"].includes(plan.state) && /* @__PURE__ */ import_react27.default.createElement(
+    UiButton,
+    {
+      size: "compact",
+      disabled: busy,
+      title: "\u6682\u505C\u540E\u7EED\u6D3E\u53D1\uFF0C\u5DF2\u5F00\u59CB\u7684\u5361\u7247\u7EE7\u7EED\u6267\u884C",
+      onClick: () => act(plan, plan.state === "paused" ? "resume" : "pause")
+    },
+    plan.state === "paused" ? "\u7EE7\u7EED\u5269\u4F59\u6B65\u9AA4" : "\u6682\u505C"
+  ), /* @__PURE__ */ import_react27.default.createElement(
+    UiButton,
+    {
+      className: "wtt-task-stop",
+      variant: "ghost",
+      size: "compact",
+      disabled: busy,
+      title: "\u505C\u6B62\u6B64\u4EFB\u52A1\u53CA\u5173\u8054\u7684\u5361\u7247\u6267\u884C\uFF0C\u4FDD\u7559\u5DF2\u6709\u6210\u679C",
+      onClick: () => act(plan, "stop")
+    },
+    stopping ? "\u91CD\u8BD5\u505C\u6B62" : "\u505C\u6B62\u4EFB\u52A1"
+  ));
+}
 function stepStatus(step) {
-  if (step.handoff) return "\u4F60\u6B63\u5728\u5904\u7406";
+  if (step.stopTarget) return "\u7B49\u5F85\u505C\u6B62\u786E\u8BA4";
+  if (step.handoff) return step.phase === "generating" ? "\u5361\u7247\u6267\u884C\u4E2D" : "\u5F85\u4EA4\u56DE\u6210\u679C";
   if (step.choice) return "\u5F85\u9009\u62E9\u7248\u672C";
   if (step.state === "done" && step.confirmVersion && step.receipts.length) return step.receipts.length === 1 ? "\u5DF2\u91C7\u7528 V" + step.receipts[0].number : "\u5DF2\u91C7\u7528 " + step.receipts.length + " \u4EFD\u6210\u679C";
   if (step.interaction || step.error === "\u539F\u4EFB\u52A1\u5F85\u786E\u8BA4") return "\u7B49\u4F60\u56DE\u590D";
@@ -14928,16 +15135,16 @@ function taskStatus(plan, next) {
   return next ? stepStatus(next) : statuses[plan.state];
 }
 function Plans({ plans, act, locate, busy, focusPlan, models, onPlanDialog }) {
-  const [initialPlan] = (0, import_react26.useState)(plans[0].id);
-  return /* @__PURE__ */ import_react26.default.createElement("div", { className: "wtt-agent-plans" }, plans.map((p, index2) => {
-    const next = p.steps.find((s) => s.state !== "done" || s.handoff), ended = endedPlan(p);
+  const [initialPlan] = (0, import_react27.useState)(plans[0].id);
+  return /* @__PURE__ */ import_react27.default.createElement("div", { className: "wtt-agent-plans" }, plans.map((p, index2) => {
+    const next = p.steps.find((s) => s.stopTarget) || p.steps.find((s) => s.state !== "done" || s.handoff), ended = endedPlan(p);
     const targets = new Set(p.steps.map((step) => step.requirementId));
     const canvasLabel = targets.size === 1 ? "\u753B\u5E03 \xB7 " + p.steps[0].target : "\u6D89\u53CA " + targets.size + " \u4E2A\u753B\u5E03";
     const nextIndex = next ? p.steps.indexOf(next) + 1 : 0;
     const completed = p.steps.filter((step) => step.state === "done" && !step.handoff).length;
     const worker = next?.executor === "codex" ? "Codex CLI" : next?.modelSelection?.model;
-    const summary = /* @__PURE__ */ import_react26.default.createElement("summary", null, /* @__PURE__ */ import_react26.default.createElement("span", { className: "wtt-task-heading" }, /* @__PURE__ */ import_react26.default.createElement(UiIcon, { name: "chevronRight", size: 15 }), /* @__PURE__ */ import_react26.default.createElement("strong", null, p.title), /* @__PURE__ */ import_react26.default.createElement("small", null, taskStatus(p, next), p.state === "done" && " \xB7 \u5171 " + p.steps.length + " \u6B65")), /* @__PURE__ */ import_react26.default.createElement("span", { className: "wtt-task-meta" }, /* @__PURE__ */ import_react26.default.createElement("span", { className: "wtt-agent-plan-context", title: canvasLabel }, canvasLabel), !ended && /* @__PURE__ */ import_react26.default.createElement("span", { className: "wtt-agent-plan-progress" }, /* @__PURE__ */ import_react26.default.createElement("progress", { value: completed, max: p.steps.length || 1, "aria-label": p.title + "\u8FDB\u5EA6" }), /* @__PURE__ */ import_react26.default.createElement("span", null, completed, "/", p.steps.length, " \u6B65"))), !ended && next && (next.title !== p.title || worker) && /* @__PURE__ */ import_react26.default.createElement("span", { className: "wtt-agent-plan-next", "data-track": p.state === "running" && !canReview(p, next) || void 0 }, "\u7B2C ", nextIndex, " \u6B65 \xB7 ", next.title, worker && " \xB7 " + worker));
-    return /* @__PURE__ */ import_react26.default.createElement(import_react26.default.Fragment, { key: p.id }, (index2 === 0 || endedPlan(plans[index2 - 1]) !== ended) && /* @__PURE__ */ import_react26.default.createElement("h3", { className: "wtt-agent-list-heading" }, ended ? "\u5386\u53F2\u4EFB\u52A1" : "\u5F53\u524D\u4EFB\u52A1"), /* @__PURE__ */ import_react26.default.createElement(
+    const summary = /* @__PURE__ */ import_react27.default.createElement("summary", null, /* @__PURE__ */ import_react27.default.createElement("span", { className: "wtt-task-heading" }, /* @__PURE__ */ import_react27.default.createElement(UiIcon, { name: "chevronRight", size: 15 }), /* @__PURE__ */ import_react27.default.createElement("strong", null, p.title), /* @__PURE__ */ import_react27.default.createElement("small", null, taskStatus(p, next), p.state === "done" && " \xB7 \u5171 " + p.steps.length + " \u6B65")), /* @__PURE__ */ import_react27.default.createElement("span", { className: "wtt-task-meta" }, /* @__PURE__ */ import_react27.default.createElement("span", { className: "wtt-agent-plan-context", title: canvasLabel }, canvasLabel), !ended && /* @__PURE__ */ import_react27.default.createElement("span", { className: "wtt-agent-plan-progress" }, /* @__PURE__ */ import_react27.default.createElement("progress", { value: completed, max: p.steps.length || 1, "aria-label": p.title + "\u8FDB\u5EA6" }), /* @__PURE__ */ import_react27.default.createElement("span", null, completed, "/", p.steps.length, " \u6B65"))), !ended && next && (next.title !== p.title || worker) && /* @__PURE__ */ import_react27.default.createElement("span", { className: "wtt-agent-plan-next", "data-track": p.state === "running" && !canReview(p, next) || void 0 }, "\u7B2C ", nextIndex, " \u6B65 \xB7 ", next.title, worker && " \xB7 " + worker));
+    return /* @__PURE__ */ import_react27.default.createElement(import_react27.default.Fragment, { key: p.id }, (index2 === 0 || endedPlan(plans[index2 - 1]) !== ended) && /* @__PURE__ */ import_react27.default.createElement("h3", { className: "wtt-agent-list-heading" }, ended ? "\u5386\u53F2\u4EFB\u52A1" : "\u5F53\u524D\u4EFB\u52A1"), /* @__PURE__ */ import_react27.default.createElement(
       LazyDetails,
       {
         className: "wtt-agent-plan",
@@ -14946,7 +15153,7 @@ function Plans({ plans, act, locate, busy, focusPlan, models, onPlanDialog }) {
         summary,
         open: focusPlan === p.id || !focusPlan && !ended && p.id === initialPlan || void 0
       },
-      /* @__PURE__ */ import_react26.default.createElement(
+      /* @__PURE__ */ import_react27.default.createElement(
         PlanBody,
         {
           plan: p,
@@ -14966,19 +15173,28 @@ function PlanBody({ plan: p, next, showCanvas, act, locate, busy, models, onPlan
   const target = (ref) => locate(ref, p.id);
   const ended = endedPlan(p);
   const decision = canReview(p, next);
-  const reviewPanel = (0, import_react26.useRef)(null);
-  return /* @__PURE__ */ import_react26.default.createElement(import_react26.default.Fragment, null, decision && /* @__PURE__ */ import_react26.default.createElement(ResultDecision, { panelRef: reviewPanel, plan: p, step: next, act, locate: target, busy, onPlanDialog }), next?.revisionInstruction && !ended && /* @__PURE__ */ import_react26.default.createElement("details", { className: "wtt-revision-note" }, /* @__PURE__ */ import_react26.default.createElement("summary", null, "\u672C\u6B21\u4FEE\u6539\u610F\u89C1"), /* @__PURE__ */ import_react26.default.createElement("p", null, next.revisionInstruction)), p.brief && /* @__PURE__ */ import_react26.default.createElement("p", { className: "wtt-agent-step-note" }, "\u672C\u6B21\u8981\u6C42 \xB7 ", p.brief), /* @__PURE__ */ import_react26.default.createElement("ol", { className: "wtt-agent-plan-steps", "aria-label": "\u4EFB\u52A1\u6B65\u9AA4" }, p.steps.map((s, i) => {
+  const reviewPanel = (0, import_react27.useRef)(null);
+  return /* @__PURE__ */ import_react27.default.createElement(import_react27.default.Fragment, null, !ended && /* @__PURE__ */ import_react27.default.createElement(TaskControls, { plan: p, step: next, act, busy, onOpen: onPlanDialog }), decision && /* @__PURE__ */ import_react27.default.createElement(ResultDecision, { panelRef: reviewPanel, plan: p, step: next, act, locate: target, busy, onPlanDialog }), next?.revisionInstruction && !ended && /* @__PURE__ */ import_react27.default.createElement("details", { className: "wtt-revision-note" }, /* @__PURE__ */ import_react27.default.createElement("summary", null, "\u672C\u6B21\u4FEE\u6539\u610F\u89C1"), /* @__PURE__ */ import_react27.default.createElement("p", null, next.revisionInstruction)), p.brief && /* @__PURE__ */ import_react27.default.createElement("p", { className: "wtt-agent-step-note" }, "\u672C\u6B21\u8981\u6C42 \xB7 ", p.brief), /* @__PURE__ */ import_react27.default.createElement("ol", { className: "wtt-agent-plan-steps", "aria-label": "\u4EFB\u52A1\u6B65\u9AA4" }, p.steps.map((s, i) => {
     const receipts = s.receipts || [s.receipt].filter(Boolean);
     const currentTarget = s.choice?.cardId || s.outputCardId;
     const context = s.choice ? { ...s, receipt: receipts.find((card) => card.cardId === s.choice.cardId) || s.receipt } : s;
     const here = decision && s === next;
-    return /* @__PURE__ */ import_react26.default.createElement("li", { key: s.id, className: "wtt-agent-step", "data-current": s === next && !ended || void 0, "data-state": s.state, "data-choice": !!s.choice || void 0 }, /* @__PURE__ */ import_react26.default.createElement(PlanStepDetails, { step: s, stepNumber: i + 1, showCanvas, locate: target, plan: p, act, models, busy, onPlanDialog }), here ? /* @__PURE__ */ import_react26.default.createElement(UiButton, { className: "wtt-agent-step-status", size: "compact", variant: "ghost", onClick: () => {
+    return /* @__PURE__ */ import_react27.default.createElement("li", { key: s.id, className: "wtt-agent-step", "data-current": s === next && !ended || void 0, "data-state": s.state, "data-choice": !!s.choice || void 0 }, /* @__PURE__ */ import_react27.default.createElement(PlanStepDetails, { step: s, stepNumber: i + 1, showCanvas, locate: target, plan: p, act, models, busy, onPlanDialog }), here ? /* @__PURE__ */ import_react27.default.createElement(UiButton, { className: "wtt-agent-step-status", size: "compact", variant: "ghost", onClick: () => {
       reviewPanel.current?.focus({ preventScroll: true });
       reviewPanel.current?.scrollIntoView({ block: "nearest" });
-    } }, "\u53BB\u786E\u8BA4", /* @__PURE__ */ import_react26.default.createElement(UiIcon, { name: "chevronRight", size: 14 })) : /* @__PURE__ */ import_react26.default.createElement("small", { className: "wtt-agent-step-status", role: s.id === next?.id ? "status" : void 0 }, s === next && p.state === "running" && s.state === "ready" && !s.authorized ? "\u7B49\u4F60\u786E\u8BA4\u5F00\u5DE5" : stepStatus(s)), s.error && !here && /* @__PURE__ */ import_react26.default.createElement("div", { className: "wtt-agent-step-note" }, s.error), !!receipts.length && !here && /* @__PURE__ */ import_react26.default.createElement("div", { className: "wtt-agent-step-results", "aria-label": s.title + "\u6210\u679C" }, /* @__PURE__ */ import_react26.default.createElement(ResultLinks, { receipts, locate: target })), s.canRecheck && /* @__PURE__ */ import_react26.default.createElement(UiButton, { disabled: busy, size: "compact", onClick: () => act(p, "recheck", { stepId: s.id }) }, "\u91CD\u65B0\u6838\u5BF9"), s.taskId && s.outputCardId && (!receipts.length || s.handoff || s.choice || s.interaction || s.error || s.state === "review-waiting") && /* @__PURE__ */ import_react26.default.createElement(UiButton, { size: "compact", onClick: () => target({ requirementId: s.requirementId, taskId: s.taskId, cardId: s.outputCardId, openChat: s.executor !== "codex" }) }, s.executor === "codex" ? "\u67E5\u770B\u6267\u884C\u5361" : s.interaction || s.error === "\u539F\u4EFB\u52A1\u5F85\u786E\u8BA4" ? "\u53BB\u5361\u7247\u56DE\u590D" : "\u6253\u5F00\u5361\u7247\u5BF9\u8BDD"), !ended && p.state !== "stopping" && /* @__PURE__ */ import_react26.default.createElement(StepHandoff, { step: context, busy, act: (command2) => act(p, command2, { stepId: s.id, cardId: currentTarget, requirementId: s.choice?.requirementId || s.requirementId, versionId: s.choice?.versionId }) }), s.id === next?.id && p.state === "running" && s.state === "ready" && !s.authorized && !s.handoff && /* @__PURE__ */ import_react26.default.createElement(UiButton, { disabled: busy, size: "compact", onClick: () => act(p, "approve-step", { stepId: s.id }) }, "\u6267\u884C\u6B64\u9879"));
-  })), !ended && p.state !== "stopping" && p.change && /* @__PURE__ */ import_react26.default.createElement("div", { className: "wtt-plan-change" }, /* @__PURE__ */ import_react26.default.createElement("strong", null, p.change.summary || "\u8303\u56F4\u53D8\u66F4 \xB7 \u4ECE\u7B2C " + p.change.start + " \u9879\u8D77"), !p.change.summary && !p.change.steps.length && /* @__PURE__ */ import_react26.default.createElement("p", null, "\u79FB\u9664\u7B2C ", p.change.start, " \u6B65\u53CA\u4E4B\u540E\u7684\u6B65\u9AA4"), p.change.steps.map((s, i) => /* @__PURE__ */ import_react26.default.createElement(PlanStepDetails, { key: p.change.id + ":" + i, step: s, locate: target, plan: p, act, models, busy, changeIndex: i, onPlanDialog })), /* @__PURE__ */ import_react26.default.createElement(ReviewActions, { kind: "change", plan: p, act, busy })), /* @__PURE__ */ import_react26.default.createElement("div", { className: "wtt-agent-actions wtt-task-footer" }, /* @__PURE__ */ import_react26.default.createElement(PlanActions, { plan: p, onOpen: onPlanDialog, busy }), !ended && /* @__PURE__ */ import_react26.default.createElement(import_react26.default.Fragment, null, p.state === "approval" && /* @__PURE__ */ import_react26.default.createElement(ReviewActions, { kind: "plan", plan: p, act, busy }), ["running", "paused"].includes(p.state) && /* @__PURE__ */ import_react26.default.createElement(UiButton, { disabled: busy, onClick: () => act(p, p.state === "paused" ? "resume" : "pause") }, p.state === "paused" ? "\u7EE7\u7EED\u5269\u4F59\u6B65\u9AA4" : "\u6682\u505C"), p.state !== "stopping" && /* @__PURE__ */ import_react26.default.createElement(ModeMenu, { label: "\u59D4\u6258\u6267\u884C\u65B9\u5F0F", value: p.mode, onChange: (mode) => act(p, "mode", { mode }) }), /* @__PURE__ */ import_react26.default.createElement(UiButton, { variant: "ghost", size: "compact", disabled: busy, onClick: () => act(p, "stop") }, p.state === "stopping" ? "\u91CD\u8BD5\u505C\u6B62" : "\u505C\u6B62\u4EFB\u52A1"))));
+    } }, "\u53BB\u786E\u8BA4", /* @__PURE__ */ import_react27.default.createElement(UiIcon, { name: "chevronRight", size: 14 })) : /* @__PURE__ */ import_react27.default.createElement("small", { className: "wtt-agent-step-status", role: s.id === next?.id ? "status" : void 0 }, s === next && p.state === "running" && s.state === "ready" && !s.authorized ? "\u7B49\u4F60\u786E\u8BA4\u5F00\u5DE5" : stepStatus(s)), s.error && !here && (s.handoff && s.error.length > 100 ? /* @__PURE__ */ import_react27.default.createElement("details", { className: "wtt-agent-step-note" }, /* @__PURE__ */ import_react27.default.createElement("summary", null, "\u67E5\u770B\u4E0A\u6B21\u5904\u7406\u8BE6\u60C5"), s.error) : /* @__PURE__ */ import_react27.default.createElement("div", { className: "wtt-agent-step-note" }, s.error)), !!receipts.length && !here && /* @__PURE__ */ import_react27.default.createElement("div", { className: "wtt-agent-step-results", "aria-label": s.title + "\u6210\u679C" }, /* @__PURE__ */ import_react27.default.createElement(ResultLinks, { receipts, locate: target })), s.canRecheck && /* @__PURE__ */ import_react27.default.createElement(UiButton, { disabled: busy, size: "compact", onClick: () => act(p, "recheck", { stepId: s.id }) }, "\u91CD\u65B0\u6838\u5BF9"), s.taskId && s.outputCardId && (!receipts.length || s.handoff || s.choice || s.interaction || s.error || s.state === "review-waiting") && /* @__PURE__ */ import_react27.default.createElement(UiButton, { size: "compact", onClick: () => target({ requirementId: s.requirementId, taskId: s.taskId, cardId: s.outputCardId, openChat: s.executor !== "codex" }) }, s.executor === "codex" ? "\u67E5\u770B\u6267\u884C\u5361" : s.interaction || s.error === "\u539F\u4EFB\u52A1\u5F85\u786E\u8BA4" ? "\u53BB\u5361\u7247\u56DE\u590D" : "\u6253\u5F00\u5361\u7247\u5BF9\u8BDD"), !ended && p.state !== "stopping" && /* @__PURE__ */ import_react27.default.createElement(
+      StepHandoff,
+      {
+        step: context,
+        busy,
+        call: models.call,
+        onReplace: () => onPlanDialog("replacement", p, { step: s }),
+        act: (command2) => act(p, command2, { stepId: s.id, cardId: currentTarget, requirementId: s.choice?.requirementId || s.requirementId, versionId: s.choice?.versionId })
+      }
+    ), here && receipts.length > 0 && /* @__PURE__ */ import_react27.default.createElement(UiButton, { size: "compact", disabled: busy, onClick: () => onPlanDialog("replacement", p, { step: s }) }, "\u6362\u4E00\u5F20\u6210\u679C\u5361"), s.id === next?.id && p.state === "running" && s.state === "ready" && !s.authorized && !s.handoff && /* @__PURE__ */ import_react27.default.createElement(UiButton, { disabled: busy, size: "compact", onClick: () => act(p, "approve-step", { stepId: s.id }) }, "\u6267\u884C\u6B64\u9879"));
+  })), !ended && p.state !== "stopping" && p.change && /* @__PURE__ */ import_react27.default.createElement("div", { className: "wtt-plan-change" }, /* @__PURE__ */ import_react27.default.createElement("strong", null, p.change.summary || "\u8303\u56F4\u53D8\u66F4 \xB7 \u4ECE\u7B2C " + p.change.start + " \u9879\u8D77"), !p.change.summary && !p.change.steps.length && /* @__PURE__ */ import_react27.default.createElement("p", null, "\u79FB\u9664\u7B2C ", p.change.start, " \u6B65\u53CA\u4E4B\u540E\u7684\u6B65\u9AA4"), p.change.steps.map((s, i) => /* @__PURE__ */ import_react27.default.createElement(PlanStepDetails, { key: p.change.id + ":" + i, step: s, locate: target, plan: p, act, models, busy, changeIndex: i, onPlanDialog })), /* @__PURE__ */ import_react27.default.createElement(ReviewActions, { kind: "change", plan: p, act, busy })), /* @__PURE__ */ import_react27.default.createElement("div", { className: "wtt-agent-actions wtt-task-footer" }, /* @__PURE__ */ import_react27.default.createElement(PlanActions, { plan: p, onOpen: onPlanDialog, busy }), !ended && /* @__PURE__ */ import_react27.default.createElement(import_react27.default.Fragment, null, p.state === "approval" && /* @__PURE__ */ import_react27.default.createElement(ReviewActions, { kind: "plan", plan: p, act, busy }), p.state !== "stopping" && /* @__PURE__ */ import_react27.default.createElement(ModeMenu, { label: "\u59D4\u6258\u6267\u884C\u65B9\u5F0F", value: p.mode, onChange: (mode) => act(p, "mode", { mode }) }))));
 }
-var ProjectAgentFloat = import_react26.default.memo(function ProjectAgentFloat2({
+var ProjectAgentFloat = import_react27.default.memo(function ProjectAgentFloat2({
   skillCatalog,
   skillCatalogError,
   skillCatalogLoading,
@@ -15006,30 +15222,30 @@ var ProjectAgentFloat = import_react26.default.memo(function ProjectAgentFloat2(
   onOpenModelSettings
 }) {
   const key = "wtt-project-agent:" + project.id;
-  const [tracking, setTracking] = (0, import_react26.useState)(() => stored(sessionStorage, key + ":tracking", false));
-  const [open, setOpen] = (0, import_react26.useState)(() => stored(sessionStorage, key + ":open", false)), [tab, setTab] = (0, import_react26.useState)(initialPlanId ? "plans" : "chat");
-  const [pinned, setPinned] = (0, import_react26.useState)(() => stored(sessionStorage, key + ":references", null));
-  const [mode, setMode] = (0, import_react26.useState)(() => stored(localStorage, key + ":mode", "smart"));
-  const [position, setPosition] = (0, import_react26.useState)(() => stored(localStorage, key + ":pos", { x: 0.98, y: 0.66 }));
-  const [windowSize, setWindowSize] = (0, import_react26.useState)(() => stored(localStorage, key + ":size", { w: 540, h: 680 }));
-  const [size3, setSize] = (0, import_react26.useState)({ w: 0, h: 0 }), [session, setSession] = (0, import_react26.useState)(null), [state, setState] = (0, import_react26.useState)(null), [error, setError] = (0, import_react26.useState)(""), [busy, setBusy] = (0, import_react26.useState)(false);
-  const launcher = (0, import_react26.useRef)(null), drag = (0, import_react26.useRef)(null), resizeStart = (0, import_react26.useRef)(null), lastProgress = (0, import_react26.useRef)(null), alive = (0, import_react26.useRef)(true);
-  const panelId = (0, import_react26.useId)();
-  const [canvas, setCanvas] = (0, import_react26.useState)(null);
-  const call = (0, import_react26.useCallback)((action, data = {}) => request("project-agent-" + action, data), [request]);
+  const [tracking, setTracking] = (0, import_react27.useState)(() => stored(sessionStorage, key + ":tracking", false));
+  const [open, setOpen] = (0, import_react27.useState)(() => stored(sessionStorage, key + ":open", false)), [tab, setTab] = (0, import_react27.useState)(initialPlanId ? "plans" : "chat");
+  const [pinned, setPinned] = (0, import_react27.useState)(() => stored(sessionStorage, key + ":references", null));
+  const [mode, setMode] = (0, import_react27.useState)(() => stored(localStorage, key + ":mode", "smart"));
+  const [position, setPosition] = (0, import_react27.useState)(() => stored(localStorage, key + ":pos", { x: 0.98, y: 0.66 }));
+  const [windowSize, setWindowSize] = (0, import_react27.useState)(() => stored(localStorage, key + ":size", { w: 540, h: 680 }));
+  const [size3, setSize] = (0, import_react27.useState)({ w: 0, h: 0 }), [session, setSession] = (0, import_react27.useState)(null), [state, setState] = (0, import_react27.useState)(null), [error, setError] = (0, import_react27.useState)(""), [busy, setBusy] = (0, import_react27.useState)(false);
+  const launcher = (0, import_react27.useRef)(null), drag = (0, import_react27.useRef)(null), resizeStart = (0, import_react27.useRef)(null), lastProgress = (0, import_react27.useRef)(null), alive = (0, import_react27.useRef)(true);
+  const panelId = (0, import_react27.useId)();
+  const [canvas, setCanvas] = (0, import_react27.useState)(null);
+  const call = (0, import_react27.useCallback)((action, data = {}) => request("project-agent-" + action, data), [request]);
   const team = useProjectAssistants(call, project.id, open);
-  const [expanded, setExpanded] = (0, import_react26.useState)(false);
-  const [page, setPage] = (0, import_react26.useState)(0), [reviewPage, setReviewPage] = (0, import_react26.useState)(0), [waiting2, setWaiting] = (0, import_react26.useState)(0);
-  const [returnPlan, setReturnPlan] = (0, import_react26.useState)(() => stored(sessionStorage, key + ":return-plan", null));
-  const [focusPlan, setFocusPlan] = (0, import_react26.useState)(initialPlanId || null);
-  const [filter2, setFilter] = (0, import_react26.useState)("all"), [query, setQuery] = (0, import_react26.useState)("");
-  const [search, setSearch] = (0, import_react26.useState)("");
-  const revision = (0, import_react26.useRef)(null);
-  const [savedCursor] = (0, import_react26.useState)(() => stored(sessionStorage, key + ":output", null));
-  const outputCursor = (0, import_react26.useRef)(savedCursor);
-  const [delivery, setDelivery] = (0, import_react26.useState)(null);
-  const queue = (0, import_react26.useRef)(null);
-  (0, import_react26.useEffect)(() => {
+  const [expanded, setExpanded] = (0, import_react27.useState)(false);
+  const [page, setPage] = (0, import_react27.useState)(0), [reviewPage, setReviewPage] = (0, import_react27.useState)(0), [waiting2, setWaiting] = (0, import_react27.useState)(0);
+  const [returnPlan, setReturnPlan] = (0, import_react27.useState)(() => stored(sessionStorage, key + ":return-plan", null));
+  const [focusPlan, setFocusPlan] = (0, import_react27.useState)(initialPlanId || null);
+  const [filter2, setFilter] = (0, import_react27.useState)("all"), [query, setQuery] = (0, import_react27.useState)("");
+  const [search, setSearch] = (0, import_react27.useState)("");
+  const revision = (0, import_react27.useRef)(null);
+  const [savedCursor] = (0, import_react27.useState)(() => stored(sessionStorage, key + ":output", null));
+  const outputCursor = (0, import_react27.useRef)(savedCursor);
+  const [delivery, setDelivery] = (0, import_react27.useState)(null);
+  const queue = (0, import_react27.useRef)(null);
+  (0, import_react27.useEffect)(() => {
     if (search.trim() === query) return;
     const timer2 = setTimeout(() => {
       setQuery(search.trim());
@@ -15038,8 +15254,8 @@ var ProjectAgentFloat = import_react26.default.memo(function ProjectAgentFloat2(
     }, 180);
     return () => clearTimeout(timer2);
   }, [search, query]);
-  const revisionIntent = (0, import_react26.useRef)(null);
-  const [followup, setFollowup] = (0, import_react26.useState)(0);
+  const revisionIntent = (0, import_react27.useRef)(null);
+  const [followup, setFollowup] = (0, import_react27.useState)(0);
   function showTasks(id2 = null, modify = null) {
     revisionIntent.current = modify;
     setFilter("all");
@@ -15049,15 +15265,15 @@ var ProjectAgentFloat = import_react26.default.memo(function ProjectAgentFloat2(
     setFocusPlan(id2);
     setTab("plans");
   }
-  const [planDialog, setPlanDialog] = (0, import_react26.useState)(null);
-  const [edit, setEdit] = (0, import_react26.useState)(null);
-  const postingEdit = (0, import_react26.useRef)(false);
+  const [planDialog, setPlanDialog] = (0, import_react27.useState)(null);
+  const [edit, setEdit] = (0, import_react27.useState)(null);
+  const postingEdit = (0, import_react27.useRef)(false);
   const openPlanDialog = (kind, plan, options) => setPlanDialog({ kind, plan, ...options });
-  const [starting, setStarting] = (0, import_react26.useState)(false), startPending = (0, import_react26.useRef)(false);
-  const readEpoch = (0, import_react26.useRef)(0), sendEpoch = (0, import_react26.useRef)(0), sending = (0, import_react26.useRef)(0);
-  const view = (0, import_react26.useRef)(null);
+  const [starting, setStarting] = (0, import_react27.useState)(false), startPending = (0, import_react27.useRef)(false);
+  const readEpoch = (0, import_react27.useRef)(0), sendEpoch = (0, import_react27.useRef)(0), sending = (0, import_react27.useRef)(0);
+  const view = (0, import_react27.useRef)(null);
   view.current = { tab, page, reviewPage, focusPlan, filter: filter2, query };
-  const refresh = (0, import_react26.useCallback)(async (full = true, conditional = false) => {
+  const refresh = (0, import_react27.useCallback)(async (full = true, conditional = false) => {
     const epoch = ++readEpoch.current, sent = sendEpoch.current;
     const { tab: tab2, page: page2, reviewPage: reviewPage2, focusPlan: focusPlan2, filter: filter3, query: query2 } = view.current;
     const cardRead = cardId ? canvasActions.current.cardRead() : null;
@@ -15092,14 +15308,14 @@ var ProjectAgentFloat = import_react26.default.memo(function ProjectAgentFloat2(
       setTracking(follow);
     }
   }, [call, key, cardId, requirement.id, canvasActions]);
-  (0, import_react26.useEffect)(() => persist(sessionStorage, key + ":tracking", tracking), [key, tracking]);
-  (0, import_react26.useEffect)(() => {
+  (0, import_react27.useEffect)(() => persist(sessionStorage, key + ":tracking", tracking), [key, tracking]);
+  (0, import_react27.useEffect)(() => {
     alive.current = true;
     return () => {
       alive.current = false;
     };
   }, []);
-  (0, import_react26.useEffect)(() => {
+  (0, import_react27.useEffect)(() => {
     if (!open) return;
     let live = true;
     call("session").then((v2) => {
@@ -15115,7 +15331,7 @@ var ProjectAgentFloat = import_react26.default.memo(function ProjectAgentFloat2(
       live = false;
     };
   }, [open, call]);
-  (0, import_react26.useEffect)(() => {
+  (0, import_react27.useEffect)(() => {
     let live = true, timer2;
     let polling = false;
     async function poll(conditional) {
@@ -15143,7 +15359,7 @@ var ProjectAgentFloat = import_react26.default.memo(function ProjectAgentFloat2(
       document.removeEventListener("visibilitychange", visibility);
     };
   }, [open, tracking, cardId, refresh, call, requirement.id, canvasActions, key, tab, page, reviewPage, focusPlan, filter2, query]);
-  (0, import_react26.useLayoutEffect)(() => {
+  (0, import_react27.useLayoutEffect)(() => {
     if (!open) return;
     const el = launcher.current?.closest(".wtt-course-canvas");
     if (!el) return;
@@ -15248,7 +15464,7 @@ var ProjectAgentFloat = import_react26.default.memo(function ProjectAgentFloat2(
     try {
       await call("control", { id: p.id, scopeToken: p.scopeToken, command: command2, ackOnly: true, ...extra });
       setError("");
-      const follow = view.current.tab === "plans" && ["request-revision", "confirm-versions", "accept-result", "review-again"].includes(command2);
+      const follow = view.current.tab === "plans" && ["replace-result", "use-version", "request-revision", "confirm-versions", "accept-result", "review-again"].includes(command2);
       if (follow && (view.current.filter !== "all" || view.current.focusPlan !== p.id)) showTasks(p.id);
       else {
         await refresh().catch((e) => setError("\u64CD\u4F5C\u5DF2\u63D0\u4EA4\uFF0C\u8FDB\u5EA6\u8BFB\u53D6\u5931\u8D25\u3002" + e.message));
@@ -15318,7 +15534,7 @@ var ProjectAgentFloat = import_react26.default.memo(function ProjectAgentFloat2(
     }
     await refresh();
   }
-  const models = { team, skills: skillCatalog, nativeSeat: nativeModelSeat, catalog: modelCatalog, loading: modelLoading, error: modelError, onRefresh: onRefreshModels, onOpenSettings: onOpenModelSettings };
+  const models = { call, team, skills: skillCatalog, nativeSeat: nativeModelSeat, catalog: modelCatalog, loading: modelLoading, error: modelError, onRefresh: onRefreshModels, onOpenSettings: onOpenModelSettings };
   const chat = tab === "chat" && state?.view === "chat" && state.sessionId === session ? state : null;
   const activity = chat?.activity;
   const item = chat?.review?.item;
@@ -15351,7 +15567,7 @@ var ProjectAgentFloat = import_react26.default.memo(function ProjectAgentFloat2(
     team,
     emptyChat: !!chat?.emptyChat && !chat.running,
     revising: editingHere,
-    revisionBanner: editingHere && /* @__PURE__ */ import_react26.default.createElement("div", { className: "wtt-chat-edit", role: "group", "aria-label": "\u6B63\u5728\u4FEE\u6539" }, /* @__PURE__ */ import_react26.default.createElement("span", null, "\u4FEE\u6539 \xB7 ", edit.step.title, " \xB7 V", card.number), /* @__PURE__ */ import_react26.default.createElement(UiButton, { variant: "ghost", size: "compact", disabled: busy, onClick: () => {
+    revisionBanner: editingHere && /* @__PURE__ */ import_react27.default.createElement("div", { className: "wtt-chat-edit", role: "group", "aria-label": "\u6B63\u5728\u4FEE\u6539" }, /* @__PURE__ */ import_react27.default.createElement("span", null, "\u4FEE\u6539 \xB7 ", edit.step.title, " \xB7 V", card.number), /* @__PURE__ */ import_react27.default.createElement(UiButton, { variant: "ghost", size: "compact", disabled: busy, onClick: () => {
       setEdit(null);
       setError("");
     } }, "\u53D6\u6D88\u4FEE\u6539")),
@@ -15373,7 +15589,7 @@ var ProjectAgentFloat = import_react26.default.memo(function ProjectAgentFloat2(
         postingEdit.current = false;
       }
     },
-    work: !editingHere && (item || activity) ? /* @__PURE__ */ import_react26.default.createElement(import_react26.default.Fragment, null, item && /* @__PURE__ */ import_react26.default.createElement(
+    work: !editingHere && (item || activity) ? /* @__PURE__ */ import_react27.default.createElement(import_react27.default.Fragment, null, item && /* @__PURE__ */ import_react27.default.createElement(
       ChatReview,
       {
         key: [item.plan.id, item.kind, item.stepId, item.plan.change?.id].join(":"),
@@ -15385,7 +15601,7 @@ var ProjectAgentFloat = import_react26.default.memo(function ProjectAgentFloat2(
         busy: busy || starting,
         onPage: setReviewPage
       }
-    ), activity && /* @__PURE__ */ import_react26.default.createElement(
+    ), activity && /* @__PURE__ */ import_react27.default.createElement(
       ConversationWork,
       {
         key: activity.id,
@@ -15444,7 +15660,7 @@ var ProjectAgentFloat = import_react26.default.memo(function ProjectAgentFloat2(
     } else if (!open) setTab("chat");
     toggle(!open);
   };
-  (0, import_react26.useImperativeHandle)(chatRef, () => () => {
+  (0, import_react27.useImperativeHandle)(chatRef, () => () => {
     setTab("chat");
     toggle(true);
   }, [key]);
@@ -15457,7 +15673,7 @@ var ProjectAgentFloat = import_react26.default.memo(function ProjectAgentFloat2(
   const matched = list?.matched ?? list?.total ?? 0;
   const emptyText = { all: "\u8FD8\u6CA1\u6709\u4EFB\u52A1\u3002\u53BB\u804A\u5929\uFF0C\u544A\u8BC9\u5C0F\u74E6\u4F60\u60F3\u505A\u4EC0\u4E48\u3002", waiting: "\u6CA1\u6709\u9700\u8981\u4F60\u5904\u7406\u7684\u4EFB\u52A1", history: "\u8FD8\u6CA1\u6709\u5386\u53F2\u4EFB\u52A1", running: "\u6CA1\u6709\u6B63\u5728\u6267\u884C\u7684\u4EFB\u52A1" };
   const focused = list?.plans.find((p) => p.id === focusPlan);
-  (0, import_react26.useLayoutEffect)(() => {
+  (0, import_react27.useLayoutEffect)(() => {
     const root2 = queue.current;
     if (!open || tab !== "plans" || !root2 || !list) return;
     root2.scrollTop = 0;
@@ -15471,7 +15687,7 @@ var ProjectAgentFloat = import_react26.default.memo(function ProjectAgentFloat2(
       root2.scrollTop += anchor.getBoundingClientRect().top - root2.getBoundingClientRect().top;
     }
   }, [open, tab, filter2, query, page, focusPlan, Boolean(list), followup]);
-  (0, import_react26.useEffect)(() => {
+  (0, import_react27.useEffect)(() => {
     const intent = revisionIntent.current;
     if (!list || !intent || intent.id !== focusPlan || tab !== "plans" || !open) return;
     revisionIntent.current = null;
@@ -15480,7 +15696,7 @@ var ProjectAgentFloat = import_react26.default.memo(function ProjectAgentFloat2(
       setPlanDialog({ kind: "revision", plan: focused, step });
     } else setError("\u4EFB\u52A1\u5DF2\u53D8\u5316\uFF0C\u8BF7\u5148\u6838\u5BF9\u5F53\u524D\u6210\u679C\u548C\u7248\u672C\u3002");
   }, [open, tab, list, focusPlan, focused]);
-  return /* @__PURE__ */ import_react26.default.createElement(import_react26.default.Fragment, null, delivery && !picking && !stacked && /* @__PURE__ */ import_react26.default.createElement(
+  return /* @__PURE__ */ import_react27.default.createElement(import_react27.default.Fragment, null, delivery && !picking && !stacked && /* @__PURE__ */ import_react27.default.createElement(
     OutputNotice,
     {
       key: delivery.seq,
@@ -15489,7 +15705,7 @@ var ProjectAgentFloat = import_react26.default.memo(function ProjectAgentFloat2(
       locate,
       dismiss: () => setDelivery((current) => current === delivery ? null : current)
     }
-  ), /* @__PURE__ */ import_react26.default.createElement(
+  ), /* @__PURE__ */ import_react27.default.createElement(
     ToolButton,
     {
       label: "\u6253\u5F00" + projectAgentName,
@@ -15501,10 +15717,10 @@ var ProjectAgentFloat = import_react26.default.memo(function ProjectAgentFloat2(
       hint: !open && returnPlan ? "\u8FD4\u56DE\u4EFB\u52A1" : void 0,
       onClick: openAssistant
     },
-    /* @__PURE__ */ import_react26.default.createElement(XiaowaLogo, null),
-    !open && returnPlan && /* @__PURE__ */ import_react26.default.createElement("span", { className: "wtt-agent-return", "aria-hidden": "true" }, "\u21A9"),
-    waiting2 > 0 && /* @__PURE__ */ import_react26.default.createElement("span", { className: "wtt-agent-badge", "aria-hidden": "true" }, waiting2)
-  ), open && canvas && (0, import_react_dom2.createPortal)(/* @__PURE__ */ import_react26.default.createElement("div", { className: "wtt-agent-layer", "data-stacked": stacked || void 0, onClick: stacked ? releaseLayout : void 0 }, /* @__PURE__ */ import_react26.default.createElement(
+    /* @__PURE__ */ import_react27.default.createElement(XiaowaLogo, null),
+    !open && returnPlan && /* @__PURE__ */ import_react27.default.createElement("span", { className: "wtt-agent-return", "aria-hidden": "true" }, "\u21A9"),
+    waiting2 > 0 && /* @__PURE__ */ import_react27.default.createElement("span", { className: "wtt-agent-badge", "aria-hidden": "true" }, waiting2)
+  ), open && canvas && (0, import_react_dom2.createPortal)(/* @__PURE__ */ import_react27.default.createElement("div", { className: "wtt-agent-layer", "data-stacked": stacked || void 0, onClick: stacked ? releaseLayout : void 0 }, /* @__PURE__ */ import_react27.default.createElement(
     "div",
     {
       id: panelId,
@@ -15517,7 +15733,7 @@ var ProjectAgentFloat = import_react26.default.memo(function ProjectAgentFloat2(
       onWheel: (e) => e.stopPropagation(),
       onKeyDown: (e) => e.stopPropagation()
     },
-    /* @__PURE__ */ import_react26.default.createElement(
+    /* @__PURE__ */ import_react27.default.createElement(
       AgentHeader,
       {
         ...{ grip, tab, session, call, waiting: waiting2, expanded },
@@ -15547,9 +15763,9 @@ var ProjectAgentFloat = import_react26.default.memo(function ProjectAgentFloat2(
         onSession: newConversation
       }
     ),
-    error && /* @__PURE__ */ import_react26.default.createElement("div", { className: "wtt-agent-feedback", role: "alert" }, /* @__PURE__ */ import_react26.default.createElement("span", null, error), /* @__PURE__ */ import_react26.default.createElement(UiButton, { size: "compact", onClick: () => setError("") }, "\u5173\u95ED\u63D0\u793A")),
-    /* @__PURE__ */ import_react26.default.createElement("section", { className: "wtt-agent-chat", "aria-label": projectAgentName + "\u5BF9\u8BDD", hidden: tab !== "chat" }, session ? /* @__PURE__ */ import_react26.default.createElement(ProjectInputContext.Provider, { key: session, value: owner }, renderConversation({ identity: "project-agent:" + session, sessionId: session, label: projectAgentName, editing: false, onSettled: () => refresh().catch((e) => setError(e.message)) })) : !error && /* @__PURE__ */ import_react26.default.createElement("p", { className: "wtt-agent-empty", role: "status" }, "\u6B63\u5728\u6253\u5F00\u5BF9\u8BDD\u2026")),
-    tab === "plans" && /* @__PURE__ */ import_react26.default.createElement("section", { className: "wtt-agent-queue", "aria-label": "\u9879\u76EE\u4EFB\u52A1\u8FDB\u5EA6" }, /* @__PURE__ */ import_react26.default.createElement("div", { className: "wtt-task-tools" }, /* @__PURE__ */ import_react26.default.createElement("div", { className: "wtt-task-search" }, /* @__PURE__ */ import_react26.default.createElement(UiIcon, { name: "search" }), /* @__PURE__ */ import_react26.default.createElement(
+    error && /* @__PURE__ */ import_react27.default.createElement("div", { className: "wtt-agent-feedback", role: "alert" }, /* @__PURE__ */ import_react27.default.createElement("span", null, error), /* @__PURE__ */ import_react27.default.createElement(UiButton, { size: "compact", onClick: () => setError("") }, "\u5173\u95ED\u63D0\u793A")),
+    /* @__PURE__ */ import_react27.default.createElement("section", { className: "wtt-agent-chat", "aria-label": projectAgentName + "\u5BF9\u8BDD", hidden: tab !== "chat" }, session ? /* @__PURE__ */ import_react27.default.createElement(ProjectInputContext.Provider, { key: session, value: owner }, renderConversation({ identity: "project-agent:" + session, sessionId: session, label: projectAgentName, editing: false, onSettled: () => refresh().catch((e) => setError(e.message)) })) : !error && /* @__PURE__ */ import_react27.default.createElement("p", { className: "wtt-agent-empty", role: "status" }, "\u6B63\u5728\u6253\u5F00\u5BF9\u8BDD\u2026")),
+    tab === "plans" && /* @__PURE__ */ import_react27.default.createElement("section", { className: "wtt-agent-queue", "aria-label": "\u9879\u76EE\u4EFB\u52A1\u8FDB\u5EA6" }, /* @__PURE__ */ import_react27.default.createElement("div", { className: "wtt-task-tools" }, /* @__PURE__ */ import_react27.default.createElement("div", { className: "wtt-task-search" }, /* @__PURE__ */ import_react27.default.createElement(UiIcon, { name: "search" }), /* @__PURE__ */ import_react27.default.createElement(
       "input",
       {
         type: "search",
@@ -15559,7 +15775,7 @@ var ProjectAgentFloat = import_react26.default.memo(function ProjectAgentFloat2(
         maxLength: 160,
         onChange: (e) => setSearch(e.target.value)
       }
-    )), /* @__PURE__ */ import_react26.default.createElement(UiButton, { size: "compact", disabled: !session, onClick: () => openPlanDialog("use") }, "\u4ECE\u6A21\u677F\u65B0\u5EFA\u4EFB\u52A1")), /* @__PURE__ */ import_react26.default.createElement("div", { className: "wtt-task-filter", role: "group", "aria-label": "\u7B5B\u9009\u4EFB\u52A1" }, Object.entries({ all: "\u5168\u90E8", waiting: "\u5F85\u5904\u7406", running: "\u6267\u884C\u4E2D", history: "\u5386\u53F2" }).map(([value, label2]) => /* @__PURE__ */ import_react26.default.createElement(
+    )), /* @__PURE__ */ import_react27.default.createElement(UiButton, { size: "compact", disabled: !session, onClick: () => openPlanDialog("use") }, "\u4ECE\u6A21\u677F\u65B0\u5EFA\u4EFB\u52A1")), /* @__PURE__ */ import_react27.default.createElement("div", { className: "wtt-task-filter", role: "group", "aria-label": "\u7B5B\u9009\u4EFB\u52A1" }, Object.entries({ all: "\u5168\u90E8", waiting: "\u5F85\u5904\u7406", running: "\u6267\u884C\u4E2D", history: "\u5386\u53F2" }).map(([value, label2]) => /* @__PURE__ */ import_react27.default.createElement(
       UiButton,
       {
         variant: "ghost",
@@ -15573,10 +15789,23 @@ var ProjectAgentFloat = import_react26.default.memo(function ProjectAgentFloat2(
         }
       },
       label2,
-      value === "waiting" && !query && waiting2 > 0 && /* @__PURE__ */ import_react26.default.createElement("span", null, waiting2)
-    ))), /* @__PURE__ */ import_react26.default.createElement("div", { className: "wtt-task-list", ref: queue, "aria-busy": !list }, !matched && /* @__PURE__ */ import_react26.default.createElement("p", { className: "wtt-agent-empty", role: "status" }, !list ? "\u6B63\u5728\u8BFB\u53D6\u4EFB\u52A1\u2026" : query ? "\u6CA1\u6709\u627E\u5230\u5339\u914D\u7684\u4EFB\u52A1" : emptyText[filter2]), !!list?.plans.length && /* @__PURE__ */ import_react26.default.createElement(Plans, { key: page, onPlanDialog: openPlanDialog, plans: list.plans, act, locate, models, busy, focusPlan }), matched > 20 && /* @__PURE__ */ import_react26.default.createElement("div", { className: "wtt-agent-actions", "aria-label": "\u4EFB\u52A1\u5206\u9875" }, /* @__PURE__ */ import_react26.default.createElement(UiButton, { size: "compact", disabled: page === 0, onClick: () => pageTo(page - 1) }, "\u4E0A\u4E00\u9875"), /* @__PURE__ */ import_react26.default.createElement("span", null, page + 1, " / ", Math.ceil(matched / 20)), /* @__PURE__ */ import_react26.default.createElement(UiButton, { size: "compact", disabled: (page + 1) * 20 >= matched, onClick: () => pageTo(page + 1) }, "\u4E0B\u4E00\u9875")))),
-    tab === "memory" && /* @__PURE__ */ import_react26.default.createElement(import_react26.default.Fragment, null, /* @__PURE__ */ import_react26.default.createElement(ProjectMemoryPanel, { call, onChanged: () => refresh().catch((e) => setError(e.message)), suggestions: state?.suggestions, onLocate: locate }), session && /* @__PURE__ */ import_react26.default.createElement("div", { className: "wtt-agent-footer" }, /* @__PURE__ */ import_react26.default.createElement(UiButton, { size: "compact", disabled: starting || busy || state?.running, onClick: () => newConversation() }, "\u5E26\u4E0A\u9879\u76EE\u7B14\u8BB0\u5F00\u59CB\u804A\u5929"))),
-    planDialog?.kind === "revision" ? /* @__PURE__ */ import_react26.default.createElement(RevisionDialog, { ...planDialog, act, busy, onClose: () => setPlanDialog(null) }) : planDialog?.kind === "step" ? /* @__PURE__ */ import_react26.default.createElement(
+      value === "waiting" && !query && waiting2 > 0 && /* @__PURE__ */ import_react27.default.createElement("span", null, waiting2)
+    ))), /* @__PURE__ */ import_react27.default.createElement("div", { className: "wtt-task-list", ref: queue, "aria-busy": !list }, !matched && /* @__PURE__ */ import_react27.default.createElement("p", { className: "wtt-agent-empty", role: "status" }, !list ? "\u6B63\u5728\u8BFB\u53D6\u4EFB\u52A1\u2026" : query ? "\u6CA1\u6709\u627E\u5230\u5339\u914D\u7684\u4EFB\u52A1" : emptyText[filter2]), !!list?.plans.length && /* @__PURE__ */ import_react27.default.createElement(Plans, { key: page, onPlanDialog: openPlanDialog, plans: list.plans, act, locate, models, busy, focusPlan }), matched > 20 && /* @__PURE__ */ import_react27.default.createElement("div", { className: "wtt-agent-actions", "aria-label": "\u4EFB\u52A1\u5206\u9875" }, /* @__PURE__ */ import_react27.default.createElement(UiButton, { size: "compact", disabled: page === 0, onClick: () => pageTo(page - 1) }, "\u4E0A\u4E00\u9875"), /* @__PURE__ */ import_react27.default.createElement("span", null, page + 1, " / ", Math.ceil(matched / 20)), /* @__PURE__ */ import_react27.default.createElement(UiButton, { size: "compact", disabled: (page + 1) * 20 >= matched, onClick: () => pageTo(page + 1) }, "\u4E0B\u4E00\u9875")))),
+    tab === "memory" && /* @__PURE__ */ import_react27.default.createElement(import_react27.default.Fragment, null, /* @__PURE__ */ import_react27.default.createElement(ProjectMemoryPanel, { call, onChanged: () => refresh().catch((e) => setError(e.message)), suggestions: state?.suggestions, onLocate: locate }), session && /* @__PURE__ */ import_react27.default.createElement("div", { className: "wtt-agent-footer" }, /* @__PURE__ */ import_react27.default.createElement(UiButton, { size: "compact", disabled: starting || busy || state?.running, onClick: () => newConversation() }, "\u5E26\u4E0A\u9879\u76EE\u7B14\u8BB0\u5F00\u59CB\u804A\u5929"))),
+    planDialog?.kind === "control" ? /* @__PURE__ */ import_react27.default.createElement(
+      TaskControlDialog,
+      {
+        taskId: planDialog.step.stopTarget || planDialog.step.taskId,
+        requirementId: planDialog.step.requirementId,
+        onStopPlan: planDialog.plan.state === "stopping" ? void 0 : () => {
+          setPlanDialog(null);
+          return act(planDialog.plan, "stop");
+        },
+        request,
+        onClose: () => setPlanDialog(null),
+        onChanged: () => refresh()
+      }
+    ) : planDialog?.kind === "replacement" ? /* @__PURE__ */ import_react27.default.createElement(ReplacementDialog, { ...planDialog, call, act, busy, onClose: () => setPlanDialog(null) }) : planDialog?.kind === "revision" ? /* @__PURE__ */ import_react27.default.createElement(RevisionDialog, { ...planDialog, act, busy, onClose: () => setPlanDialog(null) }) : planDialog?.kind === "step" ? /* @__PURE__ */ import_react27.default.createElement(
       StepSettings,
       {
         ...planDialog,
@@ -15588,14 +15817,14 @@ var ProjectAgentFloat = import_react26.default.memo(function ProjectAgentFloat2(
         busy,
         onClose: () => setPlanDialog(null)
       }
-    ) : planDialog && /* @__PURE__ */ import_react26.default.createElement(PlanDialog, { ...planDialog, call, onSubmit: submitPlanDialog, canvasTitle: requirement.title, onClose: () => setPlanDialog(null) }),
-    /* @__PURE__ */ import_react26.default.createElement(AssistantManager, { team, models, projectName: project.name, catalog: skillCatalog, catalogLoading: skillCatalogLoading, catalogError: skillCatalogError, onRefreshSkills }),
-    !expanded && /* @__PURE__ */ import_react26.default.createElement(UiButton, { variant: "custom", className: "wtt-agent-resize", "aria-label": "\u8C03\u6574\u6D6E\u7A97\u5927\u5C0F", title: "\u62D6\u52A8\u8C03\u6574\u6D6E\u7A97\u5927\u5C0F", ...resizeGrip })
+    ) : planDialog && /* @__PURE__ */ import_react27.default.createElement(PlanDialog, { ...planDialog, call, onSubmit: submitPlanDialog, canvasTitle: requirement.title, onClose: () => setPlanDialog(null) }),
+    /* @__PURE__ */ import_react27.default.createElement(AssistantManager, { team, models, projectName: project.name, catalog: skillCatalog, catalogLoading: skillCatalogLoading, catalogError: skillCatalogError, onRefreshSkills }),
+    !expanded && /* @__PURE__ */ import_react27.default.createElement(UiButton, { variant: "custom", className: "wtt-agent-resize", "aria-label": "\u8C03\u6574\u6D6E\u7A97\u5927\u5C0F", title: "\u62D6\u52A8\u8C03\u6574\u6D6E\u7A97\u5927\u5C0F", ...resizeGrip })
   )), canvas));
 });
 
 // src/canvas-reference-picker.jsx
-var import_react27 = __toESM(require("react"), 1);
+var import_react28 = __toESM(require("react"), 1);
 
 // src/card-capabilities.mjs
 var TEXT_FILE = /\.(md|markdown|txt)$/i;
@@ -15691,12 +15920,12 @@ function cardCapabilities(card) {
 }
 
 // src/canvas-reference-picker.jsx
-var CanvasReferencePickerContext = (0, import_react27.createContext)(null);
+var CanvasReferencePickerContext = (0, import_react28.createContext)(null);
 function ReferencePickOverlay({ nodeId }) {
-  const picker = (0, import_react27.useContext)(CanvasReferencePickerContext);
-  const control = (0, import_react27.useRef)(null);
+  const picker = (0, import_react28.useContext)(CanvasReferencePickerContext);
+  const control = (0, import_react28.useRef)(null);
   const option = picker?.options.get(nodeId);
-  (0, import_react27.useEffect)(() => {
+  (0, import_react28.useEffect)(() => {
     if (!picker || !control.current) return;
     const siblings = [...control.current.parentElement.children].filter((element) => element !== control.current);
     const previous = siblings.map((element) => element.inert);
@@ -15711,7 +15940,7 @@ function ReferencePickOverlay({ nodeId }) {
   const title = cardDisplayTitle(option?.card) || "\u6B64\u5361\u7247";
   const reason = option?.reason || (!option ? "\u6B64\u5361\u7247\u6CA1\u6709\u53EF\u5F15\u7528\u5185\u5BB9" : "");
   const disabled = picker.busy || option?.pinned || Boolean(reason && !option?.checked);
-  return /* @__PURE__ */ import_react27.default.createElement(
+  return /* @__PURE__ */ import_react28.default.createElement(
     UiButton,
     {
       ref: control,
@@ -15733,8 +15962,8 @@ function ReferencePickOverlay({ nodeId }) {
         if (!disabled) picker.onToggle(nodeId);
       }
     },
-    /* @__PURE__ */ import_react27.default.createElement("span", { className: "wcc-reference-pick-check", "aria-hidden": "true" }, option?.pinned ? /* @__PURE__ */ import_react27.default.createElement("svg", { width: "16", height: "16", viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "2" }, /* @__PURE__ */ import_react27.default.createElement("rect", { x: "5", y: "10", width: "14", height: "11", rx: "2" }), /* @__PURE__ */ import_react27.default.createElement("path", { d: "M8 10V7a4 4 0 0 1 8 0v3" })) : option?.checked ? "\u2713" : ""),
-    (reason || option?.pinned) && /* @__PURE__ */ import_react27.default.createElement("span", { className: "wcc-reference-pick-reason" }, option?.pinned ? "\u6765\u6E90\u5361\u7247" : reason)
+    /* @__PURE__ */ import_react28.default.createElement("span", { className: "wcc-reference-pick-check", "aria-hidden": "true" }, option?.pinned ? /* @__PURE__ */ import_react28.default.createElement("svg", { width: "16", height: "16", viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "2" }, /* @__PURE__ */ import_react28.default.createElement("rect", { x: "5", y: "10", width: "14", height: "11", rx: "2" }), /* @__PURE__ */ import_react28.default.createElement("path", { d: "M8 10V7a4 4 0 0 1 8 0v3" })) : option?.checked ? "\u2713" : ""),
+    (reason || option?.pinned) && /* @__PURE__ */ import_react28.default.createElement("span", { className: "wcc-reference-pick-reason" }, option?.pinned ? "\u6765\u6E90\u5361\u7247" : reason)
   );
 }
 
@@ -15796,17 +16025,17 @@ function togglePickedReference(references, card, context) {
 }
 
 // src/canvas-recycle.jsx
-var import_react28 = __toESM(require("react"), 1);
+var import_react29 = __toESM(require("react"), 1);
 function RecycleContents({ items }) {
-  const [page, setPage] = (0, import_react28.useState)(0), count2 = 100, pages = Math.max(1, Math.ceil(items.length / count2)), current = Math.min(page, pages - 1);
-  return /* @__PURE__ */ import_react28.default.createElement(import_react28.default.Fragment, null, /* @__PURE__ */ import_react28.default.createElement("ul", { className: "wtt-delete-files" }, items.slice(current * count2, (current + 1) * count2).map((item, index2) => /* @__PURE__ */ import_react28.default.createElement("li", { key: item.path || index2 }, item.label && /* @__PURE__ */ import_react28.default.createElement("small", null, item.label), /* @__PURE__ */ import_react28.default.createElement("code", null, item.path), item.target && /* @__PURE__ */ import_react28.default.createElement("code", null, "\u2192 ", item.target)))), pages > 1 && /* @__PURE__ */ import_react28.default.createElement("nav", { className: "wtt-recycle-pages", "aria-label": "\u8303\u56F4\u6E05\u5355\u7FFB\u9875" }, /* @__PURE__ */ import_react28.default.createElement(UiButton, { size: "compact", disabled: current === 0, onClick: () => setPage(current - 1) }, "\u4E0A\u4E00\u9875"), /* @__PURE__ */ import_react28.default.createElement("span", null, current + 1, " / ", pages, " \xB7 \u5171 ", items.length, " \u9879"), /* @__PURE__ */ import_react28.default.createElement(UiButton, { size: "compact", disabled: current === pages - 1, onClick: () => setPage(current + 1) }, "\u4E0B\u4E00\u9875")));
+  const [page, setPage] = (0, import_react29.useState)(0), count2 = 100, pages = Math.max(1, Math.ceil(items.length / count2)), current = Math.min(page, pages - 1);
+  return /* @__PURE__ */ import_react29.default.createElement(import_react29.default.Fragment, null, /* @__PURE__ */ import_react29.default.createElement("ul", { className: "wtt-delete-files" }, items.slice(current * count2, (current + 1) * count2).map((item, index2) => /* @__PURE__ */ import_react29.default.createElement("li", { key: item.path || index2 }, item.label && /* @__PURE__ */ import_react29.default.createElement("small", null, item.label), /* @__PURE__ */ import_react29.default.createElement("code", null, item.path), item.target && /* @__PURE__ */ import_react29.default.createElement("code", null, "\u2192 ", item.target)))), pages > 1 && /* @__PURE__ */ import_react29.default.createElement("nav", { className: "wtt-recycle-pages", "aria-label": "\u8303\u56F4\u6E05\u5355\u7FFB\u9875" }, /* @__PURE__ */ import_react29.default.createElement(UiButton, { size: "compact", disabled: current === 0, onClick: () => setPage(current - 1) }, "\u4E0A\u4E00\u9875"), /* @__PURE__ */ import_react29.default.createElement("span", null, current + 1, " / ", pages, " \xB7 \u5171 ", items.length, " \u9879"), /* @__PURE__ */ import_react29.default.createElement(UiButton, { size: "compact", disabled: current === pages - 1, onClick: () => setPage(current + 1) }, "\u4E0B\u4E00\u9875")));
 }
 function DeleteProjectFilesDialog({ plan, request, onClose, onDone }) {
-  const dialog = (0, import_react28.useRef)(null), [busy, setBusy] = (0, import_react28.useState)(false), [error, setError] = (0, import_react28.useState)(""), [removed, setRemoved] = (0, import_react28.useState)(false);
-  (0, import_react28.useEffect)(() => {
+  const dialog = (0, import_react29.useRef)(null), [busy, setBusy] = (0, import_react29.useState)(false), [error, setError] = (0, import_react29.useState)(""), [removed, setRemoved] = (0, import_react29.useState)(false);
+  (0, import_react29.useEffect)(() => {
     dialog.current?.showModal();
   }, []);
-  (0, import_react28.useEffect)(() => {
+  (0, import_react29.useEffect)(() => {
     if (!busy) dialog.current?.querySelector("[data-file-delete-cancel]")?.focus();
   }, [busy]);
   async function submit(e) {
@@ -15828,20 +16057,20 @@ function DeleteProjectFilesDialog({ plan, request, onClose, onDone }) {
       setBusy(false);
     }
   }
-  return /* @__PURE__ */ import_react28.default.createElement("dialog", { className: "wtt-recycle-dialog", ref: dialog, "aria-labelledby": "wtt-file-delete-title", onCancel: (e) => {
+  return /* @__PURE__ */ import_react29.default.createElement("dialog", { className: "wtt-recycle-dialog", ref: dialog, "aria-labelledby": "wtt-file-delete-title", onCancel: (e) => {
     e.preventDefault();
     if (!busy) onClose();
-  } }, /* @__PURE__ */ import_react28.default.createElement("form", { onSubmit: submit }, /* @__PURE__ */ import_react28.default.createElement(DialogHeader, { title: "\u79FB\u5230\u56DE\u6536\u7AD9", titleId: "wtt-file-delete-title", onClose, closeLabel: "\u5173\u95ED\u6587\u4EF6\u5220\u9664\u786E\u8BA4", busy }), /* @__PURE__ */ import_react28.default.createElement("div", { className: "wtt-recycle-body" }, /* @__PURE__ */ import_react28.default.createElement("strong", null, plan.target.name), plan.target.path !== plan.target.name && /* @__PURE__ */ import_react28.default.createElement("code", null, plan.target.path), /* @__PURE__ */ import_react28.default.createElement("p", null, [plan.files.length && `${plan.files.length} \u4E2A\u6587\u4EF6`, plan.directories.length && `${plan.directories.length} \u4E2A\u6587\u4EF6\u5939`, plan.links?.length && `${plan.links.length} \u4E2A\u7B26\u53F7\u94FE\u63A5`, plan.nodes.length && `${plan.nodes.length} \u5F20\u5173\u8054\u5361\u7247`].filter(Boolean).join(" \xB7 ")), /* @__PURE__ */ import_react28.default.createElement("details", { open: true, hidden: !plan.target.directory && !plan.target.symbolicLink }, /* @__PURE__ */ import_react28.default.createElement("summary", null, "\u5305\u542B\u7684\u5185\u5BB9"), plan.files.length === 0 && !plan.links?.length && plan.directories.length === 1 && /* @__PURE__ */ import_react28.default.createElement("p", null, "\u6587\u4EF6\u5939\u4E3A\u7A7A"), /* @__PURE__ */ import_react28.default.createElement(RecycleContents, { items: [...plan.directories.filter((d) => d.path !== plan.target.path).map((d) => ({ ...d, label: "\u6587\u4EF6\u5939" })), ...plan.files, ...(plan.links || []).map((l) => ({ ...l, label: "\u7B26\u53F7\u94FE\u63A5 \xB7 \u53EA\u5220\u9664\u94FE\u63A5\uFF0C\u76EE\u6807\u4FDD\u7559" }))] })), plan.nodes.length > 0 && /* @__PURE__ */ import_react28.default.createElement("details", { open: true }, /* @__PURE__ */ import_react28.default.createElement("summary", null, "\u540C\u65F6\u79FB\u9664\u7684\u753B\u5E03\u5361\u7247"), /* @__PURE__ */ import_react28.default.createElement("ul", { className: "wtt-delete-files" }, plan.nodes.map((n) => /* @__PURE__ */ import_react28.default.createElement("li", { key: `${n.requirementId}:${n.nodeId}` }, /* @__PURE__ */ import_react28.default.createElement("strong", null, n.title), /* @__PURE__ */ import_react28.default.createElement("small", null, n.course))))), /* @__PURE__ */ import_react28.default.createElement("p", null, plan.nodes.length ? "\u53EF\u4ECE\u9879\u76EE\u56DE\u6536\u7AD9\u4E00\u8D77\u6062\u590D\u6587\u4EF6\u548C\u5361\u7247\u3002" : "\u53EF\u4ECE\u9879\u76EE\u56DE\u6536\u7AD9\u6062\u590D\u3002"), error && /* @__PURE__ */ import_react28.default.createElement(UserError, { error }), " ", removed && /* @__PURE__ */ import_react28.default.createElement("p", { role: "status" }, "\u6587\u4EF6\u5DF2\u79FB\u5165\u56DE\u6536\u7AD9\u3002")), /* @__PURE__ */ import_react28.default.createElement(DialogFooter, null, /* @__PURE__ */ import_react28.default.createElement(UiButton, { "data-file-delete-cancel": true, disabled: busy, onClick: onClose }, "\u53D6\u6D88"), /* @__PURE__ */ import_react28.default.createElement(UiButton, { variant: removed ? "primary" : "danger", type: "submit", disabled: busy }, busy ? "\u6B63\u5728\u5904\u7406\u2026" : removed ? "\u5237\u65B0\u5217\u8868" : "\u79FB\u5230\u56DE\u6536\u7AD9"))));
+  } }, /* @__PURE__ */ import_react29.default.createElement("form", { onSubmit: submit }, /* @__PURE__ */ import_react29.default.createElement(DialogHeader, { title: "\u79FB\u5230\u56DE\u6536\u7AD9", titleId: "wtt-file-delete-title", onClose, closeLabel: "\u5173\u95ED\u6587\u4EF6\u5220\u9664\u786E\u8BA4", busy }), /* @__PURE__ */ import_react29.default.createElement("div", { className: "wtt-recycle-body" }, /* @__PURE__ */ import_react29.default.createElement("strong", null, plan.target.name), plan.target.path !== plan.target.name && /* @__PURE__ */ import_react29.default.createElement("code", null, plan.target.path), /* @__PURE__ */ import_react29.default.createElement("p", null, [plan.files.length && `${plan.files.length} \u4E2A\u6587\u4EF6`, plan.directories.length && `${plan.directories.length} \u4E2A\u6587\u4EF6\u5939`, plan.links?.length && `${plan.links.length} \u4E2A\u7B26\u53F7\u94FE\u63A5`, plan.nodes.length && `${plan.nodes.length} \u5F20\u5173\u8054\u5361\u7247`].filter(Boolean).join(" \xB7 ")), /* @__PURE__ */ import_react29.default.createElement("details", { open: true, hidden: !plan.target.directory && !plan.target.symbolicLink }, /* @__PURE__ */ import_react29.default.createElement("summary", null, "\u5305\u542B\u7684\u5185\u5BB9"), plan.files.length === 0 && !plan.links?.length && plan.directories.length === 1 && /* @__PURE__ */ import_react29.default.createElement("p", null, "\u6587\u4EF6\u5939\u4E3A\u7A7A"), /* @__PURE__ */ import_react29.default.createElement(RecycleContents, { items: [...plan.directories.filter((d) => d.path !== plan.target.path).map((d) => ({ ...d, label: "\u6587\u4EF6\u5939" })), ...plan.files, ...(plan.links || []).map((l) => ({ ...l, label: "\u7B26\u53F7\u94FE\u63A5 \xB7 \u53EA\u5220\u9664\u94FE\u63A5\uFF0C\u76EE\u6807\u4FDD\u7559" }))] })), plan.nodes.length > 0 && /* @__PURE__ */ import_react29.default.createElement("details", { open: true }, /* @__PURE__ */ import_react29.default.createElement("summary", null, "\u540C\u65F6\u79FB\u9664\u7684\u753B\u5E03\u5361\u7247"), /* @__PURE__ */ import_react29.default.createElement("ul", { className: "wtt-delete-files" }, plan.nodes.map((n) => /* @__PURE__ */ import_react29.default.createElement("li", { key: `${n.requirementId}:${n.nodeId}` }, /* @__PURE__ */ import_react29.default.createElement("strong", null, n.title), /* @__PURE__ */ import_react29.default.createElement("small", null, n.course))))), /* @__PURE__ */ import_react29.default.createElement("p", null, plan.nodes.length ? "\u53EF\u4ECE\u9879\u76EE\u56DE\u6536\u7AD9\u4E00\u8D77\u6062\u590D\u6587\u4EF6\u548C\u5361\u7247\u3002" : "\u53EF\u4ECE\u9879\u76EE\u56DE\u6536\u7AD9\u6062\u590D\u3002"), error && /* @__PURE__ */ import_react29.default.createElement(UserError, { error }), " ", removed && /* @__PURE__ */ import_react29.default.createElement("p", { role: "status" }, "\u6587\u4EF6\u5DF2\u79FB\u5165\u56DE\u6536\u7AD9\u3002")), /* @__PURE__ */ import_react29.default.createElement(DialogFooter, null, /* @__PURE__ */ import_react29.default.createElement(UiButton, { "data-file-delete-cancel": true, disabled: busy, onClick: onClose }, "\u53D6\u6D88"), /* @__PURE__ */ import_react29.default.createElement(UiButton, { variant: removed ? "primary" : "danger", type: "submit", disabled: busy }, busy ? "\u6B63\u5728\u5904\u7406\u2026" : removed ? "\u5237\u65B0\u5217\u8868" : "\u79FB\u5230\u56DE\u6536\u7AD9"))));
 }
 function DeleteNodesDialog({ plan, request, onClose, onDone }) {
-  const dialog = (0, import_react28.useRef)(null);
-  const [deleteFiles, setDeleteFiles] = (0, import_react28.useState)(false);
-  const [busy, setBusy] = (0, import_react28.useState)(false);
-  const [error, setError] = (0, import_react28.useState)("");
+  const dialog = (0, import_react29.useRef)(null);
+  const [deleteFiles, setDeleteFiles] = (0, import_react29.useState)(false);
+  const [busy, setBusy] = (0, import_react29.useState)(false);
+  const [error, setError] = (0, import_react29.useState)("");
   const planning = Boolean(plan.loading);
   const executionWarnings = [...new Set(plan.nodes.map((node) => node.executionWarning).filter(Boolean))];
   const unavailable = plan.files.some((file) => file.error) || executionWarnings.length > 0;
-  (0, import_react28.useEffect)(() => {
+  (0, import_react29.useEffect)(() => {
     dialog.current?.showModal();
   }, []);
   async function remove2(event) {
@@ -15858,7 +16087,7 @@ function DeleteNodesDialog({ plan, request, onClose, onDone }) {
       setBusy(false);
     }
   }
-  return /* @__PURE__ */ import_react28.default.createElement(
+  return /* @__PURE__ */ import_react29.default.createElement(
     "dialog",
     {
       className: "wtt-recycle-dialog",
@@ -15870,7 +16099,7 @@ function DeleteNodesDialog({ plan, request, onClose, onDone }) {
         if (!busy) onClose();
       }
     },
-    /* @__PURE__ */ import_react28.default.createElement("form", { onSubmit: remove2 }, /* @__PURE__ */ import_react28.default.createElement(
+    /* @__PURE__ */ import_react29.default.createElement("form", { onSubmit: remove2 }, /* @__PURE__ */ import_react29.default.createElement(
       DialogHeader,
       {
         title: plan.nodes.length > 1 ? "\u5220\u9664 " + plan.nodes.length + " \u4E2A\u8282\u70B9" : "\u5220\u9664\u8282\u70B9",
@@ -15879,7 +16108,7 @@ function DeleteNodesDialog({ plan, request, onClose, onDone }) {
         closeLabel: "\u5173\u95ED\u5220\u9664\u786E\u8BA4",
         busy
       }
-    ), /* @__PURE__ */ import_react28.default.createElement("div", { className: "wtt-recycle-body" }, /* @__PURE__ */ import_react28.default.createElement("ul", { className: "wtt-delete-names" }, plan.nodes.map((node) => /* @__PURE__ */ import_react28.default.createElement("li", { key: node.nodeId }, node.title))), planning ? /* @__PURE__ */ import_react28.default.createElement("p", { role: "status" }, "\u6B63\u5728\u6838\u5BF9\u5220\u9664\u8303\u56F4\u2026") : /* @__PURE__ */ import_react28.default.createElement(import_react28.default.Fragment, null, executionWarnings.map((warning) => /* @__PURE__ */ import_react28.default.createElement("p", { key: warning, role: "note" }, warning, " \u4EC5\u79FB\u9664\u753B\u5E03\u5361\u7247\uFF0C\u4EFB\u52A1\u548C\u6587\u4EF6\u4FDD\u7559\uFF0C\u4E0D\u4F1A\u91CD\u65B0\u63D0\u4EA4\u3002")), /* @__PURE__ */ import_react28.default.createElement("fieldset", null, /* @__PURE__ */ import_react28.default.createElement("legend", { className: "wtt-visually-hidden" }, "\u5220\u9664\u8303\u56F4"), /* @__PURE__ */ import_react28.default.createElement("label", null, /* @__PURE__ */ import_react28.default.createElement(
+    ), /* @__PURE__ */ import_react29.default.createElement("div", { className: "wtt-recycle-body" }, /* @__PURE__ */ import_react29.default.createElement("ul", { className: "wtt-delete-names" }, plan.nodes.map((node) => /* @__PURE__ */ import_react29.default.createElement("li", { key: node.nodeId }, node.title))), planning ? /* @__PURE__ */ import_react29.default.createElement("p", { role: "status" }, "\u6B63\u5728\u6838\u5BF9\u5220\u9664\u8303\u56F4\u2026") : /* @__PURE__ */ import_react29.default.createElement(import_react29.default.Fragment, null, executionWarnings.map((warning) => /* @__PURE__ */ import_react29.default.createElement("p", { key: warning, role: "note" }, warning, " \u4EC5\u79FB\u9664\u753B\u5E03\u5361\u7247\uFF0C\u4EFB\u52A1\u548C\u6587\u4EF6\u4FDD\u7559\uFF0C\u4E0D\u4F1A\u91CD\u65B0\u63D0\u4EA4\u3002")), /* @__PURE__ */ import_react29.default.createElement("fieldset", null, /* @__PURE__ */ import_react29.default.createElement("legend", { className: "wtt-visually-hidden" }, "\u5220\u9664\u8303\u56F4"), /* @__PURE__ */ import_react29.default.createElement("label", null, /* @__PURE__ */ import_react29.default.createElement(
       "input",
       {
         type: "radio",
@@ -15888,7 +16117,7 @@ function DeleteNodesDialog({ plan, request, onClose, onDone }) {
         disabled: busy,
         onChange: () => setDeleteFiles(false)
       }
-    ), /* @__PURE__ */ import_react28.default.createElement("span", null, "\u53EA\u79FB\u9664\u753B\u5E03\u8282\u70B9")), plan.files.length > 0 && /* @__PURE__ */ import_react28.default.createElement("label", null, /* @__PURE__ */ import_react28.default.createElement(
+    ), /* @__PURE__ */ import_react29.default.createElement("span", null, "\u53EA\u79FB\u9664\u753B\u5E03\u8282\u70B9")), plan.files.length > 0 && /* @__PURE__ */ import_react29.default.createElement("label", null, /* @__PURE__ */ import_react29.default.createElement(
       "input",
       {
         type: "radio",
@@ -15897,7 +16126,7 @@ function DeleteNodesDialog({ plan, request, onClose, onDone }) {
         disabled: busy || unavailable,
         onChange: () => setDeleteFiles(true)
       }
-    ), /* @__PURE__ */ import_react28.default.createElement("span", null, "\u540C\u65F6\u5C06\u6E90\u6587\u4EF6\u79FB\u5230\u9879\u76EE\u56DE\u6536\u7AD9"))), /* @__PURE__ */ import_react28.default.createElement("p", null, deleteFiles ? "\u4EC5\u56DE\u6536\u4E0B\u9762\u5217\u51FA\u7684\u5F53\u524D\u6587\u4EF6\uFF0C\u5176\u4ED6\u7248\u672C\u4FDD\u7559\u3002" : "\u6587\u4EF6\u548C\u7248\u672C\u4FDD\u7559\uFF0C\u53EF\u4ECE\u9879\u76EE\u56DE\u6536\u7AD9\u6062\u590D\u8282\u70B9\u3002"), plan.files.length > 0 && /* @__PURE__ */ import_react28.default.createElement("details", { open: deleteFiles || unavailable }, /* @__PURE__ */ import_react28.default.createElement("summary", null, "\u6D89\u53CA\u6587\u4EF6 \xB7 ", plan.files.length), /* @__PURE__ */ import_react28.default.createElement("ul", { className: "wtt-delete-files" }, plan.files.map((file) => /* @__PURE__ */ import_react28.default.createElement("li", { key: file.path }, /* @__PURE__ */ import_react28.default.createElement("code", null, file.path), /* @__PURE__ */ import_react28.default.createElement("small", null, file.role), file.error && /* @__PURE__ */ import_react28.default.createElement("p", { role: "alert" }, file.error), file.references.length > 0 && /* @__PURE__ */ import_react28.default.createElement("div", { className: "wtt-recycle-shared" }, "\u8FD8\u6709 ", file.references.length, " \u5F20\u5361\u7247\u5F15\u7528\u6B64\u6587\u4EF6", /* @__PURE__ */ import_react28.default.createElement("ul", null, file.references.map((reference) => /* @__PURE__ */ import_react28.default.createElement("li", { key: reference.requirementId + ":" + reference.nodeId }, reference.course, " \xB7 ", reference.title))))))))), error && /* @__PURE__ */ import_react28.default.createElement(UserError, { error })), /* @__PURE__ */ import_react28.default.createElement(DialogFooter, null, /* @__PURE__ */ import_react28.default.createElement(UiButton, { variant: "quiet", type: "button", disabled: busy, onClick: onClose }, "\u53D6\u6D88"), /* @__PURE__ */ import_react28.default.createElement(
+    ), /* @__PURE__ */ import_react29.default.createElement("span", null, "\u540C\u65F6\u5C06\u6E90\u6587\u4EF6\u79FB\u5230\u9879\u76EE\u56DE\u6536\u7AD9"))), /* @__PURE__ */ import_react29.default.createElement("p", null, deleteFiles ? "\u4EC5\u56DE\u6536\u4E0B\u9762\u5217\u51FA\u7684\u5F53\u524D\u6587\u4EF6\uFF0C\u5176\u4ED6\u7248\u672C\u4FDD\u7559\u3002" : "\u6587\u4EF6\u548C\u7248\u672C\u4FDD\u7559\uFF0C\u53EF\u4ECE\u9879\u76EE\u56DE\u6536\u7AD9\u6062\u590D\u8282\u70B9\u3002"), plan.files.length > 0 && /* @__PURE__ */ import_react29.default.createElement("details", { open: deleteFiles || unavailable }, /* @__PURE__ */ import_react29.default.createElement("summary", null, "\u6D89\u53CA\u6587\u4EF6 \xB7 ", plan.files.length), /* @__PURE__ */ import_react29.default.createElement("ul", { className: "wtt-delete-files" }, plan.files.map((file) => /* @__PURE__ */ import_react29.default.createElement("li", { key: file.path }, /* @__PURE__ */ import_react29.default.createElement("code", null, file.path), /* @__PURE__ */ import_react29.default.createElement("small", null, file.role), file.error && /* @__PURE__ */ import_react29.default.createElement("p", { role: "alert" }, file.error), file.references.length > 0 && /* @__PURE__ */ import_react29.default.createElement("div", { className: "wtt-recycle-shared" }, "\u8FD8\u6709 ", file.references.length, " \u5F20\u5361\u7247\u5F15\u7528\u6B64\u6587\u4EF6", /* @__PURE__ */ import_react29.default.createElement("ul", null, file.references.map((reference) => /* @__PURE__ */ import_react29.default.createElement("li", { key: reference.requirementId + ":" + reference.nodeId }, reference.course, " \xB7 ", reference.title))))))))), error && /* @__PURE__ */ import_react29.default.createElement(UserError, { error })), /* @__PURE__ */ import_react29.default.createElement(DialogFooter, null, /* @__PURE__ */ import_react29.default.createElement(UiButton, { variant: "quiet", type: "button", disabled: busy, onClick: onClose }, "\u53D6\u6D88"), /* @__PURE__ */ import_react29.default.createElement(
       UiButton,
       {
         variant: deleteFiles ? "danger" : "primary",
@@ -15910,15 +16139,15 @@ function DeleteNodesDialog({ plan, request, onClose, onDone }) {
   );
 }
 function ProjectRecycleDialog({ request, endpoint: endpoint2, onClose, onChanged }) {
-  const dialog = (0, import_react28.useRef)(null), mounted = (0, import_react28.useRef)(false);
-  const [entries, setEntries] = (0, import_react28.useState)(null), [error, setError] = (0, import_react28.useState)(""), [busy, setBusy] = (0, import_react28.useState)(null);
-  const [plan, setPlan] = (0, import_react28.useState)(null), [confirmed, setConfirmed] = (0, import_react28.useState)(false), [notice, setNotice] = (0, import_react28.useState)("");
+  const dialog = (0, import_react29.useRef)(null), mounted = (0, import_react29.useRef)(false);
+  const [entries, setEntries] = (0, import_react29.useState)(null), [error, setError] = (0, import_react29.useState)(""), [busy, setBusy] = (0, import_react29.useState)(null);
+  const [plan, setPlan] = (0, import_react29.useState)(null), [confirmed, setConfirmed] = (0, import_react29.useState)(false), [notice, setNotice] = (0, import_react29.useState)("");
   async function load() {
     const r = await fetch(endpoint2({ recycleEntries: "1" }), { credentials: "same-origin" }), d = await r.json();
     if (!r.ok) throw new Error(d.error || "\u56DE\u6536\u7AD9\u8BFB\u53D6\u5931\u8D25");
     if (mounted.current) setEntries(d.entries);
   }
-  (0, import_react28.useEffect)(() => {
+  (0, import_react29.useEffect)(() => {
     mounted.current = true;
     dialog.current?.showModal();
     void load().catch((e) => {
@@ -15928,7 +16157,7 @@ function ProjectRecycleDialog({ request, endpoint: endpoint2, onClose, onChanged
       mounted.current = false;
     };
   }, []);
-  (0, import_react28.useEffect)(() => {
+  (0, import_react29.useEffect)(() => {
     if (plan && !busy) dialog.current?.querySelector("[data-purge-cancel]")?.focus();
   }, [plan, busy]);
   function close2() {
@@ -15996,110 +16225,10 @@ function ProjectRecycleDialog({ request, endpoint: endpoint2, onClose, onChanged
     }
   }
   const available = entries?.filter((e) => ["removed", "error", "purging"].includes(e.state)) || [];
-  return /* @__PURE__ */ import_react28.default.createElement("dialog", { className: "wtt-recycle-dialog", ref: dialog, "aria-labelledby": "wtt-recycle-heading", onCancel: (e) => {
+  return /* @__PURE__ */ import_react29.default.createElement("dialog", { className: "wtt-recycle-dialog", ref: dialog, "aria-labelledby": "wtt-recycle-heading", onCancel: (e) => {
     e.preventDefault();
     close2();
-  } }, /* @__PURE__ */ import_react28.default.createElement(DialogHeader, { title: plan ? plan.all ? "\u6E05\u7A7A\u56DE\u6536\u7AD9" : "\u6C38\u4E45\u5220\u9664" : "\u9879\u76EE\u56DE\u6536\u7AD9", titleId: "wtt-recycle-heading", onClose: close2, closeLabel: plan ? "\u5173\u95ED\u5220\u9664\u786E\u8BA4" : "\u5173\u95ED\u9879\u76EE\u56DE\u6536\u7AD9", busy: !!busy }), plan ? /* @__PURE__ */ import_react28.default.createElement("form", { onSubmit: purge }, /* @__PURE__ */ import_react28.default.createElement("div", { className: "wtt-recycle-body" }, /* @__PURE__ */ import_react28.default.createElement("p", { className: "wtt-purge-warning", role: "note" }, "\u6C38\u4E45\u5220\u9664\u540E\u65E0\u6CD5\u6062\u590D\u3002"), /* @__PURE__ */ import_react28.default.createElement("p", null, [plan.nodeCount && `${plan.nodeCount} \u4E2A\u8282\u70B9`, plan.fileCount && `${plan.fileCount} \u4E2A\u56DE\u6536\u6587\u4EF6`, plan.linkCount && `${plan.linkCount} \u4E2A\u7B26\u53F7\u94FE\u63A5`, plan.directoryCount && `${plan.directoryCount} \u4E2A\u6587\u4EF6\u5939`].filter(Boolean).join(" \xB7 "), plan.bytes > 0 ? ` \xB7 ${(plan.bytes / 1024).toFixed(1)} KB` : ""), /* @__PURE__ */ import_react28.default.createElement("ul", { className: "wtt-purge-scope" }, plan.entries.map((entry) => /* @__PURE__ */ import_react28.default.createElement("li", { key: entry.id }, /* @__PURE__ */ import_react28.default.createElement("strong", null, entry.label || entry.target?.name || entry.nodes.map((n) => n.title).join("\u3001") || "\u56DE\u6536\u8BB0\u5F55"), entry.directoryCount > 0 && /* @__PURE__ */ import_react28.default.createElement("small", null, entry.directoryCount, " \u4E2A\u6587\u4EF6\u5939\u7684\u6062\u590D\u4FE1\u606F"), /* @__PURE__ */ import_react28.default.createElement(RecycleContents, { items: [...entry.files.map((f) => ({ path: f.originalPath, label: f.missing ? "\u539F\u4F4D\u7F6E \xB7 \u56DE\u6536\u526F\u672C\u5DF2\u7F3A\u5931" : "\u539F\u4F4D\u7F6E", target: f.path })), ...(entry.links || []).map((l) => ({ ...l, label: "\u4EC5\u6E05\u7406\u94FE\u63A5\u6062\u590D\u4FE1\u606F\uFF0C\u76EE\u6807\u4FDD\u7559" }))] }), !entry.files.length && !entry.links?.length && /* @__PURE__ */ import_react28.default.createElement("small", null, entry.directoryCount ? "\u6E05\u7406\u7A7A\u76EE\u5F55\u4E0E\u5173\u8054\u8282\u70B9\u7684\u6062\u590D\u4FE1\u606F" : "\u4EC5\u6E05\u7406\u8282\u70B9\u6062\u590D\u8BB0\u5F55\uFF0C\u539F\u6587\u4EF6\u4FDD\u7559")))), /* @__PURE__ */ import_react28.default.createElement("p", null, "\u53EA\u5904\u7406\u4EE5\u4E0A\u56DE\u6536\u5185\u5BB9\uFF1B\u672A\u56DE\u6536\u7684\u6E90\u6587\u4EF6\u548C\u5176\u4ED6\u7248\u672C\u4FDD\u7559\u3002")), /* @__PURE__ */ import_react28.default.createElement(DialogFooter, { className: "wtt-purge-footer" }, /* @__PURE__ */ import_react28.default.createElement("label", { className: "wtt-purge-confirm" }, /* @__PURE__ */ import_react28.default.createElement("input", { type: "checkbox", checked: confirmed, disabled: !!busy, onChange: (e) => setConfirmed(e.target.checked) }), /* @__PURE__ */ import_react28.default.createElement("span", null, "\u6211\u786E\u8BA4\u6C38\u4E45\u5220\u9664\uFF0C\u65E0\u6CD5\u6062\u590D")), /* @__PURE__ */ import_react28.default.createElement("div", { className: "wtt-purge-actions" }, /* @__PURE__ */ import_react28.default.createElement(UiButton, { "data-purge-cancel": true, disabled: !!busy, onClick: close2 }, "\u53D6\u6D88"), /* @__PURE__ */ import_react28.default.createElement(UiButton, { variant: "danger", type: "submit", disabled: !confirmed || !!busy }, busy === "purge" ? "\u6B63\u5728\u5220\u9664\u2026" : "\u786E\u8BA4\u6C38\u4E45\u5220\u9664")))) : /* @__PURE__ */ import_react28.default.createElement(import_react28.default.Fragment, null, /* @__PURE__ */ import_react28.default.createElement("div", { className: "wtt-recycle-body" }, error && /* @__PURE__ */ import_react28.default.createElement(UserError, { error }), notice && /* @__PURE__ */ import_react28.default.createElement("p", { role: "status" }, notice), entries === null ? /* @__PURE__ */ import_react28.default.createElement("p", { role: "status" }, "\u6B63\u5728\u8BFB\u53D6\u56DE\u6536\u7AD9\u2026") : entries.length === 0 ? /* @__PURE__ */ import_react28.default.createElement("p", null, "\u56DE\u6536\u7AD9\u4E3A\u7A7A") : entries.map((entry) => /* @__PURE__ */ import_react28.default.createElement("article", { key: entry.id }, /* @__PURE__ */ import_react28.default.createElement("div", null, /* @__PURE__ */ import_react28.default.createElement("strong", null, entry.label || entry.target?.name || entry.nodes.map((n) => n.title).join("\u3001") || "\u56DE\u6536\u8BB0\u5F55"), /* @__PURE__ */ import_react28.default.createElement("small", null, entry.target ? [entry.files.length && `${entry.files.length} \u4E2A\u6587\u4EF6`, entry.directories.length && `${entry.directories.length} \u4E2A\u6587\u4EF6\u5939`, entry.links?.length && `${entry.links.length} \u4E2A\u7B26\u53F7\u94FE\u63A5`, entry.nodes.length && `${entry.nodes.length} \u5F20\u5361\u7247`].filter(Boolean).join(" \xB7 ") : entry.deleteFiles ? `\u542B ${entry.files.length} \u4E2A\u56DE\u6536\u6587\u4EF6` : "\u4EC5\u753B\u5E03\u8282\u70B9"), entry.deleteFiles && entry.files.length > 0 && /* @__PURE__ */ import_react28.default.createElement("details", null, /* @__PURE__ */ import_react28.default.createElement("summary", null, "\u6587\u4EF6\u8DEF\u5F84"), /* @__PURE__ */ import_react28.default.createElement(RecycleContents, { items: entry.files })), entry.error ? /* @__PURE__ */ import_react28.default.createElement("p", { role: "alert" }, entry.error) : entry.state === "purging" ? /* @__PURE__ */ import_react28.default.createElement("p", null, "\u5220\u9664\u672A\u5B8C\u6210\uFF0C\u53EF\u91CD\u65B0\u6838\u5BF9\u540E\u7EE7\u7EED\u3002") : !["removed", "error"].includes(entry.state) && /* @__PURE__ */ import_react28.default.createElement("p", { role: "status" }, "\u6B63\u5728\u5904\u7406\uFF0C\u8BF7\u7A0D\u540E\u5237\u65B0\u3002")), /* @__PURE__ */ import_react28.default.createElement("div", { className: "wtt-recycle-entry-actions" }, /* @__PURE__ */ import_react28.default.createElement(UiButton, { disabled: !!busy || !["removed", "error"].includes(entry.state), onClick: () => void restore(entry.id) }, busy === entry.id ? "\u5904\u7406\u4E2D\u2026" : "\u6062\u590D"), /* @__PURE__ */ import_react28.default.createElement(UiButton, { variant: "ghost", disabled: !!busy || !["removed", "error", "purging"].includes(entry.state), "aria-label": `\u6C38\u4E45\u5220\u9664\uFF1A${entry.label || entry.target?.name || entry.nodes.map((n) => n.title).join("\u3001") || "\u56DE\u6536\u8BB0\u5F55"}`, onClick: () => void prepare(entry.id) }, entry.state === "purging" ? "\u7EE7\u7EED\u5220\u9664" : "\u6C38\u4E45\u5220\u9664"))))), /* @__PURE__ */ import_react28.default.createElement(DialogFooter, null, error && entries === null && /* @__PURE__ */ import_react28.default.createElement(UiButton, { disabled: !!busy, onClick: () => void load().catch((e) => setError(e.message)) }, "\u91CD\u65B0\u8BFB\u53D6"), /* @__PURE__ */ import_react28.default.createElement(UiButton, { variant: "danger", disabled: !!busy || !available.length || available.length !== entries?.length, onClick: () => void prepare() }, busy === "all" ? "\u6B63\u5728\u6838\u5BF9\u2026" : "\u6E05\u7A7A\u56DE\u6536\u7AD9"), /* @__PURE__ */ import_react28.default.createElement(UiButton, { disabled: !!busy, onClick: close2 }, "\u5173\u95ED"))));
-}
-
-// src/task-control.jsx
-var import_react29 = __toESM(require("react"), 1);
-function TaskControlDialog({ taskId, requirementId, request, onClose, onChanged, onRemove: onRemove2 }) {
-  const dialog = (0, import_react29.useRef)(null), mounted = (0, import_react29.useRef)(false), epoch = (0, import_react29.useRef)(0);
-  const budgetFormId = (0, import_react29.useId)();
-  const [model, setModel] = (0, import_react29.useState)(null), [loading, setLoading] = (0, import_react29.useState)(true);
-  const [busy, setBusy] = (0, import_react29.useState)(false), [error, setError] = (0, import_react29.useState)("");
-  async function inspect() {
-    const read = ++epoch.current;
-    setLoading(true);
-    setError("");
-    try {
-      const next = await request("inspect-task-control", { taskId, requirementId });
-      if (mounted.current && epoch.current === read) setModel(next);
-    } catch (cause) {
-      if (mounted.current && epoch.current === read) setError(cause.message);
-    } finally {
-      if (mounted.current && epoch.current === read) setLoading(false);
-    }
-  }
-  (0, import_react29.useEffect)(() => {
-    mounted.current = true;
-    dialog.current?.showModal();
-    void inspect();
-    return () => {
-      mounted.current = false;
-      epoch.current++;
-    };
-  }, [taskId, requirementId]);
-  async function act() {
-    if (busy || loading || !model) return;
-    setBusy(true);
-    setError("");
-    try {
-      if (model.canStop) {
-        const next = await request("stop-task-control", { taskId, requirementId, token: model.token });
-        if (mounted.current) setModel(next);
-      } else if (model.job?.canResume) {
-        await request("resume-media", { taskId });
-        await inspect();
-      } else {
-        onClose();
-        onRemove2?.();
-        return;
-      }
-      await onChanged();
-    } catch (cause) {
-      if (mounted.current) setError(cause.message);
-    } finally {
-      if (mounted.current) setBusy(false);
-    }
-  }
-  async function saveBudget(event) {
-    event.preventDefault();
-    if (busy || loading || !model?.budgetLimits?.length) return;
-    const values = new FormData(event.currentTarget);
-    const limits = model.budgetLimits.map(({ key, limit }) => ({ key, previous: limit, value: Number(values.get(key)) }));
-    setBusy(true);
-    setError("");
-    try {
-      await request("raise-task-budget", { taskId, requirementId, token: model.token, limits });
-      await onChanged();
-      if (mounted.current) onClose();
-    } catch (cause) {
-      if (mounted.current) setError(cause.message);
-    } finally {
-      if (mounted.current) setBusy(false);
-    }
-  }
-  const removable = model && !model.stopping && ["unknown", "paused", "cancelled", "idle", "failed", "succeeded"].includes(model.state);
-  const budgetLimits = model?.budgetLimits;
-  const action = model?.canStop ? model.stopLabel : model?.job?.canResume ? "\u7EE7\u7EED\u8DDF\u8FDB" : removable && onRemove2 && !budgetLimits ? "\u79FB\u9664\u5361\u7247" : null;
-  return /* @__PURE__ */ import_react29.default.createElement(
-    "dialog",
-    {
-      ref: dialog,
-      className: "wtt-recycle-dialog",
-      "aria-labelledby": "wtt-task-control-title",
-      "aria-busy": busy || loading,
-      onKeyDown: (event) => event.stopPropagation(),
-      onCancel: (event) => {
-        event.preventDefault();
-        if (!busy) onClose();
-      }
-    },
-    /* @__PURE__ */ import_react29.default.createElement(DialogHeader, { title: "\u4EFB\u52A1\u63A7\u5236", titleId: "wtt-task-control-title", onClose, busy }),
-    /* @__PURE__ */ import_react29.default.createElement("div", { className: "wtt-recycle-body" }, loading && /* @__PURE__ */ import_react29.default.createElement("p", { role: "status" }, "\u6B63\u5728\u6838\u5BF9\u4EFB\u52A1\u2026"), model && /* @__PURE__ */ import_react29.default.createElement(import_react29.default.Fragment, null, /* @__PURE__ */ import_react29.default.createElement("strong", null, model.title), /* @__PURE__ */ import_react29.default.createElement("p", { role: "status" }, model.message), budgetLimits && /* @__PURE__ */ import_react29.default.createElement("form", { id: budgetFormId, onSubmit: saveBudget }, budgetLimits.map(({ key, label: label2, used, limit, unit }) => /* @__PURE__ */ import_react29.default.createElement("div", { key }, /* @__PURE__ */ import_react29.default.createElement("p", null, label2, "\u5DF2\u7528 ", used.toLocaleString(), " / ", limit.toLocaleString(), " ", unit), /* @__PURE__ */ import_react29.default.createElement("label", { className: "wtt-field" }, label2, "\u65B0\u4E0A\u9650\uFF08", unit, "\uFF09", /* @__PURE__ */ import_react29.default.createElement("input", { name: key, type: "number", inputMode: "numeric", min: Math.floor(used) + 1, step: "1", disabled: busy || loading, required: true }))))), model.relatedCount > 1 && /* @__PURE__ */ import_react29.default.createElement("details", { open: true }, /* @__PURE__ */ import_react29.default.createElement("summary", null, "\u540C\u4E00\u5BF9\u8BDD\u5173\u8054 ", model.relatedCount, " \u9879\u4EFB\u52A1"), /* @__PURE__ */ import_react29.default.createElement("ul", null, model.relatedTasks.map((task) => /* @__PURE__ */ import_react29.default.createElement("li", { key: task.id }, task.title))), model.relatedCount > model.relatedTasks.length && /* @__PURE__ */ import_react29.default.createElement("p", null, "\u53E6\u6709 ", model.relatedCount - model.relatedTasks.length, " \u9879"))), error && /* @__PURE__ */ import_react29.default.createElement(UserError, { error })),
-    /* @__PURE__ */ import_react29.default.createElement(DialogFooter, null, /* @__PURE__ */ import_react29.default.createElement(UiButton, { size: "compact", disabled: busy || loading, onClick: () => void inspect() }, "\u91CD\u65B0\u6838\u5BF9"), /* @__PURE__ */ import_react29.default.createElement(UiButton, { size: "compact", disabled: busy, onClick: onClose }, "\u5173\u95ED"), budgetLimits && /* @__PURE__ */ import_react29.default.createElement(UiButton, { size: "compact", variant: "primary", type: "submit", form: budgetFormId, disabled: busy || loading }, "\u4FDD\u5B58\u65B0\u4E0A\u9650"), action && /* @__PURE__ */ import_react29.default.createElement(
-      UiButton,
-      {
-        size: "compact",
-        variant: model.canStop ? "danger" : "primary",
-        disabled: busy || loading,
-        onClick: () => void act()
-      },
-      busy ? "\u6B63\u5728\u5904\u7406\u2026" : action
-    ))
-  );
+  } }, /* @__PURE__ */ import_react29.default.createElement(DialogHeader, { title: plan ? plan.all ? "\u6E05\u7A7A\u56DE\u6536\u7AD9" : "\u6C38\u4E45\u5220\u9664" : "\u9879\u76EE\u56DE\u6536\u7AD9", titleId: "wtt-recycle-heading", onClose: close2, closeLabel: plan ? "\u5173\u95ED\u5220\u9664\u786E\u8BA4" : "\u5173\u95ED\u9879\u76EE\u56DE\u6536\u7AD9", busy: !!busy }), plan ? /* @__PURE__ */ import_react29.default.createElement("form", { onSubmit: purge }, /* @__PURE__ */ import_react29.default.createElement("div", { className: "wtt-recycle-body" }, /* @__PURE__ */ import_react29.default.createElement("p", { className: "wtt-purge-warning", role: "note" }, "\u6C38\u4E45\u5220\u9664\u540E\u65E0\u6CD5\u6062\u590D\u3002"), /* @__PURE__ */ import_react29.default.createElement("p", null, [plan.nodeCount && `${plan.nodeCount} \u4E2A\u8282\u70B9`, plan.fileCount && `${plan.fileCount} \u4E2A\u56DE\u6536\u6587\u4EF6`, plan.linkCount && `${plan.linkCount} \u4E2A\u7B26\u53F7\u94FE\u63A5`, plan.directoryCount && `${plan.directoryCount} \u4E2A\u6587\u4EF6\u5939`].filter(Boolean).join(" \xB7 "), plan.bytes > 0 ? ` \xB7 ${(plan.bytes / 1024).toFixed(1)} KB` : ""), /* @__PURE__ */ import_react29.default.createElement("ul", { className: "wtt-purge-scope" }, plan.entries.map((entry) => /* @__PURE__ */ import_react29.default.createElement("li", { key: entry.id }, /* @__PURE__ */ import_react29.default.createElement("strong", null, entry.label || entry.target?.name || entry.nodes.map((n) => n.title).join("\u3001") || "\u56DE\u6536\u8BB0\u5F55"), entry.directoryCount > 0 && /* @__PURE__ */ import_react29.default.createElement("small", null, entry.directoryCount, " \u4E2A\u6587\u4EF6\u5939\u7684\u6062\u590D\u4FE1\u606F"), /* @__PURE__ */ import_react29.default.createElement(RecycleContents, { items: [...entry.files.map((f) => ({ path: f.originalPath, label: f.missing ? "\u539F\u4F4D\u7F6E \xB7 \u56DE\u6536\u526F\u672C\u5DF2\u7F3A\u5931" : "\u539F\u4F4D\u7F6E", target: f.path })), ...(entry.links || []).map((l) => ({ ...l, label: "\u4EC5\u6E05\u7406\u94FE\u63A5\u6062\u590D\u4FE1\u606F\uFF0C\u76EE\u6807\u4FDD\u7559" }))] }), !entry.files.length && !entry.links?.length && /* @__PURE__ */ import_react29.default.createElement("small", null, entry.directoryCount ? "\u6E05\u7406\u7A7A\u76EE\u5F55\u4E0E\u5173\u8054\u8282\u70B9\u7684\u6062\u590D\u4FE1\u606F" : "\u4EC5\u6E05\u7406\u8282\u70B9\u6062\u590D\u8BB0\u5F55\uFF0C\u539F\u6587\u4EF6\u4FDD\u7559")))), /* @__PURE__ */ import_react29.default.createElement("p", null, "\u53EA\u5904\u7406\u4EE5\u4E0A\u56DE\u6536\u5185\u5BB9\uFF1B\u672A\u56DE\u6536\u7684\u6E90\u6587\u4EF6\u548C\u5176\u4ED6\u7248\u672C\u4FDD\u7559\u3002")), /* @__PURE__ */ import_react29.default.createElement(DialogFooter, { className: "wtt-purge-footer" }, /* @__PURE__ */ import_react29.default.createElement("label", { className: "wtt-purge-confirm" }, /* @__PURE__ */ import_react29.default.createElement("input", { type: "checkbox", checked: confirmed, disabled: !!busy, onChange: (e) => setConfirmed(e.target.checked) }), /* @__PURE__ */ import_react29.default.createElement("span", null, "\u6211\u786E\u8BA4\u6C38\u4E45\u5220\u9664\uFF0C\u65E0\u6CD5\u6062\u590D")), /* @__PURE__ */ import_react29.default.createElement("div", { className: "wtt-purge-actions" }, /* @__PURE__ */ import_react29.default.createElement(UiButton, { "data-purge-cancel": true, disabled: !!busy, onClick: close2 }, "\u53D6\u6D88"), /* @__PURE__ */ import_react29.default.createElement(UiButton, { variant: "danger", type: "submit", disabled: !confirmed || !!busy }, busy === "purge" ? "\u6B63\u5728\u5220\u9664\u2026" : "\u786E\u8BA4\u6C38\u4E45\u5220\u9664")))) : /* @__PURE__ */ import_react29.default.createElement(import_react29.default.Fragment, null, /* @__PURE__ */ import_react29.default.createElement("div", { className: "wtt-recycle-body" }, error && /* @__PURE__ */ import_react29.default.createElement(UserError, { error }), notice && /* @__PURE__ */ import_react29.default.createElement("p", { role: "status" }, notice), entries === null ? /* @__PURE__ */ import_react29.default.createElement("p", { role: "status" }, "\u6B63\u5728\u8BFB\u53D6\u56DE\u6536\u7AD9\u2026") : entries.length === 0 ? /* @__PURE__ */ import_react29.default.createElement("p", null, "\u56DE\u6536\u7AD9\u4E3A\u7A7A") : entries.map((entry) => /* @__PURE__ */ import_react29.default.createElement("article", { key: entry.id }, /* @__PURE__ */ import_react29.default.createElement("div", null, /* @__PURE__ */ import_react29.default.createElement("strong", null, entry.label || entry.target?.name || entry.nodes.map((n) => n.title).join("\u3001") || "\u56DE\u6536\u8BB0\u5F55"), /* @__PURE__ */ import_react29.default.createElement("small", null, entry.target ? [entry.files.length && `${entry.files.length} \u4E2A\u6587\u4EF6`, entry.directories.length && `${entry.directories.length} \u4E2A\u6587\u4EF6\u5939`, entry.links?.length && `${entry.links.length} \u4E2A\u7B26\u53F7\u94FE\u63A5`, entry.nodes.length && `${entry.nodes.length} \u5F20\u5361\u7247`].filter(Boolean).join(" \xB7 ") : entry.deleteFiles ? `\u542B ${entry.files.length} \u4E2A\u56DE\u6536\u6587\u4EF6` : "\u4EC5\u753B\u5E03\u8282\u70B9"), entry.deleteFiles && entry.files.length > 0 && /* @__PURE__ */ import_react29.default.createElement("details", null, /* @__PURE__ */ import_react29.default.createElement("summary", null, "\u6587\u4EF6\u8DEF\u5F84"), /* @__PURE__ */ import_react29.default.createElement(RecycleContents, { items: entry.files })), entry.error ? /* @__PURE__ */ import_react29.default.createElement("p", { role: "alert" }, entry.error) : entry.state === "purging" ? /* @__PURE__ */ import_react29.default.createElement("p", null, "\u5220\u9664\u672A\u5B8C\u6210\uFF0C\u53EF\u91CD\u65B0\u6838\u5BF9\u540E\u7EE7\u7EED\u3002") : !["removed", "error"].includes(entry.state) && /* @__PURE__ */ import_react29.default.createElement("p", { role: "status" }, "\u6B63\u5728\u5904\u7406\uFF0C\u8BF7\u7A0D\u540E\u5237\u65B0\u3002")), /* @__PURE__ */ import_react29.default.createElement("div", { className: "wtt-recycle-entry-actions" }, /* @__PURE__ */ import_react29.default.createElement(UiButton, { disabled: !!busy || !["removed", "error"].includes(entry.state), onClick: () => void restore(entry.id) }, busy === entry.id ? "\u5904\u7406\u4E2D\u2026" : "\u6062\u590D"), /* @__PURE__ */ import_react29.default.createElement(UiButton, { variant: "ghost", disabled: !!busy || !["removed", "error", "purging"].includes(entry.state), "aria-label": `\u6C38\u4E45\u5220\u9664\uFF1A${entry.label || entry.target?.name || entry.nodes.map((n) => n.title).join("\u3001") || "\u56DE\u6536\u8BB0\u5F55"}`, onClick: () => void prepare(entry.id) }, entry.state === "purging" ? "\u7EE7\u7EED\u5220\u9664" : "\u6C38\u4E45\u5220\u9664"))))), /* @__PURE__ */ import_react29.default.createElement(DialogFooter, null, error && entries === null && /* @__PURE__ */ import_react29.default.createElement(UiButton, { disabled: !!busy, onClick: () => void load().catch((e) => setError(e.message)) }, "\u91CD\u65B0\u8BFB\u53D6"), /* @__PURE__ */ import_react29.default.createElement(UiButton, { variant: "danger", disabled: !!busy || !available.length || available.length !== entries?.length, onClick: () => void prepare() }, busy === "all" ? "\u6B63\u5728\u6838\u5BF9\u2026" : "\u6E05\u7A7A\u56DE\u6536\u7AD9"), /* @__PURE__ */ import_react29.default.createElement(UiButton, { disabled: !!busy, onClick: close2 }, "\u5173\u95ED"))));
 }
 
 // src/card-name-dialog.jsx
@@ -49866,6 +49995,7 @@ function CardComposer({
   modelLoading,
   modelError,
   handoff,
+  handoffCall,
   onHandoff,
   handoffBusy,
   handoffError
@@ -50260,7 +50390,7 @@ function CardComposer({
       setCollapsed((value) => !value);
       setReferencesOpen(false);
     } }, /* @__PURE__ */ import_react58.default.createElement(CreationIcon, { type: collapsed ? "expand" : "collapse", size: 15 })), /* @__PURE__ */ import_react58.default.createElement(UiButton, { variant: "custom", "aria-label": "\u5173\u95ED\u5361\u7247\u521B\u4F5C\u6846", onClick: onClose }, /* @__PURE__ */ import_react58.default.createElement(CreationIcon, { type: "close", size: 15 })))),
-    /* @__PURE__ */ import_react58.default.createElement("div", { ref: scrollBody, id: `${id2}-body`, className: "wcc-creation-scroll-body", hidden: collapsed }, handoff && /* @__PURE__ */ import_react58.default.createElement(StepHandoff, { step: handoff, act: onHandoff, busy: busy || handoffBusy, offerTakeover: true }), handoffError && /* @__PURE__ */ import_react58.default.createElement(UserError, { className: "wcc-creation-error", error: handoffError }), (taskMode || reviewingResult) && /* @__PURE__ */ import_react58.default.createElement(import_react58.default.Fragment, null, /* @__PURE__ */ import_react58.default.createElement(
+    /* @__PURE__ */ import_react58.default.createElement("div", { ref: scrollBody, id: `${id2}-body`, className: "wcc-creation-scroll-body", hidden: collapsed }, handoff && /* @__PURE__ */ import_react58.default.createElement(StepHandoff, { step: handoff, call: handoffCall, act: onHandoff, busy: busy || handoffBusy, offerTakeover: true }), handoffError && /* @__PURE__ */ import_react58.default.createElement(UserError, { className: "wcc-creation-error", error: handoffError }), (taskMode || reviewingResult) && /* @__PURE__ */ import_react58.default.createElement(import_react58.default.Fragment, null, /* @__PURE__ */ import_react58.default.createElement(
       TaskInputSummary,
       {
         instruction,
@@ -56328,6 +56458,7 @@ function CanvasContent({
   const [handoffBusy, setHandoffBusy] = (0, import_react70.useState)(false);
   const [handoffError, setHandoffError] = (0, import_react70.useState)(null);
   const handoff = assistantStep?.cardId === assistantCardId ? assistantStep : null;
+  const handoffCall = (0, import_react70.useCallback)((action, data) => request("project-agent-" + action, data), [request]);
   const handoffScope = (0, import_react70.useRef)(assistantCardId);
   handoffScope.current = assistantCardId;
   async function operateHandoff(command2) {
@@ -56674,6 +56805,7 @@ function CanvasContent({
       references: creationReferences,
       availableReferences,
       handoff,
+      handoffCall,
       onHandoff: operateHandoff,
       handoffBusy,
       handoffError: handoffError && handoffError.cardId === assistantCardId ? handoffError.message : null,

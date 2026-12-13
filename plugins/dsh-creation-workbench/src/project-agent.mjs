@@ -31,8 +31,9 @@ const planOrder = "CASE WHEN state='approval' THEN 0 WHEN state IN ('done','stop
 const sourceBodyPaths = Array.from({length:24},(_,index)=>"'$.sources["+index+"].content'").join(',');
 const activePhases = ['awaiting-input','awaiting-approval','generating','unknown','failed'];
 const maxConcurrentPlans = 3;
+const relatedStopMessage='这张卡还有另一项任务，请核对执行范围后再停止。';
 const wakeCommands = new Set(['approve-plan','approve-step','confirm-versions','request-revision','accept-result','review-again',
-  'resume','mode','use-version','keep-version','recheck','accept-change','reject-change']);
+  'resume','mode','use-version','replace-result','keep-version','recheck','accept-change','reject-change']);
 
 function limitSourceContent(sources) {
   let remaining=60000;
@@ -336,6 +337,63 @@ export class ProjectAgent {
         throw Error('卡片任务仍在运行或待确认，请先在原对话处理');
     }
   }
+  // Only explicit workbench actions may substitute an output. The model tool
+  // cannot supply a replacement or attest to which version the user saw.
+  replacementScope({id,stepId,cardId,taskId}){
+    const step=this.steps(id).find(s=>s.id===stepId);
+    const plan=this.db.prepare('SELECT state FROM pa_plans WHERE id=?').get(id);
+    const receipts=step&&readReceipts(step);
+    if(!step||!taskId||step.task_id!==taskId||!step.authorized||!['running','paused'].includes(plan?.state)||
+      (!step.handoff&&!['review-waiting','awaiting-version'].includes(step.state))||this.change(id)||
+      (receipts.length?!receipts.some(r=>r.cardId===cardId):this.service.cards.binding(taskId)?.outputCardId!==cardId))
+      throw Error('当前步骤或成果已变化，请重新打开任务核对。');
+    const requirementId=step.data.requirementId;
+    const original=this.db.prepare('SELECT type,head_version_id FROM output_cards WHERE id=? AND requirement_id=?').get(cardId,requirementId);
+    if(!original)throw Error('找不到原成果卡，请核对画布。');
+    if(original.type!==step.data.type)throw Error('原卡与计划要求的成果类型不一致，请核对步骤。');
+    const token=hashScope([id,stepId,taskId,cardId,step.state,step.handoff,receipts,original.head_version_id,plan.state,this.approvalToken(id)]);
+    return {step,receipts,requirementId,type:original.type,token};
+  }
+  replacements(input){
+    const {receipts,requirementId,type,token}=this.replacementScope(input);
+    const excluded=new Set([input.cardId,...receipts.map(r=>r.cardId)]);
+    const cards=[];
+    for(const node of this.service.canvas.getBoard(requirementId).nodes){
+      const card=node.outputCard;
+      if(!card||card.legacy||card.type!==type||excluded.has(card.id)||!card.versionId||
+        !node.sourceHash||['missing','changed','modified','unavailable'].includes(node.status))continue;
+      cards.push({cardId:card.id,requirementId,versionId:card.versionId,number:card.number,title:node.title,hash:node.sourceHash});
+    }
+    return {token,cards};
+  }
+  async replaceResult(input){
+    const {requirementId,token,type,receipts}=this.replacementScope(input);
+    const {replacementId,versionId}=input;
+    const candidate=()=>this.db.prepare(`SELECT v.task_id AS taskId,v.number FROM output_card_versions v
+      `+visibleOutput+` WHERE c.id=? AND c.requirement_id=? AND c.type=? AND v.id=?`).get(replacementId,requirementId,type,versionId);
+    const selected=candidate();
+    if(!selected||input.token!==token||!input.hash||replacementId===input.cardId||receipts.some(r=>r.cardId===replacementId))
+      throw Error('候选卡片或版本已变化，请重新选择。');
+    await this.requireSettled([input.taskId,selected.taskId,receipts.find(r=>r.cardId===input.cardId)?.taskId]);
+    return this.results.transaction(()=>{
+      const live=this.replacementScope(input);
+      if(live.token!==token||!candidate())throw Error('步骤或卡片已变化，请重新选择。');
+      const ref={cardId:replacementId,versionId,requirementId};
+      const {node}=this.service.cards.describe(ref);
+      if(!node.sourceHash||node.sourceHash!==input.hash||['missing','changed','modified','unavailable'].includes(node.status))
+        throw Error('所选版本的文件已变化，请重新选择。');
+      const replacement={...ref,...selected,title:node.title,hash:node.sourceHash};
+      const updated=receipts.length?receipts.map(r=>r.cardId===input.cardId?replacement:r):[replacement];
+      if(updated.length<(live.step.data.acceptance?.minCards??1))throw Error('成果数量不足，请先补齐此步要求的成果。');
+      this.freezeByCanvas(updated,requirementId);
+      const state=updated.length>1&&requiresVersionConfirmation(live.step.data)?'awaiting-version':'done';
+      this.db.prepare(`UPDATE pa_steps SET state=?,handoff=0,receipt=?,artifact_set=?,revision_task=NULL,
+        interaction=NULL,error=NULL,result_review_id=NULL WHERE id=?`).run(state,json(updated[0]),json(updated),input.stepId);
+      this.memory.event(randomUUID(),'任务交接',live.step.data.title,`用户确认改用「${node.title}」V${selected.number}`,
+        {planId:input.id,stepId:input.stepId,taskId:input.taskId,cardId:replacementId,versionId});
+      return {saved:true};
+    });
+  }
   async chooseVersion(input){
     const read=()=>this.cardHandoff(input);
     const current=read();
@@ -359,7 +417,7 @@ export class ProjectAgent {
     }
     const {number,cardId,requirementId,versionId,taskId}=current.choice;
     const {node}=this.service.cards.describe({requirementId,cardId,versionId});
-    if(!node.sourceHash||['missing','changed','modified','unavailable'].includes(node.status))throw Error('正式成果文件不可用，请重新核对版本');
+    if(!node.sourceHash||['missing','changed','modified','unavailable'].includes(node.status))throw Error(`V${number} 文件已丢失或变更。请在原卡保存新版，或在小瓦任务进度里换一张成果卡。`);
     const updated={number,cardId,requirementId,versionId,taskId,title:node.title,hash:node.sourceHash};
     const prior=readReceipts(this.linkedCard(input));
     const receipts=prior.some(card=>card.cardId===cardId)?prior.map(card=>card.cardId===cardId?updated:card):[updated,...prior];
@@ -460,8 +518,8 @@ export class ProjectAgent {
       FROM pa_plans p JOIN pa_turns t ON t.id=p.id
       LEFT JOIN pa_steps s ON s.id=(SELECT id FROM pa_steps WHERE plan_id=p.id
         AND (state<>'done' OR handoff=1) ORDER BY seq LIMIT 1)
-      WHERE t.session_id=? AND p.state IN ('running','stopping') AND p.id IS NOT ?
-      ORDER BY needsAction DESC,s.state IN ('awaiting-version','review-waiting') DESC,p.rowid LIMIT 1`)
+      WHERE t.session_id=? AND p.state IN ('running','stopping','paused') AND p.id IS NOT ?
+      ORDER BY p.state='stopping' DESC,needsAction DESC,p.state='paused',s.state IN ('awaiting-version','review-waiting') DESC,p.rowid LIMIT 1`)
       .get(json(pending.map(event=>event.planId)),sessionId,reviewPlanId);
     if(!row)return reviewPlanId?null:this.completedActivity(sessionId);
     const {authorized,task_id,result_review_id,receipt,artifact_set,kept_version,...activity}=row;
@@ -601,7 +659,10 @@ export class ProjectAgent {
         const consumers=cardId&&active&&(s.handoff||s.receipt)?this.waitingConsumers(s):[];
         const choice=cardId&&active&&(s.handoff||consumers.length||['review-waiting','awaiting-version'].includes(s.state))
           ? [cardId,...receipts.filter(card=>card.cardId!==cardId).map(card=>card.cardId)].map(card=>this.versionChoice({...s,card_id:card})).find(Boolean):null;
+        const stopPending=plan.state==='stopping'&&s.task_id&&(s.handoff||!['done','stopped'].includes(s.state));
         return {id:s.id,...describe(s.data),state:s.state,authorized:!!s.authorized,error:s.error,interaction:s.interaction,
+          ...(stopPending&&{stopTarget:s.handoff&&s.error===relatedStopMessage?this.relatedExecution(s.task_id)||s.task_id:s.task_id}),
+          ...(active&&s.task_id&&(s.handoff||s.state==='working')&&{phase:this.service.tasks.get(s.task_id).runtimeState?.phase}),
           settingsEditable,modelEditable:settingsEditable&&s.data.executor!=='codex',
           taskId:s.task_id,outputCardId:cardId,receipt:s.receipt,receipts,handoff:active&&Boolean(s.handoff),choice,consumers,
           resultReviewId:s.result_review_id,resultReview:this.results.view(s.result_review_id),revisionCount:s.revision_count,revising:Boolean(s.revision_task),
@@ -788,29 +849,47 @@ export class ProjectAgent {
     }
     throw Error('未知的项目工具操作');
   }
+  // Later revisions on the same card can be independent user tasks. Never
+  // cancel them as if they were the step's own session.
+  relatedExecution(taskId){
+    const rows=this.db.prepare(`SELECT b.task_id AS taskId FROM output_card_tasks base
+      JOIN output_card_tasks b ON base.card_id=b.card_id AND b.request_sequence>base.request_sequence
+      JOIN course_tasks t ON t.id=b.task_id
+      WHERE base.task_id=? AND t.kind='ai' AND t.status NOT IN ('cancelled','failed')
+      ORDER BY b.request_sequence DESC`).all(taskId);
+    return rows.find(row=>{
+      const t=this.service.tasks.get(row.taskId);
+      return ['submitting','draft','unknown'].includes(t.dispatchStatus)||
+        ['generating','awaiting-input','awaiting-approval','unknown'].includes(t.runtimeState?.phase);
+    })?.taskId;
+  }
   async finishStop(id, inspectOnly=false){
     if(this.stops.has(id))return this.stops.get(id);
     const operation=(async()=>{
-      const pending=this.db.prepare(`SELECT s.id,coalesce(s.task_id,o.result_id) AS taskId,json_extract(s.data,'$.requirementId') AS canvas
+      const pending=this.db.prepare(`SELECT s.id,s.handoff,coalesce(s.task_id,o.result_id) AS taskId,json_extract(s.data,'$.requirementId') AS canvas
         FROM pa_steps s LEFT JOIN operations o ON o.id=coalesce(s.operation_id,s.id) AND o.kind='create-task'
-        WHERE s.plan_id=? AND s.handoff=0 AND s.state NOT IN ('done','stopped') AND coalesce(s.task_id,o.result_id) IS NOT NULL`).all(id);
+        WHERE s.plan_id=? AND (s.handoff=1 OR s.state NOT IN ('done','stopped')) AND coalesce(s.task_id,o.result_id) IS NOT NULL`).all(id);
+      let unresolved=false, failure;
       for(const step of pending){
         this.db.prepare('UPDATE pa_steps SET task_id=? WHERE id=? AND task_id IS NULL').run(step.taskId,step.id);
         try{
           const external=parse(this.db.prepare('SELECT data FROM pa_steps WHERE id=?').get(step.id).data).executor==='codex';
           if(external){
-            if(inspectOnly&&this.host.externalRunning?.(step.taskId))return;
+            if(inspectOnly&&this.host.externalRunning?.(step.taskId)){unresolved=true;continue;}
             await this.host.stopExternal?.(this.service,step.taskId);
           }else if(inspectOnly){
-            if(!await this.host.stopConfirmed?.(this.service,step.canvas,step.taskId))return;
+            if(!await this.host.stopConfirmed?.(this.service,step.canvas,step.taskId)){unresolved=true;continue;}
           }else await this.host.stop(this.service,step.canvas,step.taskId);
-          this.db.prepare("UPDATE pa_steps SET state='stopped',error=NULL,interaction=NULL WHERE id=?").run(step.id);
+          if(step.handoff&&this.relatedExecution(step.taskId))throw Error(relatedStopMessage);
+          this.db.prepare("UPDATE pa_steps SET state=CASE WHEN state='done' THEN state ELSE 'stopped' END,handoff=0,error=NULL,interaction=NULL WHERE id=?").run(step.id);
         }catch(error){
-          this.db.prepare('UPDATE pa_steps SET error=? WHERE id=?').run(String(error.message).slice(0,1200),step.id);
-          if(!inspectOnly)throw error;
-          return;
+          const message=String(error.message).slice(0,1200);
+          this.db.prepare('UPDATE pa_steps SET error=? WHERE id=? AND error IS NOT ?').run(message,step.id,message);
+          failure??=error;
         }
       }
+      if(failure&&!inspectOnly)throw failure;
+      if(failure||unresolved)return;
       this.db.prepare("UPDATE pa_steps SET state=CASE WHEN state='done' THEN state ELSE 'stopped' END,handoff=0,interaction=NULL,error=NULL WHERE plan_id=? AND handoff=1").run(id);
       this.db.prepare("UPDATE pa_steps SET state='stopped',error=NULL WHERE plan_id=? AND task_id IS NULL AND state NOT IN ('done','stopped')").run(id);
       if(this.db.prepare("UPDATE pa_plans SET state='stopped' WHERE id=? AND state='stopping'").run(id).changes){
@@ -927,6 +1006,7 @@ export class ProjectAgent {
     if(command==='revise-completed')return this.reviseCompleted(input);
     // The task panel reloads its own filtered page after an action. Legacy callers expect the full page.
     const response=()=>input.ackOnly===true?{saved:true}:this.plans();
+    if(command==='replace-result')return this.replaceResult(input);
     if(command==='take-over'){
       const current=this.takeOver(input);
       if(!current)throw Error('此卡没有可接管的委托步骤');
