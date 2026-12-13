@@ -565,6 +565,7 @@ try {
   const workspace = path.join(temporary, 'workspace');
   await mkdir(workspace);
   const fixture = scenario === 'first-material' ? {} : await seed(workspace);
+  if (process.env.WTT_NATIVE_PREVIEW === '1') await writeFile(path.join(workspace, '预览验收.md'), '# 原生渲染验收正文');
   const pptPreview = scenario==='preview' ? await seedPptPreview(workspace, fixture.id) : null;
   const invalidPreviewFonts = Boolean(pptPreview && process.env.WTT_SMOKE_INVALID_PREVIEW_FONTS==='1');
   if(fixture.referenceId||process.env.WTT_AGENT_FILM==='1'){
@@ -625,8 +626,15 @@ try {
   if (await intro.waitFor({ timeout: 1800 }).then(() => true, () => false)) await intro.click();
   const account = page.getByRole('dialog').filter({ hasText: '开始使用' }).getByRole('button', { name: '关闭', exact: true });
   if (await account.waitFor({ timeout: 1800 }).then(() => true, () => false)) await account.click();
-  await page.getByRole('button', { name: 'WTT 创作工作台', exact: true }).click();
-  if (fixture.id) await page.getByRole('combobox', { name: '当前画布', exact: true }).selectOption(fixture.id);
+  const workbenchButton = page.getByRole('button', { name: 'WTT 创作工作台', exact: true });
+  try {
+    await workbenchButton.click();
+    if (fixture.id) await page.getByRole('combobox', { name: '当前画布', exact: true }).selectOption(fixture.id);
+  } catch (error) {
+    console.error('工作台入口加载失败', errors, consoleMessages, (await page.locator('body').innerText()).slice(-1500));
+    if(process.env.WTT_SMOKE_ARTIFACTS) await page.screenshot({path:path.join(process.env.WTT_SMOKE_ARTIFACTS,'启动失败.png')});
+    throw error;
+  }
   const canvas = page.locator('.wtt-course-canvas:visible');
   const card = canvas.locator(`article[data-card-id="${fixture.nodeId}"]`);
   if (fixture.nodeId) await card.waitFor();
@@ -639,6 +647,15 @@ try {
       await checkFirstMaterial(page, workspace, api);
     }
     if (pptPreview) await checkPptPreview(page, canvas, api, pptPreview, invalidPreviewFonts);
+    if (process.env.WTT_NATIVE_PREVIEW === '1') {
+      await page.getByRole('button',{name:/^打开文件栏/}).click();
+      await page.locator('[data-project-file-path="预览验收.md"]').dblclick();
+      await canvas.locator('.wtt-native-preview').getByText('原生渲染验收正文',{exact:false}).first().waitFor();
+      if (process.env.WTT_SMOKE_ARTIFACTS) await page.screenshot({path:path.join(process.env.WTT_SMOKE_ARTIFACTS,'原生预览.png')});
+      await canvas.getByRole('button',{name:'关闭成果预览',exact:true}).click();
+      await page.getByRole('button',{name:/^收起文件栏/}).click();
+      console.log('PASS 工作台内打开并关闭 DSH 原生 Markdown 预览');
+    }
     if(scenario==='agent' && process.env.WTT_AGENT_SMART==='1'){
       const {checkSmart}=await import('./project-agent-smart-smoke.mjs');
       await checkSmart(page,canvas,api,fixture,agentModel);
@@ -703,6 +720,20 @@ try {
       const addRefs=panel.getByRole('button',{name:'画布引用',exact:true});
       await addRefs.waitFor();
       await checkBlankChat(panel);
+      const header=panel.locator('.wtt-agent-nav');
+      const brand=await launcher.locator('img').getAttribute('src');
+      const checkHeaderLogo=async back=>{
+        const home=header.getByRole('button',{name:'聊天',exact:true});
+        const logo=home.locator('img');
+        await logo.waitFor();
+        assert(await logo.evaluate((img,src)=>img.complete&&img.naturalWidth>0&&img.getAttribute('src')===src,brand),'标题栏使用原版标识');
+        assert.equal(await home.locator('svg').count(),back?1:0);
+        assert.equal(await home.getAttribute('aria-pressed'),String(!back));
+        const rect=await logo.boundingBox(),title=await header.locator('h2').boundingBox();
+        assert(rect.width>=28&&rect.width===rect.height&&rect.x+rect.width<title.x&&title.width>0);
+        assert(await header.evaluate(el=>el.scrollWidth<=el.clientWidth+1),'标题栏不得横向溢出');
+      };
+      await checkHeaderLogo(false);
       if(process.env.WTT_SMOKE_ARTIFACTS)await panel.screenshot({path:path.join(process.env.WTT_SMOKE_ARTIFACTS,'空白聊天.png')});
       const mode=process.env.WTT_AGENT_SMOKE_MODE||'plan';
       const planReview=mode==='plan'||mode==='smart';
@@ -946,8 +977,16 @@ try {
         assert.equal(agentModel.calls.filter(c=>c.name==='course_save_outline').length,0);
         if(checkHandoff)await panel.getByRole('button',{name:'暂停',exact:true}).click();
         await panel.getByRole('button',{name:'去卡片回复',exact:true}).first().click();
-        const answer=page.getByRole('radio',{name:'采用采访原文',exact:true}).last();
+        const card=page.locator('.wcc-card-composer:visible');
+        const answer=card.getByRole('radio',{name:'采用采访原文',exact:true}).last();
+        await answer.waitFor({timeout:20000});
+        assert.equal(await launcher.getAttribute('aria-expanded'),'true','跨画布回复时保留小瓦');
+        await panel.locator('.wtt-agent-plan[open]').getByRole('button',{name:'去卡片回复',exact:true}).first().waitFor();
+        const a=await panel.boundingBox(),b=await card.boundingBox();
+        assert(a.x+a.width<=b.x||b.x+b.width<=a.x,'桌面卡片对话不能被小瓦遮住');
+        if(process.env.WTT_SMOKE_ARTIFACTS)await page.screenshot({path:path.join(process.env.WTT_SMOKE_ARTIFACTS,'跨画布并排回复.png')});
         await answer.click({timeout:20000});await answer.press('Enter');
+        if(!checkHandoff)await panel.getByRole('button',{name:'收起小瓦'}).click();
       }
       if(checkHandoff){
         const deadline=Date.now()+16000;
@@ -966,7 +1005,40 @@ try {
           const nativeInput=page.locator('.wcc-creation-conversation [contenteditable=true]').last();
           await nativeInput.click();await page.keyboard.insertText('验收手动补充');await nativeInput.press('Enter');
         }else await takeover.click();
-        await page.getByText('你正在处理',{exact:true}).waitFor();
+        const card=page.locator('.wcc-card-composer:visible');
+        await card.getByText('你正在处理',{exact:true}).waitFor();
+        await card.getByRole('button',{name:'关闭卡片创作框'}).click();
+        await chatTab.click();
+        await panel.getByText('从采访写脚本和分镜',{exact:false}).first().waitFor();
+        assert.equal((await state()).sessionId,bound);
+        if(fixture.referenceId)await input.filter({hasText:'保留这段草稿'}).waitFor();
+        // 草稿里已有可点击的技能引用，直接定位到正文末尾继续输入。
+        await input.press('End');await page.keyboard.insertText('小瓦原草稿');
+        await plansTab.click();
+        const desktop=page.viewportSize();
+        await page.setViewportSize({width:390,height:844});
+        await panel.getByRole('button',{name:'打开卡片对话',exact:true}).first().click();
+        await card.locator('.wcc-creation-conversation').waitFor();
+        assert(await panel.isVisible(),'打开同画布卡片对话时小瓦应保持打开');
+        assert.doesNotMatch(await card.innerText(),/小瓦原草稿/);
+        const nav=await header.boundingBox(),frame=await card.boundingBox();
+        assert(nav.y+nav.height<=frame.y,'窄屏应露出小瓦标题和返回入口');
+        if(process.env.WTT_SMOKE_ARTIFACTS)await page.screenshot({path:path.join(process.env.WTT_SMOKE_ARTIFACTS,'窄窗卡片对话.png')});
+        await chatTab.click();
+        await input.filter({hasText:'小瓦原草稿'}).waitFor();
+        await input.click({position:{x:8,y:10}});
+        assert.equal((await state()).sessionId,bound);
+        await page.setViewportSize(desktop);
+        await plansTab.click();
+        await panel.getByRole('button',{name:'打开卡片对话',exact:true}).first().click();
+        await card.getByText('你正在处理',{exact:true}).waitFor();
+        await chatTab.click();
+        await input.filter({hasText:'小瓦原草稿'}).waitFor();
+        await card.locator('.wcc-creation-conversation [contenteditable=true]').last().click();
+        assert(await panel.isVisible()&&await input.isVisible(),'两边均可直接操作');
+        if(process.env.WTT_SMOKE_ARTIFACTS)await page.screenshot({path:path.join(process.env.WTT_SMOKE_ARTIFACTS,'返回原聊天.png')});
+        await plansTab.click();
+        console.log('PASS 跨画布去卡片回复、同画布打开卡片对话、窄窗返回原聊天与草稿隔离');
         if(process.env.WTT_AGENT_SMOKE_NATIVE_FOLLOWUP==='1'){
           assert(agentModel.followups.includes(first.taskId));
           console.log('PASS 卡片在原生对话补充要求后接管确切的原步骤');
@@ -981,8 +1053,8 @@ try {
         const result=await page.request.post(upload.href,{headers:{'Content-Type':'application/octet-stream'},data:Buffer.from('# 用户确认的脚本 V2')});
         assert(result.ok(),await result.text());
         adoptedVersion=(await result.json()).versionId;
-        await page.getByRole('button',{name:'交回助手 · V2',exact:true}).click();
-        await launcher.click();await plansTab.click();await panel.getByRole('button',{name:'查看成果 V2',exact:true}).waitFor();
+        await card.getByRole('button',{name:'交回助手 · V2',exact:true}).click();
+        await panel.getByRole('button',{name:'查看成果 V2',exact:true}).waitFor();
         assert.equal((await state()).plans[0].steps[1].taskId,null);
         await panel.getByRole('button',{name:'继续剩余步骤',exact:true}).click();
         await panel.getByRole('button',{name:'收起小瓦'}).click();
@@ -1031,12 +1103,14 @@ try {
       assert(stepBadge.x>taskHeading.x && stepTitle.x>stepBadge.x+stepBadge.width);
       assert(Math.abs(resultButton.x-stepTitle.x)<2,'成果紧随所属步骤正文对齐');
       assert.deepEqual(await historyPlan.locator('.wtt-agent-step-status').allTextContents(),['已完成','已完成']);
+      await checkHeaderLogo(true);
       if(process.env.WTT_SMOKE_ARTIFACTS)await panel.screenshot({path:path.join(process.env.WTT_SMOKE_ARTIFACTS,'历史任务与步骤.png')});
       const historyViewport=page.viewportSize();
       await page.setViewportSize({width:390,height:844});
       // Wait for the floating panel's ResizeObserver to apply the new canvas width.
       await page.waitForFunction(()=>document.querySelector('.wtt-agent-float.is-open')?.clientWidth<=390);
       const historyWidth=await historyPlan.evaluate(el=>({scroll:el.scrollWidth,visible:el.clientWidth}));
+      await checkHeaderLogo(true);
       assert(historyWidth.scroll<=historyWidth.visible+1,JSON.stringify(historyWidth));
       await historyPlan.locator('.wtt-agent-step-details > summary').last().press('Enter');
       await historyPlan.locator('.wtt-agent-step-details[open] p:not(.wtt-agent-step-note)').last().waitFor();
@@ -1048,6 +1122,8 @@ try {
       }
       await panel.getByRole('button',{name:'更多',exact:true}).click();
       await panel.getByRole('button',{name:'项目笔记',exact:true}).click();
+      await checkHeaderLogo(true);
+      if(process.env.WTT_SMOKE_ARTIFACTS)await header.screenshot({path:path.join(process.env.WTT_SMOKE_ARTIFACTS,'项目笔记标题栏.png')});
       await panel.getByRole('button',{name:'添加要求'}).click();
       await panel.getByLabel('要求名称').fill('画幅');await panel.getByLabel('具体要求').fill('横屏 16:9');
       await panel.getByRole('button',{name:'保存要求'}).click();await panel.getByRole('button',{name:'画幅 · 项目'}).waitFor();
@@ -1117,6 +1193,12 @@ try {
         assert.equal(await panel.evaluate(el=>getComputedStyle(el).colorScheme),'dark');
         assert.equal(await nextInput.isVisible(),true);
         await panel.screenshot({path:path.join(process.env.WTT_SMOKE_ARTIFACTS,'project-assistant-dark.png')});
+        await plansTab.click();
+        await checkHeaderLogo(true);
+        await header.screenshot({path:path.join(process.env.WTT_SMOKE_ARTIFACTS,'窄窗任务标题栏.png')});
+        await chatTab.press('Enter');
+        await checkHeaderLogo(false);
+        console.log('PASS 小瓦聊天、任务、项目笔记均保留原版 W，窄屏深色标题栏与键盘返回正常');
       }
       if(noNativeSkillMenu){
         await skillsButton.click();

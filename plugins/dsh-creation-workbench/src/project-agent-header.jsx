@@ -32,7 +32,10 @@ export function AgentHeader({grip,tab,subtitle,call,session,blocked,waiting,sugg
   const icon={iconOnly:true,variant:'ghost',size:'compact'};
   return <nav className="wtt-agent-grip wtt-agent-nav" aria-label={projectAgentName+'视图'} {...grip}>
     <UiButton {...icon} className="wtt-agent-home" aria-label="聊天" title={tab==='chat'?'聊天':'返回聊天'}
-      aria-pressed={tab==='chat'} onClick={onChat}>{tab==='chat'?<XiaowaLogo/>:<UiIcon name="back"/>}</UiButton>
+      aria-pressed={tab==='chat'} onClick={onChat}>
+      {tab!=='chat'&&<UiIcon name="back"/>}
+      <XiaowaLogo/>
+    </UiButton>
     <PanelHeader title={projectAgentName} subtitle={subtitle} onClose={onClose} closeLabel={'收起'+projectAgentName}
       expanded={expanded} onToggleWidth={onExpand} expandLabel="放大对话" restoreLabel="还原浮窗">
       <UiButton {...icon} aria-label="任务进度" title={waiting?waiting+' 项待确认':'任务进度'} aria-pressed={tab==='plans'}

@@ -17,10 +17,14 @@ test('distributed DSH factory activates and disposes its styles with the plugin'
   vm.runInNewContext(source, { window: { __ModuleLoader__: { load: (entry) => { moduleEntry = entry; } } }, document });
   assert.equal(moduleEntry.id, '@wtt/dsh-creation-workbench');
   const localRequire = createRequire(import.meta.url);
-  const plugin = moduleEntry.factory(name => name === '@deepseek-ai/dsh-client-ui-sidebar-documentpreview'
-    ? { apply() {} } : localRequire(name));
+  const previewId = '@deepseek-ai/dsh-client-ui-sidebar-documentpreview';
+  const office = { get: () => ({ maxReaders: 3 }) };
+  let previewConfig;
+  const plugin = moduleEntry.factory(name => name === previewId
+    ? { apply(_scope, config) { previewConfig = config; } } : localRequire(name));
   const disposers = [], registrations = [], sources = new Set();
   const ctx = {
+    get: key => key === 'config' ? { resolveConfigByPackage(id) { assert.equal(id, previewId); return { office }; } } : undefined,
     configForms: { get: () => ({}), describe: () => ({}) },
     effect: (apply) => { disposers.push(apply()); },
     inputTriggers: { registerSource: source => { sources.add(source); return () => sources.delete(source); } },
@@ -28,6 +32,10 @@ test('distributed DSH factory activates and disposes its styles with the plugin'
       register: (options, component) => { registrations.push({ options, component }); return () => {}; } },
   };
   plugin.apply(ctx);
+  assert.equal(previewConfig.office, office);
+  assert.equal(previewConfig.excel.get(), undefined);
+  assert.equal(previewConfig.newFilePreview.get(), undefined);
+  previewConfig.newFilePreview.subscribe(() => {})();
   assert.equal(styles.size, 1);
   assert.equal(plugin.inject.includes('remote.credentials'), true);
   assert.equal(registrations.find(r => r.options.name === 'settings.models.footer').options.id, 'wtt-media-services');

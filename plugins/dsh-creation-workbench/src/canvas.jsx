@@ -428,6 +428,7 @@ function CanvasContent({ fileRecycleSignal, fileOrganizationSignal, projectFileS
   const [draggingCard, setDraggingCard] = useState(false)
   creationRef.current = creation
   const [creationVisible, setCreationVisible] = useState(() => cache.current.visible)
+  const [cardChat, setCardChat] = useState(null)
   const [creationMenu, setCreationMenu] = useState(null)
   const contentPicker = useRef(null), contentTarget = useRef(null), uploadAttempt = useRef(null)
   const [renameCard, setRenameCard] = useState(null), [renameError, setRenameError] = useState('')
@@ -671,6 +672,12 @@ function CanvasContent({ fileRecycleSignal, fileOrganizationSignal, projectFileS
   const sourcePoint = blankPoint || (sourceNode ? absolutePosition(sourceNode, nodes) : null)
   const sourceSize = !blankPoint && sourceNode ? nodeSize(sourceNode) : { width: 0, height: 0 }
   function composerPosition([x, y, zoom]) {
+    if (cardSide) {
+      // 临时让出另一侧或顶部给小瓦，不移动画布或改写平时的卡旁位置。
+      const width = cardSide === 'below' ? Math.min(600, canvasSize.width - 24) : Math.min(600, canvasSize.width / 2 - 20)
+      const left = cardSide === 'below' ? (canvasSize.width - width) / 2 : cardSide === 'left' ? 12 : canvasSize.width - width - 12
+      return { x: left, y: 76, width }
+    }
     const sourceScreen = sourcePoint ? {
       left: sourcePoint.x * zoom + x, right: (sourcePoint.x + sourceSize.width) * zoom + x,
       top: sourcePoint.y * zoom + y, bottom: (sourcePoint.y + sourceSize.height) * zoom + y,
@@ -926,7 +933,7 @@ function CanvasContent({ fileRecycleSignal, fileOrganizationSignal, projectFileS
     }
   }
 
-  async function openPendingCard(card, { showDeck = true, openConversation = false, taskId } = {}) {
+  async function openPendingCard(card, { showDeck = true, openConversation = false, taskId, cardChat } = {}) {
     cancelCardOpen()
     if (card.composition) return openComposition({card:card.outputCard,node:card,composition:card.composition})
     if (!card.outputCard?.id || (!card.pendingGeneration&&!taskId)) return
@@ -945,6 +952,7 @@ function CanvasContent({ fileRecycleSignal, fileOrganizationSignal, projectFileS
       const next = createPendingContext({ projectId, projectName: project?.name || '当前项目', projectPath: project?.path || '', requirement, descriptor })
       next.focusRequest = (cache.current.drafts.get(next.key)?.focusRequest || 0) + 1
       if(openConversation && next.sessionId)next.openExecutionRequest=crypto.randomUUID()
+      if(cardChat && next.sessionId)setCardChat({...cardChat,cardId:descriptor.card.id})
       cache.current.drafts.set(next.key, next)
       cache.current.cardKeys.set(node.id, next.key)
       cache.current.activeKey = next.key
@@ -1069,7 +1077,7 @@ function CanvasContent({ fileRecycleSignal, fileOrganizationSignal, projectFileS
     const card = board.nodes.find(node => node.outputCard?.id === target.cardId || node.id === target.cardId)
     delete cache.current.pendingAsset
     if (!card) {setError('找不到这张卡片，请检查画布回收站。');return}
-    if(target.taskId)void openPendingCard(card,{showDeck:false,openConversation:true,taskId:target.taskId})
+    if(target.taskId)void openPendingCard(card,{showDeck:false,openConversation:true,taskId:target.taskId,cardChat:target.cardChat})
     else if(card.outputCard)void openOutputCard(card, target.versionId,{agentAction:target.agentAction}); else openCardDetails(card)
   }, [loading, board, active, flow.viewportInitialized])
 
@@ -3334,6 +3342,10 @@ function CanvasContent({ fileRecycleSignal, fileOrganizationSignal, projectFileS
   const missingModel = Boolean(modelCatalog && !modelError && !modelCatalog.routableProviders.length && !modelCatalog.failures.length)
   const assistantChat = useRef(null)
   const assistantCardId=active&&composerVisible?creation?.targetCard?.outputCard?.id:null
+  const cardSide = cardChat && cardChat.cardId === assistantCardId ? (canvasSize.width >= 860 ? cardChat.side : 'below') : null
+  useEffect(() => {
+    if (cardChat && !cardSide) setCardChat(null)
+  }, [cardChat, cardSide])
   const [assistantStep,setAssistantStep]=useState(null)
   const assistantStepRead=useRef(0)
   const handoffWrite=useRef(false)
@@ -3419,22 +3431,22 @@ function CanvasContent({ fileRecycleSignal, fileOrganizationSignal, projectFileS
       if(handoffScope.current!==cardId||handoffWrite.current||read!==assistantStepRead.current)return
       setAssistantStep(previous=>JSON.stringify(previous)===JSON.stringify(value)?previous:value)
     },
-    locate:async({requirementId,cardId,versionId,taskId:sourceTaskId,focusOnly})=>{
+    locate:async({requirementId,cardId,versionId,taskId:sourceTaskId,focusOnly,cardChat})=>{
         const taskId=versionId?undefined:sourceTaskId
         if(focusOnly&&(editingNodeId||outlineDirty||textEditorOpen||documentView||deckPreview||projectFileSelection)){
           setNotice('请先结束当前编辑或预览，再定位卡片。');return
         }
         const agentAction=focusOnly?'locate':'preview'
-        if(requirementId!==requirement.id){onAssetNavigate?.(requirementId,cardId,versionId,taskId,agentAction);return}
+        if(requirementId!==requirement.id){onAssetNavigate?.(requirementId,cardId,versionId,taskId,agentAction,cardChat);return}
         try {
           const card=boardRef.current?.nodes.find(n=>n.outputCard?.id===cardId)
           if(!card){
             // Notifications can arrive before a concurrent background board read has applied.
-            cache.current.pendingAsset={cardId,versionId,taskId,agentAction}
+            cache.current.pendingAsset={cardId,versionId,taskId,agentAction,cardChat}
             await agentActions.current.refresh()
             return
           }
-          if(taskId)await openPendingCard(card,{showDeck:false,openConversation:true,taskId})
+          if(taskId)await openPendingCard(card,{showDeck:false,openConversation:true,taskId,cardChat})
           else await openOutputCard(card,versionId,{agentAction})
         } catch(e){setError(messageOf(e))}
       }
@@ -3499,6 +3511,7 @@ function CanvasContent({ fileRecycleSignal, fileOrganizationSignal, projectFileS
           <CanvasMaterialEntry onAsk={() => assistantChat.current?.()} busy={Boolean(busy)} onPick={() => materialPicker.current?.click()}/>}
         <CanvasChrome empty={emptyCanvas} pickingReferences={pickingReferences} tool={tool} onTool={setTool} onZoomIn={() => void flow.zoomIn({ duration: 100 })} onZoomOut={() => void flow.zoomOut({ duration: 100 })}
           projectAssistant={active && <ProjectAgentFloat skillCatalog={skillCatalog} skillCatalogLoading={skillCatalogLoading} onRefreshSkills={refreshSkillCatalog} skillCatalogError={skillCatalogError} onOpenWeChat={onOpenWeChat} chatRef={assistantChat} notices={desktopTaskNotices} project={project} requirement={requirement} cardId={assistantCardId}
+            initialPlanId={cache.current.pendingAsset?.cardChat?.planId} cardSide={cardSide} onEndCardChat={setCardChat}
             nativeModelSeat={nativeModelSeat} modelCatalog={modelCatalog} modelLoading={modelLoading} modelError={modelError} onRefreshModels={onRefreshModels} onOpenModelSettings={onOpenModelSettings}
             request={request} apiEndpoint={apiEndpoint} renderConversation={renderEditorConversation} renderFactorySlot={renderFactorySlot} canvasActions={agentActions} picking={pickingReferences && Boolean(referencePick.projectAssistant)}/>}
           onZoom100={zoom100} onFitAll={fitAllCards} onFitSelected={fitSelection}

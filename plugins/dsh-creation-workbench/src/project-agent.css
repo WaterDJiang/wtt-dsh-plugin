@@ -1,4 +1,6 @@
 .wtt-agent-layer { position:absolute; left:8px; top:8px; width:0; height:0; z-index:42; pointer-events:none; }
+.wtt-agent-layer[data-stacked]:not(:focus-within) { z-index:30; }
+.wtt-course-canvas:has(> .wtt-agent-layer[data-stacked]) .wcc-card-composer.is-task-stage.is-conversation-open { height:100%; }
 .wtt-agent-float { position:absolute; display:flex; flex-direction:column; min-width:0; pointer-events:auto; color:var(--wtt-ui-ink); }
 .wtt-agent-float.is-open,.wtt-agent-mode { background:var(--wtt-ui-surface); border:1px solid var(--wtt-ui-line); border-radius:var(--wtt-radius-lg,12px); box-shadow:0 8px 30px var(--wtt-ui-shadow); overflow:hidden; }
 .wtt-agent-float.is-open {
@@ -50,7 +52,13 @@
   .wtt-project-workbench .wtt-agent-nav button.wtt-ui-button.is-icon-only { width:32px; min-width:32px; }
 }
 .wtt-agent-nav .wtt-agent-inbox { position:relative; overflow:visible; }
-.wtt-agent-nav .wtt-agent-home img { width:22px; height:22px; }
+.wtt-project-workbench .wtt-agent-nav button.wtt-ui-button.wtt-agent-home[aria-pressed=false] {
+  width:auto; padding-inline-start:var(--wtt-space-1);
+}
+.wtt-project-workbench .wtt-agent-nav button.wtt-agent-home[aria-pressed=true] { border-radius:50%; }
+.wtt-agent-nav .wtt-agent-home img {
+  display:block; flex:none; width:var(--wtt-control-h); height:var(--wtt-control-h); pointer-events:none;
+}
 .wtt-agent-nav .wtt-agent-links { max-height:min(55dvh,420px); max-width:calc(100vw - 32px); cursor:default; touch-action:auto; }
 .wtt-agent-nav .wtt-agent-links .wtt-ui-button { justify-content:flex-start; text-align:start; }
 .wtt-agent-nav .wtt-agent-recent { width:min(320px,80vw); }

@@ -325,7 +325,7 @@ function PlanBody({plan:p,next,showCanvas,act,locate,busy,models,onPlanDialog}){
           </div>}
           {s.canRecheck&&<UiButton disabled={busy} size="compact" onClick={()=>act(p,'recheck',{stepId:s.id})}>重新核对</UiButton>}
           {s.taskId&&s.outputCardId&&(!receipts.length||s.handoff||s.choice||s.interaction||s.error||s.state==='review-waiting')&&
-            <UiButton size="compact" onClick={()=>target({requirementId:s.requirementId,taskId:s.taskId,cardId:s.outputCardId})}>{s.executor==='codex'?'查看执行卡':s.interaction||s.error==='原任务待确认'?'去卡片回复':'打开卡片对话'}</UiButton>}
+            <UiButton size="compact" onClick={()=>target({requirementId:s.requirementId,taskId:s.taskId,cardId:s.outputCardId,openChat:s.executor!=='codex'})}>{s.executor==='codex'?'查看执行卡':s.interaction||s.error==='原任务待确认'?'去卡片回复':'打开卡片对话'}</UiButton>}
           {!ended&&p.state!=='stopping'&&<StepHandoff step={context} busy={busy} act={command=>act(p,command,{stepId:s.id,cardId:currentTarget,requirementId:s.choice?.requirementId||s.requirementId,versionId:s.choice?.versionId})}/>}
           {s.id===next?.id&&p.state==='running'&&s.state==='ready'&&!s.authorized&&!s.handoff&&<UiButton disabled={busy} size="compact" onClick={()=>act(p,'approve-step',{stepId:s.id})}>执行此项</UiButton>}
         </li>;
@@ -344,10 +344,11 @@ function PlanBody({plan:p,next,showCanvas,act,locate,busy,models,onPlanDialog}){
   </>;
 }
 export const ProjectAgentFloat=React.memo(function ProjectAgentFloat({skillCatalog,skillCatalogError,skillCatalogLoading,onRefreshSkills,onOpenWeChat,notices,project,requirement,request,apiEndpoint,renderConversation,renderFactorySlot,canvasActions,picking,cardId,chatRef,
+  initialPlanId,cardSide,onEndCardChat,
   nativeModelSeat,modelCatalog,modelLoading,modelError,onRefreshModels,onOpenModelSettings}){
   const key='wtt-project-agent:'+project.id;
   const [tracking,setTracking]=useState(()=>stored(sessionStorage,key+':tracking',false));
-  const [open,setOpen]=useState(()=>stored(sessionStorage,key+':open',false)),[tab,setTab]=useState('chat');
+  const [open,setOpen]=useState(()=>stored(sessionStorage,key+':open',false)),[tab,setTab]=useState(initialPlanId?'plans':'chat');
   const [pinned,setPinned]=useState(()=>stored(sessionStorage,key+':references',null));
   const [mode,setMode]=useState(()=>stored(localStorage,key+':mode','smart'));
   const [position,setPosition]=useState(()=>stored(localStorage,key+':pos',{x:.98,y:.66}));
@@ -361,7 +362,7 @@ export const ProjectAgentFloat=React.memo(function ProjectAgentFloat({skillCatal
   const [expanded,setExpanded]=useState(false);
   const [page,setPage]=useState(0),[reviewPage,setReviewPage]=useState(0),[waiting,setWaiting]=useState(0);
   const [returnPlan,setReturnPlan]=useState(()=>stored(sessionStorage,key+':return-plan',null));
-  const [focusPlan,setFocusPlan]=useState(null);
+  const [focusPlan,setFocusPlan]=useState(initialPlanId||null);
   const [filter,setFilter]=useState('all'),[query,setQuery]=useState('');
   const [search,setSearch]=useState('');
   const revision=useRef(null);
@@ -459,11 +460,19 @@ export const ProjectAgentFloat=React.memo(function ProjectAgentFloat({skillCatal
     const observer=new ResizeObserver(resize);observer.observe(el);
     return ()=>observer.disconnect();
   },[open]);
-  const width=expanded?size.w:Math.min(windowSize.w,size.w),height=expanded?size.h:Math.min(windowSize.h,size.h);
+  const stacked=cardSide==='below';
+  const available=cardSide&&!stacked?size.w/2-8:size.w;
+  const width=expanded?available:Math.min(windowSize.w,available),height=expanded?size.h:Math.min(windowSize.h,size.h);
   const dx=Math.max(0,size.w-width),dy=Math.max(0,size.h-height);
   const clamp=n=>Math.min(1,Math.max(0,n));
+  const preferredLeft=clamp(position.x)*dx;
+  const left=cardSide==='left'?Math.max(size.w-available,preferredLeft)
+    :cardSide==='right'?Math.min(available-width,preferredLeft):stacked?dx/2:preferredLeft;
+  const top=stacked?0:clamp(position.y)*dy;
+  const releaseLayout=()=>{if(cardSide)onEndCardChat(null);};
   const resolveSize=(w,h)=>({w:Math.min(size.w,Math.max(340,w)),h:Math.min(size.h,Math.max(350,h))});
   function resizeTo(w,h,right,top){
+    releaseLayout();
     const next=resolveSize(w,h);
     const newDx=size.w-next.w,newDy=size.h-next.h;
     const pos={x:newDx?clamp((right-next.w)/newDx):0,y:newDy?clamp(top/newDy):0};
@@ -477,7 +486,7 @@ export const ProjectAgentFloat=React.memo(function ProjectAgentFloat({skillCatal
     onPointerDown(event){
       if(event.button!==0||resizeStart.current)return;
       event.preventDefault();event.currentTarget.setPointerCapture(event.pointerId);
-      resizeStart.current={pointerId:event.pointerId,x:event.clientX,y:event.clientY,w:width,h:height,right:position.x*dx+width,top:position.y*dy};
+      resizeStart.current={pointerId:event.pointerId,x:event.clientX,y:event.clientY,w:width,h:height,right:left+width,top};
     },
     onPointerMove(event){
       const start=resizeStart.current;
@@ -492,7 +501,7 @@ export const ProjectAgentFloat=React.memo(function ProjectAgentFloat({skillCatal
       const delta={ArrowLeft:[20,0],ArrowRight:[-20,0],ArrowUp:[0,-20],ArrowDown:[0,20]}[event.key];
       if(!delta)return;
       event.preventDefault();event.stopPropagation();
-      saveResize(resizeTo(width+delta[0],height+delta[1],position.x*dx+width,position.y*dy));
+      saveResize(resizeTo(width+delta[0],height+delta[1],left+width,top));
     },
   };
   // 拖动只移动宿主外壳，松手时再提交 React 状态，不重建 DSH 输入区。
@@ -502,6 +511,7 @@ export const ProjectAgentFloat=React.memo(function ProjectAgentFloat({skillCatal
     drag.current=null;
     if(d.last){
       d.panel.style.transform='';
+      releaseLayout();
       setPosition(d.last);persist(localStorage,key+':pos',d.last);
     }
   }
@@ -509,7 +519,7 @@ export const ProjectAgentFloat=React.memo(function ProjectAgentFloat({skillCatal
     onPointerDown:e=>{
       if(expanded||drag.current||e.button!==0||e.target.closest('button,[popover]'))return;
       const panel=e.currentTarget.parentElement;
-      drag.current={x:e.clientX,y:e.clientY,left:position.x*dx,top:position.y*dy,panel,pointerId:e.pointerId};
+      drag.current={x:e.clientX,y:e.clientY,left,top,panel,pointerId:e.pointerId};
       e.currentTarget.setPointerCapture(e.pointerId);
     },
     onPointerMove:e=>{
@@ -523,7 +533,7 @@ export const ProjectAgentFloat=React.memo(function ProjectAgentFloat({skillCatal
     },
     onPointerUp:endDrag,onLostPointerCapture:endDrag,onPointerCancel:endDrag,
   };
-  const toggle=v=>{setOpen(v);persist(sessionStorage,key+':open',v);};
+  const toggle=v=>{if(!v)releaseLayout();setOpen(v);persist(sessionStorage,key+':open',v);};
   const act=async(p,command,extra)=>{
     if(busy)return;
     setBusy(true);
@@ -595,6 +605,10 @@ export const ProjectAgentFloat=React.memo(function ProjectAgentFloat({skillCatal
   const editingHere=!!session&&edit?.session===session;
   const updateReturn=planId=>{setReturnPlan(planId);persist(sessionStorage,key+':return-plan',planId);};
   const locate=(ref,planId)=>{
+    if(ref.openChat){
+      canvasActions.current.locate({...ref,cardChat:{planId,side:position.x<.5?'right':'left'}});
+      return;
+    }
     if(delivery?.outputs.some(o=>o.versionId===ref.versionId))setDelivery(null);
     updateReturn(tab==='chat'?null:planId||null);toggle(false);canvasActions.current.locate(ref);
   };
@@ -684,7 +698,7 @@ export const ProjectAgentFloat=React.memo(function ProjectAgentFloat({skillCatal
     }else setError('任务已变化，请先核对当前成果和版本。');
   },[open,tab,list,focusPlan,focused]);
   return <>
-    {delivery&&!picking&&<OutputNotice key={delivery.seq} delivery={delivery} renderFactorySlot={renderFactorySlot}
+    {delivery&&!picking&&!stacked&&<OutputNotice key={delivery.seq} delivery={delivery} renderFactorySlot={renderFactorySlot}
       locate={locate} dismiss={()=>setDelivery(current=>current===delivery?null:current)}/>}
     <ToolButton label={'打开'+assistantName} buttonRef={launcher} className={`wtt-agent-launch${open?' is-active':''}`}
       expanded={open} controlsId={open?panelId:undefined} description={[!open&&returnPlan?'返回刚才的任务':'',waiting>0?waiting+' 项待确认':''].filter(Boolean).join('。')||undefined}
@@ -693,12 +707,12 @@ export const ProjectAgentFloat=React.memo(function ProjectAgentFloat({skillCatal
       {!open&&returnPlan&&<span className="wtt-agent-return" aria-hidden="true">↩</span>}
       {waiting>0&&<span className="wtt-agent-badge" aria-hidden="true">{waiting}</span>}
     </ToolButton>
-    {open&&canvas&&createPortal(<div className="wtt-agent-layer"><div id={panelId} className="wtt-agent-float is-open" data-picking={picking||undefined} style={{width,height,left:Math.round(clamp(position.x)*dx),top:Math.round(clamp(position.y)*dy)}}
+    {open&&canvas&&createPortal(<div className="wtt-agent-layer" data-stacked={stacked||undefined} onClick={stacked?releaseLayout:undefined}><div id={panelId} className="wtt-agent-float is-open" data-picking={picking||undefined} style={{width,height,left:Math.round(left),top:Math.round(top)}}
       onPointerDown={e=>e.stopPropagation()} onMouseDown={e=>e.stopPropagation()} onDoubleClick={e=>e.stopPropagation()} onWheel={e=>e.stopPropagation()} onKeyDown={e=>e.stopPropagation()}>
     <AgentHeader {...{grip,tab,session,call,waiting,expanded}} suggestions={state?.suggestions?.length}
       mode={mode} modeLabels={chatModes} onMode={v=>{setMode(v);persist(localStorage,key+':mode',v);}}
       blocked={!session||starting||busy||state?.running||editingHere} subtitle={tab==='chat'?(chat?.topic||'新对话'):tab==='plans'?'任务进度 · '+project.name:'项目笔记 · '+project.name}
-      onExpand={()=>setExpanded(v=>!v)} onClose={()=>{toggle(false);launcher.current?.focus({preventScroll:true});}}
+      onExpand={()=>{releaseLayout();setExpanded(v=>!v);}} onClose={()=>{toggle(false);launcher.current?.focus({preventScroll:true});}}
       onPlans={()=>waiting&&(filter!=='all'||query||page||focusPlan)?showTasks():setTab('plans')}
       onChat={()=>setTab('chat')} onNotes={()=>setTab('memory')} onWeChat={onOpenWeChat}
       onTeam={()=>team.openManager()} onTemplate={()=>openPlanDialog('use')} onSession={newConversation}/>

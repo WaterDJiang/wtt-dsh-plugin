@@ -1,6 +1,9 @@
 import { normalizeModelSelection } from './model-selection.mjs';
 import { queuedQuestionCalls } from './skill-interactions.mjs';
 
+// DSH 0.3 单独提供会话状态服务，0.2 将它放在 uiSession 上。
+export const sessionStatusOf = ctx => ctx.get?.('uiSession.sessionStatus') ?? ctx.uiSession.sessionStatus;
+
 // Read durable questions even when their native composer is not mounted.
 // Retention never prompts, answers, or changes the active workspace.
 export function watchCourseTaskSessions(ctx, { sessionIds, cwd, projectId }, onChange, onError) {
@@ -8,7 +11,7 @@ export function watchCourseTaskSessions(ctx, { sessionIds, cwd, projectId }, onC
   const references = [], stops = [], bindings = new Map(), fallback = new Map();
   const publish = () => {
     if (disposed) return;
-    const native = ctx.uiSession.sessionStatus.getSnapshot();
+    const native = sessionStatusOf(ctx).getSnapshot();
     const statuses = new Map();
     for (const [sessionId, binding] of bindings) {
       const status = native.get(sessionId) || {};
@@ -69,7 +72,7 @@ export function watchCourseTaskSessions(ctx, { sessionIds, cwd, projectId }, onC
           if (!disposed && !isMissingCourseSession(error)) onError?.(`Skill 待办恢复失败（${sessionId}）：${error.message || String(error)}`);
         }
       }
-      if (!disposed) { stops.push(ctx.uiSession.sessionStatus.subscribe(publish)); publish(); }
+      if (!disposed) { stops.push(sessionStatusOf(ctx).subscribe(publish)); publish(); }
     } catch (error) { if (!disposed) onError?.(`Skill 待办恢复失败：${error.message || String(error)}`); }
   })();
   return () => { disposed = true; for (const stop of stops) stop(); for (const reference of references) reference.release(); };

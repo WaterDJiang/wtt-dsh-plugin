@@ -2389,6 +2389,12 @@ html:not([data-ds-theme-source]) body[data-ds-dark-theme] .wtt-project-workbench
   z-index: 42;
   pointer-events: none;
 }
+.wtt-agent-layer[data-stacked]:not(:focus-within) {
+  z-index: 30;
+}
+.wtt-course-canvas:has(> .wtt-agent-layer[data-stacked]) .wcc-card-composer.is-task-stage.is-conversation-open {
+  height: 100%;
+}
 .wtt-agent-float {
   position: absolute;
   display: flex;
@@ -2499,9 +2505,19 @@ html:not([data-ds-theme-source]) body[data-ds-dark-theme] .wtt-project-workbench
   position: relative;
   overflow: visible;
 }
+.wtt-project-workbench .wtt-agent-nav button.wtt-ui-button.wtt-agent-home[aria-pressed=false] {
+  width: auto;
+  padding-inline-start: var(--wtt-space-1);
+}
+.wtt-project-workbench .wtt-agent-nav button.wtt-agent-home[aria-pressed=true] {
+  border-radius: 50%;
+}
 .wtt-agent-nav .wtt-agent-home img {
-  width: 22px;
-  height: 22px;
+  display: block;
+  flex: none;
+  width: var(--wtt-control-h);
+  height: var(--wtt-control-h);
+  pointer-events: none;
 }
 .wtt-agent-nav .wtt-agent-links {
   max-height: min(55dvh, 420px);

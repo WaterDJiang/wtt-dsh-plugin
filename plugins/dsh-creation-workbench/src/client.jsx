@@ -15,8 +15,8 @@ import { startCourseSession } from './session.mjs'
 import { acquireCourseConversation,createEditorSessionAcquirer } from './session.mjs'
 import {createNativeEditorBridge} from './native-editor-bridge.mjs'
 import {NativeEditorConversation,NativeEditorInputDock} from './native-editor-conversation.jsx'
-import { restoreCourseConversation, watchCourseTaskSessions, createPreviewSessionAcquirer, isMissingCourseSession } from './session.mjs'
-import { NATIVE_PREVIEW_CHILDREN, registerNativePreview, HostFilePreview } from './native-preview.jsx'
+import { restoreCourseConversation, watchCourseTaskSessions, createPreviewSessionAcquirer, isMissingCourseSession, sessionStatusOf } from './session.mjs'
+import { NATIVE_PREVIEW_CHILDREN, NATIVE_PREVIEW_SERVICES, registerNativePreview, HostFilePreview } from './native-preview.jsx'
 import { CourseCanvas } from './canvas.jsx'
 import { ProjectRecycleDialog } from './canvas-recycle.jsx'
 import { ProjectExplorer, ProjectFilePreview } from './project-explorer.jsx'
@@ -34,7 +34,7 @@ const PANEL_ID = 'wtt-creation-workbench'
 const EMPTY_SESSION_STATUSES = new Map()
 
 export const name = 'wtt-creation-workbench-client'
-export const inject = ['conversation', 'slots', 'layout', 'remote', 'remote.session', 'remote.workspace', 'remote.skills', 'uiWorkspace', 'sessions', 'uiSession', 'uiConversation', 'inputTriggers', 'remote.userQuestions','locale','sidebarRightTabs','remote.workspaceFiles','configForms','resources','remote.settings','remote.credentials','settingsSchema']
+export const inject = ['conversation', 'slots', 'layout', 'remote', 'remote.session', 'remote.workspace', 'remote.skills', 'uiWorkspace', 'sessions', 'uiSession', 'uiConversation', 'inputTriggers', 'remote.userQuestions','locale','sidebarRightTabs','remote.workspaceFiles','configForms','resources','remote.settings','remote.credentials','settingsSchema', ...NATIVE_PREVIEW_SERVICES]
 
 function endpoint(query = {}, projectId) {
   const url = new URL('api/wtt-creation-workbench', document.baseURI)
@@ -615,11 +615,11 @@ function WorkbenchPage({ project, active, onChooseProject, onOpenProject, onStar
     if (dirty && !window.confirm('当前编辑尚未保存。切换画布会放弃这次编辑，继续切换？')) return
     try{await chooseRequirement(requirement,asset)}catch(cause){setError(`文档草稿尚未保存：${messageOf(cause)}。请先在右栏保存。`)}
   }
-  async function navigateToAsset(requirementId,cardId,versionId,taskId,agentAction){
+  async function navigateToAsset(requirementId,cardId,versionId,taskId,agentAction,cardChat){
     const match=item=>item.id===requirementId
     const target=workspace.requirements.find(match)||(await load())?.requirements.find(match)
     if(!target){setError('找不到成果所在的画布，请刷新后重试。');return}
-    await selectRequirement(target,{cardId,versionId,taskId,agentAction})
+    await selectRequirement(target,{cardId,versionId,taskId,agentAction,cardChat})
   }
   async function showList(){try{await creationCache?.beforeDocumentLeave?.();setView('list')}catch(cause){setError(`文档草稿尚未保存：${messageOf(cause)}。请先在右栏保存。`)}}
 
@@ -907,7 +907,7 @@ export function apply(ctx) {
     channel: notificationChannel,
     readAgentNotices:(projectId,signal)=>apiRequest('project-agent-attention',{},projectId,{},signal),
     readTasks: ({ projectId, canvasId }, signal) => apiRequest(undefined, undefined, projectId, { tasks: canvasId }, signal),
-    readStatuses: () => ctx.uiSession.sessionStatus.getSnapshot(),
+    readStatuses: () => sessionStatusOf(ctx).getSnapshot(),
     watchSessions: (scope, onChange) => watchCourseTaskSessions(ctx, scope, onChange, error => console.warn(error)),
   })
   if (desktopTaskNotices) ctx.effect(() => desktopTaskNotices.dispose)
@@ -924,7 +924,7 @@ export function apply(ctx) {
       onPrepareContinuation: sessionId => {
         const binding = ctx.sessions.binding(sessionId)
         if (!binding) throw new Error('请重新打开原任务对话，再继续任务。')
-        const status = ctx.uiSession.sessionStatus.getSnapshot().get(sessionId)
+        const status = sessionStatusOf(ctx).getSnapshot().get(sessionId)
         if (status?.pendingInteraction) throw new Error('任务已有待处理的问题或授权，请在原对话中处理。')
         if (status?.running) throw new Error('任务正在执行，请等待本轮结束。')
         const input = binding.ctx.get('conversation')?.input
@@ -959,7 +959,7 @@ export function apply(ctx) {
         const stopCredentials = mediaSettings.watchCredentials(listener);
         return () => { stop(); stopCredentials(); };
       },
-      nativeSessionStatus: ctx.uiSession.sessionStatus,
+      nativeSessionStatus: sessionStatusOf(ctx),
     }),
   }, ProjectWorkbench))
   ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({

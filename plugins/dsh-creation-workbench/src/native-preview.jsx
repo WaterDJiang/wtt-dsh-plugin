@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react'
-import { apply as documentPreviewPlugin } from '@deepseek-ai/dsh-client-ui-sidebar-documentpreview'
+import { apply as documentPreviewPlugin, inject as previewServices } from '@deepseek-ai/dsh-client-ui-sidebar-documentpreview'
 import { previewPluginScope, nativePreviewSlot } from './native-preview-scope.mjs'
 import { UserError } from './user-feedback.jsx'
 import './native-preview.css'
@@ -7,6 +7,7 @@ import './native-preview.css'
 export const NATIVE_PREVIEW_SLOT = 'wtt.course.documentPreview'
 export const NATIVE_PREVIEW_CHILDREN = { [NATIVE_PREVIEW_SLOT]: { kind: 'single', scope: 'session' } }
 const DOCUMENT_BODY = '@deepseek-ai/dsh-client-ui-sidebar-documentpreview'
+export const NATIVE_PREVIEW_SERVICES = previewServices?.includes('fileDrag') ? ['fileDrag'] : []
 export const nativeFileAddress = (sessionId, file) => `dsh-resource://file/session/${encodeURIComponent(sessionId)}/${file.split('/').map(encodeURIComponent).join('/')}`
 
 function NativeDocumentSeat({ source, active, renderSlot }) {
@@ -37,11 +38,23 @@ export function registerNativePreview(ctx) {
   }, NativeDocumentSeat))
   const scope = previewPluginScope(ctx, (Component, rename) => function WorkbenchNativeDocument(props) {
     const renderSlot = useMemo(() => (name, ...args) => props.renderSlot(rename(name), ...args), [props.renderSlot])
+    // 工作台有自己的文件栏。宿主的文件树和开关只能挂到真实的右栏标签页。
+    const renderFactorySlot = useMemo(() => (name, ...args) =>
+      name === 'sidebar.files.navigator' || name === 'sidebar.files.navigator.toggle'
+        ? null : props.renderFactorySlot(name, ...args), [props.renderFactorySlot])
     // Workbench file previews use the native static HTML mode. Interactive
     // slide projects retain their dedicated Baoyu editor and source lifecycle.
-    return <Component {...props} {...(props.useInteractivePreview ? { useInteractivePreview: () => false } : {})} renderSlot={renderSlot} />
+    return <Component {...props} {...(props.useInteractivePreview ? { useInteractivePreview: () => false } : {})} renderSlot={renderSlot} renderFactorySlot={renderFactorySlot} />
   })
-  documentPreviewPlugin(scope)
+  // 0.3 的预览入口由宿主注入配置引用，工作台手动组合时须传入同一组引用。
+  // 旧版入口忽略第二个参数。未同步的字段交给原生预览使用自己的默认值。
+  const config = ctx.get('config')?.resolveConfigByPackage(DOCUMENT_BODY)
+  const unset = { get: () => undefined, subscribe: () => () => {} }
+  documentPreviewPlugin(scope, {
+    office: config?.office ?? unset,
+    excel: config?.excel ?? unset,
+    newFilePreview: config?.newFilePreview ?? unset,
+  })
   return dispose
 }
 

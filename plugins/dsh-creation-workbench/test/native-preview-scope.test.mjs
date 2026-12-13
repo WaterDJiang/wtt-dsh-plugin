@@ -12,6 +12,10 @@ test('原生预览实例只在画布命名空间注册，不重复声明或改�
  const release=scope.reflect.provide('documentPreviews',registry);
  assert.equal(scope.documentPreviews,registry); assert.equal(original.documentPreviews,nativeRegistry);
  scope.locale.register('sidebarPdf',{});scope.sidebarRightTabs.register({kind:'text'});
+ assert.equal(scope.sidebarRightTabs.get('files'),undefined);
+ scope.sidebarRightTabs.subscribe(()=>{})();
+ scope.inject(['shortcuts'],()=>assert.fail('查找快捷键由宿主注册'));
+ scope.slots.inject('settings.general.group.display.item',()=>assert.fail('文件预览设置由宿主注册'));
  assert.equal(scope.locale.bind('sidebarPdf')('title'),'title');
  const Component=()=>null;
  scope.slots.inject('sidebar.right.pane.tab',()=>scope.slots.register({name:'sidebar.right.pane.tab',key:'native',children:{'sidebar.right.tab.document':{kind:'keyed',scope:'session'}}},Component));

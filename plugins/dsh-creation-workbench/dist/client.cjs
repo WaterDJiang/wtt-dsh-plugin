@@ -3458,12 +3458,13 @@ function openNativeModelSettings(ctx) {
 }
 
 // src/session.mjs
+var sessionStatusOf = (ctx) => ctx.get?.("uiSession.sessionStatus") ?? ctx.uiSession.sessionStatus;
 function watchCourseTaskSessions(ctx, { sessionIds, cwd, projectId }, onChange, onError) {
   let disposed = false;
   const references = [], stops = [], bindings = /* @__PURE__ */ new Map(), fallback = /* @__PURE__ */ new Map();
   const publish = () => {
     if (disposed) return;
-    const native = ctx.uiSession.sessionStatus.getSnapshot();
+    const native = sessionStatusOf(ctx).getSnapshot();
     const statuses2 = /* @__PURE__ */ new Map();
     for (const [sessionId, binding] of bindings) {
       const status = native.get(sessionId) || {};
@@ -3543,7 +3544,7 @@ function watchCourseTaskSessions(ctx, { sessionIds, cwd, projectId }, onChange, 
         }
       }
       if (!disposed) {
-        stops.push(ctx.uiSession.sessionStatus.subscribe(publish));
+        stops.push(sessionStatusOf(ctx).subscribe(publish));
         publish();
       }
     } catch (error) {
@@ -4069,12 +4070,18 @@ function previewPluginScope(ctx, wrapComponent) {
       };
     } };
     if (key === "sidebarRightTabs") return { register: () => () => {
+    }, get: () => void 0, subscribe: () => () => {
     } };
     if (key === "locale") return { bind: target.locale.bind.bind(target.locale), register: () => () => {
     } };
-    if (key === "inject") return (dependencies, apply3) => target.inject(dependencies, (child) => apply3(scope(child)));
+    if (key === "inject") return (dependencies, apply3) => {
+      if (dependencies.length === 1 && dependencies[0] === "shortcuts") return () => {
+      };
+      return target.inject(dependencies, (child) => apply3(scope(child)));
+    };
     if (key === "slots") return {
-      inject: (name2, apply3) => target.slots.inject(nativePreviewSlot(name2), apply3),
+      inject: (name2, apply3) => name2 === "settings.general.group.display.item" ? () => {
+      } : target.slots.inject(nativePreviewSlot(name2), apply3),
       register: (options, Component) => target.slots.register({
         ...options,
         name: nativePreviewSlot(options.name),
@@ -4090,6 +4097,7 @@ function previewPluginScope(ctx, wrapComponent) {
 var NATIVE_PREVIEW_SLOT = "wtt.course.documentPreview";
 var NATIVE_PREVIEW_CHILDREN = { [NATIVE_PREVIEW_SLOT]: { kind: "single", scope: "session" } };
 var DOCUMENT_BODY = "@deepseek-ai/dsh-client-ui-sidebar-documentpreview";
+var NATIVE_PREVIEW_SERVICES = import_dsh_client_ui_sidebar_documentpreview.inject?.includes("fileDrag") ? ["fileDrag"] : [];
 var nativeFileAddress = (sessionId, file) => `dsh-resource://file/session/${encodeURIComponent(sessionId)}/${file.split("/").map(encodeURIComponent).join("/")}`;
 function NativeDocumentSeat({ source, active, renderSlot }) {
   const lifetime = (0, import_react12.useMemo)(() => new AbortController(), [source.sessionId, source.path, source.hash]);
@@ -4136,9 +4144,17 @@ function registerNativePreview(ctx) {
   }, NativeDocumentSeat));
   const scope = previewPluginScope(ctx, (Component, rename) => function WorkbenchNativeDocument(props) {
     const renderSlot = (0, import_react12.useMemo)(() => (name2, ...args) => props.renderSlot(rename(name2), ...args), [props.renderSlot]);
-    return /* @__PURE__ */ import_react12.default.createElement(Component, { ...props, ...props.useInteractivePreview ? { useInteractivePreview: () => false } : {}, renderSlot });
+    const renderFactorySlot = (0, import_react12.useMemo)(() => (name2, ...args) => name2 === "sidebar.files.navigator" || name2 === "sidebar.files.navigator.toggle" ? null : props.renderFactorySlot(name2, ...args), [props.renderFactorySlot]);
+    return /* @__PURE__ */ import_react12.default.createElement(Component, { ...props, ...props.useInteractivePreview ? { useInteractivePreview: () => false } : {}, renderSlot, renderFactorySlot });
   });
-  (0, import_dsh_client_ui_sidebar_documentpreview.apply)(scope);
+  const config = ctx.get("config")?.resolveConfigByPackage(DOCUMENT_BODY);
+  const unset = { get: () => void 0, subscribe: () => () => {
+  } };
+  (0, import_dsh_client_ui_sidebar_documentpreview.apply)(scope, {
+    office: config?.office ?? unset,
+    excel: config?.excel ?? unset,
+    newFilePreview: config?.newFilePreview ?? unset
+  });
   return dispose;
 }
 function HostFilePreview({ source, project, active = true, acquire, SessionProvider, renderSlot }) {
@@ -14427,7 +14443,8 @@ function AgentHeader({
       "aria-pressed": tab === "chat",
       onClick: onChat
     },
-    tab === "chat" ? /* @__PURE__ */ import_react24.default.createElement(XiaowaLogo, null) : /* @__PURE__ */ import_react24.default.createElement(UiIcon, { name: "back" })
+    tab !== "chat" && /* @__PURE__ */ import_react24.default.createElement(UiIcon, { name: "back" }),
+    /* @__PURE__ */ import_react24.default.createElement(XiaowaLogo, null)
   ), /* @__PURE__ */ import_react24.default.createElement(
     PanelHeader,
     {
@@ -14945,7 +14962,7 @@ function PlanBody({ plan: p, next, showCanvas, act, locate, busy, models, onPlan
     return /* @__PURE__ */ import_react26.default.createElement("li", { key: s.id, className: "wtt-agent-step", "data-current": s === next && !ended || void 0, "data-state": s.state, "data-choice": !!s.choice || void 0 }, /* @__PURE__ */ import_react26.default.createElement(PlanStepDetails, { step: s, stepNumber: i + 1, showCanvas, locate: target, plan: p, act, models, busy, onPlanDialog }), here ? /* @__PURE__ */ import_react26.default.createElement(UiButton, { className: "wtt-agent-step-status", size: "compact", variant: "ghost", onClick: () => {
       reviewPanel.current?.focus({ preventScroll: true });
       reviewPanel.current?.scrollIntoView({ block: "nearest" });
-    } }, "\u53BB\u786E\u8BA4", /* @__PURE__ */ import_react26.default.createElement(UiIcon, { name: "chevronRight", size: 14 })) : /* @__PURE__ */ import_react26.default.createElement("small", { className: "wtt-agent-step-status", role: s.id === next?.id ? "status" : void 0 }, s === next && p.state === "running" && s.state === "ready" && !s.authorized ? "\u7B49\u4F60\u786E\u8BA4\u5F00\u5DE5" : stepStatus(s)), s.error && !here && /* @__PURE__ */ import_react26.default.createElement("div", { className: "wtt-agent-step-note" }, s.error), !!receipts.length && !here && /* @__PURE__ */ import_react26.default.createElement("div", { className: "wtt-agent-step-results", "aria-label": s.title + "\u6210\u679C" }, /* @__PURE__ */ import_react26.default.createElement(ResultLinks, { receipts, locate: target })), s.canRecheck && /* @__PURE__ */ import_react26.default.createElement(UiButton, { disabled: busy, size: "compact", onClick: () => act(p, "recheck", { stepId: s.id }) }, "\u91CD\u65B0\u6838\u5BF9"), s.taskId && s.outputCardId && (!receipts.length || s.handoff || s.choice || s.interaction || s.error || s.state === "review-waiting") && /* @__PURE__ */ import_react26.default.createElement(UiButton, { size: "compact", onClick: () => target({ requirementId: s.requirementId, taskId: s.taskId, cardId: s.outputCardId }) }, s.executor === "codex" ? "\u67E5\u770B\u6267\u884C\u5361" : s.interaction || s.error === "\u539F\u4EFB\u52A1\u5F85\u786E\u8BA4" ? "\u53BB\u5361\u7247\u56DE\u590D" : "\u6253\u5F00\u5361\u7247\u5BF9\u8BDD"), !ended && p.state !== "stopping" && /* @__PURE__ */ import_react26.default.createElement(StepHandoff, { step: context, busy, act: (command2) => act(p, command2, { stepId: s.id, cardId: currentTarget, requirementId: s.choice?.requirementId || s.requirementId, versionId: s.choice?.versionId }) }), s.id === next?.id && p.state === "running" && s.state === "ready" && !s.authorized && !s.handoff && /* @__PURE__ */ import_react26.default.createElement(UiButton, { disabled: busy, size: "compact", onClick: () => act(p, "approve-step", { stepId: s.id }) }, "\u6267\u884C\u6B64\u9879"));
+    } }, "\u53BB\u786E\u8BA4", /* @__PURE__ */ import_react26.default.createElement(UiIcon, { name: "chevronRight", size: 14 })) : /* @__PURE__ */ import_react26.default.createElement("small", { className: "wtt-agent-step-status", role: s.id === next?.id ? "status" : void 0 }, s === next && p.state === "running" && s.state === "ready" && !s.authorized ? "\u7B49\u4F60\u786E\u8BA4\u5F00\u5DE5" : stepStatus(s)), s.error && !here && /* @__PURE__ */ import_react26.default.createElement("div", { className: "wtt-agent-step-note" }, s.error), !!receipts.length && !here && /* @__PURE__ */ import_react26.default.createElement("div", { className: "wtt-agent-step-results", "aria-label": s.title + "\u6210\u679C" }, /* @__PURE__ */ import_react26.default.createElement(ResultLinks, { receipts, locate: target })), s.canRecheck && /* @__PURE__ */ import_react26.default.createElement(UiButton, { disabled: busy, size: "compact", onClick: () => act(p, "recheck", { stepId: s.id }) }, "\u91CD\u65B0\u6838\u5BF9"), s.taskId && s.outputCardId && (!receipts.length || s.handoff || s.choice || s.interaction || s.error || s.state === "review-waiting") && /* @__PURE__ */ import_react26.default.createElement(UiButton, { size: "compact", onClick: () => target({ requirementId: s.requirementId, taskId: s.taskId, cardId: s.outputCardId, openChat: s.executor !== "codex" }) }, s.executor === "codex" ? "\u67E5\u770B\u6267\u884C\u5361" : s.interaction || s.error === "\u539F\u4EFB\u52A1\u5F85\u786E\u8BA4" ? "\u53BB\u5361\u7247\u56DE\u590D" : "\u6253\u5F00\u5361\u7247\u5BF9\u8BDD"), !ended && p.state !== "stopping" && /* @__PURE__ */ import_react26.default.createElement(StepHandoff, { step: context, busy, act: (command2) => act(p, command2, { stepId: s.id, cardId: currentTarget, requirementId: s.choice?.requirementId || s.requirementId, versionId: s.choice?.versionId }) }), s.id === next?.id && p.state === "running" && s.state === "ready" && !s.authorized && !s.handoff && /* @__PURE__ */ import_react26.default.createElement(UiButton, { disabled: busy, size: "compact", onClick: () => act(p, "approve-step", { stepId: s.id }) }, "\u6267\u884C\u6B64\u9879"));
   })), !ended && p.state !== "stopping" && p.change && /* @__PURE__ */ import_react26.default.createElement("div", { className: "wtt-plan-change" }, /* @__PURE__ */ import_react26.default.createElement("strong", null, p.change.summary || "\u8303\u56F4\u53D8\u66F4 \xB7 \u4ECE\u7B2C " + p.change.start + " \u9879\u8D77"), !p.change.summary && !p.change.steps.length && /* @__PURE__ */ import_react26.default.createElement("p", null, "\u79FB\u9664\u7B2C ", p.change.start, " \u6B65\u53CA\u4E4B\u540E\u7684\u6B65\u9AA4"), p.change.steps.map((s, i) => /* @__PURE__ */ import_react26.default.createElement(PlanStepDetails, { key: p.change.id + ":" + i, step: s, locate: target, plan: p, act, models, busy, changeIndex: i, onPlanDialog })), /* @__PURE__ */ import_react26.default.createElement(ReviewActions, { kind: "change", plan: p, act, busy })), /* @__PURE__ */ import_react26.default.createElement("div", { className: "wtt-agent-actions wtt-task-footer" }, /* @__PURE__ */ import_react26.default.createElement(PlanActions, { plan: p, onOpen: onPlanDialog, busy }), !ended && /* @__PURE__ */ import_react26.default.createElement(import_react26.default.Fragment, null, p.state === "approval" && /* @__PURE__ */ import_react26.default.createElement(ReviewActions, { kind: "plan", plan: p, act, busy }), ["running", "paused"].includes(p.state) && /* @__PURE__ */ import_react26.default.createElement(UiButton, { disabled: busy, onClick: () => act(p, p.state === "paused" ? "resume" : "pause") }, p.state === "paused" ? "\u7EE7\u7EED\u5269\u4F59\u6B65\u9AA4" : "\u6682\u505C"), p.state !== "stopping" && /* @__PURE__ */ import_react26.default.createElement(ModeMenu, { label: "\u59D4\u6258\u6267\u884C\u65B9\u5F0F", value: p.mode, onChange: (mode) => act(p, "mode", { mode }) }), /* @__PURE__ */ import_react26.default.createElement(UiButton, { variant: "ghost", size: "compact", disabled: busy, onClick: () => act(p, "stop") }, p.state === "stopping" ? "\u91CD\u8BD5\u505C\u6B62" : "\u505C\u6B62\u4EFB\u52A1"))));
 }
 var ProjectAgentFloat = import_react26.default.memo(function ProjectAgentFloat2({
@@ -14965,6 +14982,9 @@ var ProjectAgentFloat = import_react26.default.memo(function ProjectAgentFloat2(
   picking,
   cardId,
   chatRef,
+  initialPlanId,
+  cardSide,
+  onEndCardChat,
   nativeModelSeat,
   modelCatalog,
   modelLoading,
@@ -14974,7 +14994,7 @@ var ProjectAgentFloat = import_react26.default.memo(function ProjectAgentFloat2(
 }) {
   const key = "wtt-project-agent:" + project.id;
   const [tracking, setTracking] = (0, import_react26.useState)(() => stored(sessionStorage, key + ":tracking", false));
-  const [open, setOpen] = (0, import_react26.useState)(() => stored(sessionStorage, key + ":open", false)), [tab, setTab] = (0, import_react26.useState)("chat");
+  const [open, setOpen] = (0, import_react26.useState)(() => stored(sessionStorage, key + ":open", false)), [tab, setTab] = (0, import_react26.useState)(initialPlanId ? "plans" : "chat");
   const [pinned, setPinned] = (0, import_react26.useState)(() => stored(sessionStorage, key + ":references", null));
   const [mode, setMode] = (0, import_react26.useState)(() => stored(localStorage, key + ":mode", "smart"));
   const [position, setPosition] = (0, import_react26.useState)(() => stored(localStorage, key + ":pos", { x: 0.98, y: 0.66 }));
@@ -14988,7 +15008,7 @@ var ProjectAgentFloat = import_react26.default.memo(function ProjectAgentFloat2(
   const [expanded, setExpanded] = (0, import_react26.useState)(false);
   const [page, setPage] = (0, import_react26.useState)(0), [reviewPage, setReviewPage] = (0, import_react26.useState)(0), [waiting2, setWaiting] = (0, import_react26.useState)(0);
   const [returnPlan, setReturnPlan] = (0, import_react26.useState)(() => stored(sessionStorage, key + ":return-plan", null));
-  const [focusPlan, setFocusPlan] = (0, import_react26.useState)(null);
+  const [focusPlan, setFocusPlan] = (0, import_react26.useState)(initialPlanId || null);
   const [filter2, setFilter] = (0, import_react26.useState)("all"), [query, setQuery] = (0, import_react26.useState)("");
   const [search, setSearch] = (0, import_react26.useState)("");
   const revision = (0, import_react26.useRef)(null);
@@ -15124,14 +15144,23 @@ var ProjectAgentFloat = import_react26.default.memo(function ProjectAgentFloat2(
     observer.observe(el);
     return () => observer.disconnect();
   }, [open]);
-  const width = expanded ? size3.w : Math.min(windowSize.w, size3.w), height = expanded ? size3.h : Math.min(windowSize.h, size3.h);
+  const stacked = cardSide === "below";
+  const available = cardSide && !stacked ? size3.w / 2 - 8 : size3.w;
+  const width = expanded ? available : Math.min(windowSize.w, available), height = expanded ? size3.h : Math.min(windowSize.h, size3.h);
   const dx = Math.max(0, size3.w - width), dy = Math.max(0, size3.h - height);
   const clamp3 = (n) => Math.min(1, Math.max(0, n));
+  const preferredLeft = clamp3(position.x) * dx;
+  const left = cardSide === "left" ? Math.max(size3.w - available, preferredLeft) : cardSide === "right" ? Math.min(available - width, preferredLeft) : stacked ? dx / 2 : preferredLeft;
+  const top = stacked ? 0 : clamp3(position.y) * dy;
+  const releaseLayout = () => {
+    if (cardSide) onEndCardChat(null);
+  };
   const resolveSize = (w2, h2) => ({ w: Math.min(size3.w, Math.max(340, w2)), h: Math.min(size3.h, Math.max(350, h2)) });
-  function resizeTo(w2, h2, right, top) {
+  function resizeTo(w2, h2, right, top2) {
+    releaseLayout();
     const next = resolveSize(w2, h2);
     const newDx = size3.w - next.w, newDy = size3.h - next.h;
-    const pos = { x: newDx ? clamp3((right - next.w) / newDx) : 0, y: newDy ? clamp3(top / newDy) : 0 };
+    const pos = { x: newDx ? clamp3((right - next.w) / newDx) : 0, y: newDy ? clamp3(top2 / newDy) : 0 };
     setPosition(pos);
     setWindowSize(next);
     return { pos, next };
@@ -15145,7 +15174,7 @@ var ProjectAgentFloat = import_react26.default.memo(function ProjectAgentFloat2(
       if (event.button !== 0 || resizeStart.current) return;
       event.preventDefault();
       event.currentTarget.setPointerCapture(event.pointerId);
-      resizeStart.current = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, w: width, h: height, right: position.x * dx + width, top: position.y * dy };
+      resizeStart.current = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, w: width, h: height, right: left + width, top };
     },
     onPointerMove(event) {
       const start2 = resizeStart.current;
@@ -15161,7 +15190,7 @@ var ProjectAgentFloat = import_react26.default.memo(function ProjectAgentFloat2(
       if (!delta) return;
       event.preventDefault();
       event.stopPropagation();
-      saveResize(resizeTo(width + delta[0], height + delta[1], position.x * dx + width, position.y * dy));
+      saveResize(resizeTo(width + delta[0], height + delta[1], left + width, top));
     }
   };
   function endDrag(event) {
@@ -15170,6 +15199,7 @@ var ProjectAgentFloat = import_react26.default.memo(function ProjectAgentFloat2(
     drag.current = null;
     if (d.last) {
       d.panel.style.transform = "";
+      releaseLayout();
       setPosition(d.last);
       persist(localStorage, key + ":pos", d.last);
     }
@@ -15178,7 +15208,7 @@ var ProjectAgentFloat = import_react26.default.memo(function ProjectAgentFloat2(
     onPointerDown: (e) => {
       if (expanded || drag.current || e.button !== 0 || e.target.closest("button,[popover]")) return;
       const panel = e.currentTarget.parentElement;
-      drag.current = { x: e.clientX, y: e.clientY, left: position.x * dx, top: position.y * dy, panel, pointerId: e.pointerId };
+      drag.current = { x: e.clientX, y: e.clientY, left, top, panel, pointerId: e.pointerId };
       e.currentTarget.setPointerCapture(e.pointerId);
     },
     onPointerMove: (e) => {
@@ -15195,6 +15225,7 @@ var ProjectAgentFloat = import_react26.default.memo(function ProjectAgentFloat2(
     onPointerCancel: endDrag
   };
   const toggle = (v2) => {
+    if (!v2) releaseLayout();
     setOpen(v2);
     persist(sessionStorage, key + ":open", v2);
   };
@@ -15294,6 +15325,10 @@ var ProjectAgentFloat = import_react26.default.memo(function ProjectAgentFloat2(
     persist(sessionStorage, key + ":return-plan", planId);
   };
   const locate = (ref, planId) => {
+    if (ref.openChat) {
+      canvasActions.current.locate({ ...ref, cardChat: { planId, side: position.x < 0.5 ? "right" : "left" } });
+      return;
+    }
     if (delivery?.outputs.some((o) => o.versionId === ref.versionId)) setDelivery(null);
     updateReturn(tab === "chat" ? null : planId || null);
     toggle(false);
@@ -15417,8 +15452,8 @@ var ProjectAgentFloat = import_react26.default.memo(function ProjectAgentFloat2(
     const detail = root2.querySelector("details[data-focused]");
     if (!detail) return;
     const anchor = detail.querySelector("[data-choice]") || detail.querySelector(".wtt-plan-change") || detail.querySelector(".wtt-result-decision") || detail.querySelector("[data-current]");
-    const top = detail.getBoundingClientRect().top - root2.getBoundingClientRect().top;
-    if (top < 0 || top + detail.offsetHeight > root2.clientHeight) root2.scrollTop = top;
+    const top2 = detail.getBoundingClientRect().top - root2.getBoundingClientRect().top;
+    if (top2 < 0 || top2 + detail.offsetHeight > root2.clientHeight) root2.scrollTop = top2;
     if (anchor && anchor.getBoundingClientRect().bottom > root2.getBoundingClientRect().bottom) {
       root2.scrollTop += anchor.getBoundingClientRect().top - root2.getBoundingClientRect().top;
     }
@@ -15432,7 +15467,7 @@ var ProjectAgentFloat = import_react26.default.memo(function ProjectAgentFloat2(
       setPlanDialog({ kind: "revision", plan: focused, step });
     } else setError("\u4EFB\u52A1\u5DF2\u53D8\u5316\uFF0C\u8BF7\u5148\u6838\u5BF9\u5F53\u524D\u6210\u679C\u548C\u7248\u672C\u3002");
   }, [open, tab, list, focusPlan, focused]);
-  return /* @__PURE__ */ import_react26.default.createElement(import_react26.default.Fragment, null, delivery && !picking && /* @__PURE__ */ import_react26.default.createElement(
+  return /* @__PURE__ */ import_react26.default.createElement(import_react26.default.Fragment, null, delivery && !picking && !stacked && /* @__PURE__ */ import_react26.default.createElement(
     OutputNotice,
     {
       key: delivery.seq,
@@ -15456,13 +15491,13 @@ var ProjectAgentFloat = import_react26.default.memo(function ProjectAgentFloat2(
     /* @__PURE__ */ import_react26.default.createElement(XiaowaLogo, null),
     !open && returnPlan && /* @__PURE__ */ import_react26.default.createElement("span", { className: "wtt-agent-return", "aria-hidden": "true" }, "\u21A9"),
     waiting2 > 0 && /* @__PURE__ */ import_react26.default.createElement("span", { className: "wtt-agent-badge", "aria-hidden": "true" }, waiting2)
-  ), open && canvas && (0, import_react_dom2.createPortal)(/* @__PURE__ */ import_react26.default.createElement("div", { className: "wtt-agent-layer" }, /* @__PURE__ */ import_react26.default.createElement(
+  ), open && canvas && (0, import_react_dom2.createPortal)(/* @__PURE__ */ import_react26.default.createElement("div", { className: "wtt-agent-layer", "data-stacked": stacked || void 0, onClick: stacked ? releaseLayout : void 0 }, /* @__PURE__ */ import_react26.default.createElement(
     "div",
     {
       id: panelId,
       className: "wtt-agent-float is-open",
       "data-picking": picking || void 0,
-      style: { width, height, left: Math.round(clamp3(position.x) * dx), top: Math.round(clamp3(position.y) * dy) },
+      style: { width, height, left: Math.round(left), top: Math.round(top) },
       onPointerDown: (e) => e.stopPropagation(),
       onMouseDown: (e) => e.stopPropagation(),
       onDoubleClick: (e) => e.stopPropagation(),
@@ -15482,7 +15517,10 @@ var ProjectAgentFloat = import_react26.default.memo(function ProjectAgentFloat2(
         },
         blocked: !session || starting || busy || state?.running || editingHere,
         subtitle: tab === "chat" ? chat?.topic || "\u65B0\u5BF9\u8BDD" : tab === "plans" ? "\u4EFB\u52A1\u8FDB\u5EA6 \xB7 " + project.name : "\u9879\u76EE\u7B14\u8BB0 \xB7 " + project.name,
-        onExpand: () => setExpanded((v2) => !v2),
+        onExpand: () => {
+          releaseLayout();
+          setExpanded((v2) => !v2);
+        },
         onClose: () => {
           toggle(false);
           launcher.current?.focus({ preventScroll: true });
@@ -52754,6 +52792,7 @@ function CanvasContent({
   const [draggingCard, setDraggingCard] = (0, import_react70.useState)(false);
   creationRef.current = creation;
   const [creationVisible, setCreationVisible] = (0, import_react70.useState)(() => cache.current.visible);
+  const [cardChat, setCardChat] = (0, import_react70.useState)(null);
   const [creationMenu, setCreationMenu] = (0, import_react70.useState)(null);
   const contentPicker = (0, import_react70.useRef)(null), contentTarget = (0, import_react70.useRef)(null), uploadAttempt = (0, import_react70.useRef)(null);
   const [renameCard, setRenameCard] = (0, import_react70.useState)(null), [renameError, setRenameError] = (0, import_react70.useState)("");
@@ -53039,6 +53078,11 @@ function CanvasContent({
   const sourcePoint = blankPoint || (sourceNode ? absolutePosition(sourceNode, nodes) : null);
   const sourceSize = !blankPoint && sourceNode ? nodeSize2(sourceNode) : { width: 0, height: 0 };
   function composerPosition([x2, y2, zoom]) {
+    if (cardSide) {
+      const width2 = cardSide === "below" ? Math.min(600, canvasSize.width - 24) : Math.min(600, canvasSize.width / 2 - 20);
+      const left = cardSide === "below" ? (canvasSize.width - width2) / 2 : cardSide === "left" ? 12 : canvasSize.width - width2 - 12;
+      return { x: left, y: 76, width: width2 };
+    }
     const sourceScreen = sourcePoint ? {
       left: sourcePoint.x * zoom + x2,
       right: (sourcePoint.x + sourceSize.width) * zoom + x2,
@@ -53334,7 +53378,7 @@ function CanvasContent({
       if (!actual || actual.node.sourceHash !== output.node.sourceHash || ["missing", "changed", "modified", "unavailable"].includes(actual.node.status)) throw new Error("\u5F85\u5BA1\u6587\u4EF6\u5DF2\u53D8\u5316\u6216\u4E0D\u53EF\u7528\uFF0C\u8BF7\u91CD\u65B0\u6838\u5BF9\u539F\u4EFB\u52A1\u3002");
     }
   }
-  async function openPendingCard(card, { showDeck = true, openConversation = false, taskId } = {}) {
+  async function openPendingCard(card, { showDeck = true, openConversation = false, taskId, cardChat: cardChat2 } = {}) {
     cancelCardOpen();
     if (card.composition) return openComposition({ card: card.outputCard, node: card, composition: card.composition });
     if (!card.outputCard?.id || !card.pendingGeneration && !taskId) return;
@@ -53352,6 +53396,7 @@ function CanvasContent({
       const next = createPendingContext({ projectId, projectName: project?.name || "\u5F53\u524D\u9879\u76EE", projectPath: project?.path || "", requirement, descriptor });
       next.focusRequest = (cache.current.drafts.get(next.key)?.focusRequest || 0) + 1;
       if (openConversation && next.sessionId) next.openExecutionRequest = crypto.randomUUID();
+      if (cardChat2 && next.sessionId) setCardChat({ ...cardChat2, cardId: descriptor.card.id });
       cache.current.drafts.set(next.key, next);
       cache.current.cardKeys.set(node.id, next.key);
       cache.current.activeKey = next.key;
@@ -53505,7 +53550,7 @@ function CanvasContent({
       setError("\u627E\u4E0D\u5230\u8FD9\u5F20\u5361\u7247\uFF0C\u8BF7\u68C0\u67E5\u753B\u5E03\u56DE\u6536\u7AD9\u3002");
       return;
     }
-    if (target.taskId) void openPendingCard(card, { showDeck: false, openConversation: true, taskId: target.taskId });
+    if (target.taskId) void openPendingCard(card, { showDeck: false, openConversation: true, taskId: target.taskId, cardChat: target.cardChat });
     else if (card.outputCard) void openOutputCard(card, target.versionId, { agentAction: target.agentAction });
     else openCardDetails(card);
   }, [loading, board, active, flow.viewportInitialized]);
@@ -56260,6 +56305,10 @@ function CanvasContent({
   const missingModel = Boolean(modelCatalog && !modelError && !modelCatalog.routableProviders.length && !modelCatalog.failures.length);
   const assistantChat = (0, import_react70.useRef)(null);
   const assistantCardId = active && composerVisible ? creation?.targetCard?.outputCard?.id : null;
+  const cardSide = cardChat && cardChat.cardId === assistantCardId ? canvasSize.width >= 860 ? cardChat.side : "below" : null;
+  (0, import_react70.useEffect)(() => {
+    if (cardChat && !cardSide) setCardChat(null);
+  }, [cardChat, cardSide]);
   const [assistantStep, setAssistantStep] = (0, import_react70.useState)(null);
   const assistantStepRead = (0, import_react70.useRef)(0);
   const handoffWrite = (0, import_react70.useRef)(false);
@@ -56379,7 +56428,7 @@ function CanvasContent({
       if (handoffScope.current !== cardId || handoffWrite.current || read !== assistantStepRead.current) return;
       setAssistantStep((previous) => JSON.stringify(previous) === JSON.stringify(value) ? previous : value);
     },
-    locate: async ({ requirementId, cardId, versionId, taskId: sourceTaskId, focusOnly }) => {
+    locate: async ({ requirementId, cardId, versionId, taskId: sourceTaskId, focusOnly, cardChat: cardChat2 }) => {
       const taskId = versionId ? void 0 : sourceTaskId;
       if (focusOnly && (editingNodeId || outlineDirty || textEditorOpen || documentView || deckPreview || projectFileSelection)) {
         setNotice("\u8BF7\u5148\u7ED3\u675F\u5F53\u524D\u7F16\u8F91\u6216\u9884\u89C8\uFF0C\u518D\u5B9A\u4F4D\u5361\u7247\u3002");
@@ -56387,17 +56436,17 @@ function CanvasContent({
       }
       const agentAction = focusOnly ? "locate" : "preview";
       if (requirementId !== requirement.id) {
-        onAssetNavigate?.(requirementId, cardId, versionId, taskId, agentAction);
+        onAssetNavigate?.(requirementId, cardId, versionId, taskId, agentAction, cardChat2);
         return;
       }
       try {
         const card = boardRef.current?.nodes.find((n) => n.outputCard?.id === cardId);
         if (!card) {
-          cache.current.pendingAsset = { cardId, versionId, taskId, agentAction };
+          cache.current.pendingAsset = { cardId, versionId, taskId, agentAction, cardChat: cardChat2 };
           await agentActions.current.refresh();
           return;
         }
-        if (taskId) await openPendingCard(card, { showDeck: false, openConversation: true, taskId });
+        if (taskId) await openPendingCard(card, { showDeck: false, openConversation: true, taskId, cardChat: cardChat2 });
         else await openOutputCard(card, versionId, { agentAction });
       } catch (e) {
         setError(messageOf7(e));
@@ -56508,6 +56557,9 @@ function CanvasContent({
           project,
           requirement,
           cardId: assistantCardId,
+          initialPlanId: cache.current.pendingAsset?.cardChat?.planId,
+          cardSide,
+          onEndCardChat: setCardChat,
           nativeModelSeat,
           modelCatalog,
           modelLoading,
@@ -58730,7 +58782,7 @@ function ProjectWeChatDialog({ projectId, canvasId, request, onClose }) {
 var PANEL_ID = "wtt-creation-workbench";
 var EMPTY_SESSION_STATUSES = /* @__PURE__ */ new Map();
 var name = "wtt-creation-workbench-client";
-var inject = ["conversation", "slots", "layout", "remote", "remote.session", "remote.workspace", "remote.skills", "uiWorkspace", "sessions", "uiSession", "uiConversation", "inputTriggers", "remote.userQuestions", "locale", "sidebarRightTabs", "remote.workspaceFiles", "configForms", "resources", "remote.settings", "remote.credentials", "settingsSchema"];
+var inject = ["conversation", "slots", "layout", "remote", "remote.session", "remote.workspace", "remote.skills", "uiWorkspace", "sessions", "uiSession", "uiConversation", "inputTriggers", "remote.userQuestions", "locale", "sidebarRightTabs", "remote.workspaceFiles", "configForms", "resources", "remote.settings", "remote.credentials", "settingsSchema", ...NATIVE_PREVIEW_SERVICES];
 function endpoint(query = {}, projectId) {
   const url = new URL("api/wtt-creation-workbench", document.baseURI);
   if (projectId) url.searchParams.set("projectId", projectId);
@@ -59349,14 +59401,14 @@ function WorkbenchPage({
       setError(`\u6587\u6863\u8349\u7A3F\u5C1A\u672A\u4FDD\u5B58\uFF1A${messageOf8(cause)}\u3002\u8BF7\u5148\u5728\u53F3\u680F\u4FDD\u5B58\u3002`);
     }
   }
-  async function navigateToAsset(requirementId, cardId, versionId2, taskId, agentAction) {
+  async function navigateToAsset(requirementId, cardId, versionId2, taskId, agentAction, cardChat) {
     const match = (item) => item.id === requirementId;
     const target = workspace.requirements.find(match) || (await load())?.requirements.find(match);
     if (!target) {
       setError("\u627E\u4E0D\u5230\u6210\u679C\u6240\u5728\u7684\u753B\u5E03\uFF0C\u8BF7\u5237\u65B0\u540E\u91CD\u8BD5\u3002");
       return;
     }
-    await selectRequirement(target, { cardId, versionId: versionId2, taskId, agentAction });
+    await selectRequirement(target, { cardId, versionId: versionId2, taskId, agentAction, cardChat });
   }
   async function showList() {
     try {
@@ -59635,7 +59687,7 @@ function apply2(ctx) {
     channel: notificationChannel,
     readAgentNotices: (projectId, signal) => apiRequest("project-agent-attention", {}, projectId, {}, signal),
     readTasks: ({ projectId, canvasId }, signal) => apiRequest(void 0, void 0, projectId, { tasks: canvasId }, signal),
-    readStatuses: () => ctx.uiSession.sessionStatus.getSnapshot(),
+    readStatuses: () => sessionStatusOf(ctx).getSnapshot(),
     watchSessions: (scope, onChange) => watchCourseTaskSessions(ctx, scope, onChange, (error) => console.warn(error))
   });
   if (desktopTaskNotices) ctx.effect(() => desktopTaskNotices.dispose);
@@ -59652,7 +59704,7 @@ function apply2(ctx) {
       onPrepareContinuation: (sessionId) => {
         const binding = ctx.sessions.binding(sessionId);
         if (!binding) throw new Error("\u8BF7\u91CD\u65B0\u6253\u5F00\u539F\u4EFB\u52A1\u5BF9\u8BDD\uFF0C\u518D\u7EE7\u7EED\u4EFB\u52A1\u3002");
-        const status = ctx.uiSession.sessionStatus.getSnapshot().get(sessionId);
+        const status = sessionStatusOf(ctx).getSnapshot().get(sessionId);
         if (status?.pendingInteraction) throw new Error("\u4EFB\u52A1\u5DF2\u6709\u5F85\u5904\u7406\u7684\u95EE\u9898\u6216\u6388\u6743\uFF0C\u8BF7\u5728\u539F\u5BF9\u8BDD\u4E2D\u5904\u7406\u3002");
         if (status?.running) throw new Error("\u4EFB\u52A1\u6B63\u5728\u6267\u884C\uFF0C\u8BF7\u7B49\u5F85\u672C\u8F6E\u7ED3\u675F\u3002");
         const input = binding.ctx.get("conversation")?.input;
@@ -59707,7 +59759,7 @@ function apply2(ctx) {
           stopCredentials();
         };
       },
-      nativeSessionStatus: ctx.uiSession.sessionStatus
+      nativeSessionStatus: sessionStatusOf(ctx)
     })
   }, ProjectWorkbench));
   ctx.slots.inject("sidebar.panellist", () => ctx.slots.register({
