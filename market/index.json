@@ -83,8 +83,8 @@
         "en": "WTT Creation Workbench"
       },
       "description": {
-        "zh": "在画布上连接卡片，制作 PPT、视频或文案，也可以直接和小瓦对话。小瓦安排专业助手，复杂任务先展示分工。你可以在对话中改稿、确认版本，成果保存在画布上。",
-        "en": "Create slides, videos and copy by connecting cards on the canvas or chatting with Xiaowa. Xiaowa assigns specialist assistants and shows a short plan for complex tasks. Request changes and approve versions in chat. Your work stays on the canvas."
+        "zh": "在画布上连接卡片，或与小瓦对话，制作 PPT、视频和文案。小瓦默认自己执行，可按步骤指定助手、复用任务模板、在聊天中改稿和确认版本。成果保存在画布上。",
+        "en": "Create slides, videos and copy on the canvas or in chat. Xiaowa handles tasks by default. Assign specialists per step, reuse templates, request edits and approve versions in chat. Results stay on the canvas."
       },
       "author": "Wattter (WTT)",
       "homepage": "https://github.com/WaterDJiang/wtt-dsh-plugin",
@@ -140,6 +140,19 @@
         "sortKeys": {}
       },
       "versions": [
+        {
+          "version": "0.67.0",
+          "publishTimestamp": 1797267068,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/WaterDJiang/wtt-dsh-plugin",
+            "commit": "f8db4e25d746da4ea48fa8b67c5ed2b5b3b1ff51",
+            "path": "plugins/dsh-creation-workbench"
+          },
+          "engines": {
+            "dsh": ">=0.2.1-rc.5 || >=0.2.2-rc.0"
+          }
+        },
         {
           "version": "0.66.0",
           "publishTimestamp": 1797185703,
