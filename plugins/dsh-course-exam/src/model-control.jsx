@@ -7,7 +7,7 @@ import React, {
 } from 'react';
 const slot = 'conversation.input.model';
 const noop = () => () => {};
-export function ModelControl({ ctx, selection, defaultModel, choose, load }) {
+export function ModelControl({ ctx, useMobile, useDocumentPortal, selection, defaultModel, choose, load }) {
   const Menu = useSyncExternalStore(
     (fn) => ctx.slots.subscribe(slot, fn),
     () => ctx.slots.entriesOfSlot(slot)[0]?.component ?? null,
@@ -55,6 +55,8 @@ export function ModelControl({ ctx, selection, defaultModel, choose, load }) {
           available
           locked={false}
           directory={directory}
+          useMobile={useMobile}
+          useDocumentPortal={useDocumentPortal}
           load={reload}
           select={async (value) => {
             choose(value);

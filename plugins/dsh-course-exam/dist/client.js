@@ -82,8 +82,8 @@ function unlabelledType(text) {
   const [stem, answer = ""] = text.split(answerLabel);
   if (/^(?:正确|错误|对|错|[√×✓✗])(?:[\s。.,，]|$)/.test(answer.trim())) return "judge";
   if (/(?:^|\s)A[.、):\s]+(?:正确|对)\s+(?:B[.、):\s]+)(?:错误|错)(?:\s|$)/i.test(stem)) return "judge";
-  const letters = answer.trim().match(/^([A-J](?:[\s、,，和及]*[A-J])*)(?=[\s。.;；(（]|$)/i);
-  if (letters) return new Set(letters[1].toUpperCase().match(/[A-J]/g)).size > 1 ? "multi" : "single";
+  const letters2 = answer.trim().match(/^([A-J](?:[\s、,，和及]*[A-J])*)(?=[\s。.;；(（]|$)/i);
+  if (letters2) return new Set(letters2[1].toUpperCase().match(/[A-J]/g)).size > 1 ? "multi" : "single";
   const options = [...stem.matchAll(/(?:^|\s)([A-J])(?:[.、):]\s*|\s+)/gim)];
   if (new Set(options.map((m) => m[1].toUpperCase())).size >= 2) {
     return /多选|哪些|哪几|选出所有/.test(stem.split(/(?:^|\s)A[.、):\s]/i)[0]) ? "multi" : "single";
@@ -520,7 +520,7 @@ function LearningMapPanel({ state, act, model, refresh, onImport, onPracticeTopi
 
 // src/practice.jsx
 var import_jsx_runtime4 = require("react/jsx-runtime");
-function Source({ q, act }) {
+function Source({ q, source = q?.source, act }) {
   const regionId = (0, import_react2.useId)();
   const [section, setSection] = (0, import_react2.useState)(null);
   const [open, setOpen] = (0, import_react2.useState)(false);
@@ -530,8 +530,8 @@ function Source({ q, act }) {
       return;
     }
     act.run(async () => {
-      const data = await act.call("source", { version: q.source.version, index: q.source.index });
-      setSection(data.section ?? { title: q.source.title, text: q.quote });
+      const data = await act.call("source", { version: source.version, index: source.index });
+      setSection(data.section ?? { title: source.title, text: q?.quote || "\u627E\u4E0D\u5230\u8BE5\u6BB5\u539F\u6587" });
       setOpen(true);
     });
   }
@@ -539,19 +539,106 @@ function Source({ q, act }) {
     /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("button", { className: "ex-source-toggle", type: "button", "aria-expanded": open, "aria-controls": regionId, onClick: toggle, children: [
       /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { children: open ? "\u6536\u8D77\u4F9D\u636E" : "\u67E5\u770B\u8BFE\u7A0B\u4F9D\u636E" }),
       /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("span", { className: "ex-source-location", children: [
-        q.source.name,
+        source.name,
         " \xB7 \xA7",
-        q.source.index
+        source.index
       ] })
     ] }),
     /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { id: regionId, hidden: !open, children: open && /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "ex-source-reading", children: [
-      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("h4", { children: section.title || q.source.title }),
-      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(CourseMarkdown, { text: section.text || q.quote })
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("h4", { children: section.title || source.title }),
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(CourseMarkdown, { text: section.text || q?.quote })
     ] }) })
   ] });
 }
+function FollowUp({ q, round, act }) {
+  const id = (0, import_react2.useId)();
+  const input = (0, import_react2.useRef)(null);
+  const latest = (0, import_react2.useRef)(null);
+  const [open, setOpen] = (0, import_react2.useState)(false);
+  const [turns, setTurns] = (0, import_react2.useState)(null);
+  const [draft, setDraft] = (0, import_react2.useState)("");
+  const [pending, setPending] = (0, import_react2.useState)(false);
+  const [error, setError] = (0, import_react2.useState)("");
+  (0, import_react2.useEffect)(() => {
+    if (!open || !turns || pending || error) return;
+    if (turns.length) latest.current?.scrollIntoView({ block: "nearest" });
+    else input.current?.focus();
+  }, [open, turns, pending, error]);
+  async function load() {
+    setPending(true);
+    setError("");
+    try {
+      setTurns(await act.call("dialogue", { q: q.id, round }));
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setPending(false);
+    }
+  }
+  async function send() {
+    if (pending || !draft.trim() || !turns) return;
+    setPending(true);
+    setError("");
+    try {
+      const answer = await act.call("followUp", {
+        q: q.id,
+        round,
+        message: draft.trim(),
+        after: turns.at(-1)?.turn ?? 0
+      });
+      setTurns([...turns, answer]);
+      setDraft("");
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setPending(false);
+    }
+  }
+  return /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "ex-follow", children: [
+    /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(Btn, { "aria-expanded": open, "aria-controls": id, onClick: () => {
+      if (!open && !pending) load();
+      setOpen(!open);
+    }, children: open ? "\u6536\u8D77\u8FFD\u95EE" : "\u8FFD\u95EE AI" }),
+    /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { id, hidden: !open, children: open && /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "ex-follow-body ex-stack", children: [
+      turns?.map((item, index) => /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "ex-turn", ref: index === turns.length - 1 ? latest : null, children: [
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "ex-prompt", children: item.message }),
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(CourseMarkdown, { text: item.content }),
+        item.citations.map((source) => /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(Source, { source, act }, source.version + "#" + source.index))
+      ] }, item.turn)),
+      error && /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { role: "alert", className: "ex-actions", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { children: error }),
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(Btn, { onClick: load, children: "\u5237\u65B0\u5BF9\u8BDD" })
+      ] }),
+      turns && /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+        "textarea",
+        {
+          ref: input,
+          "aria-label": "\u8FFD\u95EE\u672C\u9898",
+          placeholder: turns.length ? "\u7EE7\u7EED\u8FFD\u95EE\u2026" : "\u5BF9\u8FD9\u9053\u9898\u8FD8\u6709\u4EC0\u4E48\u7591\u95EE\uFF1F",
+          rows: 2,
+          maxLength: 1e3,
+          value: draft,
+          readOnly: pending,
+          onChange: (e) => setDraft(e.target.value),
+          onKeyDown: (e) => {
+            if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !e.nativeEvent.isComposing) {
+              e.preventDefault();
+              send();
+            }
+          }
+        }
+      ),
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "ex-actions", role: "status", children: [
+        pending && /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("small", { children: turns && draft.trim() ? "\u6B63\u5728\u67E5\u9605\u8BFE\u7A0B\u5E76\u56DE\u7B54\u2026" : "\u6B63\u5728\u8BFB\u53D6\u5BF9\u8BDD\u2026" }),
+        turns && /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(Btn, { primary: true, disabled: pending || !draft.trim(), onClick: send, children: "\u53D1\u9001" })
+      ] })
+    ] }) })
+  ] });
+}
+var letters = (items) => items.map((i) => String.fromCharCode(65 + i)).join("\u3001");
 function Question({
   q,
+  round,
   saved,
   act,
   profile,
@@ -566,9 +653,18 @@ function Question({
 }) {
   const [value, setValue] = (0, import_react2.useState)(q.type === "essay" ? "" : []), [checks, setChecks] = (0, import_react2.useState)(q.rubric.map(() => false));
   const selection = saved?.value ?? value;
+  const differences = [];
+  if (saved && q.type === "multi" && !saved.correct) {
+    const missing = q.answer.filter((i) => !selection.includes(i));
+    const extra = selection.filter((i) => !q.answer.includes(i));
+    if (missing.length) differences.push("\u6F0F\u9009 " + letters(missing));
+    if (extra.length) differences.push("\u8BEF\u9009 " + letters(extra));
+  }
   (0, import_react2.useEffect)(() => {
     function onKeyDown(e) {
-      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.metaKey || e.ctrlKey || e.altKey || e.isComposing || e.repeat || e.defaultPrevented) return;
+      if (e.target?.closest?.(".ex-follow, [contenteditable]")) return;
+      if (e.key === "Enter" && e.target?.closest?.("button, a, summary")) return;
       const tag = e.target?.tagName;
       if (tag === "TEXTAREA" || tag === "INPUT" || tag === "SELECT") return;
       if (!saved && q.type !== "essay") {
@@ -625,7 +721,7 @@ function Question({
       return /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(
         "label",
         {
-          className: "ex-option " + (tag === "\u8BEF\u9009" ? "ex-wrong" : tag ? "ex-right" : ""),
+          className: "ex-option " + (tag === "\u6B63\u786E\u9879" ? "ex-right" : tag ? "ex-wrong" : ""),
           children: [
             /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
               "input",
@@ -659,10 +755,16 @@ function Question({
         children: "\u63D0\u4EA4\u672C\u9898"
       }
     ) : /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "ex-feedback", "aria-live": "polite", children: [
-      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("h3", { children: q.type === "essay" ? "\u53C2\u8003\u7B54\u6848" : saved.correct ? "\u7B54\u5BF9\u4E86" : "\u5DF2\u52A0\u5165\u9519\u9898\u96C6" }),
-      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("p", { children: q.type === "essay" ? q.reference : "\u6B63\u786E\u7B54\u6848\u3000" + q.answer.map((i) => String.fromCharCode(65 + i)).join("\u3001") }),
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("h3", { className: saved.correct === false && q.type !== "essay" ? "ex-incorrect" : "", children: q.type === "essay" ? "\u53C2\u8003\u7B54\u6848" : saved.correct ? "\u7B54\u5BF9\u4E86" : ["\u56DE\u7B54\u9519\u8BEF", ...differences].join(" \xB7 ") }),
+      saved.correct === false && q.type !== "essay" && /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("p", { children: [
+        "\u4F60\u7684\u7B54\u6848\u3000",
+        letters(selection),
+        "\u3000\xB7\u3000\u5DF2\u52A0\u5165\u9519\u9898\u96C6"
+      ] }),
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("p", { children: q.type === "essay" ? q.reference : "\u6B63\u786E\u7B54\u6848\u3000" + letters(q.answer) }),
       /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("p", { children: q.explanation }),
       /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(Source, { q, act }),
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(FollowUp, { q, round, act }),
       /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
         TopicExplainer,
         {
@@ -901,6 +1003,7 @@ function BankPanel({ state, act, model, refresh, library }) {
           ] }),
           /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("p", { children: q.explanation }),
           /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(Source, { q, act }),
+          /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(FollowUp, { q, act }),
           /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("details", { children: [
             /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("summary", { children: "\u51FA\u540C\u8003\u70B9\u53D8\u5F0F" }),
             /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "ex-actions", children: [
@@ -1519,7 +1622,7 @@ var import_jsx_runtime8 = require("react/jsx-runtime");
 var slot = "conversation.input.model";
 var noop = () => () => {
 };
-function ModelControl({ ctx, selection, defaultModel, choose, load }) {
+function ModelControl({ ctx, useMobile, useDocumentPortal, selection, defaultModel, choose, load }) {
   const Menu = (0, import_react6.useSyncExternalStore)(
     (fn) => ctx.slots.subscribe(slot, fn),
     () => ctx.slots.entriesOfSlot(slot)[0]?.component ?? null
@@ -1562,6 +1665,8 @@ function ModelControl({ ctx, selection, defaultModel, choose, load }) {
         available: true,
         locked: false,
         directory,
+        useMobile,
+        useDocumentPortal,
         load: reload,
         select: async (value) => {
           choose(value);
@@ -1580,7 +1685,7 @@ function ModelControl({ ctx, selection, defaultModel, choose, load }) {
 // package.json
 var package_default = {
   name: "@wtt/dsh-course-exam",
-  version: "0.8.3",
+  version: "0.9.0-rc.1",
   private: true,
   description: "\u628A\u8BFE\u7A0B\u8BB2\u4E49\u53D8\u6210\u81EA\u5DF1\u7684\u7EC3\u4E60\u9898\u5E93\u3002\u4E0A\u4F20\u8D44\u6599\uFF0C\u53EF\u9009\u4E00\u4EFD\u8003\u8BD5\u6837\u9898\uFF0C\u8BA9 AI \u6309\u8BFE\u7A0B\u51FA\u9898\uFF1B\u6BCF\u6B21\u4ECE\u9898\u5E93\u62BD\u4E00\u5957\u65B0\u5377\uFF0C\u4EA4\u9898\u5C31\u80FD\u770B\u7B54\u6848\u3001\u89E3\u6790\u548C\u539F\u6587\uFF0C\u518D\u56F4\u7ED5\u9519\u9898\u548C\u8584\u5F31\u77E5\u8BC6\u70B9\u7EE7\u7EED\u7EC3\u3002",
   type: "module",
@@ -1684,7 +1789,7 @@ async function api(action, fields = {}, onProgress) {
 function Brand() {
   return /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("img", { src: wattter_agent_default, width: 18, height: 18, alt: "", draggable: false });
 }
-function App({ ctx }) {
+function App({ ctx, useMobile, useDocumentPortal }) {
   const [catalog, setCatalog] = (0, import_react7.useState)({ courses: [], deleted: [], model: "" }), [course, setCourse] = (0, import_react7.useState)(""), [state, S] = (0, import_react7.useState)(null), [tab, T] = (0, import_react7.useState)("\u8003\u8BD5"), [examView, setExamView] = (0, import_react7.useState)("\u5F00\u59CB"), [reviewView, setReviewView] = (0, import_react7.useState)("\u9519\u9898\u96C6"), [materialRole, setMaterialRole] = (0, import_react7.useState)("course"), [page, P] = (0, import_react7.useState)("home"), [paperId, F] = (0, import_react7.useState)(""), [rid, R] = (0, import_react7.useState)(""), [pos, I] = (0, import_react7.useState)(0);
   const [error, E] = (0, import_react7.useState)(""), [busy, B] = (0, import_react7.useState)(false), [name2, N] = (0, import_react7.useState)(""), [creating, C] = (0, import_react7.useState)(false), [filter, M] = (0, import_react7.useState)("\u5F85\u590D\u4E60");
   const [generationStatus, setGenerationStatus] = (0, import_react7.useState)("");
@@ -1714,7 +1819,7 @@ function App({ ctx }) {
   };
   const call = (action, fields = {}) => {
     const generating = ["generate", "fillBank", "bankVariant"].includes(action) || action === "reusePaper" && fields.mode === "fresh";
-    if ((generating || action === "drawBank" && fields.startNow) && state?.hostVersion !== package_default.version)
+    if ((generating || ["dialogue", "followUp"].includes(action) || action === "drawBank" && fields.startNow) && state?.hostVersion !== package_default.version)
       throw Error("\u684C\u9762\u51FA\u9898\u670D\u52A1\u4ECD\u5728\u8FD0\u884C\u65E7\u7248\u3002\u8BF7\u5B8C\u5168\u9000\u51FA DSH \u540E\u91CD\u65B0\u6253\u5F00\uFF0C\u518D\u751F\u6210\u8BD5\u5377\u3002");
     const large = generating && Object.values(fields.counts ?? {}).reduce((a, b) => a + b, 0) > MODEL_BATCH_SIZE;
     return api(action, { course, selection, ...fields }, large || action === "fillBank" ? setGenerationStatus : void 0);
@@ -1791,12 +1896,12 @@ function App({ ctx }) {
   }
   const attempt = (a, p, t) => run(() => start(a, p, t));
   const mutation = (action, fields) => run(async () => {
-    const answer = await call(action, fields);
+    const { dueIds, ...answer } = await call(action, fields);
     S((prev) => {
       const rounds = prev.rounds.map(
         (r) => r.id === fields.round ? { ...r, answers: { ...r.answers, [fields.q]: answer } } : r
       );
-      return { ...prev, rounds, ...progress(prev.questions, rounds) };
+      return { ...prev, dueIds: dueIds ?? prev.dueIds, rounds, ...progress(prev.questions, rounds) };
     });
   });
   const review = round && /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { className: "ex-actions", children: [
@@ -1824,6 +1929,8 @@ function App({ ctx }) {
     ModelControl,
     {
       ctx,
+      useMobile,
+      useDocumentPortal,
       selection,
       defaultModel: catalog.model,
       load: () => api("models"),
@@ -2085,6 +2192,7 @@ function App({ ctx }) {
         ] }) : page === "quiz" && round ? /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(
           Question,
           {
+            round: rid,
             q: qs.get(round.ids[pos]),
             saved: round.answers[round.ids[pos]],
             act,
@@ -2357,7 +2465,7 @@ var inject = ["slots", "layout", "locale"];
 function apply(ctx) {
   ctx.slots.inject(
     "main",
-    () => ctx.slots.register({ name: "main", key: panel }, () => /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(App, { ctx }))
+    () => ctx.slots.register({ name: "main", key: panel }, ({ useMobile, useDocumentPortal }) => /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(App, { ctx, useMobile, useDocumentPortal }))
   );
   ctx.slots.inject(
     "sidebar.panellist",
@@ -2368,4 +2476,4 @@ function apply(ctx) {
   );
 }
 
-const plugin=module.exports;return {...plugin,apply(ctx){ctx.effect(()=>{const style=document.createElement('style');style.textContent=".wtt-exam {\n  --ex-line: var(--dsw-alias-border-l2, #d4d8df);\n  --ex-bg: var(--dsw-alias-bg-layer-1, #fff);\n  --ex-ink: var(--dsw-alias-label-primary, #202935);\n  --ex-muted: var(--dsw-alias-label-secondary, #586570);\n  --ex-brand: var(--dsw-alias-link, #2765b3);\n  height: 100%;\n  overflow: auto;\n  box-sizing: border-box;\n  padding: clamp(14px, 3vw, 38px);\n  background: var(--dsw-alias-bg-base, #f5f7fa);\n  color: var(--ex-ink);\n  font-family: inherit;\n  font-size: 16px;\n  line-height: 1.7;\n  font-variant-numeric: tabular-nums;\n  container-type: inline-size;\n}\n.wtt-exam *,\n.wtt-exam *::before {\n  box-sizing: border-box;\n}\n.wtt-exam :is(h1, h2, h3, h4, p) {\n  margin: 0;\n}\n.wtt-exam h1 {\n  font-size: 20px;\n  font-weight: 650;\n}\n.wtt-exam h2 {\n  font-size: 24px;\n  font-weight: 650;\n  line-height: 1.45;\n}\n.wtt-exam h3 {\n  font-size: 16px;\n  margin: 6px 0 12px;\n}\n.wtt-exam h4 {\n  font-size: 14px;\n}\n.wtt-exam :is(p, small, summary, label) {\n  line-height: 1.6;\n}\n.wtt-exam small {\n  display: block;\n  color: var(--ex-muted);\n  font-size: 13px;\n}\n.ex-head,\n.ex-body,\n.ex-error,\n.ex-busy {\n  max-width: 1080px;\n  margin: auto;\n}\n.ex-head,\n.ex-row,\n.ex-brand,\n.ex-actions {\n  display: flex;\n  align-items: center;\n  gap: 10px;\n}\n.ex-head,\n.ex-row {\n  justify-content: space-between;\n  flex-wrap: wrap;\n}\n.ex-head {\n  margin-bottom: 22px;\n}\n.ex-brand {\n  white-space: nowrap;\n}\n.ex-actions {\n  flex-wrap: wrap;\n}\n.ex-body {\n  border: 0;\n  padding: 0;\n  min-inline-size: 0;\n}\n.ex-body nav {\n  display: flex;\n  gap: 3px;\n  border-bottom: 1px solid var(--ex-line);\n  margin-bottom: 20px;\n  overflow-x: auto;\n}\n.ex-body nav button,\n.ex-link,\n.ex-file button {\n  font: inherit;\n  color: inherit;\n  border: 0;\n  background: transparent;\n  cursor: pointer;\n}\n.ex-body nav button {\n  padding: 10px 13px;\n  white-space: nowrap;\n  border-bottom: 2px solid transparent;\n}\n.ex-body nav [aria-current] {\n  color: var(--ex-brand);\n  border-color: var(--ex-brand);\n  font-weight: 600;\n}\n.ex-box {\n  background: var(--ex-bg);\n  border: 1px solid var(--ex-line);\n  border-radius: 12px;\n  padding: clamp(15px, 2vw, 26px);\n  min-width: 0;\n  overflow-wrap: anywhere;\n}\n.ex-box .ex-row {\n  padding: 12px 0;\n  border-bottom: 1px solid var(--ex-line);\n}\n.ex-box .ex-row:last-child {\n  border-bottom: 0;\n}\n.ex-box .ex-row:first-child {\n  padding-top: 0;\n}\n.ex-box p {\n  margin: 9px 0;\n}\n.ex-columns,\n.ex-counts {\n  display: grid;\n  grid-template-columns: repeat(2, minmax(0, 1fr));\n  gap: 16px;\n}\n.ex-counts {\n  grid-template-columns: repeat(4, minmax(0, 1fr));\n}\n.ex-stack, .ex-question, .ex-feedback {\n  display: grid;\n  grid-template-columns: minmax(0, 1fr);\n  align-content: start;\n  gap: 16px;\n}\n.ex-question { max-width: 780px; margin-inline: auto; }\n.ex-question h2 { font-size: clamp(20px, 3cqw, 25px); line-height: 1.6; }\n.ex-question .ex-option, .ex-feedback p { font-size: 17px; line-height: 1.75; }\n.ex-stack > button, .ex-question > button, .ex-feedback > button { justify-self: start; }\n.wtt-exam\n  :is(\n    input:not([type='checkbox'], [type='radio'], [type='file']),\n    select,\n    textarea\n  ) {\n  background: var(--ex-bg);\n  color: var(--ex-ink);\n  border: 1px solid var(--ex-line);\n  padding: 7px 10px;\n  border-radius: 6px;\n  font: inherit;\n  max-width: 100%;\n}\n.wtt-exam label > input:not([type='checkbox'], [type='radio']),\n.wtt-exam textarea {\n  display: block;\n  width: 100%;\n}\n.wtt-exam textarea {\n  resize: vertical;\n  min-height: 100px;\n}\n.wtt-exam :focus-visible {\n  outline: 2px solid var(--ex-brand);\n  outline-offset: 2px;\n}\n.ex-file {\n  border-top: 1px solid var(--ex-line);\n  padding: 11px 0;\n  margin-top: 9px;\n}\n.ex-file button,\n.ex-link {\n  color: var(--ex-brand);\n  padding: 0;\n  text-align: left;\n}\n.ex-tail {\n  margin-top: 16px;\n}\n.ex-check,\n.ex-option {\n  display: flex;\n  align-items: flex-start;\n  gap: 9px;\n  padding: 6px 0;\n  cursor: pointer;\n}\n.ex-option {\n  border: 1px solid var(--ex-line);\n  border-radius: 8px;\n  padding: 12px;\n}\n.ex-option b {\n  margin-left: auto;\n  font-size: 13px;\n}\n.ex-option input,\n.ex-check input {\n  margin-top: 5px;\n  accent-color: var(--ex-brand);\n}\n.ex-right {\n  border-color: var(--dsw-alias-state-success-primary, #428561);\n}\n.ex-wrong,\n.ex-error {\n  border-color: var(--dsw-alias-state-error-primary, #ad524d);\n}\n.ex-score {\n  font-size: 1.4em;\n  font-variant-numeric: tabular-nums;\n}\n.ex-feedback {\n  border-top: 1px solid var(--ex-line);\n  padding-top: 16px;\n}\n.ex-feedback h3,\n.ex-feedback p {\n  margin: 0;\n}\n.wtt-exam details {\n  padding: 10px 0;\n}\n.wtt-exam summary {\n  cursor: pointer;\n}\n.wtt-exam pre,\n.wtt-exam blockquote {\n  white-space: pre-wrap;\n  max-height: 300px;\n  overflow: auto;\n  margin: 8px 0;\n  padding: 12px;\n  background: var(--dsw-alias-bg-layer-2, var(--ex-bg));\n  border-left: 3px solid var(--ex-line);\n}\n.ex-sections {\n  max-height: 180px;\n  overflow: auto;\n}\n.ex-error,\n.ex-busy {\n  padding: 10px 0;\n}\n.ex-error {\n  color: var(--dsw-alias-state-error-primary, #ad524d);\n}\n@container (max-width:560px) {\n  .ex-columns {\n    grid-template-columns: 1fr;\n  }\n  .ex-counts {\n    grid-template-columns: repeat(2, 1fr);\n  }\n  .ex-body nav button {\n    padding: 8px;\n  }\n  .ex-head {\n    gap: 14px;\n  }\n}\n.ex-right {\n  border-color: color-mix(\n    in srgb,\n    var(--dsw-alias-state-success-primary, #428561) 42%,\n    var(--ex-line)\n  );\n}\n.ex-wrong {\n  border-color: color-mix(\n    in srgb,\n    var(--dsw-alias-state-error-primary, #ad524d) 55%,\n    var(--ex-line)\n  );\n}\n\n.ex-body nav { gap: 20px; }\n.ex-body nav button { padding-inline: 6px; font-size: 17px; }\n.ex-body nav button:focus-visible { outline-offset: -3px; }\n.ex-box h3 { font-weight: 600; }\n.ex-box .ex-stack > p, .ex-exam-start > p { margin: 0; }\n.ex-box :is(input, select, textarea) { min-width: 0; }\n.wtt-exam :is(select, input[type=number], input[type=search]) { font-size: 15px; }\n.wtt-exam label > :is(input:not([type=checkbox], [type=radio]), select, textarea) { margin-top: 4px; }\n.ex-body .ex-box button:not(.ex-link, .ex-stem), .ex-head button { font-family: inherit; }\n.ex-back, .ex-review-links { margin-block-end: 14px; }\n.ex-review-links button { padding: 4px 8px; }\n.ex-review-links [aria-pressed=false] { color: var(--ex-muted); }\n.ex-review-links [aria-pressed=true] { text-decoration: underline; text-underline-offset: 5px; }\n.ex-switch { display: inline-flex; justify-self: start; flex-wrap: wrap; gap: 3px; padding: 3px; border-radius: 9px; background: var(--dsw-alias-bg-layer-2, var(--ex-bg)); border: 1px solid var(--ex-line); }\n.ex-body > .ex-switch { margin-bottom: 16px; }\n.ex-switch button { font: inherit; font-size: 14px; padding: 5px 12px; border: 0; background: transparent; border-radius: 6px; color: var(--ex-muted); cursor: pointer; }\n.ex-switch [aria-pressed=true] { background: var(--ex-bg); color: var(--ex-ink); font-weight: 650; box-shadow: 0 0 0 1px var(--ex-line); }\n.ex-exam-start { border-inline-start: 3px solid var(--ex-brand); gap: 12px; }\n.ex-metric { color: var(--ex-muted); }\n.ex-metric strong { font-size: 42px; line-height: 1.15; font-weight: 600; color: var(--ex-ink); }\n.ex-stack > details, .ex-question .ex-feedback { border-top: 1px solid var(--ex-line); }\n.wtt-exam details[open] > summary { margin-bottom: 12px; }\n.ex-inset { padding: 16px; border-radius: 8px; background: var(--dsw-alias-bg-layer-2, var(--ex-bg)); }\n.ex-inset :is(input[type=number], select) { max-width: 22rem; }\n.ex-option:has(input:checked:not(:disabled)) { border-color: var(--ex-brand); background: color-mix(in srgb, var(--ex-brand) 8%, var(--ex-bg)); }\n.ex-library .ex-stack { margin-top: 12px; }\n.ex-file > .ex-stem { color: var(--ex-ink); font-weight: 550; line-height: 1.7; }\n.ex-stem:hover { text-decoration: underline; text-underline-offset: 3px; }\n.ex-inset, .ex-file > small { margin-top: 5px; }\n@container (max-width: 560px) {\n  .ex-head { margin-bottom: 12px; }\n  .ex-box { padding: 16px; }\n  .ex-body nav { margin-bottom: 14px; }\n  .ex-question { gap: 12px; }\n  .ex-switch button { padding-inline: 9px; }\n}\n\n.ex-delete { flex-basis: 100%; }\n.wtt-exam .ex-delete .ex-danger { color: var(--dsw-alias-state-error-primary, #aa3232); }\n\n/* Course excerpts use the same Markdown primitive as the DSH document viewer. */\n.ex-source { min-width: 0; border: 1px solid var(--ex-line); border-radius: 10px; background: var(--ex-bg); }\n.wtt-exam .ex-source-toggle {\n  display: grid;\n  grid-template-columns: auto minmax(0, 1fr) auto;\n  align-items: center;\n  gap: 12px;\n  width: 100%;\n  padding: 10px 14px;\n  border: 0;\n  border-radius: 9px;\n  background: transparent;\n  color: var(--ex-ink);\n  font: inherit;\n  font-size: 14px;\n  font-weight: 600;\n  text-align: start;\n  cursor: pointer;\n}\n.ex-source-toggle:hover { background: color-mix(in srgb, var(--ex-brand) 5%, transparent); }\n.ex-source-toggle::after {\n  content: '';\n  width: 7px;\n  height: 7px;\n  margin-inline: 4px;\n  border: solid var(--ex-muted);\n  border-width: 0 1.5px 1.5px 0;\n  transform: rotate(45deg);\n}\n.ex-source-toggle[aria-expanded=true]::after { transform: rotate(225deg); }\n.ex-source-location { color: var(--ex-muted); font-weight: 400; font-size: 13px; }\n.ex-source-reading { border-top: 1px solid var(--ex-line); padding: clamp(12px, 2cqw, 22px); }\n.wtt-exam .ex-source-reading > h4 { margin: 0 0 12px; font-size: 18px; line-height: 1.45; font-weight: 650; }\n.ex-markdown { min-width: 0; max-width: 100%; overflow-x: auto; color: var(--ex-ink); }\n.wtt-exam .ex-markdown table {\n  width: 100%;\n  border-collapse: collapse;\n  font-size: 15px;\n  color: var(--ex-ink);\n}\n.wtt-exam .ex-markdown table :is(th, td) {\n  padding: 9px 12px;\n  line-height: 1.55;\n  border: 1px solid var(--ex-line);\n}\n.wtt-exam .ex-markdown table th {\n  background: var(--dsw-alias-bg-layer-2, var(--ex-bg));\n  font-weight: 600;\n}\n.wtt-exam .ex-markdown pre { white-space: revert-layer; max-height: none; padding: 0; border: 0; background: transparent; }\n.wtt-exam .ex-markdown blockquote { white-space: normal; max-height: none; }\n@container (max-width: 560px) {\n  .wtt-exam .ex-source-toggle { grid-template-columns: minmax(0, 1fr) auto; gap: 2px 8px; }\n  .ex-source-location { grid-column: 1; }\n  .ex-source-toggle::after { grid-column: 2; grid-row: 1 / 3; }\n}\n.ex-profile-bar {\n  border: 1px solid var(--ex-line);\n  border-radius: 10px;\n  padding: 12px;\n  display: grid;\n  gap: 8px;\n}\n.ex-profile-fields {\n  display: grid;\n  grid-template-columns: minmax(180px, auto) minmax(0, 1fr) auto;\n  gap: 8px;\n  align-items: center;\n}\n.ex-unit {\n  border: 1px solid var(--ex-line);\n  border-radius: 10px;\n  padding: 12px;\n  display: grid;\n  gap: 10px;\n}\n.ex-unit-head {\n  display: flex;\n  justify-content: space-between;\n  align-items: center;\n  gap: 8px;\n  cursor: pointer;\n  list-style: none;\n  min-height: 36px;\n}\n.ex-unit-head > div { display: grid; gap: 2px; }\n.ex-unit-head::-webkit-details-marker { display: none; }\n.ex-unit-points { display: grid; gap: 10px; margin-top: 8px; }\n.ex-point {\n  border-top: 1px solid var(--ex-line);\n  padding-top: 10px;\n  display: grid;\n  gap: 6px;\n}\n.ex-point-summary { margin: 0; color: var(--ex-muted); font-size: 14px; line-height: 1.55; }\n.ex-mastery-summary {\n  border: 1px solid var(--ex-line);\n  border-radius: 10px;\n  padding: 12px;\n  display: grid;\n  gap: 8px;\n}\n.ex-progress-track {\n  height: 8px;\n  border-radius: 999px;\n  background: var(--ex-line);\n  overflow: hidden;\n}\n.ex-progress-fill {\n  height: 100%;\n  border-radius: 999px;\n  background: #2563eb;\n  transition: width 240ms ease-out;\n}\n.ex-num { font-variant-numeric: tabular-nums; }\n.ex-empty { display: grid; gap: 10px; justify-items: start; }\n.ex-badge {\n  display: inline-block;\n  margin-inline: 8px;\n  padding: 2px 8px;\n  border-radius: 999px;\n  font-size: 12px;\n  font-weight: 600;\n}\n.ex-badge-good { background: #e6f4ea; color: #137333; }\n.ex-badge-warn { background: #fef7e0; color: #9a5200; }\n.ex-badge-idle { background: var(--ex-line); color: var(--ex-muted); }\n@media (prefers-reduced-motion: reduce) {\n  .ex-progress-fill { transition: none; }\n}\n.ex-explainer { display: grid; gap: 8px; margin-top: 4px; }\n.ex-explainer-body {\n  border: 1px solid var(--ex-line);\n  border-radius: 8px;\n  padding: 10px 12px;\n  display: grid;\n  gap: 6px;\n}\n@container (max-width: 560px) {\n  .ex-profile-fields { grid-template-columns: minmax(0, 1fr); }\n}\n";document.head.append(style);return ()=>style.remove()});return plugin.apply(ctx)}}}});
+const plugin=module.exports;return {...plugin,apply(ctx){ctx.effect(()=>{const style=document.createElement('style');style.textContent=".wtt-exam {\n  --ex-line: var(--dsw-alias-border-l2, #d4d8df);\n  --ex-bg: var(--dsw-alias-bg-layer-1, #fff);\n  --ex-ink: var(--dsw-alias-label-primary, #202935);\n  --ex-muted: var(--dsw-alias-label-secondary, #586570);\n  --ex-brand: var(--dsw-alias-link, #2765b3);\n  height: 100%;\n  overflow: auto;\n  box-sizing: border-box;\n  padding: clamp(14px, 3vw, 38px);\n  background: var(--dsw-alias-bg-base, #f5f7fa);\n  color: var(--ex-ink);\n  font-family: inherit;\n  font-size: 16px;\n  line-height: 1.7;\n  font-variant-numeric: tabular-nums;\n  container-type: inline-size;\n}\n.wtt-exam *,\n.wtt-exam *::before {\n  box-sizing: border-box;\n}\n.wtt-exam :is(h1, h2, h3, h4, p) {\n  margin: 0;\n}\n.wtt-exam h1 {\n  font-size: 20px;\n  font-weight: 650;\n}\n.wtt-exam h2 {\n  font-size: 24px;\n  font-weight: 650;\n  line-height: 1.45;\n}\n.wtt-exam h3 {\n  font-size: 16px;\n  margin: 6px 0 12px;\n}\n.wtt-exam h4 {\n  font-size: 14px;\n}\n.wtt-exam :is(p, small, summary, label) {\n  line-height: 1.6;\n}\n.wtt-exam small {\n  display: block;\n  color: var(--ex-muted);\n  font-size: 13px;\n}\n.ex-head,\n.ex-body,\n.ex-error,\n.ex-busy {\n  max-width: 1080px;\n  margin: auto;\n}\n.ex-head,\n.ex-row,\n.ex-brand,\n.ex-actions {\n  display: flex;\n  align-items: center;\n  gap: 10px;\n}\n.ex-head,\n.ex-row {\n  justify-content: space-between;\n  flex-wrap: wrap;\n}\n.ex-head {\n  margin-bottom: 22px;\n}\n.ex-brand {\n  white-space: nowrap;\n}\n.ex-actions {\n  flex-wrap: wrap;\n}\n.ex-body {\n  border: 0;\n  padding: 0;\n  min-inline-size: 0;\n}\n.ex-body nav {\n  display: flex;\n  gap: 3px;\n  border-bottom: 1px solid var(--ex-line);\n  margin-bottom: 20px;\n  overflow-x: auto;\n}\n.ex-body nav button,\n.ex-link,\n.ex-file button {\n  font: inherit;\n  color: inherit;\n  border: 0;\n  background: transparent;\n  cursor: pointer;\n}\n.ex-body nav button {\n  padding: 10px 13px;\n  white-space: nowrap;\n  border-bottom: 2px solid transparent;\n}\n.ex-body nav [aria-current] {\n  color: var(--ex-brand);\n  border-color: var(--ex-brand);\n  font-weight: 600;\n}\n.ex-box {\n  background: var(--ex-bg);\n  border: 1px solid var(--ex-line);\n  border-radius: 12px;\n  padding: clamp(15px, 2vw, 26px);\n  min-width: 0;\n  overflow-wrap: anywhere;\n}\n.ex-box .ex-row {\n  padding: 12px 0;\n  border-bottom: 1px solid var(--ex-line);\n}\n.ex-box .ex-row:last-child {\n  border-bottom: 0;\n}\n.ex-box .ex-row:first-child {\n  padding-top: 0;\n}\n.ex-box p {\n  margin: 9px 0;\n}\n.ex-columns,\n.ex-counts {\n  display: grid;\n  grid-template-columns: repeat(2, minmax(0, 1fr));\n  gap: 16px;\n}\n.ex-counts {\n  grid-template-columns: repeat(4, minmax(0, 1fr));\n}\n.ex-stack, .ex-question, .ex-feedback {\n  display: grid;\n  grid-template-columns: minmax(0, 1fr);\n  align-content: start;\n  gap: 16px;\n}\n.ex-question { max-width: 780px; margin-inline: auto; }\n.ex-question h2 { font-size: clamp(20px, 3cqw, 25px); line-height: 1.6; }\n.ex-question .ex-option, .ex-feedback p { font-size: 17px; line-height: 1.75; }\n.ex-stack > button, .ex-question > button, .ex-feedback > button { justify-self: start; }\n.wtt-exam\n  :is(\n    input:not([type='checkbox'], [type='radio'], [type='file']),\n    select,\n    textarea\n  ) {\n  background: var(--ex-bg);\n  color: var(--ex-ink);\n  border: 1px solid var(--ex-line);\n  padding: 7px 10px;\n  border-radius: 6px;\n  font: inherit;\n  max-width: 100%;\n}\n.wtt-exam label > input:not([type='checkbox'], [type='radio']),\n.wtt-exam textarea {\n  display: block;\n  width: 100%;\n}\n.wtt-exam textarea {\n  resize: vertical;\n  min-height: 100px;\n}\n.wtt-exam :focus-visible {\n  outline: 2px solid var(--ex-brand);\n  outline-offset: 2px;\n}\n.ex-file {\n  border-top: 1px solid var(--ex-line);\n  padding: 11px 0;\n  margin-top: 9px;\n}\n.ex-file button,\n.ex-link {\n  color: var(--ex-brand);\n  padding: 0;\n  text-align: left;\n}\n.ex-tail {\n  margin-top: 16px;\n}\n.ex-check,\n.ex-option {\n  display: flex;\n  align-items: flex-start;\n  gap: 9px;\n  padding: 6px 0;\n  cursor: pointer;\n}\n.ex-option {\n  border: 1px solid var(--ex-line);\n  border-radius: 8px;\n  padding: 12px;\n}\n.ex-option b {\n  margin-left: auto;\n  font-size: 13px;\n}\n.ex-option input,\n.ex-check input {\n  margin-top: 5px;\n  accent-color: var(--ex-brand);\n}\n.ex-right {\n  border-color: var(--dsw-alias-state-success-primary, #428561);\n}\n.ex-wrong,\n.ex-error {\n  border-color: var(--dsw-alias-state-error-primary, #ad524d);\n}\n.ex-score {\n  font-size: 1.4em;\n  font-variant-numeric: tabular-nums;\n}\n.ex-feedback {\n  border-top: 1px solid var(--ex-line);\n  padding-top: 16px;\n}\n.ex-feedback h3,\n.ex-feedback p {\n  margin: 0;\n}\n.wtt-exam .ex-incorrect,\n.wtt-exam .ex-option.ex-wrong b {\n  color: var(--dsw-alias-state-error-primary, #c74642);\n}\n.ex-follow-body {\n  margin-top: 12px;\n  padding: 16px;\n  border-radius: 10px;\n  background: color-mix(in srgb, var(--ex-brand) 5%, var(--ex-bg));\n  gap: 12px;\n}\n.wtt-exam .ex-follow textarea { min-height: 72px; width: 100%; resize: vertical; }\n.ex-follow-body > .ex-actions { justify-content: flex-end; }\n.ex-turn { display: grid; gap: 10px; min-width: 0; }\n.ex-prompt {\n  justify-self: end;\n  max-width: 90%;\n  white-space: pre-wrap;\n  padding: 8px 14px;\n  border-radius: 14px 14px 3px 14px;\n  background: color-mix(in srgb, var(--ex-brand) 12%, var(--ex-bg));\n}\n.wtt-exam details {\n  padding: 10px 0;\n}\n.wtt-exam summary {\n  cursor: pointer;\n}\n.wtt-exam pre,\n.wtt-exam blockquote {\n  white-space: pre-wrap;\n  max-height: 300px;\n  overflow: auto;\n  margin: 8px 0;\n  padding: 12px;\n  background: var(--dsw-alias-bg-layer-2, var(--ex-bg));\n  border-left: 3px solid var(--ex-line);\n}\n.ex-sections {\n  max-height: 180px;\n  overflow: auto;\n}\n.ex-error,\n.ex-busy {\n  padding: 10px 0;\n}\n.ex-error {\n  color: var(--dsw-alias-state-error-primary, #ad524d);\n}\n@container (max-width:560px) {\n  .ex-columns {\n    grid-template-columns: 1fr;\n  }\n  .ex-counts {\n    grid-template-columns: repeat(2, 1fr);\n  }\n  .ex-body nav button {\n    padding: 8px;\n  }\n  .ex-head {\n    gap: 14px;\n  }\n}\n.ex-right {\n  border-color: color-mix(\n    in srgb,\n    var(--dsw-alias-state-success-primary, #428561) 42%,\n    var(--ex-line)\n  );\n}\n.ex-wrong {\n  border-color: color-mix(\n    in srgb,\n    var(--dsw-alias-state-error-primary, #ad524d) 55%,\n    var(--ex-line)\n  );\n}\n\n.ex-body nav { gap: 20px; }\n.ex-body nav button { padding-inline: 6px; font-size: 17px; }\n.ex-body nav button:focus-visible { outline-offset: -3px; }\n.ex-box h3 { font-weight: 600; }\n.ex-box .ex-stack > p, .ex-exam-start > p { margin: 0; }\n.ex-box :is(input, select, textarea) { min-width: 0; }\n.wtt-exam :is(select, input[type=number], input[type=search]) { font-size: 15px; }\n.wtt-exam label > :is(input:not([type=checkbox], [type=radio]), select, textarea) { margin-top: 4px; }\n.ex-body .ex-box button:not(.ex-link, .ex-stem), .ex-head button { font-family: inherit; }\n.ex-back, .ex-review-links { margin-block-end: 14px; }\n.ex-review-links button { padding: 4px 8px; }\n.ex-review-links [aria-pressed=false] { color: var(--ex-muted); }\n.ex-review-links [aria-pressed=true] { text-decoration: underline; text-underline-offset: 5px; }\n.ex-switch { display: inline-flex; justify-self: start; flex-wrap: wrap; gap: 3px; padding: 3px; border-radius: 9px; background: var(--dsw-alias-bg-layer-2, var(--ex-bg)); border: 1px solid var(--ex-line); }\n.ex-body > .ex-switch { margin-bottom: 16px; }\n.ex-switch button { font: inherit; font-size: 14px; padding: 5px 12px; border: 0; background: transparent; border-radius: 6px; color: var(--ex-muted); cursor: pointer; }\n.ex-switch [aria-pressed=true] { background: var(--ex-bg); color: var(--ex-ink); font-weight: 650; box-shadow: 0 0 0 1px var(--ex-line); }\n.ex-exam-start { border-inline-start: 3px solid var(--ex-brand); gap: 12px; }\n.ex-metric { color: var(--ex-muted); }\n.ex-metric strong { font-size: 42px; line-height: 1.15; font-weight: 600; color: var(--ex-ink); }\n.ex-stack > details, .ex-question .ex-feedback { border-top: 1px solid var(--ex-line); }\n.wtt-exam details[open] > summary { margin-bottom: 12px; }\n.ex-inset { padding: 16px; border-radius: 8px; background: var(--dsw-alias-bg-layer-2, var(--ex-bg)); }\n.ex-inset :is(input[type=number], select) { max-width: 22rem; }\n.ex-option:has(input:checked:not(:disabled)) { border-color: var(--ex-brand); background: color-mix(in srgb, var(--ex-brand) 8%, var(--ex-bg)); }\n.ex-library .ex-stack { margin-top: 12px; }\n.ex-file > .ex-stem { color: var(--ex-ink); font-weight: 550; line-height: 1.7; }\n.ex-stem:hover { text-decoration: underline; text-underline-offset: 3px; }\n.ex-inset, .ex-file > small { margin-top: 5px; }\n@container (max-width: 560px) {\n  .ex-head { margin-bottom: 12px; }\n  .ex-box { padding: 16px; }\n  .ex-body nav { margin-bottom: 14px; }\n  .ex-question { gap: 12px; }\n  .ex-switch button { padding-inline: 9px; }\n}\n\n.ex-delete { flex-basis: 100%; }\n.wtt-exam .ex-delete .ex-danger { color: var(--dsw-alias-state-error-primary, #aa3232); }\n\n/* Course excerpts use the same Markdown primitive as the DSH document viewer. */\n.ex-source { min-width: 0; border: 1px solid var(--ex-line); border-radius: 10px; background: var(--ex-bg); }\n.wtt-exam .ex-source-toggle {\n  display: grid;\n  grid-template-columns: auto minmax(0, 1fr) auto;\n  align-items: center;\n  gap: 12px;\n  width: 100%;\n  padding: 10px 14px;\n  border: 0;\n  border-radius: 9px;\n  background: transparent;\n  color: var(--ex-ink);\n  font: inherit;\n  font-size: 14px;\n  font-weight: 600;\n  text-align: start;\n  cursor: pointer;\n}\n.ex-source-toggle:hover { background: color-mix(in srgb, var(--ex-brand) 5%, transparent); }\n.ex-source-toggle::after {\n  content: '';\n  width: 7px;\n  height: 7px;\n  margin-inline: 4px;\n  border: solid var(--ex-muted);\n  border-width: 0 1.5px 1.5px 0;\n  transform: rotate(45deg);\n}\n.ex-source-toggle[aria-expanded=true]::after { transform: rotate(225deg); }\n.ex-source-location { color: var(--ex-muted); font-weight: 400; font-size: 13px; }\n.ex-source-reading { border-top: 1px solid var(--ex-line); padding: clamp(12px, 2cqw, 22px); }\n.wtt-exam .ex-source-reading > h4 { margin: 0 0 12px; font-size: 18px; line-height: 1.45; font-weight: 650; }\n.ex-markdown { min-width: 0; max-width: 100%; overflow-x: auto; color: var(--ex-ink); }\n.wtt-exam .ex-markdown table {\n  width: 100%;\n  border-collapse: collapse;\n  font-size: 15px;\n  color: var(--ex-ink);\n}\n.wtt-exam .ex-markdown table :is(th, td) {\n  padding: 9px 12px;\n  line-height: 1.55;\n  border: 1px solid var(--ex-line);\n}\n.wtt-exam .ex-markdown table th {\n  background: var(--dsw-alias-bg-layer-2, var(--ex-bg));\n  font-weight: 600;\n}\n.wtt-exam .ex-markdown pre { white-space: revert-layer; max-height: none; padding: 0; border: 0; background: transparent; }\n.wtt-exam .ex-markdown blockquote { white-space: normal; max-height: none; }\n@container (max-width: 560px) {\n  .wtt-exam .ex-source-toggle { grid-template-columns: minmax(0, 1fr) auto; gap: 2px 8px; }\n  .ex-source-location { grid-column: 1; }\n  .ex-source-toggle::after { grid-column: 2; grid-row: 1 / 3; }\n}\n.ex-profile-bar {\n  border: 1px solid var(--ex-line);\n  border-radius: 10px;\n  padding: 12px;\n  display: grid;\n  gap: 8px;\n}\n.ex-profile-fields {\n  display: grid;\n  grid-template-columns: minmax(180px, auto) minmax(0, 1fr) auto;\n  gap: 8px;\n  align-items: center;\n}\n.ex-unit {\n  border: 1px solid var(--ex-line);\n  border-radius: 10px;\n  padding: 12px;\n  display: grid;\n  gap: 10px;\n}\n.ex-unit-head {\n  display: flex;\n  justify-content: space-between;\n  align-items: center;\n  gap: 8px;\n  cursor: pointer;\n  list-style: none;\n  min-height: 36px;\n}\n.ex-unit-head > div { display: grid; gap: 2px; }\n.ex-unit-head::-webkit-details-marker { display: none; }\n.ex-unit-points { display: grid; gap: 10px; margin-top: 8px; }\n.ex-point {\n  border-top: 1px solid var(--ex-line);\n  padding-top: 10px;\n  display: grid;\n  gap: 6px;\n}\n.ex-point-summary { margin: 0; color: var(--ex-muted); font-size: 14px; line-height: 1.55; }\n.ex-mastery-summary {\n  border: 1px solid var(--ex-line);\n  border-radius: 10px;\n  padding: 12px;\n  display: grid;\n  gap: 8px;\n}\n.ex-progress-track {\n  height: 8px;\n  border-radius: 999px;\n  background: var(--ex-line);\n  overflow: hidden;\n}\n.ex-progress-fill {\n  height: 100%;\n  border-radius: 999px;\n  background: #2563eb;\n  transition: width 240ms ease-out;\n}\n.ex-num { font-variant-numeric: tabular-nums; }\n.ex-empty { display: grid; gap: 10px; justify-items: start; }\n.ex-badge {\n  display: inline-block;\n  margin-inline: 8px;\n  padding: 2px 8px;\n  border-radius: 999px;\n  font-size: 12px;\n  font-weight: 600;\n}\n.ex-badge-good { background: #e6f4ea; color: #137333; }\n.ex-badge-warn { background: #fef7e0; color: #9a5200; }\n.ex-badge-idle { background: var(--ex-line); color: var(--ex-muted); }\n@media (prefers-reduced-motion: reduce) {\n  .ex-progress-fill { transition: none; }\n}\n.ex-explainer { display: grid; gap: 8px; margin-top: 4px; }\n.ex-explainer-body {\n  border: 1px solid var(--ex-line);\n  border-radius: 8px;\n  padding: 10px 12px;\n  display: grid;\n  gap: 6px;\n}\n@container (max-width: 560px) {\n  .ex-profile-fields { grid-template-columns: minmax(0, 1fr); }\n}\n";document.head.append(style);return ()=>style.remove()});return plugin.apply(ctx)}}}});

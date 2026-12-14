@@ -2,7 +2,7 @@ import { useId, useMemo, useState } from 'react';
 import { defaultDraw, expansionCounts, expansionPlan, validPattern, inventory } from './bank.mjs';
 import { inferCounts, types, validCounts } from './exam.mjs';
 import { Btn } from './controls.jsx';
-import { Source } from './practice.jsx';
+import { FollowUp, Source } from './practice.jsx';
 
 function pattern(sample) {
   return sample ? expansionCounts([], inferCounts(sample.markdown), 15) : { ...defaultDraw };
@@ -139,6 +139,7 @@ export function BankPanel({ state, act, model, refresh, library }) {
         {q.options.map((o, i) => <span key={i}>{String.fromCharCode(65 + i)}. {o}</span>)}
         <b>参考答案　{q.reference || q.answer.map((i) => String.fromCharCode(65 + i)).join('、')}</b>
         <p>{q.explanation}</p><Source q={q} act={act} />
+        <FollowUp q={q} act={act} />
         <details><summary>出同考点变式</summary><div className="ex-actions"><label>题型 <select value={variantType} onChange={(e) => setVariantType(e.target.value)}>
           {Object.entries(types).map(([t, label]) => <option value={t} key={t}>{label}</option>)}</select></label>{model}
           <Btn onClick={() => act.run(async () => {

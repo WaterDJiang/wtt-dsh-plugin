@@ -46,7 +46,7 @@ async function api(action, fields = {}, onProgress) {
 function Brand() {
   return <img src={logo} width={18} height={18} alt="" draggable={false} />;
 }
-function App({ ctx }) {
+function App({ ctx, useMobile, useDocumentPortal }) {
   const [catalog, setCatalog] = useState({ courses: [], deleted: [], model: '' }),
     [course, setCourse] = useState(''),
     [state, S] = useState(null),
@@ -90,7 +90,7 @@ function App({ ctx }) {
   };
   const call = (action, fields = {}) => {
     const generating = ['generate', 'fillBank', 'bankVariant'].includes(action) || (action === 'reusePaper' && fields.mode === 'fresh');
-    if ((generating || (action === 'drawBank' && fields.startNow)) && state?.hostVersion !== manifest.version)
+    if ((generating || ['dialogue', 'followUp'].includes(action) || (action === 'drawBank' && fields.startNow)) && state?.hostVersion !== manifest.version)
       throw Error('桌面出题服务仍在运行旧版。请完全退出 DSH 后重新打开，再生成试卷。');
     const large = generating && Object.values(fields.counts ?? {}).reduce((a, b) => a + b, 0) > MODEL_BATCH_SIZE;
     return api(action, { course, selection, ...fields }, large || action === 'fillBank' ? setGenerationStatus : undefined);
@@ -169,14 +169,14 @@ function App({ ctx }) {
   const attempt = (a, p, t) => run(() => start(a, p, t));
   const mutation = (action, fields) =>
     run(async () => {
-      const answer = await call(action, fields);
+      const { dueIds, ...answer } = await call(action, fields);
       S((prev) => {
         const rounds = prev.rounds.map((r) =>
           r.id === fields.round
             ? { ...r, answers: { ...r.answers, [fields.q]: answer } }
             : r,
         );
-        return { ...prev, rounds, ...progress(prev.questions, rounds) };
+        return { ...prev, dueIds: dueIds ?? prev.dueIds, rounds, ...progress(prev.questions, rounds) };
       });
     });
   const review = round && (
@@ -203,6 +203,8 @@ function App({ ctx }) {
   const modelControl = (
     <ModelControl
       ctx={ctx}
+      useMobile={useMobile}
+      useDocumentPortal={useDocumentPortal}
       selection={selection}
       defaultModel={catalog.model}
       load={() => api('models')}
@@ -481,6 +483,7 @@ function App({ ctx }) {
             ) : page === 'quiz' && round ? (
               <Question
                 key={rid + ':' + pos}
+                round={rid}
                 q={qs.get(round.ids[pos])}
                 saved={round.answers[round.ids[pos]]}
                 act={act}
@@ -759,7 +762,9 @@ export const name = 'wtt-course-exam-client',
   inject = ['slots', 'layout', 'locale'];
 export function apply(ctx) {
   ctx.slots.inject('main', () =>
-    ctx.slots.register({ name: 'main', key: panel }, () => <App ctx={ctx} />),
+    ctx.slots.register({ name: 'main', key: panel }, ({ useMobile, useDocumentPortal }) => (
+      <App ctx={ctx} useMobile={useMobile} useDocumentPortal={useDocumentPortal} />
+    )),
   );
   ctx.slots.inject('sidebar.panellist', () =>
     ctx.slots.register(

@@ -1,10 +1,10 @@
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { types } from './exam.mjs';
 import { Btn } from './controls.jsx';
 import { CourseMarkdown } from './markdown.jsx';
 import { TopicExplainer } from './learning-map.jsx';
 
-export function Source({ q, act }) {
+export function Source({ q, source = q?.source, act }) {
   const regionId = useId();
   const [section, setSection] = useState(null);
   const [open, setOpen] = useState(false);
@@ -14,8 +14,8 @@ export function Source({ q, act }) {
       return;
     }
     act.run(async () => {
-      const data = await act.call('source', { version: q.source.version, index: q.source.index });
-      setSection(data.section ?? { title: q.source.title, text: q.quote });
+      const data = await act.call('source', { version: source.version, index: source.index });
+      setSection(data.section ?? { title: source.title, text: q?.quote || '找不到该段原文' });
       setOpen(true);
     });
   }
@@ -23,19 +23,103 @@ export function Source({ q, act }) {
     <div className="ex-source">
       <button className="ex-source-toggle" type="button" aria-expanded={open} aria-controls={regionId} onClick={toggle}>
         <span>{open ? '收起依据' : '查看课程依据'}</span>
-        <span className="ex-source-location">{q.source.name} · §{q.source.index}</span>
+        <span className="ex-source-location">{source.name} · §{source.index}</span>
       </button>
       <div id={regionId} hidden={!open}>
         {open && <div className="ex-source-reading">
-          <h4>{section.title || q.source.title}</h4>
-          <CourseMarkdown text={section.text || q.quote} />
+          <h4>{section.title || source.title}</h4>
+          <CourseMarkdown text={section.text || q?.quote} />
         </div>}
       </div>
     </div>
   );
 }
+
+export function FollowUp({ q, round, act }) {
+  const id = useId();
+  const input = useRef(null);
+  const latest = useRef(null);
+  const [open, setOpen] = useState(false);
+  const [turns, setTurns] = useState(null);
+  const [draft, setDraft] = useState('');
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    if (!open || !turns || pending || error) return;
+    if (turns.length) latest.current?.scrollIntoView({ block: 'nearest' });
+    else input.current?.focus();
+  }, [open, turns, pending, error]);
+  async function load() {
+    setPending(true);
+    setError('');
+    try {
+      setTurns(await act.call('dialogue', { q: q.id, round }));
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setPending(false);
+    }
+  }
+  async function send() {
+    if (pending || !draft.trim() || !turns) return;
+    setPending(true);
+    setError('');
+    try {
+      const answer = await act.call('followUp', {
+        q: q.id, round, message: draft.trim(), after: turns.at(-1)?.turn ?? 0,
+      });
+      setTurns([...turns, answer]);
+      setDraft('');
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setPending(false);
+    }
+  }
+  return (
+    <div className="ex-follow">
+      <Btn aria-expanded={open} aria-controls={id} onClick={() => {
+        if (!open && !pending) load();
+        setOpen(!open);
+      }}>{open ? '收起追问' : '追问 AI'}</Btn>
+      <div id={id} hidden={!open}>
+        {open && <div className="ex-follow-body ex-stack">
+          {turns?.map((item, index) => (
+            <div className="ex-turn" key={item.turn} ref={index === turns.length - 1 ? latest : null}>
+              <div className="ex-prompt">{item.message}</div>
+              <CourseMarkdown text={item.content} />
+              {item.citations.map((source) => (
+                <Source key={source.version + '#' + source.index} source={source} act={act} />
+              ))}
+            </div>
+          ))}
+          {error && <div role="alert" className="ex-actions">
+            <span>{error}</span><Btn onClick={load}>刷新对话</Btn>
+          </div>}
+          {turns && <textarea ref={input} aria-label="追问本题" placeholder={turns.length ? '继续追问…' : '对这道题还有什么疑问？'}
+            rows={2} maxLength={1000} value={draft} readOnly={pending}
+            onChange={(e) => setDraft(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.nativeEvent.isComposing) {
+                e.preventDefault();
+                send();
+              }
+            }} />}
+          <div className="ex-actions" role="status">
+            {pending && <small>{turns && draft.trim() ? '正在查阅课程并回答…' : '正在读取对话…'}</small>}
+            {turns && <Btn primary disabled={pending || !draft.trim()} onClick={send}>发送</Btn>}
+          </div>
+        </div>}
+      </div>
+    </div>
+  );
+}
+
+const letters = (items) => items.map((i) => String.fromCharCode(65 + i)).join('、');
+
 export function Question({
   q,
+  round,
   saved,
   act,
   profile,
@@ -51,10 +135,19 @@ export function Question({
   const [value, setValue] = useState(q.type === 'essay' ? '' : []),
     [checks, setChecks] = useState(q.rubric.map(() => false));
   const selection = saved?.value ?? value;
+  const differences = [];
+  if (saved && q.type === 'multi' && !saved.correct) {
+    const missing = q.answer.filter((i) => !selection.includes(i));
+    const extra = selection.filter((i) => !q.answer.includes(i));
+    if (missing.length) differences.push('漏选 ' + letters(missing));
+    if (extra.length) differences.push('误选 ' + letters(extra));
+  }
 
   useEffect(() => {
     function onKeyDown(e) {
-      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.metaKey || e.ctrlKey || e.altKey || e.isComposing || e.repeat || e.defaultPrevented) return;
+      if (e.target?.closest?.('.ex-follow, [contenteditable]')) return;
+      if (e.key === 'Enter' && e.target?.closest?.('button, a, summary')) return;
       const tag = e.target?.tagName;
       if (tag === 'TEXTAREA' || tag === 'INPUT' || tag === 'SELECT') return;
       if (!saved && q.type !== 'essay') {
@@ -122,7 +215,7 @@ export function Question({
               key={i}
               className={
                 'ex-option ' +
-                (tag === '误选' ? 'ex-wrong' : tag ? 'ex-right' : '')
+                (tag === '正确项' ? 'ex-right' : tag ? 'ex-wrong' : '')
               }
             >
               <input
@@ -160,21 +253,24 @@ export function Question({
         </Btn>
       ) : (
         <div className="ex-feedback" aria-live="polite">
-          <h3>
+          <h3 className={saved.correct === false && q.type !== 'essay' ? 'ex-incorrect' : ''}>
             {q.type === 'essay'
               ? '参考答案'
               : saved.correct
                 ? '答对了'
-                : '已加入错题集'}
+                : ['回答错误', ...differences].join(' · ')}
           </h3>
+          {saved.correct === false && q.type !== 'essay' && (
+            <p>你的答案　{letters(selection)}　·　已加入错题集</p>
+          )}
           <p>
             {q.type === 'essay'
               ? q.reference
-              : '正确答案　' +
-                q.answer.map((i) => String.fromCharCode(65 + i)).join('、')}
+              : '正确答案　' + letters(q.answer)}
           </p>
           <p>{q.explanation}</p>
           <Source q={q} act={act} />
+          <FollowUp q={q} round={round} act={act} />
           <TopicExplainer
             topic={q.topic || '本题知识点'}
             questionId={q.id}

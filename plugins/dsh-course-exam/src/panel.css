@@ -229,6 +229,28 @@
 .ex-feedback p {
   margin: 0;
 }
+.wtt-exam .ex-incorrect,
+.wtt-exam .ex-option.ex-wrong b {
+  color: var(--dsw-alias-state-error-primary, #c74642);
+}
+.ex-follow-body {
+  margin-top: 12px;
+  padding: 16px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--ex-brand) 5%, var(--ex-bg));
+  gap: 12px;
+}
+.wtt-exam .ex-follow textarea { min-height: 72px; width: 100%; resize: vertical; }
+.ex-follow-body > .ex-actions { justify-content: flex-end; }
+.ex-turn { display: grid; gap: 10px; min-width: 0; }
+.ex-prompt {
+  justify-self: end;
+  max-width: 90%;
+  white-space: pre-wrap;
+  padding: 8px 14px;
+  border-radius: 14px 14px 3px 14px;
+  background: color-mix(in srgb, var(--ex-brand) 12%, var(--ex-bg));
+}
 .wtt-exam details {
   padding: 10px 0;
 }

@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { tmpdir } from 'node:os';
 import { createHash } from 'node:crypto';
-import { inferCounts, grade, sections } from '../src/exam.mjs';
+import { inferCounts, grade, sections, roundScore } from '../src/exam.mjs';
 import { openStore } from '../src/store.mjs';
 
 const sampleRuleFixture = { skills: '应用', difficulty: '单步决策', stemStyle: '案例问首选动作', distractors: '步骤错序' };
@@ -37,6 +37,7 @@ function fixture(t, make, analyze = () => sampleRuleFixture) {
   });
   return {
     dir,
+    ctx,
     call: (action, fields = {}) => store.dispatch({ action, ...fields }),
     reopen() {
       store.close();
@@ -44,6 +45,31 @@ function fixture(t, make, analyze = () => sampleRuleFixture) {
     },
   };
 }
+test('DSH 0.3 与 0.2 的模型菜单和学习地图使用同一目录，读取失败不重复请求', async (t) => {
+  const { ctx, call } = fixture(t, () => ({
+    units: [{ title: '入门', points: [{ topic: '归档' }] }],
+  }));
+  const { id: course } = await call('create', { name: '目录兼容' });
+  await call('import', { course, name: '课程.md', role: 'course', base64: Buffer.from('归档须核验。').toString('base64') });
+  const original = ctx.get;
+  const services = {};
+  ctx.get = (name) => services[name] ?? original(name);
+  for (const provider of ['legacy', 'modern']) {
+    const selection = { provider, model: 'exam' };
+    const catalog = () => ({
+      groups: [{ id: provider, models: [{ id: selection.model }] }],
+      routableProviders: [provider],
+    });
+    if (provider === 'legacy') services.sessionController = { modelCatalog: catalog };
+    else services.modelController = { catalog };
+    assert.deepEqual((await call('models')).groups, catalog().groups);
+    const result = await call('generateMap', { course, selection, force: true });
+    assert.equal(result.map.units[0].title, '入门');
+  }
+  services.modelController.catalog = async () => { throw Error('目录连接失败'); };
+  await assert.rejects(call('models'), /目录连接失败/);
+});
+
 test('样题数量、正文定位和多选集合判分', () => {
   assert.deepEqual(inferCounts('一、单选题（共3题）\n二、多选题\n1. X\n2. Y'), {
     single: 3,
@@ -154,6 +180,86 @@ test('原件与修订隔离；实际生成入口校验引用，错题重练与�
   );
   assert.equal((await act('state')).papers.length, 1);
 });
+test('多选漏选、误选均零分，重复提交不重复计错，重练全对才订正', async (t) => {
+  const { call, reopen } = fixture(t);
+  const { id: course } = await call('demo');
+  const act = (action, fields) => call(action, { course, ...fields });
+  const { questions, papers } = await act('state');
+  const q = questions.find((item) => item.type === 'multi');
+  const { id: round } = await act('start', { paper: papers[0].id });
+  const submit = (round, value) => act('submit', { round, q: q.id, value });
+  const missed = await submit(round, [0, 2]);
+  assert.equal(missed.correct, false);
+  assert.deepEqual(missed.dueIds, [q.id]);
+  assert.deepEqual(await submit(round, [0, 1, 2]), missed);
+  reopen();
+  const state = await act('state');
+  assert.equal(roundScore(state.rounds[0], new Map([[q.id, q]])).points, 0);
+  assert.equal(state.mistakes[0].pending, true);
+  assert.equal(state.mistakes[0].errors, 1);
+  for (const value of [[0], [0, 1, 2, 3], [0, 1, 3]]) {
+    const retry = await act('retry');
+    assert.equal((await submit(retry.id, value)).correct, false);
+  }
+  const last = await act('retry');
+  const corrected = await submit(last.id, [2, 0, 1]);
+  assert.equal(corrected.correct, true);
+  assert.deepEqual(corrected.dueIds, []);
+  const after = await act('state');
+  assert.equal(after.mistakes[0].errors, 4);
+  assert.equal(after.mistakes[0].pending, false);
+  assert.equal(after.topics.find((topic) => topic.topic === q.topic).right, 0);
+});
+
+test('逐题追问关联作答、原版依据与检索段落，隔离项目、保留历史和成绩', async (t) => {
+  const prompts = [];
+  const { call, reopen, dir } = fixture(t, (prompt) => {
+    prompts.push(prompt);
+    if (prompt.message === '失败') return {};
+    return { content: '需要评估工期。', citations: [prompt.course[0].key, '无效', prompt.course[0].key] };
+  });
+  const { id: course } = await call('demo');
+  const act = (action, fields) => call(action, { course, ...fields });
+  const { questions, papers, docs } = await act('state');
+  const question = questions.find((q) => q.type === 'multi');
+  const q = question.id;
+  const { id: round } = await act('start', { paper: papers[0].id });
+  const ask = (message, after) => act('followUp', { q, round, message, after });
+  await assert.rejects(ask('能提示吗', 0), /先提交/);
+  await act('submit', { round, q, value: [0, 2] });
+  const doc = docs.find((d) => d.role === 'course');
+  await act('revise', { id: doc.id, version: doc.version, markdown: '甲段\n\n乙段\n\n丙段\n\n丁段\n\n延期要调整里程碑。' });
+  const before = await act('state');
+  const first = await ask('延期影响里程碑吗？', 0);
+  assert.deepEqual(prompts[0].question.response, ['A', 'C']);
+  assert.deepEqual(prompts[0].question.answer, ['A', 'B', 'C']);
+  assert.equal(prompts[0].course[0].key, question.source.key);
+  assert.match(prompts[0].course[1].text, /里程碑/);
+  assert.equal(first.citations.length, 1);
+  assert.equal(first.citations[0].version, doc.version);
+  assert.doesNotMatch(JSON.stringify(prompts[0]), /考试样题|多选题（共/);
+  await assert.rejects(ask('失败', 1), /未返回回答/);
+  const replies = await Promise.allSettled([ask('换个例子', 1), ask('继续', 1)]);
+  assert.equal(replies.filter((r) => r.status === 'fulfilled').length, 1);
+  assert.match(replies.find((r) => r.status === 'rejected').reason.message, /刷新对话/);
+  assert.deepEqual(prompts.at(-1).history, [{ message: first.message, content: first.content }]);
+  reopen();
+  assert.equal((await act('dialogue', { q })).length, 2);
+  assert.deepEqual(await act('dialogue', { q: questions[0].id }), []);
+  assert.deepEqual(await act('state'), before);
+  const other = await call('create', { name: '其他项目' });
+  await assert.rejects(call('dialogue', { course: other.id, q }), /找不到该题/);
+  const { name } = (await call('list')).courses.find((c) => c.id === course);
+  await act('deleteProject', { name, archived: false, mode: 'keep' });
+  await assert.rejects(act('dialogue', { q }), /已删除/);
+  await act('restoreProject');
+  assert.equal((await act('dialogue', { q })).length, 2);
+  await act('deleteProject', { name, archived: false, mode: 'purge' });
+  const db = new DatabaseSync(join(dir, 'course-exam.sqlite'), { readOnly: true });
+  assert.equal(db.prepare('SELECT count(*) AS n FROM question_dialogue').get().n, 0);
+  db.close();
+});
+
 test('议论题先提交、后自评，缺失要点入集且排除客观准确率', async (t) => {
   const { call } = fixture(t);
   await call('demo');

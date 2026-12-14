@@ -15,8 +15,11 @@ import {
   progress,
 } from './exam.mjs';
 import { expansionCounts, expansionPlan, validPattern, selectFromBank, sourceConfig } from './bank.mjs';
+import { selectEvidence } from './follow-up.mjs';
 import {
+  answerFollowUp,
   LEARNER_TIERS,
+  readModelCatalog,
   generate as generateQuestions,
   generateKnowledgeMap,
   explainTopicWithModel,
@@ -93,12 +96,17 @@ export function openStore(dir, ctx) {
     CREATE TABLE IF NOT EXISTS learner_profiles(course TEXT PRIMARY KEY,tier TEXT NOT NULL,note TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS knowledge_maps(course TEXT,versions TEXT,map_json TEXT NOT NULL,PRIMARY KEY(course,versions));
     CREATE TABLE IF NOT EXISTS topic_explanations(course TEXT,cache_key TEXT,content TEXT NOT NULL,PRIMARY KEY(course,cache_key));
+    CREATE TABLE IF NOT EXISTS question_dialogue(course TEXT,q TEXT,turn INTEGER,message TEXT NOT NULL,content TEXT NOT NULL,citations TEXT NOT NULL,PRIMARY KEY(course,q,turn));
     CREATE TABLE IF NOT EXISTS review_schedule(course TEXT,q TEXT,reps INTEGER NOT NULL,interval_days REAL NOT NULL,ease REAL NOT NULL,due_at INTEGER NOT NULL,PRIMARY KEY(course,q));
     CREATE TABLE IF NOT EXISTS bookmarks(course TEXT,q TEXT,created_at INTEGER NOT NULL,PRIMARY KEY(course,q));
     CREATE TABLE IF NOT EXISTS answers(seq INTEGER PRIMARY KEY,round TEXT,q TEXT,value TEXT,correct INTEGER,checks TEXT,UNIQUE(round,q));`);
   const one = (sql, ...args) => db.prepare(sql).get(...args);
   const all = (sql, ...args) => db.prepare(sql).all(...args);
   const run = (sql, ...args) => db.prepare(sql).run(...args);
+  const dueQuestions = (c) => all(
+    'SELECT q FROM review_schedule WHERE course=? AND due_at<=? ORDER BY due_at ASC',
+    c, Date.now(),
+  ).map((r) => r.q);
   function transaction(fn) {
     db.exec('BEGIN IMMEDIATE');
     try {
@@ -388,9 +396,7 @@ export function openStore(dir, ctx) {
   }
   async function dispatch(p, signal = new AbortController().signal, onProgress) {
     if (p.action === 'models') {
-      const controller = ctx.get('sessionController');
-      if (!controller) throw Error('当前宿主未提供模型目录');
-      const cat = await controller.modelCatalog();
+      const cat = await readModelCatalog(ctx);
       return {
         groups: cat.groups.filter((g) => cat.routableProviders.includes(g.id)),
         default: cat.default,
@@ -436,7 +442,7 @@ export function openStore(dir, ctx) {
           run(`DELETE FROM material_copies WHERE target=? OR source_version IN
             (SELECT v.id FROM versions v JOIN docs d ON d.id=v.doc WHERE d.course=?)`, c, c);
           run('DELETE FROM versions WHERE doc IN (SELECT id FROM docs WHERE course=?)', c);
-          for (const table of ['rounds', 'papers', 'questions', 'docs', 'sample_rules', 'learner_profiles', 'knowledge_maps', 'topic_explanations', 'review_schedule', 'bookmarks', 'project_lifecycle'])
+          for (const table of ['rounds', 'papers', 'questions', 'docs', 'sample_rules', 'learner_profiles', 'knowledge_maps', 'topic_explanations', 'question_dialogue', 'review_schedule', 'bookmarks', 'project_lifecycle'])
             run('DELETE FROM ' + table + ' WHERE course=?', c);
           run('DELETE FROM courses WHERE id=?', c);
         }
@@ -482,12 +488,7 @@ export function openStore(dir, ctx) {
           ? one('SELECT map_json FROM knowledge_maps WHERE course=? AND versions=?', c, json(courseVersions))
           : null;
         const profileRow = one('SELECT tier,note FROM learner_profiles WHERE course=?', c);
-        const now = Date.now();
-        const dueIds = all(
-          'SELECT q FROM review_schedule WHERE course=? AND due_at<=? ORDER BY due_at ASC',
-          c,
-          now,
-        ).map((r) => r.q);
+        const dueIds = dueQuestions(c);
         const bookmarks = all(
           'SELECT q FROM bookmarks WHERE course=? ORDER BY created_at DESC',
           c,
@@ -532,6 +533,48 @@ export function openStore(dir, ctx) {
         return commit(() => {
           run('INSERT OR REPLACE INTO knowledge_maps VALUES(?,?,?)', c, versionsKey, json(map));
           return { map, cached: false };
+        });
+      }
+      case 'dialogue':
+      case 'followUp': {
+        const row = required(one('SELECT data FROM questions WHERE course=? AND id=?', c, p.q), '本项目找不到该题');
+        const question = JSON.parse(row.data);
+        let value;
+        if (p.round) {
+          const answer = required(one(
+            'SELECT a.value FROM answers a JOIN rounds r ON r.id=a.round WHERE r.course=? AND a.round=? AND a.q=?',
+            c, p.round, p.q,
+          ), '请先提交本题');
+          value = JSON.parse(answer.value);
+        }
+        if (p.action === 'dialogue') {
+          return all('SELECT turn,message,content,citations FROM question_dialogue WHERE course=? AND q=? ORDER BY turn', c, p.q)
+            .map((item) => ({ ...item, citations: JSON.parse(item.citations) }));
+        }
+        const message = typeof p.message === 'string' ? p.message.trim() : '';
+        required(message && message.length <= 1000, '请输入 1–1000 字的问题');
+        const history = all('SELECT turn,message,content FROM question_dialogue WHERE course=? AND q=? ORDER BY turn DESC LIMIT 6', c, p.q).reverse();
+        const last = history.at(-1);
+        const turn = (last?.turn ?? 0) + 1;
+        const conflict = '本题已有新对话，请刷新对话后再发送';
+        required(p.after === turn - 1, conflict);
+        const docs = material(c).filter((d) => d.role === 'course' && d.markdown.trim());
+        const { sources } = contents(c, docs.map(({ version }) => ({ version })));
+        const original = sources.find((s) => s.key === question.source.key)
+          ?? contents(c, [{ version: question.source.version, sections: [question.source.index] }]).sources[0];
+        required(original, '找不到本题的课程依据');
+        const questions = all('SELECT data FROM questions WHERE course=?', c).map((r) => JSON.parse(r.data));
+        const evidence = selectEvidence({ message, previous: last?.message, question, questions, original, sources });
+        const profile = one('SELECT tier,note FROM learner_profiles WHERE course=?', c);
+        const result = await answerFollowUp(ctx, {
+          question, value, profile, history, message, selection: p.selection, sources: evidence,
+        }, signal);
+        signal.throwIfAborted();
+        return commit(() => {
+          const insert = run('INSERT INTO question_dialogue VALUES(?,?,?,?,?,?) ON CONFLICT(course,q,turn) DO NOTHING',
+            c, p.q, turn, message, result.content, json(result.citations));
+          required(insert.changes, conflict);
+          return { turn, message, ...result };
         });
       }
       case 'explainTopic': {
@@ -958,6 +1001,7 @@ export function openStore(dir, ctx) {
               p.q,
             );
             return {
+              dueIds: dueQuestions(c),
               seq: a.seq,
               value: JSON.parse(a.value),
               correct: a.correct === null ? null : !!a.correct,
