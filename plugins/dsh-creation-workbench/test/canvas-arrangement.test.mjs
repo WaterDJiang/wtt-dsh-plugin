@@ -81,7 +81,7 @@ function visualOrder(blocks, positions) {
   return located.sort((a, b) => a.y - b.y || a.x - b.x).map(card => card.id);
 }
 
-test('numbered sibling results use a compact natural reading order and avoid occupied space', () => {
+test('even large numbered sibling sets read down one column and avoid occupied space', () => {
   const codes = ['G10', 'G02', 'C02', 'G01', 'G7', 'G06', 'G04', 'C01', 'G03', 'G09', 'G05', 'G08'];
   const results = codes.map((id, i) => ({ ...block(id, 500 + i % 3 * 400, i * 14, 320 + i % 3 * 20, 240 + i % 2 * 60), title: `${id} 分镜` }));
   const blocks = [block('source'), ...results];
@@ -89,7 +89,7 @@ test('numbered sibling results use a compact natural reading order and avoid occ
   const fixed = [block('fixed', 720, 50, 160, 220)];
   const positions = arrangeCardBlocks(blocks, fixed, edges);
   assert.deepEqual(visualOrder(results, positions), ['C01', 'C02', 'G01', 'G02', 'G03', 'G04', 'G05', 'G06', 'G7', 'G08', 'G09', 'G10']);
-  assert.equal(new Set(results.map(card => positions.get(card.id).y)).size, 4);
+  assert.equal(new Set(results.map(card => positions.get(card.id).x)).size, 1);
   for (const card of results) assert(positions.get('source').x + blocks[0].width < positions.get(card.id).x);
   clear(blocks, fixed, positions);
   assert.deepEqual(arrangeCardBlocks(blocks.map(card => ({ ...card, ...positions.get(card.id) })), fixed, edges), positions);
@@ -107,7 +107,68 @@ test('unlinked grid uses explicit numbering, originating task and generated type
     { ...block('task-1-text-2', 140, 150), title: '草稿 2', outputType: 'text', taskId: 'task-1' },
   ];
   const positions = arrangeCardBlocks(blocks, []);
-  assert.deepEqual(visualOrder(blocks, positions), ['g2', 'g10', 'task-1-image', 'task-1-text-2', 'task-1-text-10', 'task-2-image', 'material-z', 'material-a']);
+  assert.deepEqual(visualOrder(blocks, positions), ['g2', 'g10', 'task-1-image', 'task-1-text-2', 'task-1-text-10', 'material-z', 'task-2-image', 'material-a']);
   clear(blocks, [], positions);
   assert.deepEqual(arrangeCardBlocks(blocks.map(card => ({ ...card, ...positions.get(card.id) })), []), positions);
+});
+
+const titled=(id,title,y)=>({...block(id,0,y),title});
+function arrangedTwice(cards,edges=[]){
+  const positions=arrangeCardBlocks(cards,[],edges);
+  clear(cards,[],positions);
+  assert.deepEqual(arrangeCardBlocks(cards.map(c=>({...c,...positions.get(c.id)})),[],edges),positions);
+  return positions;
+}
+
+test('direct sources win over interleaved numbers and manual links inside one family',()=>{
+  const parents=[titled('A','G01 源',10),titled('B','G02 源',0)];
+  const cards=[block('root'),...parents];
+  const edges=[source('root','A'),source('root','B'),{source:'B',target:'A2'}];
+  for(const parent of parents)for(const n of [10,2,3,1]){
+    const id=parent.id+n;
+    cards.push(titled(id,'片头｜【Ｇ'+n+'】 分镜',cards.length));
+    edges.push(source(parent.id,id));
+  }
+  const p=arrangedTwice(cards,edges);
+  assert.deepEqual(visualOrder(cards.slice(3),p),['A1','A2','A3','A10','B1','B2','B3','B10']);
+  for(const {id} of parents){
+    assert.equal(p.get(id).x+400,p.get(id+'1').x);
+    assert.equal(p.get(id).y,(p.get(id+'1').y+p.get(id+'10').y)/2);
+  }
+});
+
+test('parallel source and result stay on the same row even with reversed names',()=>{
+  const cards=[block('root'),titled('a','G01 参考',5),titled('b','G02 参考',1),titled('c','G09',8),titled('d','G01',0)];
+  const p=arrangedTwice(cards,[source('root','a'),source('root','b'),source('a','c'),source('b','d')]);
+  assert.equal(p.get('a').y,p.get('c').y);
+  assert.equal(p.get('b').y,p.get('d').y);
+});
+
+test('unlinked series support embedded codes and group matching titles without alphabetizing unrelated outputs',()=>{
+  const cards=['散稿乙','夏日市集｜海报','访谈 G10 标题','另一个主题','片头【G02】','夏日市集｜脚本','G01','散稿甲']
+    .map((title,i)=>({...titled(String(i),title,i),taskId:'task'+i,outputType:'text'}));
+  assert.deepEqual(visualOrder(cards,arrangedTwice(cards)),['6','4','2','0','1','5','3','7']);
+});
+
+test('separate production chains follow the series even when results were created out of order',()=>{
+  const cards=[],edges=[];
+  for(const [i,n] of [10,1,2].entries()){
+    cards.push(titled('s'+n,'素材 '+n,i),titled('r'+n,'成片 · G'+n,i+10));
+    edges.push(source('s'+n,'r'+n));
+  }
+  const p=arrangedTwice(cards,edges);
+  assert.deepEqual(visualOrder(cards,p),['s1','r1','s2','r2','s10','r10']);
+});
+
+test('an unlinked title pair moves together to the next grid row', () => {
+  const cards = ['资料乙', '采访', '《夏日市集》海报', '预告', '《夏日市集》分镜'].map((title, i) => titled(String(i), title, i));
+  const p = arrangedTwice(cards);
+  assert.deepEqual(visualOrder(cards, p), ['0', '1', '2', '4', '3']);
+  assert.equal(p.get('2').y, p.get('4').y);
+});
+
+test('a branch keeps its lowest series number as group key after the first layout', () => {
+  const cards = ['开场', 'G10', '收尾', 'G02', 'G01'].map((title, i) => titled(String(i), title, i));
+  const p = arrangedTwice(cards, [source('0', '1'), source('0', '4'), source('2', '3')]);
+  assert(p.get('4').y < p.get('1').y && p.get('1').y < p.get('3').y);
 });

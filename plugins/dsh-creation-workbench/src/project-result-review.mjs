@@ -252,6 +252,6 @@ export class ProjectResultReview {
 
   view(id) {
     if (!id) return null;
-    return this.db.prepare('SELECT decision,reason FROM pa_result_reviews WHERE id=?').get(id) || null;
+    return this.db.prepare('SELECT decision,reason,state,task_id,scope_token FROM pa_result_reviews WHERE id=?').get(id) || null;
   }
 }

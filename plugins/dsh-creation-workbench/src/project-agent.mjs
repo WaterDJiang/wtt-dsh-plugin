@@ -50,6 +50,8 @@ function hashScope(value) {
   return createHash('sha256').update(json(value)).digest('hex');
 }
 
+const stepScope=steps=>hashScope(steps.map(({id})=>({id})));
+
 function stepSettings(input,executor) {
   const {instruction,selectedSkills=[],confirmVersion=false}=input;
   if(!checkText(instruction,4000))throw Error('步骤提示词需要 1–4000 个字符');
@@ -65,6 +67,22 @@ function stepSettings(input,executor) {
 
 function versionSet(step) {
   return readReceipts(step).map(({cardId,versionId,hash})=>({cardId,versionId,hash}));
+}
+
+function matchesVersions(step,versions) {
+  const cards=readReceipts(step);
+  return Array.isArray(versions)&&versions.length===cards.length&&cards.every((card,i)=>
+    ['cardId','versionId','hash'].every(key=>card[key]===versions[i]?.[key]));
+}
+
+// 只对切换时用户实际看到的这一批已验收成果生效，不改步骤本身的确认策略。
+function canAdoptOnSwitch(plan,step,review,change,steps) {
+  return plan.state==='running' && plan.mode!=='auto' && !change && step?.state==='awaiting-version' &&
+    step.authorized && !step.handoff && !step.interaction && !step.error && !step.revision_task &&
+    !step.kept_version && requiresVersionConfirmation(step.data) && step.data.acceptance &&
+    review?.decision==='accept' && review.state==='applied' && review.task_id===step.task_id &&
+    review.scope_token===stepScope(steps) &&
+    readReceipts(step).length>=step.data.acceptance.minCards;
 }
 
 // Check the resolved assistant profile as well as the model's step overrides.
@@ -444,14 +462,14 @@ export class ProjectAgent {
     delete kept[cardId];
     const minCards=parse(step.data).acceptance?.minCards??1;
     const enough=receipts.length>=minCards;
-    this.db.prepare("UPDATE pa_steps SET state=?,handoff=0,receipt=?,artifact_set=?,kept_version=?,revision_task=NULL,interaction=NULL,error=? WHERE id=?")
+    this.db.prepare("UPDATE pa_steps SET state=?,handoff=0,receipt=?,artifact_set=?,kept_version=?,revision_task=NULL,interaction=NULL,result_review_id=NULL,error=? WHERE id=?")
       .run(enough?(requiresVersionConfirmation(parse(step.data))?'awaiting-version':'done'):'review-waiting',json(receipts[0]),json(receipts),json(kept),enough?null:'正式成果总数不足，请核对交付范围',input.stepId);
     this.memory.event(randomUUID(),'任务交接',current.title,`已采用 V${number}`,{planId:current.planId,taskId,cardId,versionId});
     return read();
   }
   planStepsToken(id){
     const ids=this.db.prepare('SELECT id FROM pa_steps WHERE plan_id=? ORDER BY seq').all(id);
-    return hashScope(ids);
+    return stepScope(ids);
   }
   approvalToken(id,steps=this.steps(id),change=this.change(id),mode=this.db.prepare('SELECT mode FROM pa_plans WHERE id=?').get(id)?.mode){
     const scope=steps.map(({id,data})=>({id,...(data.modelSelection&&{modelSelection:data.modelSelection}),...(data.configRevision&&{configRevision:data.configRevision})}));
@@ -658,7 +676,7 @@ export class ProjectAgent {
     };
     const describe=d=>({title:d.title,instruction:d.instruction,target:target(d.requirementId),requirementId:d.requirementId,type:d.type,refs:d.sources.map(summary),deps:d.deps,
       ...(d.assistant&&{assistantId:d.assistant.id,assistantName:d.assistant.name,assistantRole:d.assistant.role,assistantInstruction:d.assistant.instruction}),
-      executor:d.executor||'dsh',modelSelection:d.modelSelection,selectedSkills:d.selectedSkills||[],confirmVersion:requiresVersionConfirmation(d),acceptance:d.acceptance});
+      executor:d.executor||'dsh',modelSelection:d.modelSelection,selectedSkills:d.selectedSkills||[],review:!!d.review,confirmVersion:requiresVersionConfirmation(d),acceptance:d.acceptance});
     const change=this.change(plan.id);
     const steps=this.db.prepare(`SELECT s.id,s.plan_id,s.seq,s.state,s.receipt,s.artifact_set,s.task_id,s.authorized,
         s.handoff,s.kept_version,s.revision_task,s.interaction,s.error,s.result_review_id,s.revision_count,
@@ -668,6 +686,7 @@ export class ProjectAgent {
       WHERE s.plan_id=? ORDER BY s.seq`).all(plan.id)
       .map(s=>({...s,data:parse(s.data),receipt:s.receipt?parse(s.receipt):null}));
     const active=!['done','stopped','stopping'].includes(plan.state);
+    const next=steps.find(s=>s.state!=='done'||s.handoff);
     const lastLocked=active&&!change?steps.findLastIndex(s=>s.state!=='ready'||s.handoff||s.revision_task||this.started(s)):-1;
     return {...plan,editableFrom:active&&!change&&(steps.length<20||lastLocked<steps.length-1)?lastLocked+2:null,brief:steps.find(s=>s.data.brief)?.data.brief,scopeToken:this.approvalToken(plan.id,steps,change,plan.mode),change:change&&{id:change.id,start:change.start,summary:change.summary,
       steps:change.data.map(step=>({...describe(step),settingsEditable:active,modelEditable:active&&step.executor!=='codex'}))},
@@ -679,12 +698,17 @@ export class ProjectAgent {
         const choice=cardId&&active&&(s.handoff||consumers.length||['review-waiting','awaiting-version'].includes(s.state))
           ? [cardId,...receipts.filter(card=>card.cardId!==cardId).map(card=>card.cardId)].map(card=>this.versionChoice({...s,card_id:card})).find(Boolean):null;
         const stopPending=plan.state==='stopping'&&s.task_id&&(s.handoff||!['done','stopped'].includes(s.state));
+        const resultReview=this.results.view(s.result_review_id);
+        const task=active&&s.task_id&&(s.handoff||s.state==='working'||(s.state==='blocked'&&s.error?.includes('预算')))?this.service.tasks.get(s.task_id):null;
         return {id:s.id,...describe(s.data),state:s.state,authorized:!!s.authorized,error:s.error,interaction:s.interaction,
+          ...(s===next&&!choice&&canAdoptOnSwitch(plan,s,resultReview,change,steps)&&{canAdoptOnSwitch:true}),
           ...(stopPending&&{stopTarget:s.handoff&&s.error===relatedStopMessage?this.relatedExecution(s.task_id)||s.task_id:s.task_id}),
-          ...(active&&s.task_id&&(s.handoff||s.state==='working')&&{phase:this.service.tasks.get(s.task_id).runtimeState?.phase}),
+          ...(task&&{phase:task.runtimeState?.phase,budgetStopped:task.runtimeState?.budgetStopped,
+            interactionKind:s.interaction?this.host.interactionKind?.(task.sessionId,s.interaction):undefined}),
           settingsEditable,modelEditable:settingsEditable&&s.data.executor!=='codex',
           taskId:s.task_id,outputCardId:cardId,receipt:s.receipt,receipts,handoff:active&&Boolean(s.handoff),choice,consumers,
-          resultReviewId:s.result_review_id,resultReview:this.results.view(s.result_review_id),revisionCount:s.revision_count,revising:Boolean(s.revision_task),
+          resultReviewId:s.result_review_id,resultReview:resultReview&&{decision:resultReview.decision,reason:resultReview.reason},
+          revisionCount:s.revision_count,revising:Boolean(s.revision_task),
           ...(active&&s.state!=='done'&&s.data.userRevision&&{revisionInstruction:s.data.userRevision.instruction,revisionCardId:s.data.userRevision.cardId}),
           canRecheck:s.state==='blocked'&&(!s.task_id||Boolean(this.db.prepare("SELECT 1 FROM course_tasks WHERE id=? AND status='draft'").get(s.task_id)))};
       })};
@@ -1028,6 +1052,20 @@ export class ProjectAgent {
       return saved;
     });
   }
+  adoptVersions(step) {
+    this.db.prepare("UPDATE pa_steps SET state='done',error=NULL WHERE id=?").run(step.id);
+    this.memory.event(randomUUID(),'采用成果版本',step.data.title,json(versionSet(step)),{planId:step.plan_id,stepId:step.id,taskId:step.task_id});
+  }
+  adoptOnSwitch(plan,steps,{scopeToken,adopt,mode}) {
+    const step=steps.find(s=>s.state!=='done'||s.handoff);
+    const review=step?.result_review_id&&this.results.row(step.result_review_id);
+    if(mode!=='auto'||!canAdoptOnSwitch(plan,step,review,this.change(plan.id),steps)||
+      !scopeToken||step.id!==adopt.stepId||step.task_id!==adopt.taskId||
+      review.id!==adopt.resultReviewId||!matchesVersions(step,adopt.versions))
+      throw Error('计划或验收结果已变化，请刷新后重新核对版本');
+    this.results.evidence(review);
+    this.adoptVersions(step);
+  }
   async applyControl(input) {
     const {id,command,stepId,changeId,mode,scopeToken}=input;
     if(command==='revise-completed')return this.reviseCompleted(input);
@@ -1072,8 +1110,7 @@ export class ProjectAgent {
           ||next.task_id!==input.taskId||this.approvalToken(id,currentSteps)!==scopeToken)
           throw Error('待确认的成果已变化，请重新查看版本');
         const receipts=readReceipts(next);
-        if(!Array.isArray(input.versions)||input.versions.length!==receipts.length||receipts.some((card,i)=>
-          ['cardId','versionId','hash'].some(key=>card[key]!==input.versions[i]?.[key])))
+        if(!matchesVersions(next,input.versions))
           throw Error('待确认的成果已变化，请重新查看版本');
         if((!revise&&receipts.length<(next.data.acceptance?.minCards??1))||receipts.some(card=>this.versionChoice({...next,card_id:card.cardId})))
           throw Error('请先核对全部成果并选择版本');
@@ -1088,8 +1125,7 @@ export class ProjectAgent {
           this.memory.event(randomUUID(),'请求修改',next.data.title,input.instruction,{planId:id,stepId,taskId:next.task_id,cardId:target.cardId,versionId:target.versionId});
           return;
         }
-        this.db.prepare("UPDATE pa_steps SET state='done',error=NULL WHERE id=?").run(stepId);
-        this.memory.event(randomUUID(),'采用成果版本',next.data.title,json(versionSet(next)),{planId:id,stepId,taskId:next.task_id});
+        this.adoptVersions(next);
       });
       return {saved:true};
     }
@@ -1118,8 +1154,15 @@ export class ProjectAgent {
     } else if(command==='pause' && plan.state==='running')this.results.pausePlan(id);
     else if(command==='resume' && plan.state==='paused')setState(plan.mode==='plan'&&steps.some(s=>s.state==='ready'&&!s.authorized&&!s.data.review)?'approval':'running');
     else if(command==='mode' && modes.includes(mode)){
-      this.db.prepare('UPDATE pa_plans SET mode=?,state=? WHERE id=?').run(mode,plan.state==='paused'?'paused':mode==='plan'?'approval':'running',id);
-      this.db.prepare("UPDATE pa_steps SET state='ready',authorized=CASE WHEN ?='auto' AND json_extract(data,'$.review')=0 AND coalesce(json_extract(data,'$.executor'),'dsh')<>'codex' THEN 1 ELSE 0 END WHERE plan_id=? AND (state='ready' OR (state='working' AND task_id IN (SELECT id FROM course_tasks WHERE status='draft')))").run(mode,id);
+      this.results.transaction(()=>{
+        const current=this.db.prepare('SELECT state,mode FROM pa_plans WHERE id=?').get(id);
+        const currentSteps=this.steps(id);
+        if(current?.state!==plan.state||current.mode!==plan.mode||(scopeToken!=null&&this.approvalToken(id,currentSteps)!==scopeToken))
+          throw Error('计划已更新，请刷新后重新选择执行方式');
+        if(input.adopt)this.adoptOnSwitch(plan,currentSteps,input);
+        this.db.prepare('UPDATE pa_plans SET mode=?,state=? WHERE id=?').run(mode,plan.state==='paused'?'paused':mode==='plan'?'approval':'running',id);
+        this.db.prepare("UPDATE pa_steps SET state='ready',authorized=CASE WHEN ?='auto' AND json_extract(data,'$.review')=0 AND coalesce(json_extract(data,'$.executor'),'dsh')<>'codex' THEN 1 ELSE 0 END WHERE plan_id=? AND (state='ready' OR (state='working' AND task_id IN (SELECT id FROM course_tasks WHERE status='draft')))").run(mode,id);
+      });
     } else if(command==='stop'){
       setState('stopping');
       if(this.stops.has(id))await this.stops.get(id);

@@ -976,6 +976,89 @@ function requestRevision(f,index=0,instruction='压缩开头，保留时间和�
     cardId:step.receipts[index].cardId,instruction,versions:step.receipts.map(({cardId,versionId,hash})=>({cardId,versionId,hash}))};
 }
 
+async function autoSwitchFixture(t,{decision='accept',manual=false}={}){
+  const f=await fixture(t);
+  f.host.deliverReview=async(_service,session,id)=>{assert(f.agent.results.admit(session,id));return 'sent';};
+  Object.assign(f.plan.steps[0],{confirmVersion:true,...(decision&&{acceptance:{criteria:['内容完整']}})});
+  if(manual)Object.assign(f.plan.steps[1],{review:true,confirmVersion:true});
+  f.propose();
+  const {id,scopeToken}=f.agent.plans()[0];
+  await f.agent.control({id,scopeToken,command:'approve-plan'});
+  await f.agent.tick();
+  await f.publish(0,{primary:true});await f.agent.tick();await f.agent.tick();
+  if(decision){
+    const reviewId=f.agent.plans()[0].steps[0].resultReviewId;
+    f.agent.results.decide(f.session,{reviewId,decision,reason:'核对脚本'});
+    f.agent.results.end(f.session);
+  }
+  const {stepId,taskId,resultReviewId,versions}=requestRevision(f);
+  const change={id,scopeToken:f.agent.plans()[0].scopeToken,command:'mode',mode:'auto',adopt:{stepId,taskId,resultReviewId,versions}};
+  return {f,change};
+}
+
+test('切到全自动仅采用快照中已验收的版本，冷启动后下游只派发一次',async t=>{
+  const {f,change}=await autoSwitchFixture(t);
+  assert.equal(f.agent.plans()[0].steps[0].canAdoptOnSwitch,true);
+  await f.agent.control(change);
+  await assert.rejects(f.agent.control(change),/计划已更新|验收结果已变化/);
+  f.restart();await f.agent.tick();await f.agent.tick();
+  assert.equal(f.sent.length,2);
+  assert.equal(f.agent.plans()[0].steps[0].state,'done');
+  assert.equal(f.service.tasks.get(f.sent[1].prepared.taskId).input.sources[0].versionId,change.adopt.versions[0].versionId);
+});
+
+test('切到全自动保留后续步骤的开工和成果确认，重复选择不批准新成果',async t=>{
+  const {f,change}=await autoSwitchFixture(t,{manual:true});
+  await f.agent.control(change);await f.agent.tick();
+  const {id,scopeToken,steps:[,next]}=f.agent.plans()[0];
+  assert.equal(f.sent.length,1);assert(next.review&&next.confirmVersion&&!next.authorized);
+  await f.agent.control({id,scopeToken,command:'approve-step',stepId:next.id});
+  await f.agent.tick();await f.publish(1,{primary:true});await f.agent.tick();
+  await f.agent.control({id,command:'mode',mode:'auto'});await f.agent.tick();
+  assert.equal(f.agent.plans()[0].steps[1].state,'awaiting-version');
+});
+
+test('切到全自动不代替未验收或待复核的人工决定，旧客户端只改执行方式',async t=>{
+  for(const decision of [null,'ask','accept']){
+    const {f,change}=await autoSwitchFixture(t,{decision});
+    if(decision!=='accept'){
+      assert(!f.agent.plans()[0].steps[0].canAdoptOnSwitch);
+      await assert.rejects(f.agent.control(change),/验收结果已变化/);
+    }
+    await f.agent.control({...change,adopt:undefined});await f.agent.tick();
+    assert.equal(f.sent.length,1);
+    assert.equal(f.agent.plans()[0].steps[0].state,decision==='ask'?'review-waiting':'awaiting-version');
+  }
+});
+
+test('切到全自动遇到过期、伪造或被替换的版本时整次撤销',async t=>{
+  const {f,change}=await autoSwitchFixture(t);
+  const {adopt}=change;
+  for(const key of ['resultReviewId','taskId','stepId','versions']){
+    await assert.rejects(f.agent.control({...change,adopt:{...adopt,[key]:key==='versions'?[]:randomUUID()}}),/验收结果已变化/);
+  }
+  await assert.rejects(f.agent.control({...change,scopeToken:randomUUID()}),/计划已更新/);
+  await f.agent.control({id:change.id,command:'pause'});
+  await assert.rejects(f.agent.control(change),/验收结果已变化/);
+  await f.agent.control({id:change.id,command:'resume'});
+  await uploadRevision(f,adopt.taskId,2);
+  assert(!f.agent.plans()[0].steps[0].canAdoptOnSwitch);
+  await assert.rejects(f.agent.control(change),/成果已有新版/);
+  assert.equal(f.agent.plans()[0].mode,'plan');
+  assert.equal(f.agent.plans()[0].steps[0].state,'awaiting-version');
+  assert.equal(f.sent.length,1);
+});
+
+test('验收后文件被改动，不沿用旧哈希自动采用',async t=>{
+  const {f,change}=await autoSwitchFixture(t);
+  const file=f.agent.db.prepare('SELECT path FROM task_files WHERE task_id=?').get(change.adopt.taskId);
+  writeFileSync(path.join(f.root,file.path),'已被其他程序改写');
+  await assert.rejects(f.agent.control(change),/文件|变化|变更|不可用/);
+  assert.equal(f.agent.plans()[0].mode,'plan');
+  assert.equal(f.agent.plans()[0].steps[0].state,'awaiting-version');
+  assert.equal(f.sent.length,1);
+});
+
 async function chatDelivery(t,options={},more=[],second=false){
   const f=await fixture(t);
   f.agent.setPreference({name:'autoAssign',enabled:true});

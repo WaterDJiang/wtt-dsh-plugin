@@ -55,7 +55,7 @@ export async function checkProjectAgentStop(page,canvas,api,model){
   await input.click();await input.press('End');await page.keyboard.insertText('从采访写脚本和分镜');await input.press('Enter');
   await panel.getByRole('button',{name:'任务进度',exact:true}).click();
   await panel.getByRole('button',{name:'确认并开始',exact:true}).click({timeout:26000});
-  await panel.getByText('原任务待确认',{exact:true}).waitFor({timeout:20000});
+  await panel.getByRole('button',{name:'去卡片回复',exact:true}).waitFor({timeout:20000});
   await panel.getByRole('button',{name:'停止任务',exact:true}).click();
   await panel.locator('.wtt-agent-plan').filter({hasText:'浏览器跨画布委托'})
     .locator(':scope > summary').getByText('已停止',{exact:true}).waitFor({timeout:20000});

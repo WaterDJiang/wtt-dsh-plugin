@@ -15207,10 +15207,11 @@ function AgentHeader({
         key: id2,
         variant: "ghost",
         role: "menuitemradio",
+        "aria-label": name2,
         "aria-checked": mode === id2,
         onClick: invoke(() => onMode(id2))
       },
-      name2,
+      /* @__PURE__ */ import_react28.default.createElement("span", null, name2, id2 === "auto" && /* @__PURE__ */ import_react28.default.createElement("small", null, "\u65B0\u4EFB\u52A1\u4FDD\u7559\u624B\u52A8\u786E\u8BA4\u548C\u7CFB\u7EDF\u6388\u6743")),
       mode === id2 && /* @__PURE__ */ import_react28.default.createElement(UiIcon, { name: "check" })
     ))) : /* @__PURE__ */ import_react28.default.createElement(import_react28.default.Fragment, null, /* @__PURE__ */ import_react28.default.createElement(UiButton, { variant: "ghost", "aria-haspopup": "dialog", onClick: invoke(onSettings) }, "\u5DE5\u4F5C\u53F0\u8BBE\u7F6E"), /* @__PURE__ */ import_react28.default.createElement(UiButton, { variant: "ghost", onClick: invoke(onTeam) }, "\u7BA1\u7406\u52A9\u624B"), tab === "chat" && /* @__PURE__ */ import_react28.default.createElement(UiButton, { variant: "ghost", "aria-haspopup": "menu", "aria-label": "\u6267\u884C\u65B9\u5F0F \xB7 " + modeLabels[mode], onClick: () => setMenu("mode") }, "\u6267\u884C\u65B9\u5F0F ", /* @__PURE__ */ import_react28.default.createElement("small", null, modeLabels[mode]), /* @__PURE__ */ import_react28.default.createElement(UiIcon, { name: "chevronRight", size: 14 })), /* @__PURE__ */ import_react28.default.createElement(UiButton, { variant: "ghost", "aria-label": "\u9879\u76EE\u7B14\u8BB0", onClick: invoke(onNotes) }, "\u9879\u76EE\u7B14\u8BB0", suggestions > 0 && /* @__PURE__ */ import_react28.default.createElement("small", null, suggestions, " \u6761\u5F85\u786E\u8BA4")), /* @__PURE__ */ import_react28.default.createElement(UiButton, { variant: "ghost", "aria-haspopup": "dialog", onClick: invoke(onWeChat) }, "\u7528\u5FAE\u4FE1\u627E\u5C0F\u74E6"))
   ));
@@ -15234,17 +15235,47 @@ function persist(storage, key, value) {
   } catch {
   }
 }
-function ModeMenu({ value, onChange, label: label2 = "\u6267\u884C\u65B9\u5F0F" }) {
-  const anchor = (0, import_react29.useRef)(null), [open, setOpen] = (0, import_react29.useState)(false);
-  return /* @__PURE__ */ import_react29.default.createElement(import_react29.default.Fragment, null, /* @__PURE__ */ import_react29.default.createElement(UiButton, { ref: anchor, size: "compact", "aria-label": label2 + " \xB7 " + labels2[value], "aria-expanded": open, onClick: () => setOpen((v2) => !v2) }, labels2[value], " \u2304"), open && /* @__PURE__ */ import_react29.default.createElement(CanvasPopover, { className: "wtt-agent-mode", anchorRef: anchor, onDismiss: () => setOpen(false), onKeyDown: (e) => {
+function ModeMenu({ plan, act, busy }) {
+  const anchor = (0, import_react29.useRef)(null), [snapshot, setSnapshot] = (0, import_react29.useState)(null), hint = (0, import_react29.useId)();
+  const step = snapshot?.steps.find((s) => s.canAdoptOnSwitch);
+  const version2 = step && (step.receipts.length === 1 ? "V" + step.receipts[0].number : step.receipts.length + " \u4EFD\u6210\u679C");
+  const close2 = () => setSnapshot(null);
+  function select(mode) {
+    close2();
+    if (mode !== snapshot.mode) act(snapshot, "mode", { mode, ...mode === "auto" && step && { adopt: reviewTarget(step) } });
+  }
+  return /* @__PURE__ */ import_react29.default.createElement(import_react29.default.Fragment, null, /* @__PURE__ */ import_react29.default.createElement(
+    UiButton,
+    {
+      ref: anchor,
+      size: "compact",
+      disabled: busy,
+      "aria-label": "\u59D4\u6258\u6267\u884C\u65B9\u5F0F \xB7 " + labels2[plan.mode],
+      "aria-expanded": !!snapshot,
+      onClick: () => setSnapshot(snapshot ? null : plan)
+    },
+    labels2[plan.mode],
+    " \u2304"
+  ), snapshot && /* @__PURE__ */ import_react29.default.createElement(CanvasPopover, { className: "wtt-agent-mode wtt-agent-mode-options", anchorRef: anchor, onDismiss: close2, onKeyDown: (e) => {
     if (e.key === "Escape") {
-      setOpen(false);
+      close2();
       anchor.current?.focus();
     }
-  }, role: "menu" }, Object.entries(labels2).map(([id2, name2]) => /* @__PURE__ */ import_react29.default.createElement(UiButton, { key: id2, role: "menuitemradio", "aria-checked": value === id2, onClick: () => {
-    setOpen(false);
-    onChange(id2);
-  } }, name2, value === id2 ? " \u2713" : ""))));
+  }, role: "menu" }, Object.entries(labels2).map(([id2, name2]) => /* @__PURE__ */ import_react29.default.createElement(
+    UiButton,
+    {
+      key: id2,
+      variant: "ghost",
+      role: "menuitemradio",
+      "aria-label": name2,
+      "aria-checked": snapshot.mode === id2,
+      "aria-describedby": id2 === "auto" ? hint : void 0,
+      disabled: busy,
+      onClick: () => select(id2)
+    },
+    /* @__PURE__ */ import_react29.default.createElement("span", null, name2, id2 === "auto" && /* @__PURE__ */ import_react29.default.createElement("small", { id: hint }, step && /* @__PURE__ */ import_react29.default.createElement(import_react29.default.Fragment, null, "\u540C\u65F6\u91C7\u7528\u5DF2\u9A8C\u6536\u7684 ", version2, /* @__PURE__ */ import_react29.default.createElement("br", null)), "\u4FDD\u7559", step ? "\u540E\u7EED" : "", "\u624B\u52A8\u786E\u8BA4\u548C\u7CFB\u7EDF\u6388\u6743")),
+    snapshot.mode === id2 && /* @__PURE__ */ import_react29.default.createElement(UiIcon, { name: "check" })
+  ))));
 }
 function PlanStepDetails({ step, locate, plan, act, models, busy, changeIndex, stepNumber, showCanvas = false, onPlanDialog }) {
   const edit = (skillsOnly) => onPlanDialog("step", plan, { step, changeIndex, skillsOnly });
@@ -15256,11 +15287,11 @@ function PlanStepDetails({ step, locate, plan, act, models, busy, changeIndex, s
     ...changeIndex === void 0 ? { stepId: step.id } : { changeId: plan.change.id, changeIndex },
     modelSelection
   });
-  return /* @__PURE__ */ import_react29.default.createElement(import_react29.default.Fragment, null, /* @__PURE__ */ import_react29.default.createElement("div", { className: "wtt-agent-step-main" }, /* @__PURE__ */ import_react29.default.createElement("details", { className: "wtt-agent-step-details" }, /* @__PURE__ */ import_react29.default.createElement("summary", { title: step.title + " \xB7 " + step.target, "aria-label": stepNumber ? "\u7B2C " + stepNumber + " \u6B65 " + step.title : void 0 }, stepNumber ? /* @__PURE__ */ import_react29.default.createElement(import_react29.default.Fragment, null, /* @__PURE__ */ import_react29.default.createElement("span", { className: "wtt-agent-step-number", "aria-hidden": "true" }, stepNumber), /* @__PURE__ */ import_react29.default.createElement("span", { className: "wtt-agent-step-title" }, step.title)) : step.title + " \xB7 " + step.target + (step.executor === "codex" ? " \xB7 Codex" : "")), showCanvas && /* @__PURE__ */ import_react29.default.createElement("div", { className: "wtt-agent-step-note" }, "\u753B\u5E03 \xB7 ", step.target), step.assistantInstruction && /* @__PURE__ */ import_react29.default.createElement("p", { className: "wtt-agent-step-note" }, step.assistantInstruction), /* @__PURE__ */ import_react29.default.createElement("p", null, step.instruction), !!labels4.length && /* @__PURE__ */ import_react29.default.createElement("div", { className: "wtt-agent-step-note" }, "\u4F7F\u7528\u6280\u80FD \xB7 ", labels4.join("\u3001")), /* @__PURE__ */ import_react29.default.createElement("div", { className: "wtt-agent-step-note" }, step.confirmVersion ? "\u7B49\u4F60\u786E\u8BA4\u6210\u679C\u7248\u672C" : "\u68C0\u67E5\u901A\u8FC7\u540E\u81EA\u52A8\u7EE7\u7EED"), (!stepNumber || step.modelEditable || model) && /* @__PURE__ */ import_react29.default.createElement("div", { className: "wtt-agent-step-note" }, "\u6267\u884C\u8005 \xB7 ", executor), step.modelEditable && model && /* @__PURE__ */ import_react29.default.createElement(UiButton, { variant: "ghost", size: "compact", disabled: busy, onClick: () => selectModel(null) }, "\u6062\u590D\u9ED8\u8BA4\u6A21\u578B"), !!step.deps.length && /* @__PURE__ */ import_react29.default.createElement("small", null, "\u4F9D\u8D56\u6B65\u9AA4 ", step.deps.join("\u3001")), step.acceptance && /* @__PURE__ */ import_react29.default.createElement("div", { className: "wtt-agent-step-note" }, "\u9A8C\u6536 \xB7 \u81F3\u5C11 ", step.acceptance.minCards, " \u5F20\u6B63\u5F0F\u6210\u679C", /* @__PURE__ */ import_react29.default.createElement("ul", null, step.acceptance.criteria.map((criterion, index2) => /* @__PURE__ */ import_react29.default.createElement("li", { key: index2 }, criterion)))), step.resultReview?.reason && step.resultReview.reason !== step.error && /* @__PURE__ */ import_react29.default.createElement("div", { className: "wtt-agent-step-note" }, step.resultReview.reason), !!step.refs?.length && /* @__PURE__ */ import_react29.default.createElement("details", null, /* @__PURE__ */ import_react29.default.createElement("summary", null, step.refs.length, " \u4EFD\u53C2\u8003\u8D44\u6599"), step.refs.map((ref) => /* @__PURE__ */ import_react29.default.createElement("div", { key: ref.cardId }, ref.title, ref.versionId && /* @__PURE__ */ import_react29.default.createElement(UiButton, { size: "compact", onClick: () => locate({ ...ref, cardId: ref.outputCardId }) }, "\u67E5\u770B\u5F15\u7528\u7248\u672C")))))), !step.settingsEditable && step.executor !== "codex" && /* @__PURE__ */ import_react29.default.createElement("span", { className: "wtt-step-worker" }, step.assistantName || projectAgentName), !step.modelEditable && stepNumber && (step.executor === "codex" || model || step.state === "working") && /* @__PURE__ */ import_react29.default.createElement("span", { className: "wtt-step-worker", title: executor }, step.executor === "codex" ? "Codex CLI" : model?.model || "DSH \u9ED8\u8BA4\u6A21\u578B"), step.settingsEditable && /* @__PURE__ */ import_react29.default.createElement("div", { className: "wtt-step-controls" }, step.executor !== "codex" && /* @__PURE__ */ import_react29.default.createElement(StepAssistantPicker, { team: models.team, ...{ step, plan, act, busy, changeIndex } }), step.modelEditable && /* @__PURE__ */ import_react29.default.createElement("div", { className: "wtt-agent-step-model", role: "group", "aria-label": step.title + "\u7684\u6A21\u578B" }, !model && /* @__PURE__ */ import_react29.default.createElement("small", { className: "wtt-agent-step-note" }, "\u9ED8\u8BA4"), /* @__PURE__ */ import_react29.default.createElement(ModelSelection, { ...models, compact: true, selection: model, onChange: busy ? void 0 : selectModel })), step.executor !== "codex" && /* @__PURE__ */ import_react29.default.createElement(UiButton, { size: "compact", disabled: busy, title: labels4.join("\u3001") || void 0, onClick: () => edit(true) }, labels4.length ? "\u6280\u80FD \xB7 " + labels4[0] + (labels4.length > 1 ? " +" + (labels4.length - 1) : "") : "\u9009\u62E9\u6280\u80FD"), /* @__PURE__ */ import_react29.default.createElement(UiButton, { size: "compact", disabled: busy, onClick: () => edit(false) }, "\u6B65\u9AA4\u8BBE\u7F6E")));
+  return /* @__PURE__ */ import_react29.default.createElement(import_react29.default.Fragment, null, /* @__PURE__ */ import_react29.default.createElement("div", { className: "wtt-agent-step-main" }, /* @__PURE__ */ import_react29.default.createElement("details", { className: "wtt-agent-step-details" }, /* @__PURE__ */ import_react29.default.createElement("summary", { title: step.title + " \xB7 " + step.target, "aria-label": stepNumber ? "\u7B2C " + stepNumber + " \u6B65 " + step.title : void 0 }, stepNumber ? /* @__PURE__ */ import_react29.default.createElement(import_react29.default.Fragment, null, /* @__PURE__ */ import_react29.default.createElement("span", { className: "wtt-agent-step-number", "aria-hidden": "true" }, stepNumber), /* @__PURE__ */ import_react29.default.createElement("span", { className: "wtt-agent-step-title" }, step.title)) : step.title + " \xB7 " + step.target + (step.executor === "codex" ? " \xB7 Codex" : "")), showCanvas && /* @__PURE__ */ import_react29.default.createElement("div", { className: "wtt-agent-step-note" }, "\u753B\u5E03 \xB7 ", step.target), step.assistantInstruction && /* @__PURE__ */ import_react29.default.createElement("p", { className: "wtt-agent-step-note" }, step.assistantInstruction), /* @__PURE__ */ import_react29.default.createElement("p", null, step.instruction), !!labels4.length && /* @__PURE__ */ import_react29.default.createElement("div", { className: "wtt-agent-step-note" }, "\u4F7F\u7528\u6280\u80FD \xB7 ", labels4.join("\u3001")), /* @__PURE__ */ import_react29.default.createElement("div", { className: "wtt-agent-step-note" }, step.executor === "codex" ? "\u5F00\u5DE5\u524D\u6388\u6743 Codex \xB7 " : step.review ? "\u5F00\u5DE5\u524D\u624B\u52A8\u786E\u8BA4 \xB7 " : "", step.confirmVersion ? "\u7B49\u4F60\u786E\u8BA4\u6210\u679C\u7248\u672C" : "\u68C0\u67E5\u901A\u8FC7\u540E\u81EA\u52A8\u7EE7\u7EED"), (!stepNumber || step.modelEditable || model) && /* @__PURE__ */ import_react29.default.createElement("div", { className: "wtt-agent-step-note" }, "\u6267\u884C\u8005 \xB7 ", executor), step.modelEditable && model && /* @__PURE__ */ import_react29.default.createElement(UiButton, { variant: "ghost", size: "compact", disabled: busy, onClick: () => selectModel(null) }, "\u6062\u590D\u9ED8\u8BA4\u6A21\u578B"), !!step.deps.length && /* @__PURE__ */ import_react29.default.createElement("small", null, "\u4F9D\u8D56\u6B65\u9AA4 ", step.deps.join("\u3001")), step.acceptance && /* @__PURE__ */ import_react29.default.createElement("div", { className: "wtt-agent-step-note" }, "\u9A8C\u6536 \xB7 \u81F3\u5C11 ", step.acceptance.minCards, " \u5F20\u6B63\u5F0F\u6210\u679C", /* @__PURE__ */ import_react29.default.createElement("ul", null, step.acceptance.criteria.map((criterion, index2) => /* @__PURE__ */ import_react29.default.createElement("li", { key: index2 }, criterion)))), step.resultReview?.reason && step.resultReview.reason !== step.error && /* @__PURE__ */ import_react29.default.createElement("div", { className: "wtt-agent-step-note" }, step.resultReview.reason), !!step.refs?.length && /* @__PURE__ */ import_react29.default.createElement("details", null, /* @__PURE__ */ import_react29.default.createElement("summary", null, step.refs.length, " \u4EFD\u53C2\u8003\u8D44\u6599"), step.refs.map((ref) => /* @__PURE__ */ import_react29.default.createElement("div", { key: ref.cardId }, ref.title, ref.versionId && /* @__PURE__ */ import_react29.default.createElement(UiButton, { size: "compact", onClick: () => locate({ ...ref, cardId: ref.outputCardId }) }, "\u67E5\u770B\u5F15\u7528\u7248\u672C")))))), !step.settingsEditable && step.executor !== "codex" && /* @__PURE__ */ import_react29.default.createElement("span", { className: "wtt-step-worker" }, step.assistantName || projectAgentName), !step.modelEditable && stepNumber && (step.executor === "codex" || model || step.state === "working") && /* @__PURE__ */ import_react29.default.createElement("span", { className: "wtt-step-worker", title: executor }, step.executor === "codex" ? "Codex CLI" : model?.model || "DSH \u9ED8\u8BA4\u6A21\u578B"), step.settingsEditable && /* @__PURE__ */ import_react29.default.createElement("div", { className: "wtt-step-controls" }, step.executor !== "codex" && /* @__PURE__ */ import_react29.default.createElement(StepAssistantPicker, { team: models.team, ...{ step, plan, act, busy, changeIndex } }), step.modelEditable && /* @__PURE__ */ import_react29.default.createElement("div", { className: "wtt-agent-step-model", role: "group", "aria-label": step.title + "\u7684\u6A21\u578B" }, !model && /* @__PURE__ */ import_react29.default.createElement("small", { className: "wtt-agent-step-note" }, "\u9ED8\u8BA4"), /* @__PURE__ */ import_react29.default.createElement(ModelSelection, { ...models, compact: true, selection: model, onChange: busy ? void 0 : selectModel })), step.executor !== "codex" && /* @__PURE__ */ import_react29.default.createElement(UiButton, { size: "compact", disabled: busy, title: labels4.join("\u3001") || void 0, onClick: () => edit(true) }, labels4.length ? "\u6280\u80FD \xB7 " + labels4[0] + (labels4.length > 1 ? " +" + (labels4.length - 1) : "") : "\u9009\u62E9\u6280\u80FD"), /* @__PURE__ */ import_react29.default.createElement(UiButton, { size: "compact", disabled: busy, onClick: () => edit(false) }, "\u6B65\u9AA4\u8BBE\u7F6E")));
 }
 function ReviewActions({ kind, plan, stepId, act, busy, baseVersion }) {
   if (kind === "change") return /* @__PURE__ */ import_react29.default.createElement(import_react29.default.Fragment, null, /* @__PURE__ */ import_react29.default.createElement(UiButton, { variant: "primary", size: "compact", disabled: busy, onClick: () => act(plan, "accept-change", { changeId: plan.change.id }) }, "\u6279\u51C6\u53D8\u66F4"), /* @__PURE__ */ import_react29.default.createElement(UiButton, { size: "compact", disabled: busy, onClick: () => act(plan, "reject-change", { changeId: plan.change.id }) }, "\u4FDD\u7559\u539F\u8BA1\u5212"));
-  return /* @__PURE__ */ import_react29.default.createElement(UiButton, { variant: "primary", size: "compact", disabled: busy, onClick: () => act(plan, kind === "plan" ? "approve-plan" : "approve-step", kind === "step" ? { stepId } : void 0) }, baseVersion ? "\u786E\u8BA4\u4FEE\u6539 V" + baseVersion : kind === "plan" ? reviewLabel : "\u6267\u884C\u6B64\u9879");
+  return /* @__PURE__ */ import_react29.default.createElement(UiButton, { variant: "primary", size: "compact", disabled: busy, onClick: () => act(plan, kind === "plan" ? "approve-plan" : "approve-step", kind === "step" ? { stepId } : void 0) }, baseVersion ? "\u786E\u8BA4\u4FEE\u6539 V" + baseVersion : kind === "plan" ? reviewLabel : plan.steps.find((s) => s.id === stepId)?.executor === "codex" ? "\u6388\u6743 Codex \u6267\u884C" : "\u6267\u884C\u6B64\u9879");
 }
 function useWorkViewport(expanded, delivery) {
   const ref = (0, import_react29.useRef)(null);
@@ -15295,7 +15326,7 @@ function ChatReview({ review, act, locate, busy, onPage, models, onPlanDialog })
   const revision = steps.length === 1 && steps[0].revising && steps[0].revisionInstruction ? steps[0] : null;
   const base2 = revision?.receipts.find((item) => item.cardId === revision.revisionCardId);
   const canAdjust = steps.some((step) => step.settingsEditable);
-  return /* @__PURE__ */ import_react29.default.createElement("section", { ref: section, className: "wtt-agent-review", "aria-label": "\u5BF9\u8BDD\u6388\u6743" }, /* @__PURE__ */ import_react29.default.createElement("div", { className: "wtt-agent-review-heading" }, /* @__PURE__ */ import_react29.default.createElement("strong", { title: plan.title }, plan.title), /* @__PURE__ */ import_react29.default.createElement("small", { role: "status" }, base2 ? "\u5728\u539F\u5361\u4E0A\u751F\u6210\u65B0\u7248" : kind === "change" ? plan.change.summary || "\u8303\u56F4\u53D8\u66F4 \xB7 \u4ECE\u7B2C " + plan.change.start + " \u9879\u8D77" : kind === "step" ? "\u5F85\u786E\u8BA4\u6B65\u9AA4" : "\u8BA1\u5212\u5DF2\u5199\u597D\uFF0C\u7B49\u4F60\u786E\u8BA4")), plan.brief && /* @__PURE__ */ import_react29.default.createElement("p", { className: "wtt-agent-step-note" }, "\u672C\u6B21\u8981\u6C42 \xB7 ", plan.brief), !editing ? /* @__PURE__ */ import_react29.default.createElement(
+  return /* @__PURE__ */ import_react29.default.createElement("section", { ref: section, className: "wtt-agent-review", "aria-label": "\u5BF9\u8BDD\u6388\u6743" }, /* @__PURE__ */ import_react29.default.createElement("div", { className: "wtt-agent-review-heading" }, /* @__PURE__ */ import_react29.default.createElement("strong", { title: plan.title }, plan.title), /* @__PURE__ */ import_react29.default.createElement("small", { role: "status" }, base2 ? "\u5728\u539F\u5361\u4E0A\u751F\u6210\u65B0\u7248" : kind === "change" ? plan.change.summary || "\u8303\u56F4\u53D8\u66F4 \xB7 \u4ECE\u7B2C " + plan.change.start + " \u9879\u8D77" : kind === "step" ? waitReason(plan, steps[0]) || "\u5F85\u786E\u8BA4\u6B65\u9AA4" : "\u8BA1\u5212\u5DF2\u5199\u597D\uFF0C\u7B49\u4F60\u786E\u8BA4")), plan.brief && /* @__PURE__ */ import_react29.default.createElement("p", { className: "wtt-agent-step-note" }, "\u672C\u6B21\u8981\u6C42 \xB7 ", plan.brief), !editing ? /* @__PURE__ */ import_react29.default.createElement(
     StepList,
     {
       label: "\u8BA1\u5212\u5206\u5DE5",
@@ -15321,7 +15352,7 @@ function ChatActivity({ activity: a, showTasks, locate, inlineDecision, editOutp
   const output = a.latestOutput;
   if (output) return /* @__PURE__ */ import_react29.default.createElement("div", { className: "wtt-chat-activity" }, /* @__PURE__ */ import_react29.default.createElement(UiButton, { variant: "ghost", size: "compact", onClick: () => locate(output, a.id), title: "\u67E5\u770B\u6210\u679C" }, /* @__PURE__ */ import_react29.default.createElement("span", { className: "wtt-chat-task" }, /* @__PURE__ */ import_react29.default.createElement("small", null, "\u5DF2\u5B8C\u6210 \xB7 ", output.canvasTitle), /* @__PURE__ */ import_react29.default.createElement("span", null, output.title || a.stepTitle, " \xB7 V", output.number)), /* @__PURE__ */ import_react29.default.createElement(UiIcon, { name: "chevronRight", size: 14 })), editOutput && /* @__PURE__ */ import_react29.default.createElement(UiButton, { variant: "ghost", size: "compact", onClick: editOutput }, "\u7EE7\u7EED\u4FEE\u6539"), /* @__PURE__ */ import_react29.default.createElement(UiButton, { variant: "ghost", size: "compact", onClick: () => locate({ ...output, focusOnly: true }, a.id) }, /* @__PURE__ */ import_react29.default.createElement("strong", null, "\u5B9A\u4F4D\u5361\u7247")));
   const result = ["review-waiting", "awaiting-version"].includes(a.stepState) && !a.handoff && a.state === "running";
-  const action = a.state === "stopping" ? "\u6838\u5BF9\u505C\u6B62" : a.handoff ? "\u9009\u62E9\u6210\u679C" : a.question ? "\u53BB\u56DE\u590D" : a.state === "paused" ? "\u67E5\u770B\u6682\u505C\u4EFB\u52A1" : a.choice ? "\u9009\u62E9\u7248\u672C" : a.changing ? "\u67E5\u770B\u53D8\u66F4" : result ? "\u67E5\u770B\u5E76\u786E\u8BA4" : a.needsAction ? "\u67E5\u770B\u5F85\u529E" : a.revising ? "\u6B63\u5728\u4FEE\u6539" : statuses[a.stepState] || statuses[a.state];
+  const action = a.state === "stopping" ? "\u6838\u5BF9\u505C\u6B62" : a.handoff ? "\u9009\u62E9\u6210\u679C" : a.question ? "\u67E5\u770B\u4EFB\u52A1" : a.state === "paused" ? "\u67E5\u770B\u6682\u505C\u4EFB\u52A1" : a.choice ? "\u9009\u62E9\u7248\u672C" : a.changing ? "\u67E5\u770B\u53D8\u66F4" : result ? "\u67E5\u770B\u5E76\u786E\u8BA4" : a.needsAction ? "\u67E5\u770B\u5F85\u529E" : a.revising ? "\u6B63\u5728\u4FEE\u6539" : statuses[a.stepState] || statuses[a.state];
   const version2 = result && (a.resultCount > 1 ? a.resultCount + " \u4EFD\u6210\u679C" : a.version ? "V" + a.version : "");
   return /* @__PURE__ */ import_react29.default.createElement("div", { className: "wtt-chat-activity", "data-waiting": !!a.needsAction || void 0 }, /* @__PURE__ */ import_react29.default.createElement(UiButton, { variant: "ghost", size: "compact", onClick: () => showTasks(a.id) }, /* @__PURE__ */ import_react29.default.createElement("span", { className: "wtt-chat-task", title: a.title }, a.seq && /* @__PURE__ */ import_react29.default.createElement("small", null, "\u7B2C ", a.seq, "/", a.total, " \u6B65", version2 && " \xB7 " + version2, /* @__PURE__ */ import_react29.default.createElement("span", null, " \xB7 ", a.title)), /* @__PURE__ */ import_react29.default.createElement("span", null, a.stepTitle || a.title)), /* @__PURE__ */ import_react29.default.createElement("strong", null, action), /* @__PURE__ */ import_react29.default.createElement(UiIcon, { name: "chevronRight", size: 14 })), !inlineDecision && a.canModify && /* @__PURE__ */ import_react29.default.createElement(
     UiButton,
@@ -15369,7 +15400,7 @@ function ConversationWork({ activity, plan, act, showTasks, locate, busy, onPlan
       locate,
       editOutput: !busy && activity.canReviseCompleted && activity.latestOutput?.requirementId === canvasId && step ? () => onRevise(plan, step) : null
     }
-  ), plan && !endedPlan(plan) && /* @__PURE__ */ import_react29.default.createElement(TaskControls, { plan, step, act, busy, onOpen: onPlanDialog, compact: true }), plan && /* @__PURE__ */ import_react29.default.createElement("div", { className: "wtt-work-detail" }, /* @__PURE__ */ import_react29.default.createElement(UiButton, { className: "wtt-work-toggle", size: "compact", variant: "ghost", onClick: () => setExpanded((v2) => !v2), "aria-expanded": expanded }, /* @__PURE__ */ import_react29.default.createElement(UiIcon, { name: expanded ? "chevronDown" : "chevronRight", size: 14 }), expanded ? "\u6536\u8D77\u5206\u5DE5" : "\u67E5\u770B\u5206\u5DE5", /* @__PURE__ */ import_react29.default.createElement("small", null, plan.steps.filter((item) => item.state === "done").length, " / ", plan.steps.length, " \u6B65")), expanded && /* @__PURE__ */ import_react29.default.createElement("ol", { "aria-label": "\u672C\u6B21\u5206\u5DE5" }, plan.steps.map((item, index2) => /* @__PURE__ */ import_react29.default.createElement("li", { key: item.id }, /* @__PURE__ */ import_react29.default.createElement("span", null, index2 + 1), /* @__PURE__ */ import_react29.default.createElement("details", null, /* @__PURE__ */ import_react29.default.createElement("summary", null, /* @__PURE__ */ import_react29.default.createElement("b", null, item.title), /* @__PURE__ */ import_react29.default.createElement("small", null, item.assistantName || (item.executor === "codex" ? "Codex CLI" : projectAgentName), " \xB7 ", stepStatus(item))), /* @__PURE__ */ import_react29.default.createElement("p", null, [item.modelSelection?.model, ...item.selectedSkills || []].filter(Boolean).join(" \xB7 ")), item.assistantInstruction && /* @__PURE__ */ import_react29.default.createElement("p", null, item.assistantInstruction), /* @__PURE__ */ import_react29.default.createElement("p", null, item.instruction), !!item.receipts?.length && /* @__PURE__ */ import_react29.default.createElement(ResultLinks, { receipts: item.receipts, locate: target })))))), decision && /* @__PURE__ */ import_react29.default.createElement(
+  ), plan && !endedPlan(plan) && /* @__PURE__ */ import_react29.default.createElement(TaskControls, { plan, step, act, busy, onOpen: onPlanDialog, locate: target, compact: true }), plan && /* @__PURE__ */ import_react29.default.createElement("div", { className: "wtt-work-detail" }, /* @__PURE__ */ import_react29.default.createElement(UiButton, { className: "wtt-work-toggle", size: "compact", variant: "ghost", onClick: () => setExpanded((v2) => !v2), "aria-expanded": expanded }, /* @__PURE__ */ import_react29.default.createElement(UiIcon, { name: expanded ? "chevronDown" : "chevronRight", size: 14 }), expanded ? "\u6536\u8D77\u5206\u5DE5" : "\u67E5\u770B\u5206\u5DE5", /* @__PURE__ */ import_react29.default.createElement("small", null, plan.steps.filter((item) => item.state === "done").length, " / ", plan.steps.length, " \u6B65")), expanded && /* @__PURE__ */ import_react29.default.createElement("ol", { "aria-label": "\u672C\u6B21\u5206\u5DE5" }, plan.steps.map((item, index2) => /* @__PURE__ */ import_react29.default.createElement("li", { key: item.id }, /* @__PURE__ */ import_react29.default.createElement("span", null, index2 + 1), /* @__PURE__ */ import_react29.default.createElement("details", null, /* @__PURE__ */ import_react29.default.createElement("summary", null, /* @__PURE__ */ import_react29.default.createElement("b", null, item.title), /* @__PURE__ */ import_react29.default.createElement("small", null, item.assistantName || (item.executor === "codex" ? "Codex CLI" : projectAgentName), " \xB7 ", stepStatus(item))), /* @__PURE__ */ import_react29.default.createElement("p", null, [item.modelSelection?.model, ...item.selectedSkills || []].filter(Boolean).join(" \xB7 ")), item.assistantInstruction && /* @__PURE__ */ import_react29.default.createElement("p", null, item.assistantInstruction), /* @__PURE__ */ import_react29.default.createElement("p", null, item.instruction), !!item.receipts?.length && /* @__PURE__ */ import_react29.default.createElement(ResultLinks, { receipts: item.receipts, locate: target })))))), decision && /* @__PURE__ */ import_react29.default.createElement(
     ResultDecision,
     {
       inline: true,
@@ -15386,19 +15417,43 @@ function ConversationWork({ activity, plan, act, showTasks, locate, busy, onPlan
 function endedPlan(plan) {
   return plan.state === "done" || plan.state === "stopped";
 }
-function TaskControls({ plan, step, act, busy, onOpen, compact = false }) {
+function nativeWait(step) {
+  if (!step?.interaction && step?.error !== "\u539F\u4EFB\u52A1\u5F85\u786E\u8BA4" && !step?.phase?.startsWith("awaiting")) return;
+  if (step.interactionKind === "cost") return ["\u751F\u6210\u53EF\u80FD\u6263\u8D39\uFF0C\u7B49\u4F60\u786E\u8BA4", "\u6838\u5BF9\u8D39\u7528"];
+  if (step.interactionKind === "approval" || step.phase === "awaiting-approval") return ["\u5DE5\u5177\u6267\u884C\u9700\u8981\u7CFB\u7EDF\u6388\u6743", "\u53BB\u6388\u6743"];
+  if (step.interactionKind === "plan-review") return ["\u539F\u4EFB\u52A1\u9700\u8981\u4F60\u786E\u8BA4\u65B9\u6848", "\u67E5\u770B\u65B9\u6848"];
+  return ["\u539F\u4EFB\u52A1\u6709\u95EE\u9898\u7B49\u4F60\u56DE\u7B54", "\u53BB\u5361\u7247\u56DE\u590D"];
+}
+function waitReason(plan, step) {
+  if (plan.state !== "running" || !step || step.handoff || step.choice || plan.change) return;
+  if (step.state === "ready" && !step.authorized) {
+    if (step.executor === "codex") return "\u4EA4\u7ED9\u5916\u90E8\u5DE5\u5177 Codex \u524D\u9700\u8981\u4F60\u6388\u6743";
+    if (step.review) return "\u8FD9\u4E00\u6B65\u8BBE\u4E3A\u5F00\u5DE5\u524D\u624B\u52A8\u786E\u8BA4";
+    if (plan.mode === "step") return "\u9010\u9879\u786E\u8BA4\uFF0C\u7B49\u4F60\u540C\u610F\u5F00\u5DE5";
+    return "\u7B49\u4F60\u786E\u8BA4\u5F00\u5DE5";
+  }
+  if (step.state === "review-waiting") return "\u9A8C\u6536\u8FD8\u6CA1\u901A\u8FC7\uFF0C\u9700\u8981\u4F60\u6838\u5BF9";
+  if (step.state === "awaiting-version") return step.resultReview?.decision === "accept" ? "\u9A8C\u6536\u5DF2\u901A\u8FC7\uFF0C\u6309\u8BBE\u7F6E\u7B49\u4F60\u786E\u8BA4\u7248\u672C" : step.revisionInstruction ? "\u4FEE\u6539\u5B8C\u6210\uFF0C\u7B49\u4F60\u786E\u8BA4\u65B0\u7248" : "\u8FD9\u4E00\u6B65\u8BBE\u4E3A\u624B\u52A8\u786E\u8BA4\u6210\u679C\u7248\u672C";
+}
+function TaskControls({ plan, step, act, busy, onOpen, locate, compact = false }) {
   const stopping = plan.state === "stopping";
   const target = stopping ? plan.steps.find((s) => s.stopTarget) : step;
-  const waiting2 = target?.interaction || target?.error === "\u539F\u4EFB\u52A1\u5F85\u786E\u8BA4" || target?.phase?.startsWith("awaiting");
-  const status = stopping ? "\u540E\u7EED\u6B65\u9AA4\u5DF2\u62E6\u622A\uFF0C\u7B49\u5F85\u5361\u7247\u505C\u6B62" : waiting2 ? "\u7B49\u5F85\u4F60\u5728\u5361\u7247\u56DE\u590D" : target?.phase === "generating" ? "\u5361\u7247\u6B63\u5728\u751F\u6210" : target?.phase === "unknown" ? "\u5361\u7247\u72B6\u6001\u5F85\u6838\u5BF9" : target?.handoff ? "\u7B49\u5F85\u4F60\u4EA4\u56DE\u6210\u679C\uFF0C\u540E\u7EED\u6B65\u9AA4\u672A\u542F\u52A8" : plan.state === "paused" ? "\u5DF2\u6682\u505C\u540E\u7EED\u6B65\u9AA4" : taskStatus(plan, target);
-  return /* @__PURE__ */ import_react29.default.createElement("div", { className: "wtt-task-controls" }, /* @__PURE__ */ import_react29.default.createElement("span", { role: "status" }, target && `\u7B2C ${plan.steps.indexOf(target) + 1} \u6B65 \xB7 ${target.target} \xB7 `, status), target?.taskId && target.executor !== "codex" && /* @__PURE__ */ import_react29.default.createElement(
+  const waiting2 = !stopping && nativeWait(target);
+  const status = stopping ? "\u540E\u7EED\u6B65\u9AA4\u5DF2\u62E6\u622A\uFF0C\u7B49\u5F85\u5361\u7247\u505C\u6B62" : waiting2 ? waiting2[0] : target?.budgetStopped ? "\u5DF2\u8FBE\u5230\u8FD9\u9879\u4EFB\u52A1\u7684\u9884\u7B97\u4E0A\u9650" : target?.phase === "generating" ? "\u5361\u7247\u6B63\u5728\u751F\u6210" : target?.handoff ? "\u7B49\u5F85\u4F60\u4EA4\u56DE\u6210\u679C\uFF0C\u540E\u7EED\u6B65\u9AA4\u672A\u542F\u52A8" : plan.state === "paused" ? "\u5DF2\u6682\u505C\u540E\u7EED\u6B65\u9AA4" : waitReason(plan, target) || (target?.phase === "unknown" ? "\u5361\u7247\u72B6\u6001\u5F85\u6838\u5BF9" : taskStatus(plan, target));
+  const start2 = !compact && plan.state === "running" && !plan.change && target?.state === "ready" && !target.authorized && !target.handoff;
+  return /* @__PURE__ */ import_react29.default.createElement("div", { className: "wtt-task-controls", "data-waiting": !!waiting2 || start2 || void 0 }, /* @__PURE__ */ import_react29.default.createElement("span", { role: "status" }, target && `\u7B2C ${plan.steps.indexOf(target) + 1} \u6B65 \xB7 ${target.target} \xB7 `, status), start2 && /* @__PURE__ */ import_react29.default.createElement(ReviewActions, { kind: "step", plan, stepId: target.id, act, busy }), waiting2 && target.taskId && target.outputCardId && /* @__PURE__ */ import_react29.default.createElement(UiButton, { variant: "primary", size: "compact", onClick: () => locate({
+    requirementId: target.requirementId,
+    cardId: target.outputCardId,
+    taskId: target.taskId,
+    openChat: true
+  }) }, waiting2[1]), target?.taskId && target.executor !== "codex" && /* @__PURE__ */ import_react29.default.createElement(
     UiButton,
     {
       variant: "ghost",
       size: "compact",
       onClick: () => onOpen("control", plan, { step: target })
     },
-    stopping ? "\u6838\u5BF9\u505C\u6B62\u8303\u56F4" : "\u67E5\u770B\u6267\u884C\u72B6\u6001"
+    stopping ? "\u6838\u5BF9\u505C\u6B62\u8303\u56F4" : target.budgetStopped ? "\u67E5\u770B\u9884\u7B97" : "\u67E5\u770B\u6267\u884C\u72B6\u6001"
   ), !compact && ["running", "paused"].includes(plan.state) && /* @__PURE__ */ import_react29.default.createElement(
     UiButton,
     {
@@ -15483,7 +15538,7 @@ function PlanBody({ plan: p, next, showCanvas, act, locate, busy, models, onPlan
   const ended = endedPlan(p);
   const decision = canReview(p, next);
   const reviewPanel = (0, import_react29.useRef)(null);
-  return /* @__PURE__ */ import_react29.default.createElement(import_react29.default.Fragment, null, !ended && /* @__PURE__ */ import_react29.default.createElement(TaskControls, { plan: p, step: next, act, busy, onOpen: onPlanDialog }), decision && /* @__PURE__ */ import_react29.default.createElement(ResultDecision, { panelRef: reviewPanel, plan: p, step: next, act, locate: target, busy, onPlanDialog }), next?.revisionInstruction && !ended && /* @__PURE__ */ import_react29.default.createElement("details", { className: "wtt-revision-note" }, /* @__PURE__ */ import_react29.default.createElement("summary", null, "\u672C\u6B21\u4FEE\u6539\u610F\u89C1"), /* @__PURE__ */ import_react29.default.createElement("p", null, next.revisionInstruction)), p.brief && /* @__PURE__ */ import_react29.default.createElement("p", { className: "wtt-agent-step-note" }, "\u672C\u6B21\u8981\u6C42 \xB7 ", p.brief), /* @__PURE__ */ import_react29.default.createElement("ol", { className: "wtt-agent-plan-steps", "aria-label": "\u4EFB\u52A1\u6B65\u9AA4" }, p.steps.map((s, i) => {
+  return /* @__PURE__ */ import_react29.default.createElement(import_react29.default.Fragment, null, !ended && /* @__PURE__ */ import_react29.default.createElement(TaskControls, { plan: p, step: next, act, busy, onOpen: onPlanDialog, locate: target }), decision && /* @__PURE__ */ import_react29.default.createElement(ResultDecision, { panelRef: reviewPanel, plan: p, step: next, act, locate: target, busy, onPlanDialog }), next?.revisionInstruction && !ended && /* @__PURE__ */ import_react29.default.createElement("details", { className: "wtt-revision-note" }, /* @__PURE__ */ import_react29.default.createElement("summary", null, "\u672C\u6B21\u4FEE\u6539\u610F\u89C1"), /* @__PURE__ */ import_react29.default.createElement("p", null, next.revisionInstruction)), p.brief && /* @__PURE__ */ import_react29.default.createElement("p", { className: "wtt-agent-step-note" }, "\u672C\u6B21\u8981\u6C42 \xB7 ", p.brief), /* @__PURE__ */ import_react29.default.createElement("ol", { className: "wtt-agent-plan-steps", "aria-label": "\u4EFB\u52A1\u6B65\u9AA4" }, p.steps.map((s, i) => {
     const receipts = s.receipts || [s.receipt].filter(Boolean);
     const currentTarget = s.choice?.cardId || s.outputCardId;
     const context = s.choice ? { ...s, receipt: receipts.find((card) => card.cardId === s.choice.cardId) || s.receipt } : s;
@@ -15491,7 +15546,7 @@ function PlanBody({ plan: p, next, showCanvas, act, locate, busy, models, onPlan
     return /* @__PURE__ */ import_react29.default.createElement("li", { key: s.id, className: "wtt-agent-step", "data-current": s === next && !ended || void 0, "data-state": s.state, "data-choice": !!s.choice || void 0 }, /* @__PURE__ */ import_react29.default.createElement(PlanStepDetails, { step: s, stepNumber: i + 1, showCanvas, locate: target, plan: p, act, models, busy, onPlanDialog }), here ? /* @__PURE__ */ import_react29.default.createElement(UiButton, { className: "wtt-agent-step-status", size: "compact", variant: "ghost", onClick: () => {
       reviewPanel.current?.focus({ preventScroll: true });
       reviewPanel.current?.scrollIntoView({ block: "nearest" });
-    } }, "\u53BB\u786E\u8BA4", /* @__PURE__ */ import_react29.default.createElement(UiIcon, { name: "chevronRight", size: 14 })) : /* @__PURE__ */ import_react29.default.createElement("small", { className: "wtt-agent-step-status", role: s.id === next?.id ? "status" : void 0 }, s === next && p.state === "running" && s.state === "ready" && !s.authorized ? "\u7B49\u4F60\u786E\u8BA4\u5F00\u5DE5" : stepStatus(s)), s.error && !here && (s.handoff && s.error.length > 100 ? /* @__PURE__ */ import_react29.default.createElement("details", { className: "wtt-agent-step-note" }, /* @__PURE__ */ import_react29.default.createElement("summary", null, "\u67E5\u770B\u4E0A\u6B21\u5904\u7406\u8BE6\u60C5"), s.error) : /* @__PURE__ */ import_react29.default.createElement("div", { className: "wtt-agent-step-note" }, s.error)), !!receipts.length && !here && /* @__PURE__ */ import_react29.default.createElement("div", { className: "wtt-agent-step-results", "aria-label": s.title + "\u6210\u679C" }, /* @__PURE__ */ import_react29.default.createElement(ResultLinks, { receipts, locate: target })), s.canRecheck && /* @__PURE__ */ import_react29.default.createElement(UiButton, { disabled: busy, size: "compact", onClick: () => act(p, "recheck", { stepId: s.id }) }, "\u91CD\u65B0\u6838\u5BF9"), s.taskId && s.outputCardId && (!receipts.length || s.handoff || s.choice || s.interaction || s.error || s.state === "review-waiting") && /* @__PURE__ */ import_react29.default.createElement(UiButton, { size: "compact", onClick: () => target({ requirementId: s.requirementId, taskId: s.taskId, cardId: s.outputCardId, openChat: s.executor !== "codex" }) }, s.executor === "codex" ? "\u67E5\u770B\u6267\u884C\u5361" : s.interaction || s.error === "\u539F\u4EFB\u52A1\u5F85\u786E\u8BA4" ? "\u53BB\u5361\u7247\u56DE\u590D" : "\u6253\u5F00\u5361\u7247\u5BF9\u8BDD"), !ended && p.state !== "stopping" && /* @__PURE__ */ import_react29.default.createElement(
+    } }, "\u53BB\u786E\u8BA4", /* @__PURE__ */ import_react29.default.createElement(UiIcon, { name: "chevronRight", size: 14 })) : /* @__PURE__ */ import_react29.default.createElement("small", { className: "wtt-agent-step-status", role: s.id === next?.id ? "status" : void 0 }, s === next && p.state === "running" && s.state === "ready" && !s.authorized ? "\u7B49\u4F60\u786E\u8BA4\u5F00\u5DE5" : stepStatus(s)), s.error && !here && s.error !== "\u539F\u4EFB\u52A1\u5F85\u786E\u8BA4" && (s.handoff && s.error.length > 100 ? /* @__PURE__ */ import_react29.default.createElement("details", { className: "wtt-agent-step-note" }, /* @__PURE__ */ import_react29.default.createElement("summary", null, "\u67E5\u770B\u4E0A\u6B21\u5904\u7406\u8BE6\u60C5"), s.error) : /* @__PURE__ */ import_react29.default.createElement("div", { className: "wtt-agent-step-note" }, s.error)), !!receipts.length && !here && /* @__PURE__ */ import_react29.default.createElement("div", { className: "wtt-agent-step-results", "aria-label": s.title + "\u6210\u679C" }, /* @__PURE__ */ import_react29.default.createElement(ResultLinks, { receipts, locate: target })), s.canRecheck && /* @__PURE__ */ import_react29.default.createElement(UiButton, { disabled: busy, size: "compact", onClick: () => act(p, "recheck", { stepId: s.id }) }, "\u91CD\u65B0\u6838\u5BF9"), s.taskId && s.outputCardId && !(s === next && !ended && p.state !== "stopping" && nativeWait(s)) && (!receipts.length || s.handoff || s.choice || s.interaction || s.error || s.state === "review-waiting") && /* @__PURE__ */ import_react29.default.createElement(UiButton, { size: "compact", onClick: () => target({ requirementId: s.requirementId, taskId: s.taskId, cardId: s.outputCardId, openChat: s.executor !== "codex" }) }, s.executor === "codex" ? "\u67E5\u770B\u6267\u884C\u5361" : s.interaction || s.error === "\u539F\u4EFB\u52A1\u5F85\u786E\u8BA4" ? "\u53BB\u5361\u7247\u56DE\u590D" : "\u6253\u5F00\u5361\u7247\u5BF9\u8BDD"), !ended && p.state !== "stopping" && /* @__PURE__ */ import_react29.default.createElement(
       StepHandoff,
       {
         step: context,
@@ -15500,8 +15555,8 @@ function PlanBody({ plan: p, next, showCanvas, act, locate, busy, models, onPlan
         onReplace: () => onPlanDialog("replacement", p, { step: s }),
         act: (command2) => act(p, command2, { stepId: s.id, cardId: currentTarget, requirementId: s.choice?.requirementId || s.requirementId, versionId: s.choice?.versionId })
       }
-    ), here && receipts.length > 0 && /* @__PURE__ */ import_react29.default.createElement(UiButton, { size: "compact", disabled: busy, onClick: () => onPlanDialog("replacement", p, { step: s }) }, "\u6362\u4E00\u5F20\u6210\u679C\u5361"), s.id === next?.id && p.state === "running" && s.state === "ready" && !s.authorized && !s.handoff && /* @__PURE__ */ import_react29.default.createElement(UiButton, { disabled: busy, size: "compact", onClick: () => act(p, "approve-step", { stepId: s.id }) }, "\u6267\u884C\u6B64\u9879"));
-  })), !ended && p.state !== "stopping" && p.change && /* @__PURE__ */ import_react29.default.createElement("div", { className: "wtt-plan-change" }, /* @__PURE__ */ import_react29.default.createElement("strong", null, p.change.summary || "\u8303\u56F4\u53D8\u66F4 \xB7 \u4ECE\u7B2C " + p.change.start + " \u9879\u8D77"), !p.change.summary && !p.change.steps.length && /* @__PURE__ */ import_react29.default.createElement("p", null, "\u79FB\u9664\u7B2C ", p.change.start, " \u6B65\u53CA\u4E4B\u540E\u7684\u6B65\u9AA4"), p.change.steps.map((s, i) => /* @__PURE__ */ import_react29.default.createElement(PlanStepDetails, { key: p.change.id + ":" + i, step: s, locate: target, plan: p, act, models, busy, changeIndex: i, onPlanDialog })), /* @__PURE__ */ import_react29.default.createElement(ReviewActions, { kind: "change", plan: p, act, busy })), /* @__PURE__ */ import_react29.default.createElement("div", { className: "wtt-agent-actions wtt-task-footer" }, /* @__PURE__ */ import_react29.default.createElement(PlanActions, { plan: p, onOpen: onPlanDialog, busy }), !ended && /* @__PURE__ */ import_react29.default.createElement(import_react29.default.Fragment, null, p.state === "approval" && /* @__PURE__ */ import_react29.default.createElement(ReviewActions, { kind: "plan", plan: p, act, busy }), p.state !== "stopping" && /* @__PURE__ */ import_react29.default.createElement(ModeMenu, { label: "\u59D4\u6258\u6267\u884C\u65B9\u5F0F", value: p.mode, onChange: (mode) => act(p, "mode", { mode }) }))));
+    ), here && receipts.length > 0 && /* @__PURE__ */ import_react29.default.createElement(UiButton, { size: "compact", disabled: busy, onClick: () => onPlanDialog("replacement", p, { step: s }) }, "\u6362\u4E00\u5F20\u6210\u679C\u5361"));
+  })), !ended && p.state !== "stopping" && p.change && /* @__PURE__ */ import_react29.default.createElement("div", { className: "wtt-plan-change" }, /* @__PURE__ */ import_react29.default.createElement("strong", null, p.change.summary || "\u8303\u56F4\u53D8\u66F4 \xB7 \u4ECE\u7B2C " + p.change.start + " \u9879\u8D77"), !p.change.summary && !p.change.steps.length && /* @__PURE__ */ import_react29.default.createElement("p", null, "\u79FB\u9664\u7B2C ", p.change.start, " \u6B65\u53CA\u4E4B\u540E\u7684\u6B65\u9AA4"), p.change.steps.map((s, i) => /* @__PURE__ */ import_react29.default.createElement(PlanStepDetails, { key: p.change.id + ":" + i, step: s, locate: target, plan: p, act, models, busy, changeIndex: i, onPlanDialog })), /* @__PURE__ */ import_react29.default.createElement(ReviewActions, { kind: "change", plan: p, act, busy })), /* @__PURE__ */ import_react29.default.createElement("div", { className: "wtt-agent-actions wtt-task-footer" }, /* @__PURE__ */ import_react29.default.createElement(PlanActions, { plan: p, onOpen: onPlanDialog, busy }), !ended && /* @__PURE__ */ import_react29.default.createElement(import_react29.default.Fragment, null, p.state === "approval" && /* @__PURE__ */ import_react29.default.createElement(ReviewActions, { kind: "plan", plan: p, act, busy }), p.state !== "stopping" && /* @__PURE__ */ import_react29.default.createElement(ModeMenu, { plan: p, act, busy }))));
 }
 var ProjectAgentFloat = import_react29.default.memo(function ProjectAgentFloat2({
   skillCatalog,
@@ -15794,7 +15849,7 @@ var ProjectAgentFloat = import_react29.default.memo(function ProjectAgentFloat2(
     try {
       await call("control", { id: p.id, scopeToken: p.scopeToken, command: command2, ackOnly: true, ...extra });
       setError("");
-      const follow = view.current.tab === "plans" && ["replace-result", "use-version", "request-revision", "confirm-versions", "accept-result", "review-again"].includes(command2);
+      const follow = view.current.tab === "plans" && (extra?.adopt || ["replace-result", "use-version", "request-revision", "confirm-versions", "accept-result", "review-again"].includes(command2));
       if (follow && (view.current.filter !== "all" || view.current.focusPlan !== p.id)) showTasks(p.id);
       else {
         await refresh().catch((e) => setError("\u64CD\u4F5C\u5DF2\u63D0\u4EA4\uFF0C\u8FDB\u5EA6\u8BFB\u53D6\u5931\u8D25\u3002" + e.message));
@@ -48680,51 +48735,78 @@ var GAP = 48;
 var LIMIT = 1e6;
 var readingOrder = (a, b2) => a.y - b2.y || a.x - b2.x || a.id.localeCompare(b2.id);
 var natural = new Intl.Collator("zh-Hans", { numeric: true, sensitivity: "base" });
-function semanticOrder(blocks) {
-  const keys3 = /* @__PURE__ */ new Map(), taskTitles = /* @__PURE__ */ new Map();
-  for (const block of blocks) {
-    const title = block.title?.normalize("NFKC").trim();
-    if (!title) continue;
-    const code = /^([A-Z]{1,8})[\s_-]*([0-9]+)(?![A-Z0-9])/i.exec(title);
-    const numbered = !code && /^(?:第\s*)?([0-9]+)(?=$|[\s._、:：-]|[章节集幕页])/.exec(title);
-    if (code || numbered) {
-      keys3.set(block.id, { rank: 0, series: code?.[1] || "", number: code?.[2] || numbered[1], title });
-    } else if (block.outputType) {
-      keys3.set(block.id, { rank: 1, taskId: block.taskId, type: block.outputType, title });
-      if (block.taskId && (!taskTitles.has(block.taskId) || natural.compare(title, taskTitles.get(block.taskId)) < 0)) {
-        taskTitles.set(block.taskId, title);
+function titleKey(title) {
+  const text2 = (title || "").normalize("NFKC").trim().toUpperCase();
+  const code = /(?:^|[^A-Z0-9.])([A-Z]{1,8})[\s_-]*(\d+)(?![A-Z0-9])/.exec(text2);
+  if (code) return { series: code[1], number: code[2], text: text2 };
+  const numbered = /^(?:第\s*)?(\d+)(?=$|[\s._、:-]|[章节集幕页])/.exec(text2);
+  if (numbered) return { series: "", number: numbered[1], text: text2 };
+  const subject = /^[《【「]([^》】」]+)[》】」]/u.exec(text2)?.[1] ?? text2.split(/[|·:/—–_【(「《-]|\s+/u, 1)[0];
+  const stem = subject.replace(/(?:分镜|脚本|文案|海报|封面|成片|配音|字幕|草稿|终稿)$/u, "");
+  return { text: text2, topic: stem.length >= 2 && !/^(参考|素材|图片|文本|视频|未命名|新建)$/.test(stem) ? stem : text2 };
+}
+function compareCodes(a, b2) {
+  return natural.compare(a.series, b2.series) || natural.compare(a.number, b2.number) || natural.compare(a.text, b2.text);
+}
+function orderedGroups(blocks) {
+  if (blocks.length < 2) return [blocks];
+  const ordered = [...blocks].sort(readingOrder);
+  const numbered = [], tasks = /* @__PURE__ */ new Map(), rest = [];
+  for (const card of ordered) {
+    const key = titleKey(card.title);
+    if (key.number) numbered.push({ card, key });
+    else {
+      if (card.taskId) {
+        if (!tasks.has(card.taskId)) tasks.set(card.taskId, []);
+        tasks.get(card.taskId).push(card);
       }
+      rest.push({ card, topic: key.topic });
     }
   }
-  if (!keys3.size) return null;
-  const unknown = { rank: 2 };
-  return (a, b2) => {
-    const first2 = keys3.get(a.id) || unknown, second = keys3.get(b2.id) || unknown;
-    if (first2.rank !== second.rank) return first2.rank - second.rank;
-    if (first2.rank === 0) return natural.compare(first2.series, second.series) || natural.compare(first2.number, second.number) || natural.compare(first2.title, second.title);
-    if (first2.rank === 1) return Number(!first2.taskId) - Number(!second.taskId) || natural.compare(taskTitles.get(first2.taskId) || "", taskTitles.get(second.taskId) || "") || (first2.taskId || "").localeCompare(second.taskId || "") || natural.compare(first2.type, second.type) || natural.compare(first2.title, second.title);
-    return 0;
-  };
+  numbered.sort((a, b2) => compareCodes(a.key, b2.key));
+  const result = [];
+  let series;
+  for (const { card, key } of numbered) {
+    if (series !== key.series) {
+      series = key.series;
+      result.push([]);
+    }
+    result.at(-1).push(card);
+  }
+  for (const task of tasks.values()) if (task.length > 1) {
+    task.sort((a, b2) => natural.compare(a.outputType || "", b2.outputType || "") || natural.compare(a.title || "", b2.title || ""));
+    result.push(task);
+  }
+  const topics = /* @__PURE__ */ new Map();
+  for (const { card, topic } of rest) {
+    if (tasks.get(card.taskId)?.length > 1) continue;
+    const key = topic || card;
+    if (!topics.has(key)) topics.set(key, []);
+    topics.get(key).push(card);
+  }
+  for (const cards of topics.values()) result.push(cards);
+  return result;
 }
-function gridRows(ordered, columns) {
+function gridRows(groups, columns) {
   const rows = [];
-  for (let start2 = 0; start2 < ordered.length; start2 += columns) {
-    const cards = ordered.slice(start2, start2 + columns);
-    rows.push({
-      cards,
-      height: Math.max(...cards.map((card) => card.height)),
-      width: cards.reduce((width, card) => width + card.width + GAP, -GAP)
-    });
+  for (const group of groups) {
+    let row = rows.at(-1);
+    if (row && row.cards.length + group.length > columns) row = void 0;
+    for (const card of group) {
+      if (!row || row.cards.length === columns) {
+        row = { cards: [], height: 0, width: -GAP };
+        rows.push(row);
+      }
+      row.cards.push(card);
+      row.height = Math.max(row.height, card.height);
+      row.width += card.width + GAP;
+    }
   }
   return rows;
 }
-function arrangeGrid(blocks, fixed, origin, rows) {
+function arrangeGrid(blocks, fixed, origin) {
   if (!blocks.length) return /* @__PURE__ */ new Map();
-  if (!rows) {
-    const compare = semanticOrder(blocks);
-    const ordered = [...blocks].sort((a, b2) => compare?.(a, b2) || readingOrder(a, b2));
-    rows = gridRows(ordered, Math.min(8, Math.ceil(Math.sqrt(ordered.length))));
-  }
+  const rows = gridRows(orderedGroups(blocks), Math.min(8, Math.ceil(Math.sqrt(blocks.length))));
   const width = Math.max(...rows.map((row) => row.width));
   const height = rows.reduce((total, row) => total + row.height + GAP, -GAP);
   const left = origin?.x ?? Math.max(-LIMIT, Math.min(...blocks.map((card) => card.x), LIMIT - width));
@@ -48798,6 +48880,8 @@ function relatedFamilies(blocks, edges) {
     neighbors.get(edge.source).push(edge.target);
     neighbors.get(edge.target).push(edge.source);
   }
+  const outgoing = new Map(blocks.map((block) => [block.id, []]));
+  for (const edge of edges) outgoing.get(edge.source).push(edge);
   const visited = /* @__PURE__ */ new Set(), families = [];
   for (const block of [...blocks].sort(readingOrder)) {
     if (visited.has(block.id)) continue;
@@ -48807,12 +48891,12 @@ function relatedFamilies(blocks, edges) {
       visited.add(id2);
       ids.push(id2);
     }
-    const members = new Set(ids), nodes = ids.map((id2) => byId.get(id2));
-    const relations = edges.filter((edge) => members.has(edge.source));
+    const nodes = ids.map((id2) => byId.get(id2));
+    const relations = ids.flatMap((id2) => outgoing.get(id2));
     const sources = relations.filter((edge) => edge.provenance);
     const ranks = sourceRanks(nodes, sources.length ? sources : relations);
     if (sources.length) {
-      const ranked = new Set(sources.flatMap((edge) => [edge.source, edge.target])), queue = [...ranked];
+      const ranked = new Set(sources.flatMap((edge) => [edge.source, edge.target])), queue = [...ranked].sort();
       for (let i = 0; i < queue.length; i++) for (const id2 of neighbors.get(queue[i])) if (!ranked.has(id2)) {
         ranks.set(id2, ranks.get(queue[i]));
         ranked.add(id2);
@@ -48821,7 +48905,15 @@ function relatedFamilies(blocks, edges) {
     }
     const layers = [];
     for (const node of nodes) (layers[ranks.get(node.id)] ||= []).push(node);
-    families.push({ nodes, relations, ranks, layers: layers.filter(Boolean) });
+    const parents = /* @__PURE__ */ new Map(), children2 = /* @__PURE__ */ new Map();
+    for (const { source, target } of sources.length ? sources : relations) {
+      if (ranks.get(source) >= ranks.get(target)) continue;
+      if (!parents.has(target)) parents.set(target, /* @__PURE__ */ new Set());
+      if (!children2.has(source)) children2.set(source, /* @__PURE__ */ new Set());
+      parents.get(target).add(source);
+      children2.get(source).add(target);
+    }
+    families.push({ nodes, parents, children: children2, layers });
   }
   return families;
 }
@@ -48829,27 +48921,32 @@ function arrangeCardBlocks(blocks, fixed, relations = []) {
   const known = new Set(blocks.map((block) => block.id));
   const edges = relations.filter((edge) => edge.source !== edge.target && known.has(edge.source) && known.has(edge.target));
   if (!edges.length) return arrangeGrid(blocks, fixed);
-  const families = relatedFamilies(blocks, edges), connected = families.filter((family) => family.relations.length);
-  const isolated = families.filter((family) => !family.relations.length).flatMap((family) => family.nodes).sort(readingOrder);
-  for (const family of connected) {
-    const leafLayer = family.layers.at(-1);
-    const compare = leafLayer.length >= 8 && semanticOrder(leafLayer);
-    if (compare) family.leafRows = gridRows([...leafLayer].sort((a, b2) => compare(a, b2) || readingOrder(a, b2)), 3);
-  }
-  const spans = connected.map((family) => family.layers.reduce((width, layer) => {
-    const measured = family.leafRows && layer === family.layers.at(-1) ? Math.max(...family.leafRows.map((row) => row.width)) : Math.max(...layer.map((node) => node.width));
-    return width + measured + 80;
-  }, -80));
+  const byId = new Map(blocks.map((node) => [node.id, node]));
+  const families = relatedFamilies(blocks, edges);
+  const isolated = families.filter((family) => family.nodes.length === 1).map((family) => family.nodes[0]);
+  const groups = families.filter((family) => family.nodes.length > 1).map((family) => {
+    const first2 = family.nodes[0];
+    let code;
+    for (const layer of family.layers) {
+      for (const node of layer) {
+        const key = titleKey(node.title);
+        if (key.number && (!code || compareCodes(key, code) < 0)) code = key;
+      }
+      if (code) break;
+    }
+    const title = code?.text ?? (family.layers[0].length === 1 ? family.layers[0][0].title : void 0);
+    return { id: first2.id, x: first2.x, y: first2.y, title, family };
+  });
+  const connected = orderedGroups(groups).flat().map((item) => item.family);
+  const spans = connected.map((family) => family.layers.reduce((width, layer) => width + Math.max(...layer.map((node) => node.width)) + 80, -80));
   if (isolated.length) spans.push(Math.max(...isolated.map((node) => node.width)) * Math.min(8, Math.ceil(Math.sqrt(isolated.length))) + GAP * 7);
   const span = Math.max(...spans);
   if (span > 2 * LIMIT || blocks.some((node) => node.width > 2 * LIMIT || node.height > 2 * LIMIT)) throw new Error("\u6392\u7248\u8D85\u51FA\u753B\u5E03\u5750\u6807\u8303\u56F4\uFF0C\u8BF7\u7F29\u5C0F\u5206\u7EC4\u8DE8\u5EA6\u540E\u91CD\u8BD5\u3002");
   const left = Math.max(-LIMIT, Math.min(...blocks.map((node) => node.x), LIMIT - span));
   const totalHeight = blocks.reduce((height, node) => height + node.height + GAP * 2, 0);
   let top = Math.max(-LIMIT, Math.min(...blocks.map((node) => node.y), LIMIT - totalHeight));
-  const positions = /* @__PURE__ */ new Map(), obstacles = [...fixed].sort((a, b2) => a.y - b2.y);
-  const place = (node, x2, start2) => {
-    let y2 = start2;
-    for (const box of obstacles) if (x2 < box.x + box.width + GAP && x2 + node.width + GAP > box.x && y2 < box.y + box.height + GAP && y2 + node.height + GAP > box.y) y2 = box.y + box.height + GAP;
+  const positions = /* @__PURE__ */ new Map(), obstacles = [...fixed].sort((a, b2) => a.y + a.height - (b2.y + b2.height));
+  const place = (node, x2, y2) => {
     if (y2 + node.height > LIMIT || x2 + node.width > LIMIT) throw new Error("\u6392\u7248\u8D85\u51FA\u753B\u5E03\u5750\u6807\u8303\u56F4\uFF0C\u8BF7\u7F29\u5C0F\u5206\u7EC4\u8DE8\u5EA6\u540E\u91CD\u8BD5\u3002");
     positions.set(node.id, { x: x2, y: y2 });
     return y2 + node.height + GAP;
@@ -48857,48 +48954,77 @@ function arrangeCardBlocks(blocks, fixed, relations = []) {
   for (const family of connected) {
     let x2 = left;
     for (const layer of family.layers) {
-      if (family.leafRows && layer === family.layers.at(-1)) {
-        for (const [id2, position] of arrangeGrid(layer, obstacles, { x: x2, y: top }, family.leafRows)) positions.set(id2, position);
-        break;
-      }
-      const compare = semanticOrder(layer);
-      const desired = (node) => {
-        const parents = family.relations.filter((edge) => edge.target === node.id).map((edge) => edge.source);
-        const placed = parents.map((id2) => {
-          const parent = family.nodes.find((value) => value.id === id2), position = positions.get(id2);
-          return position && position.y + parent.height / 2;
-        }).filter((value) => value !== void 0);
-        return placed.length ? placed.reduce((a, b2) => a + b2, 0) / placed.length : top + node.height / 2;
-      };
-      layer.sort((a, b2) => compare?.(a, b2) || desired(a) - desired(b2) || readingOrder(a, b2));
-      let y2 = top;
+      const branches = /* @__PURE__ */ new Map();
       for (const node of layer) {
-        y2 = Math.max(y2, desired(node) - node.height / 2);
-        y2 = place(node, x2, y2);
+        const parents = [...family.parents.get(node.id) || []].sort();
+        const key = JSON.stringify(parents);
+        if (!branches.has(key)) {
+          const center = parents.length ? parents.reduce((sum, id2) => sum + positions.get(id2).y + byId.get(id2).height / 2, 0) / parents.length : 0;
+          branches.set(key, { key, center, cards: [] });
+        }
+        branches.get(key).cards.push(node);
+      }
+      let y2 = 0;
+      layer.length = 0;
+      for (const branch of [...branches.values()].sort((a, b2) => a.center - b2.center || a.key.localeCompare(b2.key))) {
+        const siblings = orderedGroups(branch.cards).flat();
+        const height = siblings.reduce((sum, node) => sum + node.height + GAP, -GAP);
+        y2 = Math.max(y2, branch.center - height / 2);
+        for (const node of siblings) {
+          layer.push(node);
+          y2 = place(node, x2, y2);
+        }
       }
       x2 += Math.max(...layer.map((node) => node.width)) + 80;
     }
-    const byId = new Map(family.nodes.map((node) => [node.id, node]));
-    const sourceEdges = family.relations.some((edge) => edge.provenance) ? family.relations.filter((edge) => edge.provenance) : family.relations;
     for (let level = family.layers.length - 2; level >= 0; level--) {
-      let y2 = top;
+      let y2 = 0;
       for (const node of family.layers[level]) {
-        const children2 = sourceEdges.filter((edge) => edge.source === node.id && family.ranks.get(edge.target) > family.ranks.get(node.id)).map((edge) => ({ ...positions.get(edge.target), height: byId.get(edge.target).height }));
-        const desired = children2.length ? (Math.min(...children2.map((child) => child.y)) + Math.max(...children2.map((child) => child.y + child.height)) - node.height) / 2 : positions.get(node.id).y;
+        const children2 = family.children.get(node.id);
+        let desired = positions.get(node.id).y;
+        if (children2) {
+          let start2 = Infinity, end = -Infinity;
+          for (const id2 of children2) {
+            const childY = positions.get(id2).y;
+            start2 = Math.min(start2, childY);
+            end = Math.max(end, childY + byId.get(id2).height);
+          }
+          desired = (start2 + end - node.height) / 2;
+        }
         y2 = place(node, positions.get(node.id).x, Math.max(y2, desired));
       }
     }
-    let lift3 = Math.max(0, Math.min(...family.nodes.map((node) => positions.get(node.id).y)) - top);
-    for (const node of family.nodes) {
-      const position = positions.get(node.id);
-      for (const box of obstacles) if (position.x < box.x + box.width + GAP && position.x + node.width + GAP > box.x && box.y + box.height + GAP <= position.y) lift3 = Math.min(lift3, position.y - box.y - box.height - GAP);
+    const startY = Math.min(...family.nodes.map((node) => positions.get(node.id).y));
+    const firstRow = family.nodes.filter((node) => positions.get(node.id).y === startY);
+    let anchor = top;
+    for (const box of obstacles) {
+      if (anchor >= box.y + box.height + GAP) continue;
+      if (firstRow.some((node) => {
+        const { x: x3 } = positions.get(node.id);
+        return x3 < box.x + box.width + GAP && x3 + node.width + GAP > box.x && anchor + node.height + GAP > box.y;
+      })) anchor = box.y + box.height + GAP;
     }
-    if (lift3 > 0) for (const node of family.nodes) positions.get(node.id).y -= lift3;
+    for (const node of family.nodes) {
+      const { x: x3, y: y2 } = positions.get(node.id);
+      place(node, x3, anchor + (y2 - startY));
+    }
+    for (const box of obstacles) {
+      if (box.y + box.height + GAP <= anchor) continue;
+      let from2 = Infinity;
+      for (const node of family.nodes) {
+        const { x: x3, y: y2 } = positions.get(node.id);
+        if (x3 < box.x + box.width + GAP && x3 + node.width + GAP > box.x && y2 < box.y + box.height + GAP && y2 + node.height + GAP > box.y) from2 = Math.min(from2, y2);
+      }
+      if (from2 === Infinity) continue;
+      for (const node of family.nodes) {
+        const { x: x3, y: y2 } = positions.get(node.id);
+        if (y2 >= from2) place(node, x3, box.y + box.height + GAP + (y2 - from2));
+      }
+    }
     top = Math.max(...family.nodes.map((node) => positions.get(node.id).y + node.height)) + GAP * 2;
   }
   if (isolated.length) {
-    const occupied = [...fixed, ...blocks.filter((node) => positions.has(node.id)).map((node) => ({ ...node, ...positions.get(node.id) }))];
-    for (const [id2, position] of arrangeGrid(isolated.map((node, n) => ({ ...node, x: left, y: top + n })), occupied)) positions.set(id2, position);
+    for (const [id2, position] of arrangeGrid(isolated, fixed, { x: left, y: top })) positions.set(id2, position);
   }
   return positions;
 }
@@ -55240,9 +55366,9 @@ function CanvasContent({
       const relations = edgesRef.current.map((edge) => ({ ...edge, source: roots.get(edge.source), target: roots.get(edge.target) }));
       const arranged = arrangeCardBlocks(movable.map((node) => {
         if (node.type !== "content") return bounds2(node);
-        const { title, outputCard, artifactKind, kind } = node.data;
-        const version2 = outputCard?.versions[0];
-        return { ...bounds2(node), title, ...version2 && ["artifact", "outline", "word"].includes(kind) && {
+        const { outputCard, artifactKind, kind } = node.data;
+        const version2 = outputCard?.versions.find((item) => item.id === outputCard.versionId) || outputCard?.versions[0];
+        return { ...bounds2(node), title: contentCardTitle(node.data), ...version2 && ["artifact", "outline", "word"].includes(kind) && {
           taskId: version2.taskId,
           outputType: artifactKind || outputCard.type
         } };

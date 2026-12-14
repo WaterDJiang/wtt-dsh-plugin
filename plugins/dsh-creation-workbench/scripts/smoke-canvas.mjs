@@ -19,7 +19,7 @@ import { WorkbenchService } from '../src/service.mjs';
 const run = promisify(execFile);
 const repo = fileURLToPath(new URL('../', import.meta.url));
 const [scenario = 'all', ...extra] = process.argv.slice(2);
-assert(!extra.length && ['all', 'delete', 'refresh', 'selection', 'send', 'references', 'reads', 'readperf', 'overview', 'stress','agent','wechat','preview','first-material'].includes(scenario), '用法：node scripts/smoke-canvas.mjs [all|delete|refresh|selection|send|references|reads|readperf|overview|stress|agent|wechat|preview|first-material]');
+assert(!extra.length && ['all', 'delete', 'refresh', 'arrange', 'selection', 'send', 'references', 'reads', 'readperf', 'overview', 'stress','agent','wechat','preview','first-material'].includes(scenario), '用法：node scripts/smoke-canvas.mjs [all|delete|refresh|arrange|selection|send|references|reads|readperf|overview|stress|agent|wechat|preview|first-material]');
 const cli = process.env.WTT_SMOKE_DSH_BIN || path.join(repo, '.runtime/host/node_modules/@deepseek-ai/dsh/lib/bin.js');
 assert(existsSync(cli), '按 README 准备隔离 DSH 运行时');
 const [hostCommand,...hostArguments] = process.env.WTT_SMOKE_DSH_BIN ? [cli] : [process.execPath,cli];
@@ -31,6 +31,26 @@ async function seed(workspace) {
   const service = new WorkbenchService({ workspaceRoot: workspace });
   try {
     const { id } = service.store.createCanvas({ title: '冒烟验收画布', operationId: randomUUID() });
+    if (scenario === 'arrange') {
+      const positions = {};
+      function add(title, content, x, y, parent) {
+        const { material } = service.canvas.addMaterial({ requirementId: id, title, content, operationId: randomUUID(),
+          ...(parent && { sourceRefs: [{ cardId: parent.id, hash: parent.sourceHash }] }) });
+        const node = service.canvas.getBoard(id).nodes.find(node => node.id === 'material:' + material.id);
+        positions[node.id] = { x, y };
+        return node;
+      }
+      const root = add('夏日市集 · 短片', '从清晨开市到入夜亮灯，记录一天的市集。', 570, 440);
+      const a = add('开场 · 脚本', '跟着摊主准备第一杯咖啡。', 1020, 0, root);
+      const b = add('收尾 · 脚本', '最后一位客人离开。', 0, 870, root);
+      const ten = add('开场 · G10', '第一杯咖啡递到客人手中。', 0, 0, a);
+      const two = add('开场【Ｇ０２】', '特写，咖啡豆落入磨豆机。', 1040, 880, a);
+      const one = add('G01 开场', '全景，晨光照亮摊位。', 0, 460, a);
+      const end = add('G01 收尾', '远景，摊主挥手告别。', 550, 30, b);
+      service.canvas.saveBoard({ requirementId: id, expectedRevision: service.canvas.getBoard(id).revision,
+        positions, viewport: { x: 134, y: 128, zoom: 0.57 } });
+      return { id, nodeId: root.id, ids: [root,a,b,one,two,ten,end].map(node => node.id) };
+    }
     const { material } = await service.importMaterial({ requirementId: id, filename: '验收素材.md',
       bytes: Buffer.from('# 合成验收素材'), operationId: randomUUID() });
     const nodeId = `material:${material.id}`;
@@ -477,6 +497,47 @@ async function checkPurgeConfirmation(page, recycle) {
   }
 }
 
+async function checkArrangement(page, canvas, api, { id, ids }) {
+  const url = new URL(api);
+  url.searchParams.set('canvas', id);
+  const read = async () => (await page.request.get(url.href)).json();
+  const positions = board => ids.map(id => board.nodes.find(node => node.id === id).position);
+  const button = name => canvas.getByRole('button', { name, exact: true });
+  async function edit(name) {
+    const saved = page.waitForResponse(reply => new URL(reply.url()).pathname === api.pathname
+      && reply.request().method() === 'POST' && reply.request().postDataJSON()?.action === 'save-canvas');
+    await button(name).click();
+    assert((await saved).ok());
+    return read();
+  }
+  const before = await read();
+  if (process.env.WTT_SMOKE_ARTIFACTS) await canvas.screenshot({ path: path.join(process.env.WTT_SMOKE_ARTIFACTS, '排版前.png') });
+  const after = await edit('快速排版');
+  const [root,a,b,one,two,ten,end] = positions(after);
+  assert(root.x < a.x && a.x === b.x && a.x < one.x);
+  assert(one.x === two.x && two.x === ten.x && ten.x === end.x);
+  assert(one.y < two.y && two.y < ten.y && ten.y < end.y);
+  assert.equal(a.y, two.y);
+  assert.equal(b.y, end.y);
+  assert.equal(after.edges.filter(edge => edge.provenance).length, 6);
+  assert.deepEqual(after.edges, before.edges);
+  assert.deepEqual(positions(await edit('撤销布局')), positions(before));
+  assert.deepEqual(positions(await edit('重做布局')), positions(after));
+  const refreshed = page.waitForResponse(reply => new URL(reply.url()).searchParams.get('canvas') === id
+    && reply.request().method() === 'GET');
+  await button('刷新画布').click();
+  assert.deepEqual(positions(await (await refreshed).json()), positions(after));
+  await page.mouse.move(10, 120);
+  if (process.env.WTT_SMOKE_ARTIFACTS) await canvas.screenshot({ path: path.join(process.env.WTT_SMOKE_ARTIFACTS, '排版后.png') });
+  const viewport = page.viewportSize();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await button('快速排版').waitFor();
+  const bounds = await button('快速排版').boundingBox();
+  assert(bounds.x >= 0 && bounds.x + bounds.width <= 390);
+  await page.setViewportSize(viewport);
+  console.log('PASS 来源分支、编号、撤销、重做、刷新和连线保持', positions(after));
+}
+
 async function checkRefresh(page, canvas, card, api, { id, nodeId }) {
   const fieldSizes=[];
   for(const name of ['新建画布','重命名画布','重命名卡片']){
@@ -628,13 +689,13 @@ try {
   const codexBin=loopSmoke&&await prepareCodexFixture(temporary);
   const wechatSmoke=scenario==='wechat'?await import('./project-wechat-smoke.mjs'):null;
   const wechatFixture=wechatSmoke&&await wechatSmoke.prepareWechatSmoke(temporary);
-  if(['agent','first-material','send','all'].includes(scenario)||wechatSmoke)agentModel=await (await import('./project-agent-smoke.mjs')).projectAgentModel({...fixture,workspace,wechat:Boolean(wechatSmoke)});
+  if(['agent','first-material','send','references','all'].includes(scenario)||wechatSmoke)agentModel=await (await import('./project-agent-smoke.mjs')).projectAgentModel({...fixture,workspace,wechat:Boolean(wechatSmoke)});
   const env = { ...process.env,...agentModel?.env, DSH_HOME: path.join(temporary, 'dsh'), WTT_COURSE_WORKSPACE: workspace,
     PATH: [codexBin,path.dirname(process.execPath),process.env.PATH].filter(Boolean).join(path.delimiter), npm_config_offline: 'true',
     npm_config_store_dir: path.join(repo, '.runtime/pnpm-store') };
   const candidate = process.env.WTT_SMOKE_PACKAGE || repo;
   await run(hostCommand, [...hostArguments, 'plugin', '--profile', 'web', 'add', candidate], { cwd: workspace, env, timeout: 30_000 });
-  const checkedAssets=['src/canvas.jsx','src/canvas.css','dist/client.js',
+  const checkedAssets=['src/canvas.jsx','src/canvas.css','dist/client.js','src/canvas-arrangement.mjs',
     ...(wechatSmoke?['src/wechat-ilink.mjs','src/project-wechat.mjs','src/project-wechat-state.mjs','src/project-wechat-dispatch.mjs','src/project-wechat-language.mjs']:[]),
     ...(process.env.WTT_AGENT_FILM==='1'?['src/project-agent.jsx','src/project-agent.css','src/project-result-actions.jsx']:[]),
     ...(loopSmoke||process.env.WTT_AGENT_FILM==='1'?['src/project-agent.mjs','src/project-agent-host.mjs','src/project-result-review.mjs','src/project-codex-executor.mjs']:[])];
@@ -1017,15 +1078,19 @@ try {
       assert(!checkHandoff||(planReview&&process.env.WTT_AGENT_SMOKE_QUESTION==='1'),'交接冒烟需要计划授权与原生提问');
       let adoptedVersion;
       if(process.env.WTT_AGENT_SMOKE_QUESTION==='1'){
-        await launcher.click();await plansTab.click();await panel.getByText('原任务待确认',{exact:true}).waitFor({timeout:16000}).catch(async e=>{throw Error(e.message+' '+JSON.stringify({panel:await panel.innerText(),calls:agentModel.calls,state:await state()}));});
+        const cost=process.env.WTT_AGENT_SMOKE_COST==='1';
+        const reply=cost?'核对费用':'去卡片回复';
+        await launcher.click();
+        if(cost)await panel.getByRole('button',{name:reply,exact:true}).waitFor({timeout:16000});
+        await plansTab.click();await panel.getByText(cost?/生成可能扣费/:/原任务有问题等你回答/).waitFor({timeout:16000}).catch(async e=>{throw Error(e.message+' '+JSON.stringify({panel:await panel.innerText(),calls:agentModel.calls,state:await state()}));});
         assert.equal(agentModel.calls.filter(c=>c.name==='course_save_outline').length,0);
         if(checkHandoff)await panel.getByRole('button',{name:'暂停',exact:true}).click();
-        await panel.getByRole('button',{name:'去卡片回复',exact:true}).first().click();
+        await panel.getByRole('button',{name:reply,exact:true}).click();
         const card=page.locator('.wcc-card-composer:visible');
         const answer=card.getByRole('radio',{name:'采用采访原文',exact:true}).last();
         await answer.waitFor({timeout:20000});
         assert.equal(await launcher.getAttribute('aria-expanded'),'true','跨画布回复时保留小瓦');
-        await panel.locator('.wtt-agent-plan[open]').getByRole('button',{name:'去卡片回复',exact:true}).first().waitFor();
+        await panel.locator('.wtt-agent-plan[open]').getByRole('button',{name:reply,exact:true}).waitFor();
         const a=await panel.boundingBox(),b=await card.boundingBox();
         assert(a.x+a.width<=b.x||b.x+b.width<=a.x,'桌面卡片对话不能被小瓦遮住');
         if(process.env.WTT_SMOKE_ARTIFACTS)await page.screenshot({path:path.join(process.env.WTT_SMOKE_ARTIFACTS,'跨画布并排回复.png')});
@@ -1275,6 +1340,7 @@ try {
       await checkDelete(page, canvas, card, api.pathname);
       console.log('PASS 删除核对、移除后视口复用、回收站恢复及长清单确认底栏');
     }
+    if (scenario === 'arrange') await checkArrangement(page, canvas, api, fixture);
     if (['all', 'refresh'].includes(scenario)) {
       await checkRefresh(page, canvas, card, api, fixture);
       console.log('PASS 后台刷新期间拖动与保存');

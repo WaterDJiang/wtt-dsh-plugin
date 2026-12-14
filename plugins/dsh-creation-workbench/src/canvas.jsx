@@ -2023,9 +2023,9 @@ function CanvasContent({ fileRecycleSignal, fileOrganizationSignal, projectFileS
       const relations = edgesRef.current.map(edge => ({ ...edge, source: roots.get(edge.source), target: roots.get(edge.target) }))
       const arranged = arrangeCardBlocks(movable.map(node => {
         if (node.type !== 'content') return bounds(node)
-        const { title, outputCard, artifactKind, kind } = node.data
-        const version = outputCard?.versions[0]
-        return { ...bounds(node), title, ...(version && ['artifact', 'outline', 'word'].includes(kind) && {
+        const { outputCard, artifactKind, kind } = node.data
+        const version = outputCard?.versions.find(item => item.id === outputCard.versionId) || outputCard?.versions[0]
+        return { ...bounds(node), title: contentCardTitle(node.data), ...(version && ['artifact', 'outline', 'word'].includes(kind) && {
           taskId: version.taskId, outputType: artifactKind || outputCard.type,
         }) }
       }), fixed.map(bounds), relations)

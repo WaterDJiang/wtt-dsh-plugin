@@ -11,6 +11,15 @@ import { findCodex, ProjectCodexExecutor } from './project-codex-executor.mjs';
 import { readHostModelCatalog } from './model-selection.mjs';
 import { extractSkillNames } from './skill-commands.mjs';
 
+// 只给用户提示原因。是否允许执行始终由原生请求决定。
+export function interactionKind(event,request){
+  const questions=Array.isArray(request.questions)?request.questions:[];
+  const prompts=[request.reason,...questions.map(q=>q.question)];
+  if(prompts.some(text=>typeof text==='string'&&/付费生成|确认(?:本次)?(?:费用|付费|扣费)|预计费用|将(?:消耗|扣除|收取)\s*\d+\s*(?:元|积分|点数|额度)/.test(text)))return 'cost';
+  if(event==='approval/request')return 'approval';
+  return questions.some(q=>q.intent?.kind==='plan-review')?'plan-review':'question';
+}
+
 // total_changes() tracks this connection. data_version also catches commits by other clients.
 const stateReaders = new WeakMap();
 function databaseRevision(db) {
@@ -86,15 +95,16 @@ export function projectAgents(ctx,projects,{catalogReady,verifyTaskSkills,taskCo
     const cwd=session?.header?.cwd;
     if(cwd)for(const [service,runner] of runners)if(!service.store.closed&&service.workspaceRoot===cwd)return runner;
   }
-  const observeInteraction=async(req,next)=>{
+  const observeInteraction=async(event,req,next)=>{
     const session=req.agent?.session;
     const runner=forNativeSession(session);
     if(!runner?.db.prepare('SELECT 1 FROM course_tasks t JOIN pa_steps s ON s.task_id=t.id WHERE t.session_id=? LIMIT 1').get(session.id))return next();
     const callId=String(req.callId||req.id||randomUUID());
-    const active=interactions.get(session.id)||new Set();active.add(callId);interactions.set(session.id,active);
+    const active=interactions.get(session.id)||new Map();
+    active.set(callId,interactionKind(event,req));interactions.set(session.id,active);
     try{return await next();}finally{active.delete(callId);if(!active.size)interactions.delete(session.id);}
   };
-  const disposers=['user-questions/request','approval/request'].map(event=>ctx.on?.(event,observeInteraction,{prepend:true,global:true}));
+  const disposers=['user-questions/request','approval/request'].map(event=>ctx.on?.(event,(req,next)=>observeInteraction(event,req,next),{prepend:true,global:true}));
   disposers.push(ctx.on?.('session/event',(session,event)=>{
     if(event.type!=='turn/end')return;
     const runner=forNativeSession(session);
@@ -103,6 +113,7 @@ export function projectAgents(ctx,projects,{catalogReady,verifyTaskSkills,taskCo
     if(runner)host.wake(runner.service);
   }));
   const host={
+    interactionKind(sessionId,callId){return interactions.get(sessionId)?.get(callId);},
     assistantFile:projects.registryFile&&projects.registryFile+'.assistants.sqlite',
     wake(service,planId){
       queueMicrotask(()=>{if(!closed)void runners.get(service)?.tick(planId).catch(warn);});
@@ -203,7 +214,7 @@ export function projectAgents(ctx,projects,{catalogReady,verifyTaskSkills,taskCo
     },
     async pending(service,task){
       if(!task.sessionId)return null;
-      const callId=interactions.get(task.sessionId)?.values().next().value;
+      const callId=interactions.get(task.sessionId)?.keys().next().value;
       if(callId)return {callId};
       const agent=getService('agents')?.get(task.sessionId);
       if(agent){if(agent.session?.header?.cwd!==service.workspaceRoot)throw Error('原任务会话项目不符');

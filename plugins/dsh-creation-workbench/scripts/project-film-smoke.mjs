@@ -376,7 +376,17 @@ export async function checkFilm(page,canvas,api,workspace,model){
   await panel.getByText('通过后自动继续 · 第 3 步「渲染介绍短片」',{exact:true}).waitFor();
   const beforeRender=await view();
   try{
-    await panel.getByRole('button',{name:'确认采用 V'+receipt.number}).click();
+    if(!inChat&&process.env.WTT_AGENT_AUTO_SWITCH==='1'){
+      await panel.getByText(/验收已通过，按设置等你确认版本/).waitFor();
+      await panel.getByRole('button',{name:/委托执行方式/}).click();
+      const option=page.getByRole('menuitemradio',{name:'全自动',exact:true});
+      await option.getByText('同时采用已验收的 V'+receipt.number,{exact:false}).waitFor();
+      if(out)await page.screenshot({path:path.join(out,'切换全自动.png')});
+      await option.click();
+      await wait(p=>p.mode==='auto'&&p.steps[2].state==='working');
+      await panel.getByText('已采用 V'+receipt.number,{exact:true}).waitFor();
+      if(out)await panel.screenshot({path:path.join(out,'全自动接续渲染.png')});
+    }else await panel.getByRole('button',{name:'确认采用 V'+receipt.number}).click();
     if(inChat){
       await panel.locator('.wtt-chat-activity').getByText('渲染介绍短片',{exact:true}).waitFor();
       await wait(p=>p.steps[2].state==='working');

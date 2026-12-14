@@ -28,11 +28,23 @@ const chatModes={smart:'小瓦安排',...labels};
 const reviewLabel='确认并开始';
 function stored(storage,key,fallback){try{return JSON.parse(storage.getItem(key))??fallback;}catch{return fallback;}}
 function persist(storage,key,value){try{storage.setItem(key,JSON.stringify(value));}catch{/* Position is optional in read-only browser storage. */}}
-function ModeMenu({value,onChange,label='执行方式'}){
-  const anchor=useRef(null),[open,setOpen]=useState(false);
-  return <><UiButton ref={anchor} size="compact" aria-label={label+' · '+labels[value]} aria-expanded={open} onClick={()=>setOpen(v=>!v)}>{labels[value]} ⌄</UiButton>
-    {open&&<CanvasPopover className="wtt-agent-mode" anchorRef={anchor} onDismiss={()=>setOpen(false)} onKeyDown={e=>{if(e.key==='Escape'){setOpen(false);anchor.current?.focus();}}} role="menu">
-      {Object.entries(labels).map(([id,name])=><UiButton key={id} role="menuitemradio" aria-checked={value===id} onClick={()=>{setOpen(false);onChange(id);}}>{name}{value===id?' ✓':''}</UiButton>)}</CanvasPopover>}</>;
+function ModeMenu({plan,act,busy}){
+  const anchor=useRef(null),[snapshot,setSnapshot]=useState(null),hint=useId();
+  const step=snapshot?.steps.find(s=>s.canAdoptOnSwitch);
+  const version=step&&(step.receipts.length===1?'V'+step.receipts[0].number:step.receipts.length+' 份成果');
+  const close=()=>setSnapshot(null);
+  function select(mode){
+    close();
+    if(mode!==snapshot.mode)act(snapshot,'mode',{mode,...(mode==='auto'&&step&&{adopt:reviewTarget(step)})});
+  }
+  return <><UiButton ref={anchor} size="compact" disabled={busy} aria-label={'委托执行方式 · '+labels[plan.mode]} aria-expanded={!!snapshot}
+    onClick={()=>setSnapshot(snapshot?null:plan)}>{labels[plan.mode]} ⌄</UiButton>
+    {snapshot&&<CanvasPopover className="wtt-agent-mode wtt-agent-mode-options" anchorRef={anchor} onDismiss={close} onKeyDown={e=>{if(e.key==='Escape'){close();anchor.current?.focus();}}} role="menu">
+      {Object.entries(labels).map(([id,name])=><UiButton key={id} variant="ghost" role="menuitemradio" aria-label={name} aria-checked={snapshot.mode===id}
+        aria-describedby={id==='auto'?hint:undefined} disabled={busy} onClick={()=>select(id)}>
+        <span>{name}{id==='auto'&&<small id={hint}>{step&&<>同时采用已验收的 {version}<br/></>}保留{step?'后续':''}手动确认和系统授权</small>}</span>
+        {snapshot.mode===id&&<UiIcon name="check"/>}
+      </UiButton>)}</CanvasPopover>}</>;
 }
 function PlanStepDetails({step,locate,plan,act,models,busy,changeIndex,stepNumber,showCanvas=false,onPlanDialog}){
   const edit=skillsOnly=>onPlanDialog('step',plan,{step,changeIndex,skillsOnly});
@@ -52,7 +64,7 @@ function PlanStepDetails({step,locate,plan,act,models,busy,changeIndex,stepNumbe
         {step.assistantInstruction&&<p className="wtt-agent-step-note">{step.assistantInstruction}</p>}
         <p>{step.instruction}</p>
         {!!labels.length&&<div className="wtt-agent-step-note">使用技能 · {labels.join('、')}</div>}
-        <div className="wtt-agent-step-note">{step.confirmVersion?'等你确认成果版本':'检查通过后自动继续'}</div>
+        <div className="wtt-agent-step-note">{step.executor==='codex'?'开工前授权 Codex · ':step.review?'开工前手动确认 · ':''}{step.confirmVersion?'等你确认成果版本':'检查通过后自动继续'}</div>
         {(!stepNumber||step.modelEditable||model)&&<div className="wtt-agent-step-note">执行者 · {executor}</div>}
         {step.modelEditable&&model&&<UiButton variant="ghost" size="compact" disabled={busy} onClick={()=>selectModel(null)}>恢复默认模型</UiButton>}
         {!!step.deps.length&&<small>依赖步骤 {step.deps.join('、')}</small>}
@@ -88,7 +100,7 @@ function ReviewActions({kind,plan,stepId,act,busy,baseVersion}){
     <UiButton size="compact" disabled={busy} onClick={()=>act(plan,'reject-change',{changeId:plan.change.id})}>保留原计划</UiButton>
   </>;
   return <UiButton variant="primary" size="compact" disabled={busy} onClick={()=>act(plan,kind==='plan'?'approve-plan':'approve-step',kind==='step'?{stepId}:undefined)}>
-    {baseVersion?'确认修改 V'+baseVersion:kind==='plan'?reviewLabel:'执行此项'}
+    {baseVersion?'确认修改 V'+baseVersion:kind==='plan'?reviewLabel:plan.steps.find(s=>s.id===stepId)?.executor==='codex'?'授权 Codex 执行':'执行此项'}
   </UiButton>;
 }
 function useWorkViewport(expanded,delivery){
@@ -129,7 +141,7 @@ function ChatReview({review,act,locate,busy,onPage,models,onPlanDialog}){
   return <section ref={section} className="wtt-agent-review" aria-label="对话授权">
     <div className="wtt-agent-review-heading">
       <strong title={plan.title}>{plan.title}</strong>
-      <small role="status">{base?'在原卡上生成新版':kind==='change'?(plan.change.summary||'范围变更 · 从第 '+plan.change.start+' 项起'):kind==='step'?'待确认步骤':'计划已写好，等你确认'}</small>
+      <small role="status">{base?'在原卡上生成新版':kind==='change'?(plan.change.summary||'范围变更 · 从第 '+plan.change.start+' 项起'):kind==='step'?waitReason(plan,steps[0])||'待确认步骤':'计划已写好，等你确认'}</small>
     </div>
     {plan.brief&&<p className="wtt-agent-step-note">本次要求 · {plan.brief}</p>}
     {!editing?<StepList label="计划分工" steps={steps} team={models.team}
@@ -170,7 +182,7 @@ function ChatActivity({activity:a,showTasks,locate,inlineDecision,editOutput}){
     <UiButton variant="ghost" size="compact" onClick={()=>locate({...output,focusOnly:true},a.id)}><strong>定位卡片</strong></UiButton>
   </div>;
   const result=['review-waiting','awaiting-version'].includes(a.stepState)&&!a.handoff&&a.state==='running';
-  const action=a.state==='stopping'?'核对停止':a.handoff?'选择成果':a.question?'去回复'
+  const action=a.state==='stopping'?'核对停止':a.handoff?'选择成果':a.question?'查看任务'
     :a.state==='paused'?'查看暂停任务':a.choice?'选择版本':a.changing?'查看变更':result?'查看并确认':a.needsAction?'查看待办':a.revising?'正在修改':statuses[a.stepState]||statuses[a.state];
   const version=result&&(a.resultCount>1?a.resultCount+' 份成果':a.version?'V'+a.version:'');
   return <div className="wtt-chat-activity" data-waiting={!!a.needsAction||undefined}>
@@ -217,7 +229,7 @@ function ConversationWork({activity,plan,act,showTasks,locate,busy,onPlanDialog,
     <ChatActivity activity={activity} inlineDecision={decision} showTasks={showTasks} locate={locate}
       editOutput={!busy&&activity.canReviseCompleted&&activity.latestOutput?.requirementId===canvasId&&step
         ?()=>onRevise(plan,step):null}/>
-    {plan&&!endedPlan(plan)&&<TaskControls plan={plan} step={step} act={act} busy={busy} onOpen={onPlanDialog} compact/>}
+    {plan&&!endedPlan(plan)&&<TaskControls plan={plan} step={step} act={act} busy={busy} onOpen={onPlanDialog} locate={target} compact/>}
     {plan&&<div className="wtt-work-detail">
       <UiButton className="wtt-work-toggle" size="compact" variant="ghost" onClick={()=>setExpanded(v=>!v)} aria-expanded={expanded}>
         <UiIcon name={expanded?'chevronDown':'chevronRight'} size={14}/>
@@ -238,17 +250,41 @@ function ConversationWork({activity,plan,act,showTasks,locate,busy,onPlanDialog,
   </div>;
 }
 function endedPlan(plan){return plan.state==='done'||plan.state==='stopped';}
-function TaskControls({plan,step,act,busy,onOpen,compact=false}){
+function nativeWait(step){
+  if(!step?.interaction&&step?.error!=='原任务待确认'&&!step?.phase?.startsWith('awaiting'))return;
+  if(step.interactionKind==='cost')return ['生成可能扣费，等你确认','核对费用'];
+  if(step.interactionKind==='approval'||step.phase==='awaiting-approval')return ['工具执行需要系统授权','去授权'];
+  if(step.interactionKind==='plan-review')return ['原任务需要你确认方案','查看方案'];
+  return ['原任务有问题等你回答','去卡片回复'];
+}
+function waitReason(plan,step){
+  if(plan.state!=='running'||!step||step.handoff||step.choice||plan.change)return;
+  if(step.state==='ready'&&!step.authorized){
+    if(step.executor==='codex')return '交给外部工具 Codex 前需要你授权';
+    if(step.review)return '这一步设为开工前手动确认';
+    if(plan.mode==='step')return '逐项确认，等你同意开工';
+    return '等你确认开工';
+  }
+  if(step.state==='review-waiting')return '验收还没通过，需要你核对';
+  if(step.state==='awaiting-version')return step.resultReview?.decision==='accept'?'验收已通过，按设置等你确认版本':
+    step.revisionInstruction?'修改完成，等你确认新版':'这一步设为手动确认成果版本';
+}
+function TaskControls({plan,step,act,busy,onOpen,locate,compact=false}){
   const stopping=plan.state==='stopping';
   const target=stopping?plan.steps.find(s=>s.stopTarget):step;
-  const waiting=target?.interaction||target?.error==='原任务待确认'||target?.phase?.startsWith('awaiting');
-  const status=stopping?'后续步骤已拦截，等待卡片停止':waiting?'等待你在卡片回复':
-    target?.phase==='generating'?'卡片正在生成':target?.phase==='unknown'?'卡片状态待核对':target?.handoff?'等待你交回成果，后续步骤未启动':
-    plan.state==='paused'?'已暂停后续步骤':taskStatus(plan,target);
-  return <div className="wtt-task-controls">
+  const waiting=!stopping&&nativeWait(target);
+  const status=stopping?'后续步骤已拦截，等待卡片停止':waiting?waiting[0]:target?.budgetStopped?'已达到这项任务的预算上限':
+    target?.phase==='generating'?'卡片正在生成':target?.handoff?'等待你交回成果，后续步骤未启动':
+    plan.state==='paused'?'已暂停后续步骤':waitReason(plan,target)||(target?.phase==='unknown'?'卡片状态待核对':taskStatus(plan,target));
+  const start=!compact&&plan.state==='running'&&!plan.change&&target?.state==='ready'&&!target.authorized&&!target.handoff;
+  return <div className="wtt-task-controls" data-waiting={!!waiting||start||undefined}>
     <span role="status">{target&&`第 ${plan.steps.indexOf(target)+1} 步 · ${target.target} · `}{status}</span>
+    {start&&<ReviewActions kind="step" plan={plan} stepId={target.id} act={act} busy={busy}/>}
+    {waiting&&target.taskId&&target.outputCardId&&<UiButton variant="primary" size="compact" onClick={()=>locate({
+      requirementId:target.requirementId,cardId:target.outputCardId,taskId:target.taskId,openChat:true,
+    })}>{waiting[1]}</UiButton>}
     {target?.taskId&&target.executor!=='codex'&&<UiButton variant="ghost" size="compact"
-      onClick={()=>onOpen('control',plan,{step:target})}>{stopping?'核对停止范围':'查看执行状态'}</UiButton>}
+      onClick={()=>onOpen('control',plan,{step:target})}>{stopping?'核对停止范围':target.budgetStopped?'查看预算':'查看执行状态'}</UiButton>}
     {!compact&&['running','paused'].includes(plan.state)&&<UiButton size="compact" disabled={busy}
       title="暂停后续派发，已开始的卡片继续执行" onClick={()=>act(plan,plan.state==='paused'?'resume':'pause')}>
       {plan.state==='paused'?'继续剩余步骤':'暂停'}</UiButton>}
@@ -317,7 +353,7 @@ function PlanBody({plan:p,next,showCanvas,act,locate,busy,models,onPlanDialog}){
   const decision=canReview(p,next);
   const reviewPanel=useRef(null);
   return <>
-      {!ended&&<TaskControls plan={p} step={next} act={act} busy={busy} onOpen={onPlanDialog}/>}
+      {!ended&&<TaskControls plan={p} step={next} act={act} busy={busy} onOpen={onPlanDialog} locate={target}/>}
       {decision&&<ResultDecision panelRef={reviewPanel} plan={p} step={next} act={act} locate={target} busy={busy} onPlanDialog={onPlanDialog}/>}
       {next?.revisionInstruction&&!ended&&<details className="wtt-revision-note">
         <summary>本次修改意见</summary>
@@ -336,20 +372,19 @@ function PlanBody({plan:p,next,showCanvas,act,locate,busy,models,onPlanDialog}){
             reviewPanel.current?.scrollIntoView({block:'nearest'});
           }}>去确认<UiIcon name="chevronRight" size={14}/></UiButton>
           :<small className="wtt-agent-step-status" role={s.id===next?.id?'status':undefined}>{s===next&&p.state==='running'&&s.state==='ready'&&!s.authorized?'等你确认开工':stepStatus(s)}</small>}
-          {s.error&&!here&&(s.handoff&&s.error.length>100
+          {s.error&&!here&&s.error!=='原任务待确认'&&(s.handoff&&s.error.length>100
             ?<details className="wtt-agent-step-note"><summary>查看上次处理详情</summary>{s.error}</details>
             :<div className="wtt-agent-step-note">{s.error}</div>)}
           {!!receipts.length&&!here&&<div className="wtt-agent-step-results" aria-label={s.title+'成果'}>
             <ResultLinks receipts={receipts} locate={target}/>
           </div>}
           {s.canRecheck&&<UiButton disabled={busy} size="compact" onClick={()=>act(p,'recheck',{stepId:s.id})}>重新核对</UiButton>}
-          {s.taskId&&s.outputCardId&&(!receipts.length||s.handoff||s.choice||s.interaction||s.error||s.state==='review-waiting')&&
+          {s.taskId&&s.outputCardId&&!(s===next&&!ended&&p.state!=='stopping'&&nativeWait(s))&&(!receipts.length||s.handoff||s.choice||s.interaction||s.error||s.state==='review-waiting')&&
             <UiButton size="compact" onClick={()=>target({requirementId:s.requirementId,taskId:s.taskId,cardId:s.outputCardId,openChat:s.executor!=='codex'})}>{s.executor==='codex'?'查看执行卡':s.interaction||s.error==='原任务待确认'?'去卡片回复':'打开卡片对话'}</UiButton>}
           {!ended&&p.state!=='stopping'&&<StepHandoff step={context} busy={busy} call={models.call}
             onReplace={()=>onPlanDialog('replacement',p,{step:s})}
             act={command=>act(p,command,{stepId:s.id,cardId:currentTarget,requirementId:s.choice?.requirementId||s.requirementId,versionId:s.choice?.versionId})}/>}
           {here&&receipts.length>0&&<UiButton size="compact" disabled={busy} onClick={()=>onPlanDialog('replacement',p,{step:s})}>换一张成果卡</UiButton>}
-          {s.id===next?.id&&p.state==='running'&&s.state==='ready'&&!s.authorized&&!s.handoff&&<UiButton disabled={busy} size="compact" onClick={()=>act(p,'approve-step',{stepId:s.id})}>执行此项</UiButton>}
         </li>;
       })}</ol>
       {!ended&&p.state!=='stopping'&&p.change&&<div className="wtt-plan-change"><strong>{p.change.summary||'范围变更 · 从第 '+p.change.start+' 项起'}</strong>
@@ -359,7 +394,7 @@ function PlanBody({plan:p,next,showCanvas,act,locate,busy,models,onPlanDialog}){
       <div className="wtt-agent-actions wtt-task-footer">
         <PlanActions plan={p} onOpen={onPlanDialog} busy={busy}/>
         {!ended&&<>{p.state==='approval'&&<ReviewActions kind="plan" plan={p} act={act} busy={busy}/>}
-        {p.state!=='stopping'&&<ModeMenu label="委托执行方式" value={p.mode} onChange={mode=>act(p,'mode',{mode})}/>}
+        {p.state!=='stopping'&&<ModeMenu plan={p} act={act} busy={busy}/>}
         </>}
       </div>
   </>;
@@ -577,7 +612,7 @@ export const ProjectAgentFloat=React.memo(function ProjectAgentFloat({skillCatal
       await call('control',{id:p.id,scopeToken:p.scopeToken,command,ackOnly:true,...extra});
       setError('');
       // The current item can leave the pending filter or move across pages on confirmation.
-      const follow=view.current.tab==='plans'&&['replace-result','use-version','request-revision','confirm-versions','accept-result','review-again'].includes(command);
+      const follow=view.current.tab==='plans'&&(extra?.adopt||['replace-result','use-version','request-revision','confirm-versions','accept-result','review-again'].includes(command));
       if(follow&&(view.current.filter!=='all'||view.current.focusPlan!==p.id))showTasks(p.id);
       else{
         await refresh().catch(e=>setError('操作已提交，进度读取失败。'+e.message));

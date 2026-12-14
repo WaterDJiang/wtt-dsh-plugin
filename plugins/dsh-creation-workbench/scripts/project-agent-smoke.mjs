@@ -30,7 +30,8 @@ export async function projectAgentModel(fixture){
       if(!ended&&turn&&text.includes('回忆验收')){name='workbench_project';input={action:'context',turnId:turn[1],data:'{"query":"脚本"}'};}
       const gate=process.env.WTT_AGENT_SMOKE_QUESTION==='1'&&task&&canvas&&text.includes('写验收脚本');
       if(gate&&!ended&&!calls.some(c=>c.name==='ask_user_question'&&c.id===task[1])){
-        name='ask_user_question';input={questions:[{id:'wtt-review',question:'验收脚本是否采用采访原文？',options:[{label:'采用采访原文'},{label:'调整脚本'}]}]};
+        const question=process.env.WTT_AGENT_SMOKE_COST==='1'?'模拟付费生成，将消耗 5 积分，脚本是否采用采访原文？':'验收脚本是否采用采访原文？';
+        name='ask_user_question';input={questions:[{id:'wtt-review',question,options:[{label:'采用采访原文'},{label:'调整脚本'}]}]};
       } else if(gate&&ended&&calls.some(c=>c.name==='ask_user_question'&&c.id===task[1])&&!calls.some(c=>c.name==='course_save_outline'&&c.id===task[1])){
         name='course_save_outline';input={requirementId:canvas[1],taskId:task[1],primary:true,markdown:'# 验收脚本',operationId:randomUUID()};
       }

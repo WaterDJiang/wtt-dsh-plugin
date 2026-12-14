@@ -6,7 +6,16 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { WorkbenchService } from '../src/service.mjs';
-import { projectAgents } from '../src/project-agent-host.mjs';
+import { projectAgents, interactionKind } from '../src/project-agent-host.mjs';
+
+test('原生待办只按明确的费用、权限和方案信号区分原因',()=>{
+  assert.equal(interactionKind('approval/request',{reason:'允许执行命令'}),'approval');
+  assert.equal(interactionKind('approval/request',{reason:'将消耗 30 积分'}),'cost');
+  const question=item=>interactionKind('user-questions/request',{questions:[item]});
+  assert.equal(question({question:'请确认本次费用'}),'cost');
+  assert.equal(question({question:'选择免费图片'}),'question');
+  assert.equal(question({intent:{kind:'plan-review'}}),'plan-review');
+});
 
 function fixture(t) {
   const workspaceRoot = mkdtempSync(path.join(tmpdir(), 'wtt-agent-state-'));

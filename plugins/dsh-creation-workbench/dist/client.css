@@ -1360,11 +1360,16 @@
   color-scheme: light;
   --wtt-ui-klein-blue: #002fa7;
   --wtt-ui-assistant-glow: light-dark( color-mix(in srgb, var(--wtt-ui-klein-blue) 30%, transparent), color-mix(in srgb, var(--wtt-ui-klein-blue) 55%, #7195ff 20%) );
-  --wtt-ui-card-text: light-dark(#376bc6, #78a9ff);
-  --wtt-ui-card-pptx: light-dark(#b5681f, #ffb56b);
-  --wtt-ui-card-image: light-dark(#4b832b, #8cd47a);
-  --wtt-ui-card-video: light-dark(#8f51b3, #c29aff);
-  --wtt-ui-card-document: light-dark(#18847d, #62cfc8);
+  --wtt-ui-card-text: light-dark(#00679e, #50beff);
+  --wtt-ui-card-text-heading: light-dark(#eaf6fd, #1d2c3a);
+  --wtt-ui-card-pptx: light-dark(#9c5210, #ffb56b);
+  --wtt-ui-card-pptx-heading: light-dark(#fff3e6, #362b21);
+  --wtt-ui-card-image: light-dark(#b52854, #ff799e);
+  --wtt-ui-card-image-heading: light-dark(#fff0f5, #35242d);
+  --wtt-ui-card-video: light-dark(#8144a6, #c29aff);
+  --wtt-ui-card-video-heading: light-dark(#f6efff, #2e263b);
+  --wtt-ui-card-document: light-dark(#0d706b, #62cfc8);
+  --wtt-ui-card-document-heading: light-dark(#e7f8f6, #1d3132);
   --wtt-ui-card-selection: light-dark(#445069, #f4f6f9);
   --wtt-ui-canvas: var(--dsw-alias-bg-base, #f7f9fc);
   --wtt-ui-surface: var(--dsw-alias-bg-layer-1, #fff);
@@ -3016,6 +3021,19 @@ html:not([data-ds-theme-source]) body[data-ds-dark-theme] .wtt-project-workbench
 .wtt-agent-mode-options {
   display: grid;
 }
+.wtt-agent-mode-options .wtt-ui-button > span {
+  flex: 1;
+  text-align: start;
+}
+.wtt-agent-mode-options .wtt-ui-button[aria-checked=true] > span {
+  color: var(--wtt-ui-accent);
+}
+.wtt-agent-mode-options small {
+  display: block;
+  white-space: normal;
+  color: var(--wtt-ui-muted);
+  font-size: var(--wtt-text-xs);
+}
 .wtt-agent-links small {
   color: var(--wtt-ui-muted);
   font-size: var(--wtt-text-xs);
@@ -3391,6 +3409,10 @@ html:not([data-ds-theme-source]) body[data-ds-dark-theme] .wtt-project-workbench
   flex: 1 1 12em;
   min-width: 0;
   overflow-wrap: anywhere;
+}
+.wtt-task-controls[data-waiting] > span {
+  flex-basis: 100%;
+  color: var(--wtt-ui-ink);
 }
 .wtt-task-stop.wtt-ui-button {
   margin-inline-start: auto;
@@ -7135,22 +7157,33 @@ svg.react-flow__connectionline {
 }
 .wtt-course-canvas .wcc-card[data-card-format],
 .wtt-course-canvas .wcc-card.has-skill-todo[data-card-format] {
-  border: 2px solid var(--wcc-type-color);
+  border: 2px solid color-mix(in srgb, var(--wcc-type-color) 80%, var(--wtt-ui-surface));
+  border-top-color: var(--wcc-type-color);
 }
 .wtt-course-canvas .wcc-card[data-card-format=text] {
   --wcc-type-color: var(--wtt-ui-card-text);
+  --wcc-type-heading: var(--wtt-ui-card-text-heading);
 }
 .wtt-course-canvas .wcc-card[data-card-format=pptx] {
   --wcc-type-color: var(--wtt-ui-card-pptx);
+  --wcc-type-heading: var(--wtt-ui-card-pptx-heading);
 }
 .wtt-course-canvas .wcc-card[data-card-format=image] {
   --wcc-type-color: var(--wtt-ui-card-image);
+  --wcc-type-heading: var(--wtt-ui-card-image-heading);
 }
 .wtt-course-canvas .wcc-card[data-card-format=video] {
   --wcc-type-color: var(--wtt-ui-card-video);
+  --wcc-type-heading: var(--wtt-ui-card-video-heading);
 }
 .wtt-course-canvas .wcc-card[data-card-format=document] {
   --wcc-type-color: var(--wtt-ui-card-document);
+  --wcc-type-heading: var(--wtt-ui-card-document-heading);
+}
+.wtt-course-canvas .wcc-card[data-card-format] > .wcc-card-grip {
+  background-color: var(--wcc-type-heading);
+  box-shadow: inset 0 4px 0 var(--wcc-type-color);
+  border-radius: 6px 6px 0 0;
 }
 .wtt-course-canvas .wcc-card[data-card-format] .wcc-card-kind {
   color: var(--wcc-type-color);

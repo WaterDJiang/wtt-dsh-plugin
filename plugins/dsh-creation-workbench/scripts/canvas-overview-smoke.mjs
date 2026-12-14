@@ -43,6 +43,27 @@ export async function seedCanvasOverview(workspace, run) {
   } finally { service.close(); }
 }
 
+async function checkCardColors(card) {
+  const accents = new Set();
+  for (const type of ['text', 'image', 'pptx', 'video', 'document']) {
+    const style = await card(type).evaluate(node => {
+      const box = getComputedStyle(node);
+      const heading = getComputedStyle(node.querySelector('.wcc-card-grip'));
+      return { format: node.dataset.cardFormat, top: box.borderTopColor, rim: box.borderLeftColor,
+        width: box.borderWidth, body: box.backgroundColor, tint: heading.backgroundColor,
+        stripe: heading.boxShadow, label: getComputedStyle(node.querySelector('.wcc-card-kind')).color };
+    });
+    assert.equal(style.format, type);
+    assert.equal(style.width, '2px', type);
+    assert.equal(style.top, style.label, type);
+    assert.notEqual(style.rim, style.top, type);
+    assert.notEqual(style.tint, style.body, type);
+    assert(style.stripe.includes(style.top) && style.stripe.includes('inset') && style.stripe.includes('4px'), type);
+    accents.add(style.top);
+  }
+  assert.equal(accents.size, 5, '五种资产需有独立的识别色');
+}
+
 export async function checkCanvasOverview(page, canvas, entries) {
   const before = process.env.WTT_OVERVIEW_BEFORE === '1';
   const artifacts = process.env.WTT_SMOKE_ARTIFACTS;
@@ -64,6 +85,7 @@ export async function checkCanvasOverview(page, canvas, entries) {
       await card('pptx').locator('.wtt-output-ppt-cover img').waitFor({ timeout: 30000 });
     }
     const originalImage = !before ? await card('image').locator('img').elementHandle() : null;
+    if (!before && entry.count === 79) await checkCardColors(card);
     if (artifacts) await page.screenshot({ path: path.join(artifacts, `${entry.count}-35.png`) });
     const samples = [];
     for (let i = 0; i < 8; i++) {
@@ -92,6 +114,7 @@ export async function checkCanvasOverview(page, canvas, entries) {
     if (artifacts) await page.screenshot({ path: path.join(artifacts, `${entry.count}-overview.png`) });
     if (!before && entry.count === 300) {
       await page.evaluate(() => { document.documentElement.dataset.dsThemeSource = 'dark'; document.documentElement.style.colorScheme = 'dark'; document.body.setAttribute('data-ds-dark-theme', ''); });
+      await checkCardColors(card);
       if (artifacts) await page.screenshot({ path: path.join(artifacts, '300-dark-overview.png') });
       await card('image').locator('img').dblclick();
       await canvas.locator('.wtt-outcome-viewer img').waitFor();

@@ -99,12 +99,36 @@
 .wtt-course-canvas .react-flow__node-courseGroup { border: 0; border-radius: 10px; }
 .wtt-course-canvas .react-flow__node:focus-visible { outline: 2px solid var(--wtt-ui-accent, #627fda); outline-offset: 4px; border-radius: 8px; }
 .wtt-course-canvas .wcc-card { position: relative; display: flex; flex-direction: column; width: 320px; height: 256px; border: 1px solid var(--wtt-ui-line, #dce2eb); border-radius: 8px; background: var(--wtt-ui-surface, #fff); box-shadow: 0 2px 6px var(--wtt-ui-shadow, #25344b06); overflow: visible; }
-.wtt-course-canvas .wcc-card[data-card-format], .wtt-course-canvas .wcc-card.has-skill-todo[data-card-format] { border: 2px solid var(--wcc-type-color); }
-.wtt-course-canvas .wcc-card[data-card-format="text"] { --wcc-type-color: var(--wtt-ui-card-text); }
-.wtt-course-canvas .wcc-card[data-card-format="pptx"] { --wcc-type-color: var(--wtt-ui-card-pptx); }
-.wtt-course-canvas .wcc-card[data-card-format="image"] { --wcc-type-color: var(--wtt-ui-card-image); }
-.wtt-course-canvas .wcc-card[data-card-format="video"] { --wcc-type-color: var(--wtt-ui-card-video); }
-.wtt-course-canvas .wcc-card[data-card-format="document"] { --wcc-type-color: var(--wtt-ui-card-document); }
+.wtt-course-canvas .wcc-card[data-card-format], .wtt-course-canvas .wcc-card.has-skill-todo[data-card-format] {
+  border: 2px solid color-mix(in srgb, var(--wcc-type-color) 80%, var(--wtt-ui-surface));
+  border-top-color: var(--wcc-type-color);
+}
+.wtt-course-canvas .wcc-card[data-card-format="text"] {
+  --wcc-type-color: var(--wtt-ui-card-text);
+  --wcc-type-heading: var(--wtt-ui-card-text-heading);
+}
+.wtt-course-canvas .wcc-card[data-card-format="pptx"] {
+  --wcc-type-color: var(--wtt-ui-card-pptx);
+  --wcc-type-heading: var(--wtt-ui-card-pptx-heading);
+}
+.wtt-course-canvas .wcc-card[data-card-format="image"] {
+  --wcc-type-color: var(--wtt-ui-card-image);
+  --wcc-type-heading: var(--wtt-ui-card-image-heading);
+}
+.wtt-course-canvas .wcc-card[data-card-format="video"] {
+  --wcc-type-color: var(--wtt-ui-card-video);
+  --wcc-type-heading: var(--wtt-ui-card-video-heading);
+}
+.wtt-course-canvas .wcc-card[data-card-format="document"] {
+  --wcc-type-color: var(--wtt-ui-card-document);
+  --wcc-type-heading: var(--wtt-ui-card-document-heading);
+}
+/* CW-86：在现有标题留白里补齐顶边，保留拖动热区和正文高度。 */
+.wtt-course-canvas .wcc-card[data-card-format] > .wcc-card-grip {
+  background-color: var(--wcc-type-heading);
+  box-shadow: inset 0 4px 0 var(--wcc-type-color);
+  border-radius: 6px 6px 0 0;
+}
 .wtt-course-canvas .wcc-card[data-card-format] .wcc-card-kind { color: var(--wcc-type-color); }
 .wtt-course-canvas .wcc-card.is-selected, .wtt-course-canvas .wcc-card.is-selected[data-card-format] { box-shadow: 0 3px 12px var(--wtt-ui-shadow, #25344b0d); }
 .wtt-course-canvas .wcc-card-grip { display: flex; align-items: center; gap: 8px; flex-shrink: 0; height: 35px; padding: 7px 13px; border-bottom: 1px solid var(--wtt-ui-line, #eef1f5); border-radius: 7px 7px 0 0; background: var(--wtt-ui-surface, #fbfcfe); cursor: grab; user-select: none; }

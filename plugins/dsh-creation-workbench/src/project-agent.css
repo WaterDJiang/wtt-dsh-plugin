@@ -68,6 +68,9 @@
 .wtt-agent-recent button strong { font-weight:500; }
 .wtt-agent-recent small,.wtt-work-detail small { font-size:var(--wtt-text-xs); color:var(--wtt-ui-muted); }
 .wtt-agent-mode-options { display:grid; }
+.wtt-agent-mode-options .wtt-ui-button > span { flex:1; text-align:start; }
+.wtt-agent-mode-options .wtt-ui-button[aria-checked=true] > span { color:var(--wtt-ui-accent); }
+.wtt-agent-mode-options small { display:block; white-space:normal; color:var(--wtt-ui-muted); font-size:var(--wtt-text-xs); }
 .wtt-agent-links small { color:var(--wtt-ui-muted); font-size:var(--wtt-text-xs); }
 .wtt-agent-thread-work {
   color:var(--wtt-ui-ink); font-size:var(--wtt-text-sm); min-width:0;
@@ -186,6 +189,7 @@
   border-bottom:1px solid var(--wtt-ui-line);
 }
 .wtt-task-controls > span { flex:1 1 12em; min-width:0; overflow-wrap:anywhere; }
+.wtt-task-controls[data-waiting] > span { flex-basis:100%; color:var(--wtt-ui-ink); }
 .wtt-task-stop.wtt-ui-button { margin-inline-start:auto; }
 .wtt-agent-step .wtt-agent-handoff { flex-basis:100%; min-width:0; }
 .wtt-agent-handoff > [role=alert] { flex-basis:100%; color:var(--wtt-ui-warning); }

@@ -57,8 +57,8 @@ export function AgentHeader({grip,tab,subtitle,call,session,blocked,waiting,sugg
       placement="bottom-end" role="region" aria-label={history?'最近对话':'更多操作'} onDismiss={close}
       onKeyDown={e=>{if(e.key==='Escape'){e.stopPropagation();close();anchor.current?.focus();}}}>
       {history?<RecentChats call={call} session={session} blocked={blocked} choose={id=>{close();if(id===session)onChat();else onSession(id);}}/>:menu==='mode'?<div role="menu" aria-label="执行方式" className="wtt-agent-mode-options">
-        {Object.entries(modeLabels).map(([id,name])=><UiButton key={id} variant="ghost" role="menuitemradio" aria-checked={mode===id}
-          onClick={invoke(()=>onMode(id))}>{name}{mode===id&&<UiIcon name="check"/>}</UiButton>)}
+        {Object.entries(modeLabels).map(([id,name])=><UiButton key={id} variant="ghost" role="menuitemradio" aria-label={name} aria-checked={mode===id}
+          onClick={invoke(()=>onMode(id))}><span>{name}{id==='auto'&&<small>新任务保留手动确认和系统授权</small>}</span>{mode===id&&<UiIcon name="check"/>}</UiButton>)}
       </div>:<>
         <UiButton variant="ghost" aria-haspopup="dialog" onClick={invoke(onSettings)}>工作台设置</UiButton>
         <UiButton variant="ghost" onClick={invoke(onTeam)}>管理助手</UiButton>
