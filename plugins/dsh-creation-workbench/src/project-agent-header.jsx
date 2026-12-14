@@ -22,7 +22,7 @@ function RecentChats({call,session,blocked,choose}){
 }
 
 export function AgentHeader({grip,tab,subtitle,call,session,blocked,waiting,suggestions,expanded,onExpand,onClose,
-  onChat,onPlans,onNotes,onTeam,onWeChat,onTemplate,onSession,mode,modeLabels,onMode}){
+  onChat,onPlans,onNotes,onTeam,onWeChat,onTemplate,onSession,onSettings,mode,modeLabels,onMode}){
   const more=useRef(null),recent=useRef(null);
   const [menu,setMenu]=useState('');
   const history=menu==='history',anchor=history?recent:more;
@@ -44,6 +44,10 @@ export function AgentHeader({grip,tab,subtitle,call,session,blocked,waiting,sugg
       <UiButton {...icon} ref={recent} title="最近对话" aria-label="最近对话" aria-expanded={history} onClick={()=>toggle('history')}>
         <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 5v5h5M3.5 10A9 9 0 1 1 4 16M12 7v5l3 2"/></svg>
       </UiButton>
+      {tab==='chat'&&<UiButton className="wtt-new-from-template" size="compact" variant="ghost" aria-haspopup="dialog"
+        title="从模板新建任务" aria-label="从模板新建任务" disabled={!session} onClick={onTemplate}>
+        <UiIcon name="table" size={15}/>模板
+      </UiButton>}
       {tab==='chat'&&<UiButton {...icon} title="新建对话" aria-label="新建对话" disabled={blocked} onClick={()=>onSession()}>
         <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" aria-hidden="true"><path d="M12 4H5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-7M10 11l8-8 3 3-8 8-4 1z"/></svg>
       </UiButton>}
@@ -56,11 +60,11 @@ export function AgentHeader({grip,tab,subtitle,call,session,blocked,waiting,sugg
         {Object.entries(modeLabels).map(([id,name])=><UiButton key={id} variant="ghost" role="menuitemradio" aria-checked={mode===id}
           onClick={invoke(()=>onMode(id))}>{name}{mode===id&&<UiIcon name="check"/>}</UiButton>)}
       </div>:<>
+        <UiButton variant="ghost" aria-haspopup="dialog" onClick={invoke(onSettings)}>工作台设置</UiButton>
         <UiButton variant="ghost" onClick={invoke(onTeam)}>管理助手</UiButton>
         {tab==='chat'&&<UiButton variant="ghost" aria-haspopup="menu" aria-label={'执行方式 · '+modeLabels[mode]} onClick={()=>setMenu('mode')}>
           执行方式 <small>{modeLabels[mode]}</small><UiIcon name="chevronRight" size={14}/>
         </UiButton>}
-        {tab==='chat'&&<UiButton variant="ghost" disabled={!session} onClick={invoke(onTemplate)}>从模板新建任务</UiButton>}
         <UiButton variant="ghost" aria-label="项目笔记" onClick={invoke(onNotes)}>项目笔记{suggestions>0&&<small>{suggestions} 条待确认</small>}</UiButton>
         <UiButton variant="ghost" aria-haspopup="dialog" onClick={invoke(onWeChat)}>用微信找小瓦</UiButton>
       </>}

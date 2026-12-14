@@ -3341,6 +3341,7 @@ function CanvasContent({ fileRecycleSignal, fileOrganizationSignal, projectFileS
   const composerVisible = creationVisible && !editingNodeId && !deskVisible && !deckPreview && !assetsOpen && !documentView
   const missingModel = Boolean(modelCatalog && !modelError && !modelCatalog.routableProviders.length && !modelCatalog.failures.length)
   const assistantChat = useRef(null)
+  const settingsRef = useRef(null)
   const assistantCardId=active&&composerVisible?creation?.targetCard?.outputCard?.id:null
   const cardSide = cardChat && cardChat.cardId === assistantCardId ? (canvasSize.width >= 860 ? cardChat.side : 'below') : null
   useEffect(() => {
@@ -3511,7 +3512,7 @@ function CanvasContent({ fileRecycleSignal, fileOrganizationSignal, projectFileS
         {emptyCanvas && !loading && !loadError && !pickingReferences && !creationMenu && !contextMenu && !dockOpen &&
           <CanvasMaterialEntry onAsk={() => assistantChat.current?.()} busy={Boolean(busy)} onPick={() => materialPicker.current?.click()}/>}
         <CanvasChrome empty={emptyCanvas} pickingReferences={pickingReferences} tool={tool} onTool={setTool} onZoomIn={() => void flow.zoomIn({ duration: 100 })} onZoomOut={() => void flow.zoomOut({ duration: 100 })}
-          projectAssistant={active && <ProjectAgentFloat skillCatalog={skillCatalog} skillCatalogLoading={skillCatalogLoading} onRefreshSkills={refreshSkillCatalog} skillCatalogError={skillCatalogError} onOpenWeChat={onOpenWeChat} chatRef={assistantChat} notices={desktopTaskNotices} project={project} requirement={requirement} cardId={assistantCardId}
+          projectAssistant={active && <ProjectAgentFloat settingsRef={settingsRef} skillCatalog={skillCatalog} skillCatalogLoading={skillCatalogLoading} onRefreshSkills={refreshSkillCatalog} skillCatalogError={skillCatalogError} onOpenWeChat={onOpenWeChat} chatRef={assistantChat} notices={desktopTaskNotices} project={project} requirement={requirement} cardId={assistantCardId}
             initialPlanId={cache.current.pendingAsset?.cardChat?.planId} cardSide={cardSide} onEndCardChat={setCardChat}
             nativeModelSeat={nativeModelSeat} modelCatalog={modelCatalog} modelLoading={modelLoading} modelError={modelError} onRefreshModels={onRefreshModels} onOpenModelSettings={onOpenModelSettings}
             request={request} apiEndpoint={apiEndpoint} renderConversation={renderEditorConversation} renderFactorySlot={renderFactorySlot} canvasActions={agentActions} picking={pickingReferences && Boolean(referencePick.projectAssistant)}/>}
@@ -3535,7 +3536,7 @@ function CanvasContent({ fileRecycleSignal, fileOrganizationSignal, projectFileS
           trigger={creationMenu.trigger} position={creationMenu.position} items={creationMenuItems(creationMenu.blank?{kind:'canvas'}:creationMenu.anchor).map(item=>creationMenu.blank?{...item,description:undefined}:item)} onAction={chooseNewType} onClose={() => setCreationMenu(null)} />}
         {board && !loading && !loadError && <div className="wcc-canvas-hint" hidden={emptyCanvas}>V 选择 · H 手型 · 双指滑动／滚轮平移 · 捏合／＋－缩放 · 空白双击新建 · 卡片双击编辑</div>}
         {draggingFile && <div className="wcc-drop-overlay">松开以添加到画布</div>}
-        {active ? React.cloneElement(projectBar, { onAssets: openAssets }) : projectBar}
+        {active ? React.cloneElement(projectBar, { onAssets: openAssets, onSettings:()=>settingsRef.current?.() }) : projectBar}
     <CanvasSearch width={canvasSize.width} panelOpen={false} hidden={emptyCanvas || pickingReferences || deskVisible || Boolean(deckPreview) || assetsOpen || Boolean(documentView)}
       query={searchQuery} onQuery={setSearchQuery} nodes={nodes} allRelations={allRelations} onRelations={() => setAllRelations(value => !value)}
       onOpen={() => setSidebar(false)} onSelect={node => { selectCard(node.id); void flow.fitView({ nodes: [node], padding: .4, maxZoom: 1, duration: 160 }) }} />

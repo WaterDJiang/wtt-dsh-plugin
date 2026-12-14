@@ -81,7 +81,7 @@ function formatTime(value) {
   }).format(date)
 }
 
-function CanvasProjectBar({ workspace, project, onToggleFiles, filesOpen, selectedId, busy, loading, onSelect, onNew, onAssets, onList, onRefresh, onRename, onModelSettings, onWeChat, onSyncDeliverables, onBackground, notificationChannel }) {
+function CanvasProjectBar({ workspace, project, onToggleFiles, filesOpen, selectedId, busy, loading, onSelect, onNew, onAssets, onList, onRefresh, onRename, onModelSettings, onWeChat, onSyncDeliverables, onBackground, notificationChannel, onSettings }) {
   const menuId = useId()
   const [menuOpen, setMenuOpen] = useState(false)
   const menuButton = useRef(null)
@@ -114,6 +114,7 @@ function CanvasProjectBar({ workspace, project, onToggleFiles, filesOpen, select
         <UiButton variant="custom" type="button" role="menuitem" disabled={!selectedId || Boolean(busy)} onClick={() => { setMenuOpen(false); onRename() }}>重命名画布</UiButton>
         <UiButton variant="custom" type="button" role="menuitem" disabled={!selectedId || Boolean(busy)} onClick={() => { setMenuOpen(false); onBackground() }}>背景资料</UiButton>
         <UiButton variant="custom" type="button" role="menuitem" disabled={Boolean(busy)} onClick={() => { setMenuOpen(false); onSyncDeliverables() }}>整理成果文件夹<span>按白板名称整理全部已保存版本</span></UiButton>
+        {onSettings && <UiButton variant="custom" role="menuitem" aria-haspopup="dialog" onClick={() => { setMenuOpen(false); onSettings() }}>工作台设置<span>任务分工、项目记忆与连接</span></UiButton>}
         <UiButton variant="custom" type="button" role="menuitem" onClick={() => { setMenuOpen(false); onModelSettings() }}>模型设置<span>连接第三方模型或自定义 API</span></UiButton>
         <UiButton variant="custom" type="button" role="menuitem" onClick={() => { setMenuOpen(false); onWeChat() }}>{projectAgentWeChatTitle}</UiButton>
         {notificationChannel?.permission === 'default' && <UiButton variant="custom" type="button" role="menuitem" onClick={() => {

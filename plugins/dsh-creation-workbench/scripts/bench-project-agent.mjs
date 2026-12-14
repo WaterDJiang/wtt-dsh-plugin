@@ -65,6 +65,26 @@ async function benchmark(plans,steps,chars){
       full:await measure(()=>read(view)),poll:await measure(()=>read(repeat)),
       context:await measure(context),chat:await measure(()=>read({...view,view:'chat'})),
     }));
+    if(process.env.WTT_BENCH_TEMPLATES==='1'){
+      const count=plans*5;
+      const insert=db.prepare('INSERT INTO pa_templates(id,name,steps) VALUES(?,?,?)');
+      const content=JSON.stringify(Array.from({length:steps},(_,i)=>({
+        title:'分镜脚本 '+(i+1),instruction:'文'.repeat(Math.min(4000,chars)),
+        dependsOn:i?[i]:[],executor:'dsh',confirmVersion:i%3===1,
+      })));
+      db.exec('BEGIN');
+      for(let i=0;i<count;i++)insert.run('t'+i,'短片模板 '+i,content);
+      db.exec('COMMIT');
+      const list=compact=>api.api(service,'templates',{compact});
+      const index=await list(true);
+      assert.equal(index.length,count);
+      assert.equal(index.filter(item=>item.preview).length,1);
+      assert(!JSON.stringify(index).includes('instruction'));
+      console.log(JSON.stringify({templates:count,steps,chars:Math.min(4000,chars),
+        oldList:await measure(()=>list(false)),index:await measure(()=>list(true)),
+        select:await measure(()=>api.api(service,'template',{templateId:'t0',preview:true})),
+      }));
+    }
   }finally{
     api.close();
     service.close();

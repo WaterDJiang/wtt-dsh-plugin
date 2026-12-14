@@ -115,9 +115,12 @@ export async function checkCanvasReads(page, canvas, entries, api) {
   const dialog = page.getByRole('dialog', { name: '添加素材', exact: true });
   await dialog.getByLabel('素材名称', { exact: true }).fill('同画布新增素材');
   await dialog.getByLabel('文字内容', { exact: true }).fill('新增成功必须保留来源卡。');
+  if (artifacts) await dialog.screenshot({ path: path.join(artifacts, '添加素材.png') });
   const added = await pausedRead(entry, 'add-material', () => dialog.getByRole('button', { name: '保存素材', exact: true }).click());
   assert(added.nodes.some(node => node.title === '同画布新增素材'));
   await closePanels();
+  // 新增素材后视口会跟随新卡，先从画布工具栏找回原卡。
+  await canvas.getByRole('button', { name: '查看全部卡片', exact: true }).click();
   // Saved source text is edited through the real editor, then its normal board reread is held.
   await card(entry.nodeId).locator('.wcc-card-body').dblclick();
   const editor = canvas.getByRole('textbox', { name: /^编辑 .* 的正文$/ });

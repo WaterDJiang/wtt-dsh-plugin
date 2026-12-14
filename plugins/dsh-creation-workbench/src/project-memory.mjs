@@ -154,6 +154,8 @@ export class ProjectMemory {
   search(query='', filters={}) {
     let q=String(query).trim().slice(0,200);
     const conditions=[], params=[];
+    // 设定只从适用范围内的当前原文带入，历史修改和已移除的内容留给手动查阅。
+    if(filters.automatic)conditions.push("e.kind!='设定'");
     for(const field of ['requirementId','cardId','versionId','taskId','planId']){
       if(!filters[field])continue;
       conditions.push("json_extract(e.evidence,'$."+field+"')=?");

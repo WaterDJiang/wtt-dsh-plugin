@@ -1,0 +1,34 @@
+.wtt-project-workbench .wtt-agent-nav button.wtt-new-from-template[data-ui-variant] {
+  color:var(--wtt-ui-accent); background:var(--wtt-ui-accent-paper);
+}
+@container (max-width:380px) {
+  .wtt-agent-nav .wtt-new-from-template svg { display:none; }
+  .wtt-project-workbench .wtt-agent-nav button.wtt-new-from-template[data-ui-variant] { padding-inline:5px; }
+}
+.wtt-template-picker,.wtt-template-model,.wtt-template-row,.wtt-template-count,.wtt-template-fields .wtt-team-skills {
+  display:flex; align-items:center; gap:var(--wtt-space-2); min-width:0;
+}
+.wtt-template-picker { align-items:flex-end; flex-wrap:wrap; }
+.wtt-template-picker label { flex:1 1 155px; min-width:0; }
+.wtt-template-preview summary { cursor:pointer; color:var(--wtt-ui-accent); padding-block:var(--wtt-space-1); }
+.wtt-template-fields > button { justify-self:start; }
+.wtt-template-editor { max-height:100%; }
+.wtt-agent-float:has(> section.wtt-plan-dialog) > :not(.wtt-plan-dialog) { visibility:hidden; }
+.wtt-template-editor fieldset { border:0; padding:0; margin:0; min-width:0; }
+.wtt-template-count { justify-content:space-between; margin-top:var(--wtt-space-3); }
+.wtt-plan-dialog .wtt-template-editor ol { list-style:none; padding:0; margin:var(--wtt-space-2) 0; }
+.wtt-template-editor li { border-top:1px solid var(--wtt-ui-line); }
+.wtt-template-row { padding-block:var(--wtt-space-2); gap:var(--wtt-space-1); }
+.wtt-project-workbench .wtt-template-row button.wtt-ui-button.wtt-template-summary {
+  flex:1; min-width:0; height:auto; padding:var(--wtt-space-1); text-align:left; justify-content:flex-start;
+  white-space:normal; overflow-wrap:anywhere;
+}
+.wtt-template-summary svg { flex:none; }
+.wtt-template-summary small { display:block; font-size:var(--wtt-text-xs); color:var(--wtt-ui-muted); margin-top:3px; }
+.wtt-template-fields {
+  display:grid; grid-template-columns:minmax(0,1fr); gap:var(--wtt-space-3); background:var(--wtt-control-fill);
+  padding:var(--wtt-space-3); border-radius:var(--wtt-radius-control); margin-bottom:var(--wtt-space-2);
+}
+.wtt-template-pair { display:grid; gap:var(--wtt-space-2); grid-template-columns:repeat(auto-fit,minmax(min(195px,100%),1fr)); }
+.wtt-template-model,.wtt-template-fields .wtt-team-skills { flex-wrap:wrap; }
+.wtt-template-editor .wtt-ui-dialog-footer [role=alert] { flex:1; min-width:0; color:var(--wtt-ui-danger); overflow-wrap:anywhere; }

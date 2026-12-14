@@ -53,4 +53,4 @@ export function DialogFooter({children,className='',...props}) {
  return <footer className={`wtt-ui-dialog-footer${className?' '+className:''}`} {...props}>{children}</footer>
 }
 
-export function DialogBody({children,className='',...props}) { return <div className={`wtt-ui-dialog-body${className?' '+className:''}`} {...props}>{children}</div> }
+export function DialogBody({children,className='',fields=true,...props}) { return <div className={`wtt-ui-dialog-body${fields?' wtt-ui-form':''}${className?' '+className:''}`} {...props}>{children}</div> }

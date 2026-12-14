@@ -86,6 +86,23 @@ export async function checkProjectAgentPages(canvas,api){
     return action==='project-agent-state'&&data?.view==='plans'&&data.revision&&(await response.json()).unchanged===true;
   },{timeout:12000});
   console.log('PASS 任务未变化时宿主仅返回版本标识');
+  const page=panel.page(),measurements=[];
+  const switched=view=>page.waitForResponse(response=>{
+    const req=response.request();
+    if(req.method()!=='POST'||new URL(req.url()).pathname!==api.pathname)return false;
+    const {action,data}=req.postDataJSON()??{};
+    return action==='project-agent-state'&&data?.view===view;
+  });
+  for(let i=0;i<8;i++){
+    await Promise.all([switched('chat'),panel.getByRole('button',{name:'聊天',exact:true}).click()]);
+    const start=performance.now();
+    const [response]=await Promise.all([switched('plans'),panel.getByRole('button',{name:'任务进度',exact:true}).click()]);
+    await planRows.nth(19).waitFor();
+    if(i)measurements.push({ms:Math.round(performance.now()-start),bytes:(await response.body()).length});
+  }
+  console.log('PLAN_SWITCH '+JSON.stringify(measurements));
+  assert(measurements.every(sample=>sample.bytes<256),'任务页未变化时，切回只返回版本标识');
+  if(process.env.WTT_SMOKE_ARTIFACTS)await panel.screenshot({path:path.join(process.env.WTT_SMOKE_ARTIFACTS,'任务列表.png')});
   await filters.getByRole('button',{name:'历史'}).click();
   await panel.getByText('还没有历史任务',{exact:true}).waitFor();
   await filters.getByRole('button',{name:'待处理'}).click();
@@ -114,7 +131,7 @@ export async function checkProjectAgentPages(canvas,api){
   const title=await oldest.locator(':scope > summary strong').innerText();
   assert.equal(await disclosure.getAttribute('aria-label'),'第 1 步 '+title);
   assert.equal(await step.locator('.wtt-agent-step-status').innerText(),'已停止');
-  const page=panel.page(), viewport=page.viewportSize();
+  const viewport=page.viewportSize();
   await page.setViewportSize({width:390,height:844});
   await page.evaluate(()=>{
     document.documentElement.dataset.dsThemeSource='dark';

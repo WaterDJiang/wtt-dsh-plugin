@@ -44,17 +44,16 @@ export function StepAssistantPicker({team,plan,step,act,busy,changeIndex}){
   const change=assistantId=>act(plan,'select-step-assistant',{
     ...(changeIndex===undefined?{stepId:step.id}:{changeId:plan.change.id,changeIndex}),assistantId,
   });
-  if(!team.assistants.length&&team.error)return <UiButton size="compact" title={team.error} onClick={team.openManager}>重新读取助手</UiButton>;
-  return <select className="wtt-assistant-select" aria-label={step.title+'的助手'}
+  return <><select className="wtt-assistant-select" aria-label={step.title+'的助手'}
     disabled={busy||team.loading} value={current} onChange={event=>change(event.target.value)}
     title={step.assistantInstruction||'按助手的模型、技能和工作要求执行这一步'}>
-    <option value="">小瓦</option>
+    <option value="">小瓦自己做</option>
     {missing&&<option disabled value={current}>{step.assistantName||'原助手'} · 不可用</option>}
     {team.assistants.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}
-  </select>;
+  </select>{team.error&&<UiButton size="compact" title={team.error} onClick={team.openManager}>重新读取助手</UiButton>}</>;
 }
 
-function AssistantSkills({catalog,catalogLoading,catalogError,onRefreshSkills,assistant,update,busy}){
+export function AssistantSkills({catalog,catalogLoading,catalogError,onRefreshSkills,assistant,update,busy}){
   const [expanded,setExpanded]=useState(false);
   const candidates=useMemo(()=>[...new Map((catalog?.skills||[]).map(item=>[item.name,item])).values()],[catalog]);
   const skills=assistant.selectedSkills||[];

@@ -78,7 +78,7 @@ export function MediaServiceSettings({ operations }) {
   </>;
   return <section className={`wtt-project-workbench wtt-media-service-settings${compact ? ' is-compact' : ''}`} aria-label="图片与视频服务" id="wtt-media-services" tabIndex={-1}>
     {compact ? <><UiButton data-media-settings-open onClick={() => setMobileOpen(true)}>图片与视频服务</UiButton><dialog ref={dialog} className="wtt-project-workbench wtt-media-service-settings wtt-media-service-dialog" aria-labelledby="wtt-media-dialog-title" onCancel={event => { event.preventDefault(); setMobileOpen(false); }} onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); setMobileOpen(false); } }}>
-      <DialogHeader title="图片与视频服务" titleId="wtt-media-dialog-title" closeLabel="返回模型设置" onClose={() => setMobileOpen(false)} /><DialogBody className="wtt-media-service-dialog-body">{content}</DialogBody>
+      <DialogHeader title="图片与视频服务" titleId="wtt-media-dialog-title" closeLabel="返回模型设置" onClose={() => setMobileOpen(false)} /><DialogBody fields={false} className="wtt-media-service-dialog-body">{content}</DialogBody>
     </dialog></> : content}
   </section>;
 }

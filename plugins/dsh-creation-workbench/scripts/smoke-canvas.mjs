@@ -478,6 +478,27 @@ async function checkPurgeConfirmation(page, recycle) {
 }
 
 async function checkRefresh(page, canvas, card, api, { id, nodeId }) {
+  const fieldSizes=[];
+  for(const name of ['新建画布','重命名画布','重命名卡片']){
+    if(name==='重命名卡片'){
+      await card.hover();
+      await card.getByRole('button',{name:/^卡片操作：/}).click();
+      await card.getByRole('button',{name:'重命名',exact:true}).click();
+    }else{
+      await canvas.getByRole('button',{name:'画布菜单',exact:true}).click();
+      await page.getByRole('menuitem',{name,exact:true}).click();
+    }
+    const dialog=page.getByRole('dialog',{name,exact:true});
+    const input=dialog.getByRole('textbox');
+    await input.fill('界面验收 · 取消不保存');
+    fieldSizes.push(await input.evaluate(el=>el.offsetHeight));
+    assert(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+    if(process.env.WTT_SMOKE_ARTIFACTS)await dialog.screenshot({path:path.join(process.env.WTT_SMOKE_ARTIFACTS,name+'.png')});
+    await input.press('Escape');
+    await dialog.waitFor({state:'hidden'});
+  }
+  assert.equal(new Set(fieldSizes).size,1,'画布和卡片命名输入高度一致');
+  console.log('PASS 新建和重命名画布、重命名卡片共用输入高度，Escape 可退出',fieldSizes);
   const boardUrl = new URL(api);
   boardUrl.searchParams.set('canvas', id);
   const board = async () => {
@@ -590,7 +611,8 @@ try {
   if (process.env.WTT_NATIVE_PREVIEW === '1') await writeFile(path.join(workspace, '预览验收.md'), '# 原生渲染验收正文');
   const pptPreview = scenario==='preview' ? await seedPptPreview(workspace, fixture.id) : null;
   const invalidPreviewFonts = Boolean(pptPreview && process.env.WTT_SMOKE_INVALID_PREVIEW_FONTS==='1');
-  if(fixture.referenceId||process.env.WTT_AGENT_FILM==='1'){
+  const stepSkillFixture=process.env.WTT_AGENT_FILM==='1'||process.env.WTT_AGENT_TEMPLATES==='1';
+  if(fixture.referenceId||stepSkillFixture){
     const skillDir=path.join(workspace,'.agents','skills','wtt-qa-layout');
     await mkdir(skillDir,{recursive:true});
     await writeFile(path.join(skillDir,'SKILL.md'),'---\nname: wtt-qa-layout\ndescription: Isolated browser fixture\n---\n\nUse the QA marker WTT-SKILL-CONTENT-VERIFIED.\n');
@@ -620,7 +642,7 @@ try {
     await readFile(path.join(candidate, file)), await readFile(path.join(env.DSH_HOME, 'profiles/web/node_modules/@wtt/dsh-creation-workbench', file)), `安装文件不一致：${file}`);
   const overlay = path.join(temporary, 'preview-fonts.json');
   const noNativeSkillMenu=process.env.WTT_AGENT_SMOKE_NO_NATIVE_SKILL_MENU==='1';
-  const patches=[...(process.env.WTT_AGENT_FILM==='1'?[{id:'wtt-creation-workbench',config:{skillDirectories:[path.join(workspace,'.agents','skills')]}}]:[]),...(invalidPreviewFonts?[{id:'wtt-creation-workbench',config:{fontDirectories:[]}}]:[]),
+  const patches=[...(stepSkillFixture?[{id:'wtt-creation-workbench',config:{skillDirectories:[path.join(workspace,'.agents','skills')]}}]:[]),...(invalidPreviewFonts?[{id:'wtt-creation-workbench',config:{fontDirectories:[]}}]:[]),
     ...(noNativeSkillMenu?[{id:'ui-skill',disabled:true}]:[])];
   if(patches.length)await writeFile(overlay,JSON.stringify(patches));
   const hostEnv=wechatSmoke?{...env,WTT_WECHAT_FIXTURE_DIR:wechatFixture.dir,

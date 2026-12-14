@@ -1,3 +1,9 @@
+// 列表预览不传提示词、模型配置和技能内容。
+export function templateSummary({id,name,token,steps}){
+  return {id,name,token,preview:steps.map(({title,dependsOn,assistantId,executor,confirmVersion})=>
+    ({title,deps:dependsOn,assistantId,executor,confirmVersion}))};
+}
+
 // Both the editor preview and the persisted plan use one-based dependency numbers.
 export function splicePlanSteps(steps,position,addition){
   const insert=Boolean(addition);

@@ -43,6 +43,13 @@ test('工作台助手按项目覆盖、恢复默认，跨窗口旧表单不得�
   const api=projectAgents({},projects,{});
   t.after(()=>{api.close();services.forEach(s=>s.close());rmSync(root,{recursive:true,force:true});});
   const list=(i=0)=>api.api(services[i],'assistants');
+  const before=await api.api(services[0],'preferences');
+  assert.equal(before.autoAssign,false);
+  await api.api(services[0],'set-preference',{name:'autoAssign',enabled:true});
+  assert.equal((await api.api(services[0],'preferences')).autoAssign,true);
+  assert.deepEqual(await api.api(services[1],'preferences'),before);
+  assert.equal((await api.api(services[0],'requirements')).settings.length,0);
+  assert.deepEqual((await api.api(services[0],'records')).hits,[]);
   const save=({revision},scope,assistant)=>api.api(services[0],'save-assistant',{scope,revision,assistant});
   const empty=await list(),custom={name:'校对',role:'核查引用',instruction:'保留出处与原文'};
   const added=await save(empty,'workspace',custom);

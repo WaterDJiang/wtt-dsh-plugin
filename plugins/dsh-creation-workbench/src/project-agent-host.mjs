@@ -3,7 +3,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { lstatSync } from 'node:fs';
 import path from 'node:path';
 import { freezeMessage } from '@deepseek-ai/dsh-llm';
-import {planTemplates} from './project-plan-templates.mjs';
+import {planTemplates,readTemplate} from './project-plan-templates.mjs';
 import {projectAssistants} from './project-assistants.mjs';
 import { ProjectAgent } from './project-agent.mjs';
 import { resultReviewSource } from './project-result-review.mjs';
@@ -303,6 +303,14 @@ export function projectAgents(ctx,projects,{catalogReady,verifyTaskSkills,taskCo
       const agent=get(service);
       switch(action){
         case 'replacements':return agent.replacements(data);
+        case 'preferences':return agent.preferences();
+        case 'set-preference':return agent.setPreference(data);
+        case 'requirements':return {
+          settings:agent.memory.settings().filter(s=>!s.missing||s.document),
+          suggestions:agent.db.prepare('SELECT * FROM pa_suggestions ORDER BY rowid DESC LIMIT 12').all().map(r=>({id:r.id,...JSON.parse(r.data)})),
+          canvases:agent.db.prepare('SELECT id,title FROM requirements ORDER BY updated_at DESC,id').all(),
+        };
+        case 'records':return {hits:agent.memory.search(data.query)};
         case 'check-handoff':{
           const current=agent.cardHandoff(data);
           if(!current?.choice||current.choice.versionId!==data.versionId)return {available:false,error:'版本已变化，请重新核对。'};
@@ -312,7 +320,8 @@ export function projectAgents(ctx,projects,{catalogReady,verifyTaskSkills,taskCo
         case 'assistants':
         case 'reset-assistant':
         case 'save-assistant':return projectAssistants(agent,action,data);
-        case 'templates':return planTemplates(agent);
+        case 'templates':return planTemplates(agent,data.compact===true);
+        case 'template':return readTemplate(agent,data);
         case 'attention':return agent.attention();
         case 'history':return {sessions:agent.recentSessions()};
         case 'session':{const bound=await agent.session(data.replace,data.restore);host.bound(service,bound.sessionId);return bound;}

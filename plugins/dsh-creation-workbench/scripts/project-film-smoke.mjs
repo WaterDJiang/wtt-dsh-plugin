@@ -236,9 +236,13 @@ async function requestRevision(page,canvas,panel,second,read,wait,workspace,out)
   }finally{db.close();}
   await panel.getByRole('button',{name:'确认采用 V3'}).waitFor();
   const viewport=page.viewportSize();
+  const sidebar=page.getByRole('button',{name:/^(收起侧边栏|Collapse sidebar)$/u});
+  if(await sidebar.isVisible())await sidebar.click();
   await page.setViewportSize({width:390,height:844});
   await page.waitForFunction(()=>document.querySelector('.wtt-agent-float.is-open')?.clientWidth<=390);
   assert(await panel.locator(inChat?'.wtt-agent-thread-work':'.wtt-task-list').evaluate(el=>el.scrollWidth<=el.clientWidth+1),'窄屏任务列表横向溢出');
+  await panel.getByRole('button',{name:'确认采用 V3'}).click({trial:true});
+  await panel.getByRole('button',{name:'提修改意见',exact:true}).first().click({trial:true});
   if(out)await panel.screenshot({path:path.join(out,'窄屏确认-V3.png')});
   await page.setViewportSize(viewport);
   await page.waitForFunction(()=>document.querySelector('.wtt-agent-float.is-open')?.clientWidth>390);
@@ -272,6 +276,10 @@ export async function checkFilm(page,canvas,api,workspace,model){
   assert.equal(await review.locator('select').count(),0);
   if(out)await panel.screenshot({path:path.join(out,'简版分工.png')});
   await review.getByRole('button',{name:'调整分工'}).click();
+  for(const name of ['写剧本和分镜','生成四帧审片图','渲染介绍短片']){
+    assert.equal(await review.getByLabel(name+'的助手').inputValue(),'','默认应由小瓦负责 '+name);
+  }
+  assert((await read()).steps.every(s=>!s.assistantId));
   await review.getByLabel('写剧本和分镜的助手').selectOption('writer');
   await wait(p=>p.steps[0].assistantId==='writer');
   const storyboardModel=review.getByRole('group',{name:'写剧本和分镜的模型'});

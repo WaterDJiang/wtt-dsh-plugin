@@ -6,7 +6,8 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import {WorkbenchService} from '../src/service.mjs';
 import {ProjectAgent} from '../src/project-agent.mjs';
-import {planTemplates} from '../src/project-plan-templates.mjs';
+import {planTemplates,readTemplate} from '../src/project-plan-templates.mjs';
+import {splicePlanSteps} from '../src/plan-step-order.mjs';
 import {projectAssistants} from '../src/project-assistants.mjs';
 import {ProjectCodexExecutor} from '../src/project-codex-executor.mjs';
 
@@ -23,7 +24,7 @@ async function codexExecutor(t) {
   return new ProjectCodexExecutor(()=>ctx.subprocess);
 }
 
-async function fixture(t,mode='plan'){
+async function fixture(t,mode='plan',assistantId){
   const root=mkdtempSync(path.join(tmpdir(),'wtt-project-agent-'));
   let service=new WorkbenchService({workspaceRoot:root}),agent;
   const sent=[];
@@ -34,7 +35,7 @@ async function fixture(t,mode='plan'){
   const a=service.store.createCanvas({title:'采访',operationId:randomUUID()}).id,b=service.store.createCanvas({title:'制作',operationId:randomUUID()}).id;
   const {material}=service.canvas.addMaterial({requirementId:a,title:'采访甲',content:'采访的冻结正文',operationId:randomUUID()});
   const session=(await agent.session()).sessionId;
-  const turn=agent.turn({sessionId:session,requirementId:a,refs:[{cardId:'material:'+material.id}],mode,text:'用采访写脚本，再做分镜'});
+  const turn=agent.turn({sessionId:session,requirementId:a,refs:[{cardId:'material:'+material.id}],mode,assistantId,text:'用采访写脚本，再做分镜'});
   const plan={title:'两项交付',steps:[{type:'text',title:'脚本',instruction:'写脚本',requirementId:b},{type:'text',title:'分镜',instruction:'按脚本制作分镜',useSelection:false,dependsOn:[1],requirementId:a}]};
   const propose=()=>agent.tool(session,'plan',turn.id,plan);
   function restart(){service.close();service=new WorkbenchService({workspaceRoot:root});agent=new ProjectAgent(service,host);}
@@ -169,7 +170,7 @@ test('智能档由模型提交结构化交付，单步纯文字直接交给本�
   const f=await fixture(t),{agent,session:sessionId}=f;
   const input={sessionId,requirementId:f.a,mode:'smart',text:'做一个开场'};
   const turn=agent.turn({...input,text:'你会做什么？'});
-  assert.match(agent.promptContext(sessionId,turn.id),/按 assistants 的职责/);
+  assert.match(agent.promptContext(sessionId,turn.id),/小瓦自己完成/);
   assert.equal(agent.plans().length,0);
   assert.throws(()=>agent.turn(input,{origin:'wechat'}),/执行档位/);
   const submit=(steps,overrides={})=>{
@@ -182,7 +183,7 @@ test('智能档由模型提交结构化交付，单步纯文字直接交给本�
   const simple=submit([step]);
   assert.equal(simple.mode,'auto');
   assert.deepEqual(wake,[simple.planId]);
-  assert.equal(agent.steps(simple.planId)[0].data.assistant.name,'编剧');
+  assert.equal(agent.steps(simple.planId)[0].data.assistant,undefined);
   for(const extra of [{review:true},{confirmVersion:true},{acceptance:{criteria:['核对片长']}},
     {executor:'codex',assistantId:undefined},{type:'video'},{type:'pptx'},{type:'image'},
     {selectedSkills:['write-copy']},{instruction:'/write-copy 写开场'},{requirementId:f.b},
@@ -204,8 +205,53 @@ test('智能档由模型提交结构化交付，单步纯文字直接交给本�
   assert.equal(submit([step],{mode:'auto'}).mode,'auto');
 });
 
+test('默认多步由小瓦执行，模型不能自行指派助手，点名只影响本轮',async t=>{
+  const f=await fixture(t,'auto'),{agent,session}=f;
+  const data={...f.plan,steps:f.plan.steps.map(s=>({...s,assistantId:'writer'}))};
+  assert.deepEqual(agent.tool(session,'context',f.turn.id).assistants,[]);
+  assert.match(agent.promptContext(session,f.turn.id),/小瓦自己完成/);
+  agent.tool(session,'plan',f.turn.id,data);
+  assert.ok(agent.steps(f.turn.id).every(s=>!s.data.assistant));
+  await agent.tick();await f.publish(0,{primary:true});await agent.tick();await agent.tick();
+  assert.equal(f.sent.length,2);
+  const create=text=>agent.turn({sessionId:session,requirementId:f.a,mode:'plan',text}).id;
+  const named=create('@编剧 写短片'),next=create('再来一版');
+  agent.tool(session,'plan',named,data);agent.tool(session,'plan',next,data);
+  assert.equal(agent.steps(named)[0].data.assistant.id,'writer');
+  assert.equal(agent.steps(next)[0].data.assistant,undefined);
+});
+
+test('项目记忆按轮次生效，关闭不删除原文，不影响显式查阅，不改变已拟定步骤',async t=>{
+  const f=await fixture(t),{agent,session}=f;
+  agent.memory.save({name:'画幅',body:'宽屏'});
+  const create=()=>agent.turn({sessionId:session,requirementId:f.a,mode:'plan',text:'画幅'}).id;
+  const before=create();
+  assert.deepEqual(agent.tool(session,'context',before).history,[]);
+  agent.memory.event('record','创作日志','画幅','用户要求查阅时可见',{});
+  assert.equal(agent.tool(session,'context',before).history[0].id,'record');
+  for(const name of ['useRequirements','recallHistory','suggestMemory'])agent.setPreference({name,enabled:false});
+  const id=create();
+  const context=agent.tool(session,'context',id);
+  assert.deepEqual(context.settings,[]);assert.deepEqual(context.history,[]);
+  assert.equal(agent.tool(session,'context',before).settings.length,1);
+  assert.ok(agent.tool(session,'search',id,{query:'画幅'}).length);
+  assert.throws(()=>agent.tool(session,'suggest',id,{name:'画幅',body:'竖屏'}),/关闭/);
+  assert.throws(()=>agent.setPreference({name:'autoAssign',enabled:'true'}),/无效/);
+  assert.throws(()=>agent.setPreference({name:'other',enabled:true}),/无效/);
+  agent.tool(session,'plan',id,f.plan);
+  agent.setPreference({name:'useRequirements',enabled:true});
+  f.restart();
+  assert.equal(f.agent.preferences().recallHistory,false);
+  assert.equal(f.agent.memory.settings().length,1);
+  const original=f.host.createTask;let applied;
+  f.host.createTask=(service,input,sources,settings,...args)=>{applied=settings;return original(service,input,sources,settings,...args);};
+  await f.agent.control({id,command:'approve-plan',scopeToken:f.agent.approvalToken(id)});
+  await f.agent.tick();assert.deepEqual(applied,[]);
+});
+
 test('本轮 @ 助手固定模型、技能和工作要求，下一轮自动分工不沿用点名',async t=>{
   const f=await fixture(t),{agent,session}=f;
+  agent.setPreference({name:'autoAssign',enabled:true});
   const model={provider:'test-provider',model:'writer',reasoningEffort:'high'};
   const team=projectAssistants(agent);
   const assistant={...team.defaults[0],instruction:'每个镜头标明起止时间',modelSelection:model,selectedSkills:['sample-script']};
@@ -932,6 +978,7 @@ function requestRevision(f,index=0,instruction='压缩开头，保留时间和�
 
 async function chatDelivery(t,options={},more=[],second=false){
   const f=await fixture(t);
+  f.agent.setPreference({name:'autoAssign',enabled:true});
   f.host.selectModel=async()=>{};
   f.host.deliverReview=async()=>'unconfirmed';
   const base={sessionId:f.session,requirementId:f.b,mode:'smart',text:'把开场改成一句问话。'};
@@ -1091,7 +1138,7 @@ async function completedRequest(f,options={}){
 }
 
 test('原对话从唯一成果发起修订，保留已完成计划、助手和模型，重试只发一次，新版仍需确认',async t=>{
-  const f=await fixture(t,'auto'),modelSelection={provider:'fixture',model:'pro'};
+  const f=await fixture(t,'auto','writer'),modelSelection={provider:'fixture',model:'pro'};
   const models=[],created=[],create=f.host.createTask;
   f.host.selectModel=async(_service,_session,selection)=>models.push(selection);
   f.host.createTask=(svc,input,...args)=>{created.push(input);return create(svc,input,...args);};
@@ -1356,6 +1403,64 @@ test('保留旧版后按用户选定版本修改，原卡新版仍可查，结�
   check.resolve(true);
   await assert.rejects(late,/成果已变化/);
   await f.agent.tick();assert.equal(f.sent.length,2);
+});
+
+test('编辑和裁剪只影响后续实例，旧版本不能覆盖、生成或删除，删除后历史任务仍在',async t=>{
+  const f=await fixture(t);
+  f.plan.steps.push({title:'成片',type:'video',instruction:'按分镜渲染',dependsOn:[1,2]});
+  f.propose();
+  const source=f.agent.plans()[0];
+  const save=name=>f.agent.control({command:'save-template',id:source.id,scopeToken:source.scopeToken,name});
+  const {templateId}=await save('短片');
+  await save('另一模板');
+  const [initial,summary]=planTemplates(f.agent,true);
+  assert.deepEqual({...summary},{id:templateId,name:'短片'});
+  assert.deepEqual(initial.preview.map(s=>s.title),source.steps.map(s=>s.title));
+  const selected=readTemplate(f.agent,{templateId,preview:true});
+  assert.deepEqual(selected.preview[2].deps,[1,2]);
+  assert(!selected.preview.some(step=>'instruction' in step||'selectedSkills' in step));
+  assert.equal(selected.token,readTemplate(f.agent,{templateId}).token);
+  const get=()=>readTemplate(f.agent,{templateId});
+  const first=get();
+  const apply=expectedToken=>f.agent.control({command:'use-template',templateId,expectedToken,requestId:randomUUID(),requirementId:f.b,sessionId:f.session,title:'试做',brief:'生成宣传片'});
+  const before=await apply(first.token);
+  const edit={command:'update-template',templateId,requirementId:f.b,expectedToken:first.token,steps:first.steps,name:'精简版'};
+  await assert.rejects(f.agent.control({...edit,name:'另一模板'}),/同名/);
+  await assert.rejects(f.agent.control({...edit,steps:[]}),/保留/);
+  await assert.rejects(f.agent.control({...edit,steps:[{...first.steps[0],dependsOn:[2]}]}),/依赖/);
+  await assert.rejects(f.agent.control({...edit,steps:[{...first.steps[0],selectedSkills:['bad skill']}]}),/技能/);
+  assert.deepEqual(get(),first);
+  const renamed=await f.agent.control(edit);
+  assert.notEqual(first.token,renamed.token);
+  const steps=splicePlanSteps(first.steps.map(s=>({...s,deps:s.dependsOn})),2,null).map(({deps,...s})=>({...s,dependsOn:deps}));
+  const modelSelection={provider:'test',model:'writer'};
+  Object.assign(steps[0],{title:'新脚本',instruction:'修改提示词',assistantId:'writer',modelSelection,selectedSkills:['qa-layout'],confirmVersion:true,review:true,
+    refs:[{cardId:'不可继承'}],requirementId:f.a,sessionId:'不可继承',authorized:true});
+  const updated=await f.agent.control({...edit,expectedToken:renamed.token,steps});
+  f.restart();
+  assert.deepEqual(get(),updated);
+  assert(!JSON.stringify(updated).includes('不可继承'));
+  await assert.rejects(f.agent.control(edit),/模板已更新/);
+  await assert.rejects(apply(renamed.token),/模板已更新/);
+  const remove=expectedToken=>f.agent.control({command:'delete-template',templateId,expectedToken});
+  await assert.rejects(remove(first.token),/模板已更新/);
+  await assert.rejects(remove(undefined),/核对/);
+  const after=await apply(updated.token);
+  const rows=f.agent.steps(after.planId);
+  assert.equal(rows.length,2);
+  assert(rows.every(s=>!s.authorized&&s.data.requirementId===f.b&&!s.data.sources.length));
+  assert.deepEqual(rows[1].data.deps,[1]);
+  assert.equal(rows[0].data.assistant.id,'writer');
+  assert.deepEqual(rows[0].data.modelSelection,modelSelection);
+  assert.deepEqual(rows[0].data.selectedSkills,['qa-layout']);
+  assert(rows[0].data.review&&rows[0].data.confirmVersion);
+  assert.equal(rows[0].data.instruction,'修改提示词');
+  await remove(updated.token);
+  await assert.rejects(apply(updated.token),/不存在/);
+  assert.deepEqual(planTemplates(f.agent).map(t=>t.name),['另一模板']);
+  assert.deepEqual(f.agent.steps(after.planId),rows);
+  assert.deepEqual(f.agent.steps(before.planId).map(s=>s.data.title),['脚本','分镜','成片']);
+  assert.equal(f.sent.length,0);
 });
 
 test('历史计划保存为项目模板，新要求和素材绑定新实例，关口及配置保留',async t=>{

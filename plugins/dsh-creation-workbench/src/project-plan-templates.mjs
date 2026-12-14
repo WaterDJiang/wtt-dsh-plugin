@@ -1,5 +1,5 @@
 import {createHash,randomUUID} from 'node:crypto';
-import {splicePlanSteps} from './plan-step-order.mjs';
+import {splicePlanSteps,templateSummary} from './plan-step-order.mjs';
 
 function transaction(db,write){
   db.exec('BEGIN IMMEDIATE');
@@ -7,12 +7,63 @@ function transaction(db,write){
   catch(error){db.exec('ROLLBACK');throw error;}
 }
 
-const templateToken=steps=>createHash('sha256').update(steps).digest('hex');
+const templateToken=({name,steps})=>createHash('sha256').update(JSON.stringify(name)).update(steps).digest('hex');
 
-export function planTemplates(agent){
+export function readTemplate(agent,{templateId,expectedToken,preview}){
+  const row=agent.db.prepare('SELECT id,name,steps FROM pa_templates WHERE id=?').get(templateId);
+  if(!row)throw Error('该模板已不存在，请重新打开模板列表');
+  const token=templateToken(row);
+  if(expectedToken!==undefined&&token!==expectedToken)throw Error('模板已更新，请重新打开后核对');
+  const result={...row,token,steps:JSON.parse(row.steps)};
+  return preview===true?templateSummary(result):result;
+}
+
+export function planTemplates(agent,compact=false){
+  if(compact){
+    const items=agent.db.prepare('SELECT id,name FROM pa_templates ORDER BY rowid DESC').all();
+    if(items.length)items[0]=readTemplate(agent,{templateId:items[0].id,preview:true});
+    return items;
+  }
   return agent.db.prepare('SELECT id,name,steps FROM pa_templates ORDER BY rowid DESC').all().map(({id,name,steps})=>({
-    id,name,token:templateToken(steps),titles:JSON.parse(steps).map(step=>step.title),
+    id,name,token:templateToken({name,steps}),titles:JSON.parse(steps).map(step=>step.title),
   }));
+}
+
+// 只允许编辑流程配置。画布、素材、会话、实际助手配置和授权在生成时重新取得。
+function draftSteps(steps){
+  if(!Array.isArray(steps)||!steps.length||steps.length>20)throw Error('模板需保留 1–20 步');
+  return steps.map(step=>{
+    if(!step||typeof step!=='object')throw Error('步骤配置无效');
+    const {title,type,instruction,executor,assistantId,modelSelection,selectedSkills,confirmVersion,review,dependsOn,scope,acceptance,useSelection}=step;
+    if(assistantId!==undefined&&typeof assistantId!=='string')throw Error('请选择有效的助手');
+    return {title,type,instruction,executor,assistantId,modelSelection,selectedSkills,confirmVersion,review,dependsOn,scope,acceptance,useSelection};
+  });
+}
+
+export function manageTemplate(agent,{command,templateId,expectedToken,name,steps,requirementId}){
+  return transaction(agent.db,()=>{
+    if(!expectedToken)throw Error('请先核对模板版本');
+    readTemplate(agent,{templateId,expectedToken});
+    if(command==='delete-template'){
+      agent.db.prepare('DELETE FROM pa_templates WHERE id=?').run(templateId);
+      return {removed:true};
+    }
+    if(typeof name!=='string'||!name.trim()||name.trim().length>120)throw Error('模板名称需要 1–120 个字');
+    name=name.trim();
+    if(agent.db.prepare('SELECT 1 FROM pa_templates WHERE name=? AND id<>?').get(name,templateId))throw Error('已有同名模板，请换个名称');
+    const input=draftSteps(steps);
+    const checked=agent.normalizeSteps({steps:input},{requirementId,sources:[],preferences:{useRequirements:false}},0,true);
+    const stored=checked.map((s,i)=>({
+      title:s.title,type:s.type,instruction:s.instruction,executor:s.executor,
+      assistantId:s.assistant?.id,modelSelection:input[i].modelSelection===undefined?undefined:s.modelSelection,
+      selectedSkills:input[i].selectedSkills===undefined?undefined:s.selectedSkills,
+      confirmVersion:s.confirmVersion,review:s.review,dependsOn:s.deps,scope:s.scope,
+      acceptance:s.acceptance||undefined,useSelection:s.useSelection,
+    }));
+    agent.db.prepare('UPDATE pa_templates SET name=?,steps=? WHERE id=?')
+      .run(name,JSON.stringify(stored),templateId);
+    return readTemplate(agent,{templateId});
+  });
 }
 
 export function saveTemplate(agent,{id,scopeToken,name,replaceId,expectedToken}){
@@ -32,8 +83,8 @@ export function saveTemplate(agent,{id,scopeToken,name,replaceId,expectedToken})
       useSelection:data.useSelection??(data.sources.length>0||i===0),
     }));
     if(replaceId){
-      const current=agent.db.prepare('SELECT steps FROM pa_templates WHERE id=?').get(replaceId);
-      if(!current||templateToken(current.steps)!==expectedToken)throw Error('模板已更新，请重新打开后核对');
+      if(!expectedToken)throw Error('请先核对模板版本');
+      readTemplate(agent,{templateId:replaceId,expectedToken});
       agent.db.prepare('UPDATE pa_templates SET steps=? WHERE id=?').run(JSON.stringify(steps),replaceId);
       return {templateId:replaceId};
     }
@@ -55,15 +106,13 @@ export function useTemplate(agent,{templateId,expectedToken,requestId,sessionId,
       if(JSON.parse(previous.data).templateRequest!==key)throw Error('任务标识已使用，请重新打开模板');
       return {planId:requestId};
     }
-    const template=agent.db.prepare('SELECT steps FROM pa_templates WHERE id=?').get(templateId);
-    if(!template)throw Error('该模板已不存在');
-    if(expectedToken&&templateToken(template.steps)!==expectedToken)throw Error('模板已更新，请重新打开后核对');
+    const template=readTemplate(agent,{templateId,expectedToken});
     agent.turn({sessionId,requirementId,refs,text:brief,mode:'plan'},{id:requestId,template:true});
     const turn=JSON.parse(agent.db.prepare('SELECT data FROM pa_turns WHERE id=?').get(requestId).data);
     turn.templateRequest=key;
     turn.brief=brief.trim();
     agent.db.prepare('UPDATE pa_turns SET data=? WHERE id=?').run(JSON.stringify(turn),requestId);
-    const steps=agent.normalizeSteps({steps:JSON.parse(template.steps)},turn);
+    const steps=agent.normalizeSteps({steps:template.steps},turn,0,true);
     agent.recordPlan(requestId,title.trim(),turn.mode,steps);
     return {planId:requestId};
   });
@@ -80,7 +129,7 @@ export function editPlanOrder(agent,{id,scopeToken,position,operation,step}){
     if(affected.some(s=>s.state!=='ready'||s.handoff||s.revision_task||agent.started(s)))throw Error('只能调整尚未开始的后续步骤');
     const turn=JSON.parse(agent.db.prepare('SELECT data FROM pa_turns WHERE id=?').get(id).data);
     const addition=operation==='insert'?agent.normalizeSteps({steps:[{title:step?.title,instruction:step?.instruction,type:step?.type,assistantId:step?.assistantId,
-      requirementId:rows[position-1]?.data.requirementId||rows.at(-1).data.requirementId}]},turn,position-1)[0]:null;
+      requirementId:rows[position-1]?.data.requirementId||rows.at(-1).data.requirementId}]},{...turn,assistant:undefined},position-1,true)[0]:null;
     const suffix=splicePlanSteps(rows.map(s=>s.data),position,addition).slice(position-1);
     if(suffix.some(s=>s.sources.length+s.deps.length>24))throw Error('调整后有步骤超过 24 项引用与依赖');
     if(plan.state==='approval'&&affected.every(s=>!s.authorized)){
