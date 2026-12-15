@@ -27,6 +27,12 @@
           "zh": "学习与考试",
           "en": "Learning & assessment"
         }
+      },
+      "knowledge": {
+        "title": {
+          "zh": "知识管理",
+          "en": "Knowledge management"
+        }
       }
     },
     "labels": {
@@ -70,6 +76,18 @@
         "title": {
           "zh": "错题强化",
           "en": "Targeted review"
+        }
+      },
+      "local-wiki": {
+        "title": {
+          "zh": "本地 Wiki",
+          "en": "Local wiki"
+        }
+      },
+      "project-memory": {
+        "title": {
+          "zh": "项目记忆",
+          "en": "Project memory"
         }
       }
     },
@@ -1345,6 +1363,58 @@
           },
           "engines": {
             "dsh": ">=0.2.1-rc.5"
+          }
+        }
+      ]
+    },
+    {
+      "name": "@wtt/dsh-knowledge",
+      "title": {
+        "zh": "WTT 记忆知识库",
+        "en": "WTT Knowledge & Memory"
+      },
+      "description": {
+        "zh": "只读连接本地 Wiki，导入 PDF、Office 和文本，按项目检索、共享资料并保存对话记忆。",
+        "en": "Connect a local wiki, import PDF, Office and text files, share libraries across selected projects and save chat memories."
+      },
+      "author": "Wattter (WTT)",
+      "homepage": "https://github.com/WaterDJiang/wtt-dsh-plugin/tree/main/plugins/dsh-knowledge",
+      "repository": {
+        "url": "https://github.com/WaterDJiang/wtt-dsh-plugin",
+        "directory": "plugins/dsh-knowledge"
+      },
+      "icon": "../plugins/dsh-knowledge/src/assets/wattter-agent.png",
+      "metadata": {
+        "category": "knowledge",
+        "keywords": [
+          "dsh-plugin",
+          "local-knowledge",
+          "memory",
+          "wiki",
+          "sqlite",
+          "full-text-search",
+          "知识库",
+          "项目记忆",
+          "全文检索"
+        ],
+        "labels": [
+          "local-wiki",
+          "project-memory"
+        ],
+        "sortKeys": {}
+      },
+      "versions": [
+        {
+          "version": "0.1.0",
+          "publishTimestamp": 1797359153,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/WaterDJiang/wtt-dsh-plugin",
+            "commit": "d0a885f973c694a168baa76b858d3bfa35a02b6a",
+            "path": "plugins/dsh-knowledge"
+          },
+          "engines": {
+            "dsh": ">=0.3.0-rc.2"
           }
         }
       ]
