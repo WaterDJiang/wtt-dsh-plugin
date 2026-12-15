@@ -1,0 +1,3 @@
+- insert:
+    - id: wtt-knowledge
+      name: '@wtt/dsh-knowledge'

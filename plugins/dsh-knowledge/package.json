@@ -1,0 +1,63 @@
+{
+  "name": "@wtt/dsh-knowledge",
+  "version": "0.1.0",
+  "description": "只读连接本地 Wiki，导入 PDF、Office 和文本，按项目检索、共享资料并保存对话记忆。",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=24.19.0",
+    "dsh": ">=0.3.0-rc.2"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/WaterDJiang/wtt-dsh-plugin.git",
+    "directory": "plugins/dsh-knowledge"
+  },
+  "keywords": [
+    "dsh-plugin",
+    "local-knowledge",
+    "memory",
+    "wiki",
+    "sqlite",
+    "full-text-search",
+    "知识库",
+    "项目记忆",
+    "全文检索"
+  ],
+  "exports": {
+    ".": "./dist/host.mjs",
+    "./client": "./dist/client.js",
+    "./icon": "./src/assets/wattter-agent.png",
+    "./locale/*.json": "./locale/*.json"
+  },
+  "files": [
+    "dist",
+    "cordis.patch.yml",
+    "README.md",
+    "locale",
+    "src/assets/wattter-agent.png"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-layout",
+        "@deepseek-ai/dsh-client-ui-sidebar"
+      ]
+    }
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "node --test test/*.test.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.12"
+  },
+  "dependencies": {
+    "unpdf": "3.1.0"
+  }
+}

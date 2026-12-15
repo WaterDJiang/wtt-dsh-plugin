@@ -5,21 +5,27 @@
 | [WTT 创作工作台](plugins/dsh-creation-workbench/) | 直接在画布上创作，或与小瓦对话、安排助手并确认成果 |
 | [WTT 股票分析](plugins/dsh-wanalysis/) | 在本机查看 A 股行情、筹码集中度、RSI 支撑压力和归档财务 |
 | [WTT 题库](plugins/dsh-course-exam/) | 将课程资料建成题库，按需抽卷、收藏题目和间隔复习。附 12 篇腾讯 FDE 学习资料。 |
+| [WTT 记忆知识库](plugins/dsh-knowledge/) | 只读连接 Wiki，导入 PDF、Office 或文本，按项目共享资料、保存记忆。 |
 
-三个插件可以分别安装。[WTT 插件市场索引](market/index.json) · [股票分析安装指南（DSH 桌面入口、发现、社区市场、CLI、本地包）](https://github.com/WaterDJiang/wtt-dsh-plugin/tree/main/plugins/dsh-wanalysis#安装到-dsh)
+四个插件独立安装、独立更新。[WTT 插件市场索引](market/index.json) · [股票分析安装指南（DSH 桌面入口、发现、社区市场、CLI、本地包）](https://github.com/WaterDJiang/wtt-dsh-plugin/tree/main/plugins/dsh-wanalysis#安装到-dsh)
 
 ## 长期安装与更新
 
 社区市场 1.86.1 的桌面「更新」可能拒绝分支子目录地址。出现此错误时，可退出 DSH，用下列命令中对应插件的地址重新安装，再打开 DSH。[市场修复进度](https://github.com/dsh-market/dsh-market/pull/1362)
 
-三个插件在同一个仓库开发。通过 DSH CLI 安装时，每个插件跟随自己的正式发布分支。之前从默认分支安装的桌面用户，可用下面的命令切换来源，保留原项目与行情数据库。
+退出桌面应用后，使用 DSH CLI 安装所需插件，再打开 DSH。每个插件跟随自己的正式发布分支。之前从默认分支安装的桌面用户，可用下面的命令切换来源，保留原项目与行情数据库。
 
 ```sh
 dsh plugin --profile desktop add 'github:WaterDJiang/wtt-dsh-plugin#workbench-stable&path:/plugins/dsh-creation-workbench' 'github:WaterDJiang/wtt-dsh-plugin#stock-stable&path:/plugins/dsh-wanalysis'
 dsh plugin --profile desktop add 'github:WaterDJiang/wtt-dsh-plugin#exam-stable&path:/plugins/dsh-course-exam'
+dsh plugin --profile desktop add 'github:WaterDJiang/wtt-dsh-plugin#knowledge-stable&path:/plugins/dsh-knowledge'
 ```
 
 只使用一个插件时，保留该插件的安装地址即可。DSH「发现」仍从 main 上的市场索引选择版本，每个版本对应一个固定提交。
+
+## WTT 记忆知识库 0.1.0
+
+从侧栏选择项目或全局，连接已有 Wiki，或新建资料库导入 Word、PDF、表格和幻灯片。可将单个资料库只读共享给指定项目，再按需撤销。DSH 原生对话用 `/wtt-remember 内容` 保存项目记忆，用 `/wtt-search 关键词` 查找资料。对话自动引用默认关闭。[安装、共享和备份说明](plugins/dsh-knowledge/README.md)
 
 ## WTT 创作工作台 0.68.0
 
