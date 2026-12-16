@@ -46,7 +46,7 @@ async function api(action, fields = {}, onProgress) {
 function Brand() {
   return <img src={logo} width={18} height={18} alt="" draggable={false} />;
 }
-function App({ ctx, useMobile, useDocumentPortal }) {
+function App({ ctx, useMobile, useDocumentPortal, botTarget }) {
   const [catalog, setCatalog] = useState({ courses: [], deleted: [], model: '' }),
     [course, setCourse] = useState(''),
     [state, S] = useState(null),
@@ -131,6 +131,29 @@ function App({ ctx, useMobile, useDocumentPortal }) {
         );
     });
   }, []);
+  const visited = useRef(null);
+  useEffect(() => {
+    if (!botTarget?.paperId || lock.current || busy || botTarget.ticket === visited.current) return;
+    visited.current = botTarget.ticket;
+    if (creating || ['quiz','compose','copyFiles','reuse'].includes(page)) {
+      E('请先完成当前操作，再从小瓦打开试卷。');
+      return;
+    }
+    run(async () => {
+      const data = await load();
+      const id = botTarget.courseId;
+      if (!data.courses.some(c => c.id === id)) throw Error('考试项目已移除。');
+      const next = await api('state', { course:id });
+      if (!next.papers.some(p => p.id === botTarget.paperId)) throw Error('试卷不可用，请核对题库。');
+      S(next);
+      setCourse(id);
+      setSearchPaper('');
+      T('考试');
+      setExamView('试卷与记录');
+      F(botTarget.paperId);
+      P('preview');
+    });
+  }, [botTarget, busy]);
   const act = { call, run };
   const hasCourse = state?.docs.some((d) => d.role === 'course' && d.markdown.trim());
   const qs = new Map(state?.questions.map((q) => [q.id, q]));
@@ -762,8 +785,8 @@ export const name = 'wtt-course-exam-client',
   inject = ['slots', 'layout', 'locale'];
 export function apply(ctx) {
   ctx.slots.inject('main', () =>
-    ctx.slots.register({ name: 'main', key: panel }, ({ useMobile, useDocumentPortal }) => (
-      <App ctx={ctx} useMobile={useMobile} useDocumentPortal={useDocumentPortal} />
+    ctx.slots.register({ name: 'main', key: panel }, ({ useMobile, useDocumentPortal, botTarget }) => (
+      <App ctx={ctx} botTarget={botTarget} useMobile={useMobile} useDocumentPortal={useDocumentPortal} />
     )),
   );
   ctx.slots.inject('sidebar.panellist', () =>

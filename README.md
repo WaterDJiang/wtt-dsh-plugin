@@ -2,12 +2,13 @@
 
 | 插件 | 用途 |
 | --- | --- |
+| [WTT Bot](plugins/dsh-bot/) | 从小瓦对话按需展开插件。选择机器人、核对来源与版本，确认后把文章和课件交到画布，或按确定版本出题 |
 | [WTT 创作工作台](plugins/dsh-creation-workbench/) | 直接在画布上创作，或与小瓦对话、安排助手并确认成果 |
 | [WTT 股票分析](plugins/dsh-wanalysis/) | 在本机查看 A 股行情、筹码集中度、RSI 支撑压力和归档财务 |
 | [WTT 题库](plugins/dsh-course-exam/) | 将课程资料建成题库，按需抽卷、收藏题目和间隔复习。附 12 篇腾讯 FDE 学习资料。 |
 | [WTT 记忆知识库](plugins/dsh-knowledge/) | 只读连接 Wiki，导入 PDF、Office 或文本，按项目共享资料、保存记忆。 |
 
-四个插件独立安装、独立更新。[WTT 插件市场索引](market/index.json) · [股票分析安装指南（DSH 桌面入口、发现、社区市场、CLI、本地包）](https://github.com/WaterDJiang/wtt-dsh-plugin/tree/main/plugins/dsh-wanalysis#安装到-dsh)
+五个插件独立安装、独立更新。[WTT 插件市场索引](market/index.json) · [股票分析安装指南（DSH 桌面入口、发现、社区市场、CLI、本地包）](https://github.com/WaterDJiang/wtt-dsh-plugin/tree/main/plugins/dsh-wanalysis#安装到-dsh)
 
 ## 长期安装与更新
 
@@ -16,18 +17,26 @@
 退出桌面应用后，使用 DSH CLI 安装所需插件，再打开 DSH。每个插件跟随自己的正式发布分支。之前从默认分支安装的桌面用户，可用下面的命令切换来源，保留原项目与行情数据库。
 
 ```sh
-dsh plugin --profile desktop add 'github:WaterDJiang/wtt-dsh-plugin#workbench-stable&path:/plugins/dsh-creation-workbench' 'github:WaterDJiang/wtt-dsh-plugin#stock-stable&path:/plugins/dsh-wanalysis'
+dsh plugin --profile desktop add 'github:WaterDJiang/wtt-dsh-plugin#bot-stable&path:/plugins/dsh-bot'
+dsh plugin --profile desktop add 'github:WaterDJiang/wtt-dsh-plugin#workbench-stable&path:/plugins/dsh-creation-workbench'
+dsh plugin --profile desktop add 'github:WaterDJiang/wtt-dsh-plugin#stock-stable&path:/plugins/dsh-wanalysis'
 dsh plugin --profile desktop add 'github:WaterDJiang/wtt-dsh-plugin#exam-stable&path:/plugins/dsh-course-exam'
 dsh plugin --profile desktop add 'github:WaterDJiang/wtt-dsh-plugin#knowledge-stable&path:/plugins/dsh-knowledge'
 ```
 
 只使用一个插件时，保留该插件的安装地址即可。DSH「发现」仍从 main 上的市场索引选择版本，每个版本对应一个固定提交。
 
-## WTT 记忆知识库 0.1.0
+## WTT Bot 0.2.0
+
+在全局面板点 **WTT Bot**，和 **小瓦** 说「打开画布」「根据手册做 5 页课件」或「看看我的自选股，切到周线」。在右侧选项目和资料，预览后再确认交付。已交付课件可交给题库出题，逐题回查来源。也可以像以前一样直接打开各个插件。
+
+「小瓦 → 管理机器人」可绑定资料库、限定记忆范围、指定任务模型和锁定关键设置。[使用、权限和费用说明](plugins/dsh-bot/README.md)
+
+## WTT 记忆知识库 0.1.1
 
 从侧栏选择项目或全局，连接已有 Wiki，或新建资料库导入 Word、PDF、表格和幻灯片。可将单个资料库只读共享给指定项目，再按需撤销。DSH 原生对话用 `/wtt-remember 内容` 保存项目记忆，用 `/wtt-search 关键词` 查找资料。对话自动引用默认关闭。[安装、共享和备份说明](plugins/dsh-knowledge/README.md)
 
-## WTT 创作工作台 0.68.0
+## WTT 创作工作台 0.68.1
 
 在小瓦里查看任务为什么停下，直接处理费用、授权或成果确认。切到「全自动」前，菜单会提示本次一起采用的已验收版本。画布排版优先按来源和编号整理卡片。
 
@@ -74,7 +83,7 @@ dsh plugin --profile desktop add 'github:WaterDJiang/wtt-dsh-plugin#knowledge-st
 
 微信扫码和图片、视频 API 继续集成在同一个工作台插件中。执行这些功能时，工作台会取用相应的微信令牌或媒体服务密钥。早期即梦连接仍兼容本机保存的 sessionId。
 
-侧栏与面板统一使用小瓦标识。当前稳定版为 0.68.0。
+侧栏与面板统一使用小瓦标识。当前稳定版为 0.68.1。
 
 WTT 创作工作台（`@wtt/dsh-creation-workbench`）是 DeepSeek Harness（DSH）的开源 AI 画布，可整理资料、制作 PPT、图片和视频。把跨画布的创作、验收和修订交给 **小瓦 · WTT 项目助手**（Super Agent），也可扫码连接 **微信 Bot**，在手机上向小瓦交代任务、确认计划和查看成果。
 
@@ -157,7 +166,7 @@ github:WaterDJiang/wtt-dsh-plugin#workbench-stable&path:/plugins/dsh-creation-wo
 
 通过上方长期安装命令安装的用户，后续更新可再次运行同一条命令。
 
-当前版本 **0.68.0**。[更新日志](CHANGELOG.md)
+当前版本 **0.68.1**。[更新日志](CHANGELOG.md)
 
 通过索引安装的用户，保存编辑并等任务结束后，打开 **插件 → 发现 → WTT 创作工作台 → 更新**。看到「新版本已经开始运行」即可回到画布。DSH 明确提示「需要重启」时，再按提示操作。
 

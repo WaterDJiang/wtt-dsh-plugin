@@ -1,0 +1,310 @@
+import { allowed, effective } from './profiles.mjs'
+import { retrieve } from './catalog.mjs'
+import { compose, evidenceFor, routeFor } from './generation.mjs'
+
+const same = (a, b, keys) => keys.every((k) => a?.[k] === b?.[k])
+const canvasKeys = ['projectId', 'canvasId']
+const sourceKeys = [...canvasKeys, 'nodeId', 'cardId', 'versionId', 'hash']
+const stockKeys = ['databaseId', 'symbol', 'period']
+
+function bounded(value, lo, hi, name) {
+  if (!Number.isInteger(value) || value < lo || value > hi)
+    throw Error(name + '限定为 ' + lo + ' 到 ' + hi)
+  return value
+}
+function line(value, max, name) {
+  if (typeof value !== 'string' || !value.trim() || value.length > max)
+    throw Error(name + '不能为空或超过 ' + max + ' 字')
+  return value.trim()
+}
+
+export function requestFor(job) {
+  const { id: operationId, source, target, course, revise, draft, count, options } = job
+  return job.kind === 'exam'
+    ? {
+        operationId,
+        target: course,
+        source,
+        count,
+        singleOnly: options.singleOnly,
+        questions: draft.questions,
+      }
+    : { target, source, revise, draft, operationId }
+}
+
+export function policy(ctx, sessions, services, settings) {
+  const canvas = () => services.get('canvas', 'read')
+  const exam = () => services.get('exam', 'preview')
+
+  // 审批绑定的是已登记的业务对象，不跟随任一业务页当前显示的项目。
+  function check(job, signal, checkBinding = true) {
+    signal?.throwIfAborted()
+    const { workspace, sessionId, botId, botRevision, kind, target, source, course, stock, options } =
+      job
+    if (sessions.workspace(sessionId) !== workspace) throw Error('原会话已归档或移出工作区')
+    const p = settings.profile(workspace, botId, botRevision)
+    allowed(p, kind === 'exam' ? 'publish' : 'write')
+    effective(p, options)
+    if (source) allowed(p, 'source')
+    if (stock) allowed(p, 'quote')
+    if (job.delegator) {
+      allowed(p, 'receive')
+      const parent = settings.profile(workspace, job.delegator.id, job.delegator.revision)
+      allowed(parent, 'delegate')
+    }
+    if (checkBinding) {
+      const live = settings.binding(sessionId)
+      if (
+        !same(live.canvas, target, canvasKeys) ||
+        (source &&
+          !same(
+            live.source,
+            Object.hasOwn(job, 'boundSource') ? job.boundSource : source,
+            sourceKeys,
+          )) ||
+        (course && !same(live.course, course, ['id', 'epoch'])) ||
+        (stock && !same(stock, live.stock, stockKeys))
+      )
+        throw Error('任务绑定的项目、版本或证券已更改，请恢复选择或另建任务')
+    }
+    canvas().check(target)
+    if (course) exam().check(course)
+    return p
+  }
+
+  async function plan(data, workspace, parent, signal, findOrigin) {
+    if (data.confirmed !== true) throw Error('请先确认模型、输入和目标')
+    const { sessionId, id, botId, botRevision, bindingRevision } = data
+    if (!Number.isSafeInteger(botRevision)) throw Error('缺少机器人配置版本')
+    const profile = settings.profile(workspace, botId, botRevision)
+    const { kind } = profile
+    if (!['writer', 'exam', 'lesson'].includes(kind)) throw Error('请使用对应的只读查询')
+    const options = effective(profile, data.options)
+    const binding = settings.binding(sessionId)
+    if (binding.revision !== bindingRevision) throw Error('选择已发生变化，请刷新')
+    const { canvas: target } = binding
+    if (!target) throw Error('请先选择创作项目和画布')
+    const question = kind === 'exam'
+    if (question && !binding.course) throw Error('请选择要写入的考试项目')
+    if (
+      parent &&
+      (parent.phase !== 'completed' ||
+        !['writer', 'lesson'].includes(parent.kind) ||
+        (question ? parent.kind !== 'lesson' : kind !== parent.kind))
+    )
+      throw Error('请选择本会话已交付的对应成果')
+    const revise = data.revise === true
+    if (revise && question) throw Error('命题不能修订原稿')
+    const source = parent
+      ? parent.receipt.source
+      : data.useSource === true || question || revise
+        ? binding.source
+        : null
+    if ((question || data.useSource === true || revise) && !source) throw Error('请指定画布卡片和版本')
+    if (source && !same(source, target, canvasKeys)) throw Error('该版本不属于所选画布')
+    if (revise && source.type !== (kind === 'lesson' ? 'pptx' : 'text'))
+      throw Error('追加版本时作品类型必须一致')
+    const stock = data.useStock === true ? binding.stock : null
+    if (data.useStock === true && (!stock || stock.period !== options.period))
+      throw Error('请选择证券并核对行情周期')
+    const goal = line(data.goal, 2000, '任务描述')
+    const optional = data.optional ?? []
+    if (
+      !Array.isArray(optional) ||
+      optional.some((id) => !profile.libraries.some((l) => l.id === id && l.mode === 'optional'))
+    )
+      throw Error('请选择已绑定的可选库')
+    const query = line(data.query || goal.slice(0, 120), 180, '检索词')
+    const origin = parent || (source && findOrigin(source))
+    const inherited = new Map()
+    if (origin) {
+      for (const row of [...origin.inherited, ...origin.evidence]) {
+        if (!row.lib) continue
+        const { lib, path, hash } = row
+        const ref = { lib, path, hash, botId: row.botId || origin.botId }
+        inherited.set(JSON.stringify(ref), ref)
+      }
+    }
+    const delegate = question && origin?.kind === 'lesson'
+    const job = {
+      id,
+      sessionId,
+      workspace,
+      kind,
+      botId,
+      botRevision,
+      botName: profile.name,
+      options,
+      goal,
+      query,
+      optional,
+      pageCount: kind === 'lesson' ? bounded(data.pageCount ?? 5, 2, 16, '课件页数') : null,
+      count: question ? bounded(data.count ?? 10, 1, 16, '题数') : null,
+      target,
+      course: question ? binding.course : null,
+      stock,
+      source,
+      revise,
+      boundSource: source ? binding.source : null,
+      parentId: origin?.id || null,
+      inherited: [...inherited.values()],
+      delegator: delegate
+        ? { id: origin.botId, revision: origin.botRevision, name: origin.botName }
+        : null,
+      created: Date.now(),
+      attempt: 1,
+      phase: 'generating',
+      step: '检查输入',
+      revision: 1,
+      evidence: [],
+    }
+    check(job, signal)
+    if (
+      parent &&
+      !same(
+        parent.receipt.source,
+        services.get('canvas', 'receipt').receipt(requestFor(parent))?.source,
+        sourceKeys,
+      )
+    )
+      throw Error('上一任务的工作台回执已失效')
+    if (source) {
+      const current = canvas()
+        .cards(target)
+        .find((c) => c.nodeId === source.nodeId && c.cardId === source.cardId)
+      if (!current) throw Error('找不到所选原稿')
+      if (revise && current.headVersionId !== source.versionId) throw Error('已有新版本，请核对后再追加')
+      if (current.headVersionId !== source.versionId && current.headVersionId !== data.acceptedHead)
+        throw Error('已有新版本，请明确确认继续使用 V' + source.number)
+      job.seenHead = current.headVersionId
+    }
+    const route = await routeFor(ctx, profile)
+    if (!data.model || !same(route, data.model, ['provider', 'model']))
+      throw Error('模型已更改，请刷新并确认')
+    job.route = route
+    check(job, signal)
+    return job
+  }
+
+  async function verifyEvidence(job, signal, checkBinding = true, expectedEpoch) {
+    const profile = check(job, signal, checkBinding)
+    const refs = [...job.inherited, ...job.evidence.filter((row) => row.lib)]
+    if (!refs.length && expectedEpoch === undefined) return
+    const kb = services.get('knowledge', 'preview')
+    const epoch = expectedEpoch ?? kb.revision()
+    const seen = new Set()
+    for (const { lib, path, hash, botId } of refs) {
+      const origin = botId ? settings.profile(job.workspace, botId) : profile
+      allowed(origin, 'library')
+      if (!origin.libraries.some((l) => l.id === lib)) throw Error('原机器人已解除资料库绑定')
+      const key = JSON.stringify([lib, path, hash])
+      if (!seen.has(key)) await kb.preview({ workspace: job.workspace, lib, path, hash }, signal)
+      seen.add(key)
+    }
+    if (kb !== services.find('knowledge') || epoch !== kb.revision())
+      throw Error('资料或授权已变化，请重新核对')
+    check(job, signal, checkBinding)
+  }
+
+  function currentHead(job) {
+    if (!job.source) return null
+    if (canvas().verify) return canvas().verify(job.source).headVersionId
+    const card = canvas()
+      .cards(job.target)
+      .find((row) => row.cardId === job.source.cardId && row.nodeId === job.source.nodeId)
+    if (!card?.versions.some((v) => v.versionId === job.source.versionId))
+      throw Error('原稿或所选版本已移出画布')
+    return card.headVersionId
+  }
+  async function inputs(job, signal, head) {
+    const profile = check(job, signal)
+    const document = job.source ? await canvas().read(job.source, signal) : null
+    if (
+      document &&
+      (!same(document.source, job.source, sourceKeys) ||
+        document.source.headVersionId !== head ||
+        (job.revise && head !== job.source.versionId))
+    )
+      throw Error('原稿或最新版本已改变，请重新核对')
+    const market = job.stock ? await services.get('stock', 'quote').quote(job.stock) : null
+    if (job.snapshotId && market?.snapshotId !== job.snapshotId)
+      throw Error('本机行情已变化，请按新行情另建任务')
+    await verifyEvidence(job, signal)
+    return { profile, document, market }
+  }
+
+  async function generate(job, signal, progress) {
+    const { profile, document, market } = await inputs(job, signal, job.seenHead)
+    const route = await routeFor(ctx, profile)
+    if (!same(route, job.route, ['provider', 'model', 'reasoningEffort']))
+      throw Error('模型设置已更改，请重新发起任务')
+    const { kind, workspace, options } = job
+    if (kind === 'lesson') await canvas().checkTemplate(job.target, options.template, signal)
+    const knowledge =
+      kind === 'exam'
+        ? { evidence: [], notes: [] }
+        : await retrieve(services, workspace, profile, job, signal)
+    const sources = evidenceFor({ document, knowledge, market })
+    job.evidence = sources.map(({ text, ...locator }) => locator)
+    if (market) {
+      job.snapshotId = market.snapshotId
+      job.market = {
+        asOf: market.asOf,
+        adjust: market.adjust,
+        period: market.period,
+        snapshotId: market.snapshotId,
+      }
+    }
+    const beforeSend = async () => {
+      await verifyEvidence(job, signal, true, knowledge.epoch)
+      if (job.source && currentHead(job) !== job.seenHead) throw Error('原稿已有新版本，需重新核对')
+      progress('正在生成')
+    }
+    if (kind === 'exam') {
+      const questions = await exam().preview(
+        {
+          target: job.course,
+          document,
+          count: job.count,
+          singleOnly: options.singleOnly,
+          selection: route,
+          beforeSend,
+          mission: profile.mission.slice(0, 600) + '\n' + job.goal.slice(0, 600),
+        },
+        signal,
+      )
+      return { kind, questions, title: job.source.title + ' · V' + job.source.number + ' 练习' }
+    }
+    const draft = await compose(
+      ctx,
+      route,
+      job,
+      { sources, notes: knowledge.notes, profile, beforeSend },
+      signal,
+    )
+    if (kind === 'lesson' && canvas().prepareDeck) {
+      await verifyEvidence(job, signal, true, knowledge.epoch)
+      progress('检查版式、页数和可编辑性')
+      job.preview = await canvas().prepareDeck(requestFor({ ...job, draft }), signal)
+    }
+    return draft
+  }
+
+  function receipt(job) {
+    return services.get(job.kind === 'exam' ? 'exam' : 'canvas', 'receipt').receipt(requestFor(job))
+  }
+  async function publish(job, signal) {
+    const { document } = await inputs(job, signal, job.approvedHead)
+    const request = requestFor(job)
+    const guard = async () => {
+      await verifyEvidence(job, signal)
+      if (job.source && currentHead(job) !== job.approvedHead) throw Error('原稿已有新版本，请重新确认')
+    }
+    if (job.kind === 'exam') {
+      await guard()
+      return exam().publish(request, document)
+    }
+    return canvas().publish(request, guard, signal)
+  }
+  return { plan, check, generate, publish, receipt, verifyEvidence, currentHead }
+}

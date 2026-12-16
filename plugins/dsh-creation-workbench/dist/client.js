@@ -53339,6 +53339,8 @@ function GroupDialog({ busy, onClose, onSubmit }) {
   } }, /* @__PURE__ */ import_react72.default.createElement(DialogHeader, { title: "\u5C06\u6240\u9009\u5361\u7247\u5206\u7EC4", titleId: "wcc-group-title", onClose, busy }), /* @__PURE__ */ import_react72.default.createElement(DialogBody, null, /* @__PURE__ */ import_react72.default.createElement("label", null, /* @__PURE__ */ import_react72.default.createElement("span", null, "\u5206\u7EC4\u540D\u79F0"), /* @__PURE__ */ import_react72.default.createElement("input", { autoFocus: true, required: true, maxLength: 100, value: title, onChange: (event) => setTitle(event.target.value) }))), /* @__PURE__ */ import_react72.default.createElement(DialogFooter, null, /* @__PURE__ */ import_react72.default.createElement(UiButton, { variant: "quiet", type: "button", disabled: busy, onClick: onClose }, "\u53D6\u6D88"), /* @__PURE__ */ import_react72.default.createElement(UiButton, { variant: "primary", type: "submit", className: "wcc-primary", disabled: busy }, "\u521B\u5EFA\u5206\u7EC4"))));
 }
 function CanvasContent({
+  botAsset,
+  onBotVisit,
   fileRecycleSignal,
   fileOrganizationSignal,
   projectFileSelection,
@@ -57046,6 +57048,25 @@ function CanvasContent({
   (0, import_react72.useLayoutEffect)(() => {
     if (graphRef.current) graphRef.current.inert = graphInputBlocked;
   }, [graphInputBlocked]);
+  const botSeen = (0, import_react72.useRef)(null);
+  (0, import_react72.useEffect)(() => {
+    if (!botAsset || botSeen.current === botAsset.ticket || loading || !board || !active || !flow.viewportInitialized) return;
+    botSeen.current = botAsset.ticket;
+    onBotVisit?.();
+    if (busy || editingNodeId || nodeDragging.current || outlineDirty || textEditorOpen || documentView || projectFileSelection) {
+      setNotice("\u8BF7\u5148\u7ED3\u675F\u5F53\u524D\u7F16\u8F91\uFF0C\u518D\u4ECE\u5C0F\u74E6\u5B9A\u4F4D\u6210\u679C\u3002");
+      return;
+    }
+    void (async () => {
+      const updated = await loadBoard({ preserveViewport: true, requireStableLayout: true });
+      if (!mounted.current || botSeen.current !== botAsset.ticket || !activeRef.current) return;
+      if (!updated) throw Error("\u753B\u5E03\u6B63\u5728\u53D8\u5316\uFF0C\u8BF7\u7A0D\u540E\u91CD\u65B0\u5B9A\u4F4D\u3002");
+      const card = boardRef.current?.nodes.find((n) => n.id === botAsset.nodeId && (n.outputCard?.id === botAsset.cardId || botAsset.cardId === "legacy:" + (n.sourceId || n.id)));
+      if (!card) throw Error("\u539F\u5361\u7247\u5DF2\u79FB\u51FA\u753B\u5E03\uFF0C\u8BF7\u91CD\u65B0\u9009\u62E9\u3002");
+      if (card.outputCard) await openOutputCard(card, botAsset.versionId, { agentAction: "preview" });
+      else openCardDetails(card);
+    })().catch((cause) => setError(messageOf7(cause)));
+  }, [botAsset, loading, board, active, flow.viewportInitialized]);
   const agentActions = (0, import_react72.useRef)(null);
   function openAssets() {
     setAssetsOpen(true);
@@ -59576,6 +59597,7 @@ function RenameRequirementDialog({ value, onChange, busy, error, onClose, onSubm
 function WorkbenchPage({
   project,
   active,
+  botTarget,
   onChooseProject,
   onOpenProject,
   onStart,
@@ -60061,6 +60083,24 @@ function WorkbenchPage({
       setError(`\u6587\u6863\u8349\u7A3F\u5C1A\u672A\u4FDD\u5B58\uFF1A${messageOf8(cause)}\u3002\u8BF7\u5148\u5728\u53F3\u680F\u4FDD\u5B58\u3002`);
     }
   }
+  const botVisit = (0, import_react75.useRef)(null);
+  const [botAsset, setBotAsset] = (0, import_react75.useState)(null);
+  (0, import_react75.useEffect)(() => {
+    if (!active || !workspace || !botTarget?.ticket || project.id !== botTarget.projectId || botVisit.current === botTarget.ticket) return;
+    botVisit.current = botTarget.ticket;
+    void (async () => {
+      const target = workspace.requirements.find((c) => c.id === botTarget.canvasId) || (await load())?.requirements.find((c) => c.id === botTarget.canvasId);
+      if (!mounted.current || botVisit.current !== botTarget.ticket || !activeRef.current) return;
+      if (!target) return setError("\u539F\u753B\u5E03\u5DF2\u4E0D\u53EF\u7528\uFF0C\u8BF7\u5728\u5C0F\u74E6\u4E2D\u91CD\u65B0\u9009\u62E9\u3002");
+      if (selectedId !== target.id) {
+        if (dirtyRef.current) return setError("\u8BF7\u5148\u4FDD\u5B58\u5F53\u524D\u7F16\u8F91\uFF0C\u518D\u5207\u6362\u753B\u5E03\u3002");
+        await chooseRequirement(target);
+      }
+      if (botVisit.current !== botTarget.ticket) return;
+      setView("canvas");
+      setBotAsset(botTarget.cardId ? botTarget : null);
+    })().catch((cause) => setError(messageOf8(cause)));
+  }, [active, workspace, botTarget, project.id]);
   const reference = canvasSessions.current.get(selectedId);
   (0, import_react75.useEffect)(() => {
     for (const retired of retiredSessions.current) {
@@ -60103,6 +60143,8 @@ function WorkbenchPage({
   } }, "\u65B0\u5EFA\u753B\u5E03"))), workspace && /* @__PURE__ */ import_react75.default.createElement("div", { className: "wtt-view-toolbar" }, /* @__PURE__ */ import_react75.default.createElement("div", { className: "wtt-view-toggle", "aria-label": "\u5DE5\u4F5C\u53F0\u89C6\u56FE" }, /* @__PURE__ */ import_react75.default.createElement(UiButton, { variant: "quiet", className: "wtt-button", "aria-pressed": view === "canvas", onClick: () => setView("canvas") }, "\u81EA\u7531\u753B\u5E03"), /* @__PURE__ */ import_react75.default.createElement(UiButton, { variant: "quiet", className: "wtt-button", "aria-pressed": view === "list", onClick: showList }, "\u5217\u8868\u7F16\u8F91")))), view === "canvas" && deliverableFeedback && /* @__PURE__ */ import_react75.default.createElement("div", { className: `wtt-deliverable-feedback is-${deliverableFeedback.status}`, role: deliverableFeedback.status === "failed" ? "alert" : "status" }, /* @__PURE__ */ import_react75.default.createElement("span", null, deliverableFeedback.text), /* @__PURE__ */ import_react75.default.createElement(UiButton, { variant: "ghost", size: "compact", type: "button", "aria-label": "\u5173\u95ED\u6587\u4EF6\u6574\u7406\u63D0\u793A", onClick: () => setDeliverableFeedback(null) }, "\xD7")), loadError && /* @__PURE__ */ import_react75.default.createElement("div", { className: "wtt-feedback wtt-feedback-error", role: "alert" }, /* @__PURE__ */ import_react75.default.createElement(UserError, { error: loadError, announce: false }), /* @__PURE__ */ import_react75.default.createElement(UiButton, { variant: "quiet", className: "wtt-button", onClick: () => load(!workspace), disabled: loading }, "\u91CD\u65B0\u8BFB\u53D6")), modelError && /* @__PURE__ */ import_react75.default.createElement("div", { className: "wtt-feedback wtt-feedback-error wtt-model-feedback", role: "alert" }, /* @__PURE__ */ import_react75.default.createElement(UserError, { error: modelError, announce: false }), /* @__PURE__ */ import_react75.default.createElement(UiButton, { variant: "quiet", className: "wtt-button", onClick: onRefreshModels, disabled: modelLoading }, "\u5237\u65B0\u6A21\u578B")), view === "canvas" && selected2 && /* @__PURE__ */ import_react75.default.createElement(
     CourseCanvas,
     {
+      botAsset: botAsset?.canvasId === selected2.id ? botAsset : null,
+      onBotVisit: () => setBotAsset(null),
       renderEditorConversation,
       renderNativePreview,
       fileRecycleSignal,
@@ -60242,6 +60284,20 @@ function ProjectWorkbench(props) {
       settingsSubscription.current?.();
     };
   }, []);
+  const projectVisit = (0, import_react75.useRef)(null);
+  (0, import_react75.useEffect)(() => {
+    const target = props.botTarget;
+    if (!registry || !target?.ticket || projectVisit.current === target.ticket) return;
+    projectVisit.current = target.ticket;
+    if (registry.activeProjectId === target.projectId) return;
+    void apiRequest(void 0, void 0, void 0, { projects: 1 }).then((data) => {
+      if (!mounted.current || projectVisit.current !== target.ticket) return;
+      const item = data.projects.find((row) => row.id === target.projectId);
+      if (!item) throw Error("\u6B64\u521B\u4F5C\u9879\u76EE\u5DF2\u79FB\u9664\u3002");
+      setOpened((before) => before.some((row) => row.id === item.id) ? before : [...before, item]);
+      setRegistry({ ...data, activeProjectId: item.id });
+    }).catch((cause) => setError(messageOf8(cause)));
+  }, [props.botTarget, registry]);
   async function openProject(path) {
     const result = await apiRequest("open-project", { path });
     if (!mounted.current) return;

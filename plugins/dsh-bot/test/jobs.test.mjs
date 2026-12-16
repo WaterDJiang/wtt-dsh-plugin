@@ -1,0 +1,405 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { DatabaseSync } from 'node:sqlite'
+import { randomUUID } from 'node:crypto'
+import { controller } from '../src/controller.mjs'
+import { validateDraft } from '../src/generation.mjs'
+
+const model = { provider: 'local', model: 'scripted' }
+const sleep = () => new Promise((resolve) => setImmediate(resolve))
+async function fixture(t) {
+  const db = new DatabaseSync(':memory:')
+  db.exec("CREATE TABLE bot_session(id TEXT PRIMARY KEY);INSERT INTO bot_session VALUES ('a'),('b')")
+  const calls = [],
+    deliveries = new Map()
+  const target = { projectId: 'P', canvasId: 'C', title: '课程' }
+  const course = { id: 'E', name: '入门', epoch: null }
+  const state = { calls, deliveries, epoch: 0, head: 'V3', count: 0, body: '开会前用一句话说明目标。' }
+  const source = {
+    ...target,
+    cardId: 'card',
+    nodeId: 'node',
+    versionId: 'V3',
+    number: 3,
+    hash: 'b'.repeat(64),
+    type: 'pptx',
+    title: '会议',
+  }
+  const host = (state.host = {
+    agentDefaultModel: { currentSelection: () => model },
+    llm: {
+      async prepareCall() {
+        await state.onPrepare?.()
+        return {
+          config: {},
+          async *stream({ messages }) {
+            const data = JSON.parse(messages[0].content[0].text)
+            calls.push(data)
+            await state.wait?.promise
+            const refs = data.options.cite
+              ? [{ id: 'K1', quote: state.forge ? '虚构的来源不应通过' : state.body }]
+              : []
+            const pages = Array.from({ length: data.pageCount }, () => ({
+              title: '准备',
+              lead: '对齐目标',
+              layout: 'steps',
+              points: ['确认参会范围', '明确分工'],
+              refs,
+              notes: '现场提问',
+            }))
+            yield {
+              type: 'text-delta',
+              text: JSON.stringify({ title: '会议', markdown: '示例', refs, pages }),
+            }
+          },
+        }
+      },
+    },
+    wttCanvasV1: {
+      api: 1,
+      id: 'wtt-creation-workbench',
+      projects: () => [{ id: 'P', name: '项目' }],
+      check: (o) => ({ ...target, canvasId: o.canvasId }),
+      checkTemplate() {},
+      cards: () => [{ ...source, headVersionId: state.head, versions: [{ versionId: 'V3' }] }],
+      async read() {
+        return { source: { ...source, headVersionId: state.head }, text: '已采用的第三版' }
+      },
+      receipt: (r) => deliveries.get(r.operationId),
+      async publish(r, guard) {
+        await guard()
+        state.count++
+        const result = {
+          source: { ...source, headVersionId: state.head },
+          validation: { operationId: r.operationId },
+        }
+        deliveries.set(r.operationId, result)
+        await state.afterWrite?.()
+        if (state.lost) throw Error('响应丢失')
+        return result
+      },
+    },
+    wttExamV1: {
+      api: 1,
+      id: 'wtt-course-exam',
+      projects: () => [course],
+      check: () => course,
+      async preview({ document, count, beforeSend }) {
+        await beforeSend()
+        calls.push({ document })
+        return Array(count).fill({ stem: '题目' })
+      },
+      receipt: (r) => deliveries.get(r.operationId),
+      publish(r) {
+        state.count++
+        const result = { operationId: r.operationId, paperId: 'paper', source: r.source }
+        deliveries.set(r.operationId, result)
+        return result
+      },
+    },
+    wttKnowledgeV1: {
+      api: 1,
+      id: 'wtt-knowledge',
+      libraries: () => [{ id: 1, enabled: true }],
+      revision: () => state.epoch,
+      memories: () => [{ body: '只作语言偏好' }],
+      preview: async () => {
+        if (state.revoked) throw Error('已撤权')
+      },
+      search: async () => [
+        { lib: 1, library: '手册', title: '会议准备', path: '会议.md', hash: '9', body: state.body },
+      ],
+    },
+  })
+  const sessions = { workspace: (id) => (['a', 'b'].includes(id) ? 'workspace' : null) }
+  const open = () => controller({ get: (key) => host[key] }, db, sessions)
+  let hub = open()
+  state.restart = () => {
+    hub.close()
+    hub = open()
+  }
+  t.after(() => {
+    hub.close()
+    db.close()
+  })
+  const api = (state.api = (action, fields = {}, signal = new AbortController().signal) =>
+    hub.run({ action, sessionId: 'a', ...fields }, signal))
+  await api('bind', { selection: { canvas: target, course, revision: 0 } })
+  const profile = (await api('context')).profiles[0]
+  state.profile = await api('saveProfile', {
+    profile: { ...profile, libraries: [{ id: 1, mode: 'cite' }] },
+  })
+  state.start = (extra) =>
+    api('start', {
+      id: randomUUID(),
+      confirmed: true,
+      botId: 'lesson',
+      botRevision: 1,
+      goal: '会议流程',
+      model,
+      bindingRevision: 1,
+      ...extra,
+    })
+  state.until = async ({ id }, phase = 'review') => {
+    for (let i = 0; i < 50; i++) {
+      await sleep()
+      const j = await api('job', { id })
+      if (j.phase === phase) return j
+      if (!['generating', 'publishing'].includes(j.phase))
+        throw Error(j.phase + ' ' + j.error + ' ' + j.blocked)
+    }
+    throw Error('timeout ' + phase)
+  }
+  state.approve = ({ id, revision }, opts) => api('approve', { id, revision, confirmed: true, ...opts })
+  state.report = () => hub.report('a')
+  return state
+}
+
+test('并发独立、二次确认、重复请求和另一个会话的任务隔离，模型不能指定写入内容', async (t) => {
+  const s = await fixture(t)
+  const id = randomUUID()
+  const [x, y, z] = await Promise.all([
+    s.start({ id }),
+    s.start({ id }),
+    s.start({ botId: 'writer', botRevision: 0 }),
+  ])
+  assert.equal(x.id, y.id)
+  const first = await s.until(x)
+  assert.equal((await s.until(z)).kind, 'writer')
+  assert.equal(s.calls.length, 2)
+  assert.equal(s.count, 0)
+  assert.deepEqual(await s.api('jobs', { sessionId: 'b' }), [])
+  await assert.rejects(s.api('job', { id, sessionId: 'b' }), /找不到/)
+  assert.match(s.report(), /待确认/)
+  assert.doesNotMatch(s.report(), /开会|偏好/)
+  await assert.rejects(s.approve(first, { confirmed: false }), /本人确认/)
+  await assert.rejects(s.approve(first, { revision: first.revision - 1 }), /已更新/)
+  s.lost = true
+  await Promise.all([s.approve(first, { draft: { title: '越权' } }), s.approve(first)])
+  const result = await s.until(x, 'completed')
+  assert.equal(result.draft.title, '会议')
+  await s.approve(first)
+  assert.equal(s.count, 1)
+  assert.equal(s.calls[0].preferences[0], '只作语言偏好')
+  assert.equal(s.calls.find((x) => x.task === 'wtt-lesson').sources[0].text, s.body)
+})
+
+test('委托只发采用稿，出现 V4 需再确认，确认仍按 V3，审批后查业务回执', async (t) => {
+  const s = await fixture(t)
+  const parent = await s.until(await s.start())
+  await s.approve(parent)
+  await s.until(parent, 'completed')
+  const child = await s.until(await s.start({ botId: 'exam', botRevision: 0, parentId: parent.id }))
+  assert.equal(child.draft.questions.length, 10)
+  assert.equal(s.calls[1].document.text, '已采用的第三版')
+  assert.doesNotMatch(JSON.stringify(s.calls[1]), /偏好|开会前/)
+  s.head = 'V4'
+  await assert.rejects(s.approve(child), /仍采用 V3/)
+  await s.approve(child, { acceptedHead: 'V4' })
+  assert.equal((await s.until(child, 'completed')).receipt.source.versionId, 'V3')
+  await assert.rejects(s.start({ parentId: parent.id, revise: true }), /新版本/)
+  await assert.rejects(s.start({ botId: 'exam', botRevision: 0, parentId: parent.id }), /新版本/)
+  s.revoked = true
+  const blocked = await s.api('job', { id: child.id })
+  assert.match(blocked.blocked, /撤权/)
+  assert.equal(blocked.draft, undefined)
+})
+
+test('撤权、伪造引用、禁用、目标变更和被篡改的模型选择均不能发布', async (t) => {
+  const s = await fixture(t)
+  await assert.rejects(s.start({ model: { ...model, model: 'unexpected' } }), /模型已更改/)
+  await assert.rejects(s.start({ confirmed: false }), /确认/)
+  s.onPrepare = () => s.epoch++
+  assert.match((await s.until(await s.start(), 'failed')).error, /授权已变化/)
+  assert.equal(s.calls.length, 0)
+  s.onPrepare = null
+  s.forge = true
+  assert.match((await s.until(await s.start(), 'failed')).error, /逐字/)
+  s.forge = false
+  const job = await s.until(await s.start())
+  s.revoked = true
+  assert.equal((await s.api('job', { id: job.id })).draft, undefined)
+  await s.approve(job)
+  const failed = await s.until(job, 'failed')
+  assert.match(failed.error, /撤权/)
+  assert.equal(s.count, 0)
+  s.revoked = false
+  await s.api('bind', { selection: { canvas: { projectId: 'P', canvasId: 'other' }, revision: 1 } })
+  await assert.rejects(s.approve(failed), /已更改/)
+  await s.api('saveProfile', { profile: { ...s.profile, enabled: false } })
+  await assert.rejects(s.approve(failed), /已改变/)
+  assert.equal(s.count, 0)
+})
+
+test('取消或重载后忽略迟到的响应，用户同意后再恢复，已落盘的交付只核对一次', async (t) => {
+  const s = await fixture(t)
+  s.wait = Promise.withResolvers()
+  const a = await s.start()
+  await sleep()
+  await s.api('cancel', await s.api('job', { id: a.id }))
+  const b = await s.start()
+  await sleep()
+  s.restart()
+  s.wait.resolve()
+  await sleep()
+  assert.equal((await s.api('job', { id: a.id })).phase, 'cancelled')
+  const interrupted = await s.until(b, 'interrupted')
+  assert.equal(s.calls.length, 2)
+  await s.api('retry', { ...interrupted, confirmed: true })
+  const job = await s.until(b)
+  assert.equal(job.attempt, 2)
+  assert.equal(s.calls.length, 3)
+  s.afterWrite = s.restart
+  await s.approve(job)
+  await s.until(job, 'completed')
+  assert.equal(s.count, 1)
+  assert.equal(s.calls.length, 3)
+})
+
+test('确定性校验页数、逐页引文、必引库、讲师备注和恶意结构', () => {
+  const options = { notes: true, cite: true, template: 'lecture-blue@1' }
+  const check = (pages) =>
+    validateDraft({ title: '标题', pages }, { pageCount: 2, kind: 'lesson', options }, [
+      { id: 'K1', title: '资料', lib: 1, text: '可验证原文片段', mustCite: true },
+      { id: 'K2', title: '材料', lib: 2, text: '另一个合法片段' },
+    ])
+  const page = {
+    title: '准备',
+    lead: '对齐目标',
+    points: ['团队', '会议'],
+    notes: '提问',
+    refs: [{ id: 'K2', quote: '另一个合法片段' }],
+  }
+  assert.throws(() => check([page]), /页数/)
+  assert.throws(() => check([page, page]), /必引/)
+  assert.throws(() => check([page, { ...page, refs: [] }]), /缺少必需引用/)
+  assert.throws(() => check([page, { ...page, notes: null }]), /讲师备注/)
+  assert.throws(() => check([page, { ...page, refs: [{ id: 'K1', quote: '另一个合法片段' }] }]), /逐字/)
+})
+
+test('手动重选已交付卡片仍需复核原资料，禁止通过独立命题绕过撤权', async (t) => {
+  const s = await fixture(t)
+  const lesson = await s.until(await s.start())
+  await s.approve(lesson)
+  const done = await s.until(lesson, 'completed')
+  const { canvas, course } = (await s.api('context')).binding
+  const binding = await s.api('bind', {
+    selection: { revision: 1, source: done.receipt.source, canvas, course },
+  })
+  s.revoked = true
+  const child = await s.until(
+    await s.start({ botId: 'exam', botRevision: 0, bindingRevision: binding.revision }),
+    'failed',
+  )
+  assert.equal(child.parentId, done.id)
+  assert.match(child.error, /撤权/)
+  assert.equal(s.calls.length, 1)
+  assert.equal(s.count, 1)
+  s.revoked = false
+  const ready = await s.until(
+    await s.api('retry', { id: child.id, revision: child.revision, confirmed: true }),
+  )
+  await s.api('saveProfile', {
+    profile: { ...s.profile, rights: s.profile.rights.filter((k) => k !== 'delegate') },
+  })
+  await assert.rejects(s.approve(ready), /已改变/)
+})
+
+test('缺失题库或模型时只影响相关能力，纯写作仍可运行', async (t) => {
+  const s = await fixture(t)
+  delete s.host.wttExamV1
+  delete s.host.wttKnowledgeV1
+  const writer = await s.until(await s.start({ botId: 'writer', botRevision: 0 }))
+  assert.equal(s.calls[0].sources.length, 0)
+  assert.equal(s.calls[0].preferences.length, 0)
+  await s.approve(writer)
+  await s.until(writer, 'completed')
+  const lesson = await s.until(await s.start(), 'failed')
+  assert.match(lesson.error, /记忆知识库/)
+  delete s.host.llm
+  await assert.rejects(s.start({ botId: 'writer', botRevision: 0 }), /文本模型/)
+})
+
+test('待批稿会话失效、授权变更和错误配置不能越过交付保护', async (t) => {
+  const s = await fixture(t)
+  const pending = await s.until(await s.start())
+  await assert.rejects(
+    s.api('approve', { ...pending, sessionId: 'stranger', confirmed: true }),
+    /专属会话/,
+  )
+  await s.api('saveProfile', { profile: { ...s.profile, enabled: false } })
+  const blocked = await s.api('job', { id: pending.id })
+  assert.ok(blocked.pointers.length > 0)
+  assert.equal(blocked.draft, undefined)
+  await assert.rejects(s.approve(pending), /配置已改变/)
+  assert.equal(s.count, 0)
+})
+
+test('等待进度按会话隔离，取消监听不取消生成，写入结束立即取得当前回执', async (t) => {
+  const s = await fixture(t)
+  s.wait = Promise.withResolvers()
+  const { id } = await s.start()
+  await sleep()
+  const row = await s.api('job', { id })
+  assert.equal(row.phase, 'generating')
+  const opts = { id, revision: row.revision, wait: true }
+  await assert.rejects(s.api('job', { ...opts, sessionId: 'b' }), /找不到/)
+  const abort = new AbortController()
+  const stop = s.api('job', opts, abort.signal)
+  abort.abort()
+  await assert.rejects(stop, /abort/i)
+  const waiting = s.api('job', opts)
+  s.wait.resolve()
+  const preview = await waiting
+  assert.equal(preview.phase, 'review')
+  assert.equal(s.calls.length, 1)
+  const writing = await s.approve(preview)
+  const done = await s.api('job', { id, wait: true, revision: writing.revision })
+  assert.equal(done.phase, 'completed')
+  assert.equal(done.receipt.validation.operationId, id)
+  assert.equal(s.count, 1)
+})
+
+test('中途卸载不泄漏长请求或触发重复模型', async (t) => {
+  const s = await fixture(t)
+  s.wait = Promise.withResolvers()
+  const { id } = await s.start()
+  await sleep()
+  const { revision } = await s.api('job', { id })
+  const waiter = s.api('job', { id, revision, wait: true })
+  s.restart()
+  await assert.rejects(waiter, /已关闭/)
+  s.wait.resolve()
+  await sleep()
+  assert.equal((await s.api('job', { id })).phase, 'interrupted')
+  assert.equal(s.calls.length, 1)
+})
+
+test('快速审批仅在真实回执到达后返回可展示详情，重复审批和会话隔离不变', async (t) => {
+  const s = await fixture(t)
+  const ready = await s.until(await s.start())
+  await assert.rejects(s.approve(ready, { returnDetail: true, sessionId: 'b' }), /找不到/)
+  const result = await s.approve(ready, { returnDetail: true })
+  assert.equal(result.phase, 'completed')
+  assert.equal(result.receipt.validation.operationId, ready.id)
+  assert.equal((await s.approve(ready, { returnDetail: true })).phase, 'completed')
+  assert.equal(s.count, 1)
+})
+
+test('慢交付返回进行中，回读时已撤权不得展示内容', async (t) => {
+  const s = await fixture(t)
+  const ready = await s.until(await s.start())
+  const gate = Promise.withResolvers()
+  s.afterWrite = () => gate.promise
+  const pending = await s.approve(ready, { returnDetail: true })
+  assert.equal(pending.phase, 'publishing')
+  assert.equal(pending.receipt, undefined)
+  s.revoked = true
+  gate.resolve()
+  const blocked = await s.api('job', { id: ready.id, revision: pending.revision, wait: true })
+  assert.equal(blocked.phase, 'completed')
+  assert.equal(blocked.receipt, undefined)
+  assert.equal(blocked.draft, undefined)
+  assert.match(blocked.blocked, /撤权/)
+  assert.equal(s.count, 1)
+})

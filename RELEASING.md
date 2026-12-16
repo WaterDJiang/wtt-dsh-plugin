@@ -1,5 +1,17 @@
 # 发布检查清单
 
+## 正式安装来源
+
+| 包名 | 正式分支 | 仓内路径 |
+| --- | --- | --- |
+| `@wtt/dsh-bot` | `bot-stable` | `plugins/dsh-bot` |
+| `@wtt/dsh-creation-workbench` | `workbench-stable` | `plugins/dsh-creation-workbench` |
+| `@wtt/dsh-wanalysis` | `stock-stable` | `plugins/dsh-wanalysis` |
+| `@wtt/dsh-course-exam` | `exam-stable` | `plugins/dsh-course-exam` |
+| `@wtt/dsh-knowledge` | `knowledge-stable` | `plugins/dsh-knowledge` |
+
+从 main 打包，再单独更新市场索引。每个索引版本固定本仓包提交。稳定分支只快进到对应包提交，安装后检查版本、来源、锁定的提交和原有数据。[安装命令](README.md#长期安装与更新)
+
 每次发布以已验证的候选为准。按以下入口核对插件定位、实际功能、适用场景和前置条件。有偏差先修订，已准确的内容记录核对结果。
 
 ## 发布前

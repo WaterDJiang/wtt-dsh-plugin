@@ -1,0 +1,65 @@
+{
+  "name": "@wtt/dsh-bot",
+  "version": "0.2.0",
+  "description": "在小瓦对话中管理机器人，调用创作、股票、题库和记忆知识库，核对版本与来源后交付。",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=24.19.0",
+    "dsh": ">=0.3.0-rc.2"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/WaterDJiang/wtt-dsh-plugin.git",
+    "directory": "plugins/dsh-bot"
+  },
+  "homepage": "https://github.com/WaterDJiang/wtt-dsh-plugin/tree/main/plugins/dsh-bot",
+  "bugs": {
+    "url": "https://github.com/WaterDJiang/wtt-dsh-plugin/issues"
+  },
+  "keywords": [
+    "dsh-plugin",
+    "WTT Bot",
+    "小瓦"
+  ],
+  "exports": {
+    ".": "./dist/host.mjs",
+    "./client": "./dist/client.js",
+    "./icon": "./src/assets/wattter-agent.png",
+    "./locale/*.json": "./locale/*.json"
+  },
+  "files": [
+    "dist",
+    "cordis.patch.yml",
+    "README.md",
+    "locale",
+    "src/assets/wattter-agent.png"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-layout",
+        "@deepseek-ai/dsh-client-ui-sidebar",
+        "@deepseek-ai/dsh-client-ui-workspace",
+        "@deepseek-ai/dsh-api-remotes",
+        "@deepseek-ai/dsh-api-session-controller",
+        "@deepseek-ai/dsh-api-workspace-controller",
+        "@deepseek-ai/dsh-client-ui-session",
+        "@deepseek-ai/dsh-client-ui-conversation",
+        "@deepseek-ai/dsh-client-ui-sidebar-right"
+      ]
+    }
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "node --test test/*.test.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.12"
+  }
+}

@@ -2,6 +2,8 @@
 
 # WTT 股票分析
 
+**0.5.29**　WTT Bot 可从小瓦对话定位证券，按日线或周线打开本插件。机器人只读本机归档，引用行情时保留数据日期与复权方式。打开图表后仍按股票插件原有规则更新单股行情。
+
 在 DeepSeek Harness（DSH）侧栏打开 **WTT 股票分析**，搜索一只 A 股，把行情同步到本机 SQLite，就能离线切换日、周、月、年线，查看筹码集中度、RSI支撑压力和已归档财报。
 
 在「A 股」搜索上证指数、沪深 300 ETF（510300）或创业板 ETF（159915）；在「港股」搜索恒生指数（HSI）、恒生科技指数（HSTECH）或盈富基金（02800）。点开证券后后台下载日线，归档后可离线看日、周、月、年线、叠加均线和自定义指标，或打开「胜率」查看日线信号历史表现。指数使用原始点位，香港 ETF 支持港元柜台。
@@ -83,7 +85,7 @@ npm pack --ignore-scripts
 将生成的 `.tgz` 复制到目标电脑。在安装包所在目录执行下方命令（文件名以实际生成的为准）。Web 版将 `desktop` 换为 `web`。
 
 ```sh
-dsh plugin --profile desktop add "$PWD/wtt-dsh-wanalysis-0.5.28.tgz"
+dsh plugin --profile desktop add "$PWD/wtt-dsh-wanalysis-0.5.29.tgz"
 ```
 
 ### 安装后第一次打开

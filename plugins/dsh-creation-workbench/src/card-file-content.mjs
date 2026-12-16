@@ -58,17 +58,9 @@ export class CardFileContent {
     const completed = this.replay(input, 'upload-card-content', fingerprint);
     if (completed) return completed;
     ({ node } = this.scope(input));
-    const taskId = randomUUID(), artifactId = randomUUID(), now = new Date().toISOString();
     const title = node.displayTitle || (node.composition ? path.basename(metadata.name, metadata.extension) : cardDisplayTitle(node));
-    const taskDirectory = `courses/${input.requirementId}/tasks/${taskId}`;
-    const relative = `${taskDirectory}/delivery/${metadata.safeName}`;
-    this.service.documents.write(relative, bytes);
-    let committed = false;
-    try {
-      this.db.exec('BEGIN IMMEDIATE');
-      try {
-        const replayed = this.replay(input, 'upload-card-content', fingerprint);
-        if (replayed) { this.db.exec('ROLLBACK'); return replayed; }
+    return this.register({ input, type, title, metadata, validated, bytes, fingerprint, operation: 'upload-card-content',
+      prepare: () => {
         const { head } = this.scope(input);
         const card = head.outputCard;
         const plan = card && !card.legacy
@@ -79,20 +71,37 @@ export class CardFileContent {
         const previous = node.outputCard?.versionId ? this.service.cards.describe({ requirementId: input.requirementId, cardId: node.outputCard.id, versionId: node.outputCard.versionId }) : null;
         const sources = node.composition?.references.map(({ id, sourceHash, ...source }) => ({ ...source, cardId: id, hash: sourceHash })) || previous?.editor.references || [];
         if (!sources.length && sourceRef) sources.push({ cardId: sourceRef, hash: node.sourceHash, title: node.title });
-        const snapshot = { requirement: this.service.store.getRequirement(input.requirementId), workflow: 'file-upload', outputType: type,
+        return { plan, sources, nodeId: head.id, position: head.position };
+      } });
+  }
+
+  // 用户上传和小瓦交接共享卡片版本事务。仅宿主服务可以传入校验结果与目标复核函数。
+  register({ input, type, title, metadata, validated, bytes, fingerprint, operation, prepare, handoff }) {
+    const taskId = randomUUID(), artifactId = randomUUID(), now = new Date().toISOString();
+    const taskDirectory = `courses/${input.requirementId}/tasks/${taskId}`;
+    const relative = `${taskDirectory}/delivery/${metadata.safeName}`;
+    this.service.documents.write(relative, bytes);
+    let committed = false;
+    try {
+      this.db.exec('BEGIN IMMEDIATE');
+      try {
+        const replayed = this.replay(input, operation, fingerprint);
+        if (replayed) { this.db.exec('ROLLBACK'); return replayed; }
+        const { plan, sources, nodeId, position } = prepare();
+        const snapshot = { requirement: this.service.store.getRequirement(input.requirementId), workflow: handoff ? 'wtt-bot' : 'file-upload', outputType: type,
           instruction: '', sources,
-          selectedSkills: [], outputPosition: head.position, uploadedFile: { name: metadata.name, hash: metadata.hash } };
+          selectedSkills: [], outputPosition: position, ...(handoff ? { handoff } : { uploadedFile: { name: metadata.name, hash: metadata.hash } }) };
         this.db.prepare("INSERT INTO course_tasks VALUES (?,?,?,?,?,?,NULL,NULL,'output',NULL,?,?)")
-          .run(taskId, input.requirementId, 'manual', `上传文件 · ${title}`, '用户上传', JSON.stringify(snapshot), now, now);
+          .run(taskId, input.requirementId, 'manual', `${handoff ? '小瓦交接' : '上传文件'} · ${title}`, handoff ? '用户确认交接' : '用户上传', JSON.stringify(snapshot), now, now);
         this.service.cards.attach(taskId, plan);
         this.service.documents.read(relative, metadata.hash);
         this.db.prepare('INSERT INTO task_files VALUES (?,?,?,?,?,?,?,?,?,?,?,?)').run(artifactId, input.requirementId, taskId, type,
           title, relative, metadata.hash, bytes.length, validated.mime,
-          JSON.stringify({ ...validated.validation, uploaded: true, originalName: metadata.name }), JSON.stringify(sources.map(source => source.cardId)), now);
+          JSON.stringify({ ...validated.validation, ...(handoff ? { handoff } : { uploaded: true, originalName: metadata.name }) }), JSON.stringify(sources.map(source => source.cardId)), now);
         this.service.cards.recordOutput(taskId, `artifact:${artifactId}`, { primary: true });
         const binding = this.service.cards.binding(taskId);
-        const result = { nodeId: head.id, cardId: binding.outputCardId, versionId: binding.cardVersionId, sourceId: `artifact:${artifactId}` };
-        this.db.prepare('INSERT INTO operations VALUES (?,?,?,?)').run(input.operationId, 'upload-card-content', fingerprint, JSON.stringify(result));
+        const result = { nodeId: nodeId || 'output:' + plan.id, cardId: binding.outputCardId, versionId: binding.cardVersionId, sourceId: `artifact:${artifactId}` };
+        this.db.prepare('INSERT INTO operations VALUES (?,?,?,?)').run(input.operationId, operation, fingerprint, JSON.stringify(result));
         this.db.exec('COMMIT'); committed = true;
         this.service.store.outputSaved?.(input.requirementId);
         return result;

@@ -4,6 +4,7 @@ import { defineTool } from '@deepseek-ai/dsh-tools';
 import { projectAgents } from './project-agent-host.mjs';
 import { projectAgentName } from './project-agent-name.mjs';
 import { resultReviewSource } from './project-result-review.mjs';
+import { canvasProvider } from './bot-bridge.mjs';
 import { ProjectRegistry } from './project-registry.mjs';
 import { ProjectWeChat } from './project-wechat.mjs';
 import { listProjectDirectory } from './project-directory.mjs';
@@ -73,6 +74,7 @@ export function apply(ctx, config = {}) {
 
   ctx.effect(() => () => { void catalogReady.then(catalog => catalog.close()).catch(() => {}); });
   ctx.effect(() => () => projects.close());
+  ctx.provide?.('wttCanvasV1', canvasProvider(projects));
   const documentPreviews = new Map();
   const environmentFor = async service => {
     const result = service.environment();

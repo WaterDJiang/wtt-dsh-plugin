@@ -34,6 +34,7 @@ export function apply(ctx) {
     ctx,
   );
   ctx.effect(() => () => store.close());
+  ctx.provide?.('wttExamV1', store.bot);
   ctx.effect(() =>
     ctx.connection.fetch.register({
       path: '/api/wtt-course-exam',

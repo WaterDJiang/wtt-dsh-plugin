@@ -134,7 +134,7 @@ export function artifactFormat(kind, file) {
 }
 
 /** Validate a private byte snapshot; the caller rechecks the original file before committing. */
-export async function validateArtifact(kind, file, bytes, { pythonExecutable = 'python3', ffprobeExecutable = 'ffprobe', pptSkillDir = path.join(os.homedir(), '.codex/skills/wtt-course-pptx-builder') } = {}) {
+export async function validateArtifact(kind, file, bytes, { botTemplate, pythonExecutable = 'python3', ffprobeExecutable = 'ffprobe', pptSkillDir = path.join(os.homedir(), '.codex/skills/wtt-course-pptx-builder') } = {}) {
   const { extension, mime, role } = artifactFormat(kind, file);
   if (kind === 'image' || kind === 'video') {
     if (!bytes.length || bytes.length > GENERATED_MEDIA_MAX_BYTES) throw new Error('生成媒体必须非空且不超过 200 MiB');
@@ -181,8 +181,14 @@ export async function validateArtifact(kind, file, bytes, { pythonExecutable = '
       }
       if (kind === 'pptx') {
         const validator = path.join(pptSkillDir, 'scripts/validate_pptx_editability.py');
-        try { readFileSync(validator); } catch { throw new Error('PPT 可编辑性验证器不可用，请核对本机 PPT Builder Skill'); }
-        const editability = JSON.parse(await run(pythonExecutable, [validator, snapshot, '--json']));
+        let args = [validator, snapshot, '--json'];
+        try { readFileSync(validator); } catch (e) {
+          // 只处理小瓦自己绘制的原生版式。普通上传和已有验证器失败不得走替代路径。
+          if (e.code !== 'ENOENT' || !['lecture-blue@1','workshop-jade@1'].includes(botTemplate))
+            throw new Error('PPT 可编辑性验证器不可用，请核对本机 PPT Builder Skill');
+          args = ['-I', path.join(import.meta.dirname,'bot-deck.py'), 'validate', snapshot, botTemplate];
+        }
+        const editability = JSON.parse(await run(pythonExecutable, args));
         if (editability.ok !== true || editability.page_count !== report.pages || !editability.totals?.editable_leaf_objects) throw new Error('PPT 未通过原生可编辑性检查');
         // A temporary validation path is an implementation detail, not the delivered artifact path.
         const { pptx: _temporaryPath, ...saved } = editability;

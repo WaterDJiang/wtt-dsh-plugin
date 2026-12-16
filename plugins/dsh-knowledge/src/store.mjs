@@ -464,7 +464,7 @@ export function openStore(home, reader = false) {
     const correctIds = (text) =>
       ids.every((id) => id.test(text.normalize('NFKC')))
     const scopes = p.combined ? [scope, '*'] : [scope, scope]
-    const libs = all(
+    const libs = p.notesOnly ? [] : all(
       'SELECT * FROM libraries WHERE (scope IN (?,?) OR EXISTS (SELECT 1 FROM shares s WHERE s.lib=libraries.id AND s.target=?)) AND enabled=1 AND (? IS NULL OR id=?) ORDER BY scope=? DESC,updated DESC',
       ...scopes,
       scope,

@@ -157,7 +157,7 @@ function Pagination({ offset, count, onPage }) {
     )
   ] });
 }
-function App({ renderFactorySlot }) {
+function App({ renderFactorySlot, botTarget }) {
   const [readyScope, loaded] = (0, import_react.useState)(null), [scope, select] = (0, import_react.useState)(""), [data, show] = (0, import_react.useState)({ libraries: [], notes: [], workspaces: [] });
   const [tab, change] = (0, import_react.useState)("\u8D44\u6599\u5E93"), [form, edit] = (0, import_react.useState)(null), [busy, wait] = (0, import_react.useState)(""), [error, fail] = (0, import_react.useState)(""), [notice, tell] = (0, import_react.useState)("");
   const [active, choose] = (0, import_react.useState)(null), [docs, list] = (0, import_react.useState)([]), [offset, page] = (0, import_react.useState)(0), [query, ask] = (0, import_react.useState)(""), [result, answer] = (0, import_react.useState)(null), [view, preview] = (0, import_react.useState)(null);
@@ -231,6 +231,35 @@ function App({ renderFactorySlot }) {
   (0, import_react.useEffect)(() => {
     if (view) dialog.current?.showModal();
   }, [view]);
+  const visit = (0, import_react.useRef)(null);
+  (0, import_react.useEffect)(() => {
+    if (!botTarget?.lib || visit.current === botTarget.ticket || readyScope === null || busy) return;
+    visit.current = botTarget.ticket;
+    if (form) {
+      fail("\u8BF7\u5148\u4FDD\u5B58\u5F53\u524D\u7F16\u8F91\uFF0C\u518D\u67E5\u770B\u8D44\u6599\u3002");
+      return;
+    }
+    run(async () => {
+      const { workspace, lib: lib2, path, hash } = botTarget;
+      const local = await api(workspace, "status");
+      const target = local.libraries.some((l) => l.id === lib2) ? workspace : "*";
+      const catalog = target === workspace ? local : await api("*", "status");
+      const library = catalog.libraries.find((l) => l.id === lib2);
+      if (!library?.enabled || library.offline) throw Error("\u6B64\u8D44\u6599\u5E93\u5DF2\u64A4\u6743\u3001\u505C\u7528\u6216\u79BB\u7EBF\u3002");
+      const doc = path ? await api(target, "preview", { lib: lib2, path, hash }) : null;
+      if (doc && doc.hash !== hash) throw Error("\u539F\u6587\u7248\u672C\u5DF2\u6539\u53D8\uFF0C\u8BF7\u91CD\u65B0\u68C0\u7D22\u3002");
+      const rows = await api(target, "list", { lib: lib2, offset: 0 });
+      if (visit.current !== botTarget.ticket) return;
+      reset();
+      change("\u8D44\u6599\u5E93");
+      select(target);
+      loaded(target);
+      show(catalog);
+      choose(lib2);
+      list(rows);
+      if (doc) preview({ ...doc, lib: lib2, hit: botTarget });
+    });
+  }, [botTarget, readyScope, busy]);
   async function save(e) {
     e.preventDefault();
     await run(

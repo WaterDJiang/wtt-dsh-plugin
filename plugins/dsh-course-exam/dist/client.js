@@ -1685,7 +1685,7 @@ function ModelControl({ ctx, useMobile, useDocumentPortal, selection, defaultMod
 // package.json
 var package_default = {
   name: "@wtt/dsh-course-exam",
-  version: "0.9.0-rc.1",
+  version: "0.9.0",
   private: true,
   description: "\u628A\u8BFE\u7A0B\u8BB2\u4E49\u53D8\u6210\u81EA\u5DF1\u7684\u7EC3\u4E60\u9898\u5E93\u3002\u4E0A\u4F20\u8D44\u6599\uFF0C\u53EF\u9009\u4E00\u4EFD\u8003\u8BD5\u6837\u9898\uFF0C\u8BA9 AI \u6309\u8BFE\u7A0B\u51FA\u9898\uFF1B\u6BCF\u6B21\u4ECE\u9898\u5E93\u62BD\u4E00\u5957\u65B0\u5377\uFF0C\u4EA4\u9898\u5C31\u80FD\u770B\u7B54\u6848\u3001\u89E3\u6790\u548C\u539F\u6587\uFF0C\u518D\u56F4\u7ED5\u9519\u9898\u548C\u8584\u5F31\u77E5\u8BC6\u70B9\u7EE7\u7EED\u7EC3\u3002",
   type: "module",
@@ -1789,7 +1789,7 @@ async function api(action, fields = {}, onProgress) {
 function Brand() {
   return /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("img", { src: wattter_agent_default, width: 18, height: 18, alt: "", draggable: false });
 }
-function App({ ctx, useMobile, useDocumentPortal }) {
+function App({ ctx, useMobile, useDocumentPortal, botTarget }) {
   const [catalog, setCatalog] = (0, import_react7.useState)({ courses: [], deleted: [], model: "" }), [course, setCourse] = (0, import_react7.useState)(""), [state, S] = (0, import_react7.useState)(null), [tab, T] = (0, import_react7.useState)("\u8003\u8BD5"), [examView, setExamView] = (0, import_react7.useState)("\u5F00\u59CB"), [reviewView, setReviewView] = (0, import_react7.useState)("\u9519\u9898\u96C6"), [materialRole, setMaterialRole] = (0, import_react7.useState)("course"), [page, P] = (0, import_react7.useState)("home"), [paperId, F] = (0, import_react7.useState)(""), [rid, R] = (0, import_react7.useState)(""), [pos, I] = (0, import_react7.useState)(0);
   const [error, E] = (0, import_react7.useState)(""), [busy, B] = (0, import_react7.useState)(false), [name2, N] = (0, import_react7.useState)(""), [creating, C] = (0, import_react7.useState)(false), [filter, M] = (0, import_react7.useState)("\u5F85\u590D\u4E60");
   const [generationStatus, setGenerationStatus] = (0, import_react7.useState)("");
@@ -1860,6 +1860,29 @@ function App({ ctx, useMobile, useDocumentPortal }) {
         );
     });
   }, []);
+  const visited = (0, import_react7.useRef)(null);
+  (0, import_react7.useEffect)(() => {
+    if (!botTarget?.paperId || lock.current || busy || botTarget.ticket === visited.current) return;
+    visited.current = botTarget.ticket;
+    if (creating || ["quiz", "compose", "copyFiles", "reuse"].includes(page)) {
+      E("\u8BF7\u5148\u5B8C\u6210\u5F53\u524D\u64CD\u4F5C\uFF0C\u518D\u4ECE\u5C0F\u74E6\u6253\u5F00\u8BD5\u5377\u3002");
+      return;
+    }
+    run(async () => {
+      const data = await load();
+      const id = botTarget.courseId;
+      if (!data.courses.some((c) => c.id === id)) throw Error("\u8003\u8BD5\u9879\u76EE\u5DF2\u79FB\u9664\u3002");
+      const next = await api("state", { course: id });
+      if (!next.papers.some((p) => p.id === botTarget.paperId)) throw Error("\u8BD5\u5377\u4E0D\u53EF\u7528\uFF0C\u8BF7\u6838\u5BF9\u9898\u5E93\u3002");
+      S(next);
+      setCourse(id);
+      setSearchPaper("");
+      T("\u8003\u8BD5");
+      setExamView("\u8BD5\u5377\u4E0E\u8BB0\u5F55");
+      F(botTarget.paperId);
+      P("preview");
+    });
+  }, [botTarget, busy]);
   const act = { call, run };
   const hasCourse = state?.docs.some((d) => d.role === "course" && d.markdown.trim());
   const qs = new Map(state?.questions.map((q) => [q.id, q]));
@@ -2465,7 +2488,7 @@ var inject = ["slots", "layout", "locale"];
 function apply(ctx) {
   ctx.slots.inject(
     "main",
-    () => ctx.slots.register({ name: "main", key: panel }, ({ useMobile, useDocumentPortal }) => /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(App, { ctx, useMobile, useDocumentPortal }))
+    () => ctx.slots.register({ name: "main", key: panel }, ({ useMobile, useDocumentPortal, botTarget }) => /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(App, { ctx, botTarget, useMobile, useDocumentPortal }))
   );
   ctx.slots.inject(
     "sidebar.panellist",

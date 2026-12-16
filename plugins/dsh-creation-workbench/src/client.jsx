@@ -203,7 +203,7 @@ function RenameRequirementDialog({ value, onChange, busy, error, onClose, onSubm
   </dialog>
 }
 
-function WorkbenchPage({ project, active, onChooseProject, onOpenProject, onStart, onStartCanvas, onRestoreCanvas, onPrepareContinuation, onOpenNativeConversation, onWatchTaskSessions, acquirePreviewSession, acquireEditingSession,nativeEditorBridge,SessionProvider, renderSlot, renderFactorySlot,
+function WorkbenchPage({ project, active, botTarget, onChooseProject, onOpenProject, onStart, onStartCanvas, onRestoreCanvas, onPrepareContinuation, onOpenNativeConversation, onWatchTaskSessions, acquirePreviewSession, acquireEditingSession,nativeEditorBridge,SessionProvider, renderSlot, renderFactorySlot,
   nativeModelSeat, modelCatalog, modelSelection, onModelChange, onRefreshModels, onOpenModelSettings, onOpenMediaSettings, onWatchMediaSettings, modelLoading, modelError, nativeSessionStatuses, desktopTaskNotices }) {
   const outlineTitleId = useId()
   const [showWeChat,setShowWeChat] = useState(false)
@@ -624,6 +624,28 @@ function WorkbenchPage({ project, active, onChooseProject, onOpenProject, onStar
   }
   async function showList(){try{await creationCache?.beforeDocumentLeave?.();setView('list')}catch(cause){setError(`文档草稿尚未保存：${messageOf(cause)}。请先在右栏保存。`)}}
 
+  // 小瓦只传登记对象的标识。保持已有画布、项目和未保存的编辑会话。
+  const botVisit = useRef(null)
+  const [botAsset, setBotAsset] = useState(null)
+  useEffect(() => {
+    if (!active || !workspace || !botTarget?.ticket || project.id !== botTarget.projectId ||
+      botVisit.current === botTarget.ticket) return
+    botVisit.current = botTarget.ticket
+    void (async () => {
+      const target = workspace.requirements.find(c => c.id === botTarget.canvasId) ||
+        (await load())?.requirements.find(c => c.id === botTarget.canvasId)
+      if (!mounted.current || botVisit.current !== botTarget.ticket || !activeRef.current) return
+      if (!target) return setError('原画布已不可用，请在小瓦中重新选择。')
+      if (selectedId !== target.id) {
+        if (dirtyRef.current) return setError('请先保存当前编辑，再切换画布。')
+        await chooseRequirement(target)
+      }
+      if (botVisit.current !== botTarget.ticket) return
+      setView('canvas')
+      setBotAsset(botTarget.cardId ? botTarget : null)
+    })().catch(cause => setError(messageOf(cause)))
+  }, [active, workspace, botTarget, project.id])
+
   const reference = canvasSessions.current.get(selectedId)
   useEffect(() => {
     // Only retire refs outside this committed Provider; a newer async reply may
@@ -695,7 +717,7 @@ function WorkbenchPage({ project, active, onChooseProject, onOpenProject, onStar
     {loadError && <div className="wtt-feedback wtt-feedback-error" role="alert"><UserError error={loadError} announce={false} /><UiButton variant="quiet" className="wtt-button" onClick={() => load(!workspace)} disabled={loading}>重新读取</UiButton></div>}
     {modelError && <div className="wtt-feedback wtt-feedback-error wtt-model-feedback" role="alert"><UserError error={modelError} announce={false} /><UiButton variant="quiet" className="wtt-button" onClick={onRefreshModels} disabled={modelLoading}>刷新模型</UiButton></div>}
 
-    {view === 'canvas' && selected && <CourseCanvas renderEditorConversation={renderEditorConversation} renderNativePreview={renderNativePreview} fileRecycleSignal={fileRecycleSignal} fileOrganizationSignal={fileOrganizationSignal} key={selected.id} onCloseRecycle={()=>setRecycleRequest(null)} recycleRequest={recycleRequest} onFilesChanged={()=>setFileRefresh(v=>v+1)} projectFileSelection={projectFileSelection} onCloseProjectFile={()=>setProjectFileSelection(null)} onAddProjectFile={addProjectFile} fileAddRequest={fileAddRequest} projectBar={projectBar} onOpenWeChat={()=>setShowWeChat(true)} project={project} projectId={project.id} dependencies={workspace.dependencies} active={active} requirement={selected} request={request} draftCache={draftCache} creationCache={creationCache} onChanged={() => load()} onStart={startCanvas} conversation={conversation} conversationSessionId={reference?.sessionId} refreshSignal={canvasSignals[selected.id] || 0} onSessionRestore={(sessionId, options) => restoreCanvasSession(sessionId, selected.id, options)}
+    {view === 'canvas' && selected && <CourseCanvas botAsset={botAsset?.canvasId === selected.id ? botAsset : null} onBotVisit={() => setBotAsset(null)} renderEditorConversation={renderEditorConversation} renderNativePreview={renderNativePreview} fileRecycleSignal={fileRecycleSignal} fileOrganizationSignal={fileOrganizationSignal} key={selected.id} onCloseRecycle={()=>setRecycleRequest(null)} recycleRequest={recycleRequest} onFilesChanged={()=>setFileRefresh(v=>v+1)} projectFileSelection={projectFileSelection} onCloseProjectFile={()=>setProjectFileSelection(null)} onAddProjectFile={addProjectFile} fileAddRequest={fileAddRequest} projectBar={projectBar} onOpenWeChat={()=>setShowWeChat(true)} project={project} projectId={project.id} dependencies={workspace.dependencies} active={active} requirement={selected} request={request} draftCache={draftCache} creationCache={creationCache} onChanged={() => load()} onStart={startCanvas} conversation={conversation} conversationSessionId={reference?.sessionId} refreshSignal={canvasSignals[selected.id] || 0} onSessionRestore={(sessionId, options) => restoreCanvasSession(sessionId, selected.id, options)}
       onPreviewProjectFile={previewProjectFile} onLocateProjectFile={locateProjectFile} onPinProjectFile={pinProjectFile}
       onAssetNavigate={navigateToAsset} renderFactorySlot={renderFactorySlot}
       nativeModelSeat={nativeModelSeat} desktopTaskNotices={desktopTaskNotices} onOpenMediaSettings={onOpenMediaSettings} onWatchMediaSettings={onWatchMediaSettings} modelCatalog={modelCatalog} modelSelection={modelSelection} onModelChange={onModelChange} onRefreshModels={onRefreshModels} onOpenModelSettings={onOpenModelSettings} modelLoading={modelLoading} modelError={modelError} nativeSessionStatuses={nativeSessionStatuses} onWatchTaskSessions={onWatchTaskSessions} onPrepareContinuation={onPrepareContinuation}
@@ -835,6 +857,22 @@ function ProjectWorkbench(props) {
     void loadModels()
     return () => { mounted.current = false; settingsSubscription.current?.() }
   }, [])
+
+  const projectVisit = useRef(null)
+  useEffect(() => {
+    const target = props.botTarget
+    if (!registry || !target?.ticket || projectVisit.current === target.ticket) return
+    projectVisit.current = target.ticket
+    // 仅切换当前嵌入视图，避免改写独立工作台的最近项目或接受外部路径。
+    if (registry.activeProjectId === target.projectId) return
+    void apiRequest(undefined, undefined, undefined, { projects: 1 }).then(data => {
+      if (!mounted.current || projectVisit.current !== target.ticket) return
+      const item = data.projects.find(row => row.id === target.projectId)
+      if (!item) throw Error('此创作项目已移除。')
+      setOpened(before => before.some(row => row.id === item.id) ? before : [...before,item])
+      setRegistry({ ...data, activeProjectId:item.id })
+    }).catch(cause => setError(messageOf(cause)))
+  }, [props.botTarget, registry])
 
   async function openProject(path) {
     const result = await apiRequest('open-project', { path })

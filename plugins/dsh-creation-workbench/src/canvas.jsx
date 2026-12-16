@@ -386,7 +386,7 @@ function GroupDialog({ busy, onClose, onSubmit }) {
   </dialog>
 }
 
-function CanvasContent({ fileRecycleSignal, fileOrganizationSignal, projectFileSelection, onCloseProjectFile, onAddProjectFile, fileAddRequest, recycleRequest, onCloseRecycle, onFilesChanged, projectBar, onOpenWeChat, project, projectId, dependencies, active = true, requirement, request, onChanged, onStart, conversation, conversationSessionId, onSessionRestore, onPrepareContinuation, onOpenNativeConversation, refreshSignal, draftCache, creationCache, onAssetNavigate, renderNativePreview,renderEditorConversation,
+function CanvasContent({ botAsset, onBotVisit, fileRecycleSignal, fileOrganizationSignal, projectFileSelection, onCloseProjectFile, onAddProjectFile, fileAddRequest, recycleRequest, onCloseRecycle, onFilesChanged, projectBar, onOpenWeChat, project, projectId, dependencies, active = true, requirement, request, onChanged, onStart, conversation, conversationSessionId, onSessionRestore, onPrepareContinuation, onOpenNativeConversation, refreshSignal, draftCache, creationCache, onAssetNavigate, renderNativePreview,renderEditorConversation,
   nativeModelSeat, modelCatalog, modelSelection, onModelChange, onRefreshModels, onOpenModelSettings, onOpenMediaSettings, onWatchMediaSettings, modelLoading, modelError, nativeSessionStatuses, onWatchTaskSessions, onPreviewProjectFile, onLocateProjectFile, onPinProjectFile, desktopTaskNotices, renderFactorySlot }) {
   const panelId = useId()
   const endpoint = query => apiEndpoint(query, projectId)
@@ -3418,6 +3418,27 @@ function CanvasContent({ fileRecycleSignal, fileOrganizationSignal, projectFileS
     // Set the DOM property directly: supported DSH renderers may omit JSX inert.
     if (graphRef.current) graphRef.current.inert = graphInputBlocked
   }, [graphInputBlocked])
+
+  const botSeen = useRef(null)
+  useEffect(() => {
+    if (!botAsset || botSeen.current === botAsset.ticket || loading || !board || !active || !flow.viewportInitialized) return
+    botSeen.current = botAsset.ticket
+    onBotVisit?.()
+    if (busy || editingNodeId || nodeDragging.current || outlineDirty || textEditorOpen || documentView || projectFileSelection) {
+      setNotice('请先结束当前编辑，再从小瓦定位成果。')
+      return
+    }
+    // 业务任务可在标签关闭时完成。先刷新版本目录，再复用工作台自己的定位逻辑。
+    void (async () => {
+      const updated = await loadBoard({ preserveViewport:true, requireStableLayout:true })
+      if (!mounted.current || botSeen.current !== botAsset.ticket || !activeRef.current) return
+      if (!updated) throw Error('画布正在变化，请稍后重新定位。')
+      const card = boardRef.current?.nodes.find(n => n.id === botAsset.nodeId && (n.outputCard?.id === botAsset.cardId || botAsset.cardId === 'legacy:' + (n.sourceId || n.id)))
+      if (!card) throw Error('原卡片已移出画布，请重新选择。')
+      if (card.outputCard) await openOutputCard(card, botAsset.versionId, { agentAction:'preview' })
+      else openCardDetails(card)
+    })().catch(cause => setError(messageOf(cause)))
+  }, [botAsset, loading, board, active, flow.viewportInitialized])
 
   const agentActions=useRef(null);
   function openAssets() {

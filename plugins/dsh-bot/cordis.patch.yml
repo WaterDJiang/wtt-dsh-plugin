@@ -1,0 +1,3 @@
+- insert:
+    - id: wtt-bot
+      name: '@wtt/dsh-bot'

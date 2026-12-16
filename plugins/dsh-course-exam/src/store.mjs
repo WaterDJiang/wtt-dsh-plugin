@@ -1,3 +1,4 @@
+import { examProvider } from './bot-bridge.mjs';
 import manifest from '../package.json' with { type: 'json' };
 import { DatabaseSync } from 'node:sqlite';
 import { randomUUID, createHash } from 'node:crypto';
@@ -442,7 +443,7 @@ export function openStore(dir, ctx) {
           run(`DELETE FROM material_copies WHERE target=? OR source_version IN
             (SELECT v.id FROM versions v JOIN docs d ON d.id=v.doc WHERE d.course=?)`, c, c);
           run('DELETE FROM versions WHERE doc IN (SELECT id FROM docs WHERE course=?)', c);
-          for (const table of ['rounds', 'papers', 'questions', 'docs', 'sample_rules', 'learner_profiles', 'knowledge_maps', 'topic_explanations', 'question_dialogue', 'review_schedule', 'bookmarks', 'project_lifecycle'])
+          for (const table of ['bot_imports', 'rounds', 'papers', 'questions', 'docs', 'sample_rules', 'learner_profiles', 'knowledge_maps', 'topic_explanations', 'question_dialogue', 'review_schedule', 'bookmarks', 'project_lifecycle'])
             run('DELETE FROM ' + table + ' WHERE course=?', c);
           run('DELETE FROM courses WHERE id=?', c);
         }
@@ -1044,5 +1045,6 @@ export function openStore(dir, ctx) {
         throw Error('操作不存在');
     }
   }
-  return { dispatch, close: () => db.close() };
+  const bot = examProvider(ctx, { db, course, transaction, putOriginal, version, contents, saveQuestions, savePaper });
+  return { dispatch, bot, close: () => db.close() };
 }

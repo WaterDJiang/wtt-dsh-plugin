@@ -1,0 +1,193 @@
+import { randomUUID } from 'node:crypto'
+import { roles, allowed, baseProfile, validateProfile } from './profiles.mjs'
+import { panels } from './routes.mjs'
+
+const providers = {
+  canvas: ['wttCanvasV1', 'wtt-creation-workbench'],
+  stock: ['wttStockV1', 'wtt-wanalysis'],
+  exam: ['wttExamV1', 'wtt-course-exam'],
+  knowledge: ['wttKnowledgeV1', 'wtt-knowledge'],
+}
+
+export function directory(ctx) {
+  function find(key) {
+    const [service, id] = providers[key]
+    const api = ctx.get(service)
+    return api?.id === id && api.api === 1 ? api : null
+  }
+  function get(key, method) {
+    const api = find(key)
+    if (!api || (method && typeof api[method] !== 'function')) {
+      const title = panels.find((p) => p[0] === providers[key][1])[2]
+      throw Error(title + '未接入所需能力，请启用或更新插件')
+    }
+    return api
+  }
+  const catalog = () =>
+    Object.keys(providers).map((key) => {
+      const api = find(key)
+      const [id, , name] = panels.find((row) => row[0] === providers[key][1])
+      return {
+        key,
+        id,
+        name,
+        version: api?.version,
+        actions: api?.actions,
+        settings: api?.settings,
+        view: api?.view,
+      }
+    })
+  return { get, find, catalog }
+}
+
+export function preferences(db, services) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS bot_profile (
+      workspace TEXT NOT NULL, id TEXT NOT NULL, revision INTEGER NOT NULL, config TEXT NOT NULL,
+      PRIMARY KEY(workspace,id));
+    CREATE TABLE IF NOT EXISTS bot_binding (
+      session TEXT PRIMARY KEY REFERENCES bot_session(id), revision INTEGER NOT NULL, target TEXT NOT NULL);
+  `)
+  function profiles(workspace) {
+    const index = new Map(Object.keys(roles).map((kind) => [kind, baseProfile(kind)]))
+    for (const { id, config } of db
+      .prepare('SELECT id,config FROM bot_profile WHERE workspace=? ORDER BY rowid')
+      .all(workspace))
+      index.set(id, JSON.parse(config))
+    return [...index.values()]
+  }
+  function profile(workspace, id, revision) {
+    const p = profiles(workspace).find((item) => item.id === id)
+    if (!p) throw Error('找不到这个机器人')
+    if (revision !== undefined && p.revision !== revision)
+      throw Error('机器人配置已改变，请刷新并重新确认')
+    return p
+  }
+  async function save(workspace, input, signal) {
+    const p = validateProfile(input)
+    if (p.libraries.length && p.enabled) {
+      const libs = await services.get('knowledge').libraries(workspace, signal)
+      for (const binding of p.libraries)
+        if (!libs.some((l) => l.id === binding.id && l.enabled))
+          throw Error('绑定的资料库不可用，请检查授权')
+    }
+    signal?.throwIfAborted()
+    const existing = profiles(workspace)
+    if (existing.some((other) => other.id !== p.id && other.name === p.name))
+      throw Error('已有同名机器人')
+    if (!p.id) {
+      if (existing.length >= 50) throw Error('每个工作区最多 50 个机器人')
+      p.id = randomUUID()
+      p.revision = 0
+    } else if (profile(workspace, p.id, p.revision).kind !== p.kind)
+      throw Error('不能更换已建机器人的类型')
+    if (!Number.isSafeInteger(p.revision)) throw Error('缺少配置版本')
+    const next = { ...p, revision: p.revision + 1 }
+    const result = db
+      .prepare(
+        `INSERT INTO bot_profile VALUES(?,?,?,?)
+      ON CONFLICT(workspace,id) DO UPDATE SET revision=excluded.revision,config=excluded.config
+      WHERE bot_profile.revision=excluded.revision-1`,
+      )
+      .run(workspace, p.id, next.revision, JSON.stringify(next))
+    if (!result.changes) throw Error('配置已更新，请刷新')
+    return next
+  }
+  function binding(session) {
+    const row = db.prepare('SELECT revision,target FROM bot_binding WHERE session=?').get(session)
+    return row
+      ? { revision: row.revision, ...JSON.parse(row.target) }
+      : { revision: 0, canvas: null, course: null, source: null, stock: null }
+  }
+  // 只保存业务方确认过的标识、版本和名称，不信任客户端传入的内容、目录或标题。
+  async function bind(session, selection, signal) {
+    const { canvas, course, source, stock, revision } = selection
+    const previous = binding(session)
+    if (previous.revision !== revision) throw Error('项目选择已更新，请刷新')
+    const next = { canvas: null, course: null, source: null, stock: null }
+    if (!Object.hasOwn(selection, 'canvas') && !Object.hasOwn(selection, 'source')) {
+      next.canvas = previous.canvas
+      next.source = previous.source
+    }
+    if (!Object.hasOwn(selection, 'course')) next.course = previous.course
+    if (!Object.hasOwn(selection, 'stock')) next.stock = previous.stock
+    if (canvas) {
+      const provider = services.get('canvas')
+      next.canvas = provider.check(canvas)
+      const project = provider.projects().find((row) => row.id === canvas.projectId)
+      if (!project) throw Error('未登记此创作项目')
+      next.canvas.projectName = project.name
+      if (source) {
+        if (source.projectId !== canvas.projectId || source.canvasId !== canvas.canvasId)
+          throw Error('所选材料与目标画布不符')
+        next.source = (await provider.read(source, signal)).source
+      }
+    } else if (source) throw Error('请先选择画布')
+    if (course) next.course = services.get('exam').check(course)
+    if (stock) {
+      const quote = await services.get('stock').quote(stock)
+      next.stock = {
+        databaseId: quote.databaseId,
+        symbol: quote.symbol,
+        name: quote.name,
+        period: quote.period,
+      }
+    }
+    signal?.throwIfAborted()
+    const { changes } = db
+      .prepare(
+        `INSERT INTO bot_binding VALUES(?,?,?)
+      ON CONFLICT(session) DO UPDATE SET revision=excluded.revision,target=excluded.target
+      WHERE bot_binding.revision=excluded.revision-1`,
+      )
+      .run(session, revision + 1, JSON.stringify(next))
+    if (!changes) throw Error('其他窗口已更改项目，请刷新')
+    return { ...next, revision: revision + 1 }
+  }
+  return { profiles, profile, save, binding, bind }
+}
+
+export async function retrieve(services, workspace, profile, { query, optional = [] }, signal) {
+  const required = profile.libraries.filter((l) => l.mode !== 'optional')
+  if (!Array.isArray(optional) || optional.some((id) => !profile.libraries.some((l) => l.id === id)))
+    throw Error('未绑定这个资料库')
+  const libraries = profile.libraries.filter((l) => l.mode !== 'optional' || optional.includes(l.id))
+  if (libraries.length) allowed(profile, 'library')
+  const knowledge = services.find('knowledge')
+  if (!knowledge && libraries.length) throw Error('请启用记忆知识库')
+  if (!knowledge) return { evidence: [], notes: [] }
+  const epoch = knowledge.revision()
+  const evidence = [],
+    notes = []
+  for (const library of libraries) {
+    const hits = await knowledge.search({ workspace, lib: library.id, query }, signal)
+    if (!hits.length && required.includes(library)) throw Error('必查库没有命中，请核对检索词和资料范围')
+    for (const hit of hits.slice(0, 3)) {
+      const { lib, library: name, path, hash, title, heading, page, first, last, body } = hit
+      evidence.push({
+        id: 'K' + (evidence.length + 1),
+        lib,
+        library: name,
+        path,
+        hash,
+        title,
+        heading,
+        page,
+        first,
+        last,
+        text: body.slice(0, 1400),
+        mustCite: library.mode === 'cite',
+      })
+    }
+  }
+  if (profile.rights.includes('memory'))
+    for (const scope of profile.memory) {
+      const rows = await knowledge.memories(
+        { workspace, scope, botId: profile.id, query: scope === 'bot' ? undefined : query },
+        signal,
+      )
+      notes.push(...rows.slice(0, 4))
+    }
+  if (knowledge.revision() !== epoch) throw Error('资料或记忆授权已变化，请重试')
+  return { evidence, notes, epoch }
+}

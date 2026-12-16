@@ -119,7 +119,7 @@ function Pagination({ offset, count, onPage }) {
     </div>
   )
 }
-function App({ renderFactorySlot }) {
+function App({ renderFactorySlot, botTarget }) {
   const [readyScope, loaded] = useState(null),
     [scope, select] = useState(''),
     [data, show] = useState({ libraries: [], notes: [], workspaces: [] })
@@ -216,6 +216,32 @@ function App({ renderFactorySlot }) {
   useEffect(() => {
     if (view) dialog.current?.showModal()
   }, [view])
+  const visit = useRef(null)
+  useEffect(() => {
+    if (!botTarget?.lib || visit.current === botTarget.ticket || readyScope === null || busy) return
+    visit.current = botTarget.ticket
+    if (form) { fail('请先保存当前编辑，再查看资料。'); return }
+    run(async () => {
+      const {workspace,lib,path,hash}=botTarget
+      const local=await api(workspace,'status')
+      const target=local.libraries.some(l=>l.id===lib)?workspace:'*'
+      const catalog=target===workspace?local:await api('*','status')
+      const library=catalog.libraries.find(l=>l.id===lib)
+      if(!library?.enabled || library.offline) throw Error('此资料库已撤权、停用或离线。')
+      const doc=path?await api(target,'preview',{lib,path,hash}):null
+      if(doc && doc.hash!==hash) throw Error('原文版本已改变，请重新检索。')
+      const rows=await api(target,'list',{lib,offset:0})
+      if(visit.current!==botTarget.ticket)return
+      reset()
+      change('资料库')
+      select(target)
+      loaded(target)
+      show(catalog)
+      choose(lib)
+      list(rows)
+      if(doc)preview({...doc,lib,hit:botTarget})
+    })
+  },[botTarget,readyScope,busy])
   async function save(e) {
     e.preventDefault()
     await run(

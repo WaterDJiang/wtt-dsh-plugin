@@ -1,3 +1,145 @@
+// package.json
+var package_default = {
+  name: "@wtt/dsh-knowledge",
+  version: "0.1.1",
+  description: "\u53EA\u8BFB\u8FDE\u63A5\u672C\u5730 Wiki\uFF0C\u5BFC\u5165 PDF\u3001Office \u548C\u6587\u672C\uFF0C\u6309\u9879\u76EE\u68C0\u7D22\u3001\u5171\u4EAB\u8D44\u6599\u5E76\u4FDD\u5B58\u5BF9\u8BDD\u8BB0\u5FC6\u3002",
+  private: true,
+  type: "module",
+  license: "MIT",
+  engines: {
+    node: ">=24.19.0",
+    dsh: ">=0.3.0-rc.2"
+  },
+  repository: {
+    type: "git",
+    url: "https://github.com/WaterDJiang/wtt-dsh-plugin.git",
+    directory: "plugins/dsh-knowledge"
+  },
+  keywords: [
+    "dsh-plugin",
+    "local-knowledge",
+    "memory",
+    "wiki",
+    "sqlite",
+    "full-text-search",
+    "\u77E5\u8BC6\u5E93",
+    "\u9879\u76EE\u8BB0\u5FC6",
+    "\u5168\u6587\u68C0\u7D22"
+  ],
+  exports: {
+    ".": "./dist/host.mjs",
+    "./client": "./dist/client.js",
+    "./icon": "./src/assets/wattter-agent.png",
+    "./locale/*.json": "./locale/*.json"
+  },
+  files: [
+    "dist",
+    "cordis.patch.yml",
+    "README.md",
+    "locale",
+    "src/assets/wattter-agent.png"
+  ],
+  dsh: {
+    bundle: {
+      patch: "./cordis.patch.yml"
+    },
+    client: {
+      platform: "web",
+      inject: [
+        "@deepseek-ai/dsh-client-ui-layout",
+        "@deepseek-ai/dsh-client-ui-sidebar"
+      ]
+    }
+  },
+  scripts: {
+    build: "node scripts/build.mjs",
+    test: "node --test test/*.test.mjs"
+  },
+  devDependencies: {
+    esbuild: "0.25.12"
+  },
+  dependencies: {
+    unpdf: "3.1.0"
+  }
+};
+
+// src/bot-bridge.mjs
+function knowledgeProvider(ctx, api) {
+  function requireWorkspace(id) {
+    if (!id || id === "*" || !ctx.get("workspaceRegistry")?.get(id)) throw Error("\u8BF7\u91CD\u65B0\u9009\u62E9\u5DE5\u4F5C\u533A");
+  }
+  function memoryScope(workspace, scope, botId) {
+    requireWorkspace(workspace);
+    if (scope === "personal") return "*";
+    if (scope === "project") return workspace;
+    if (scope !== "bot" || !/^[a-z0-9-]{1,64}$/.test(botId || "")) throw Error("\u8BF7\u9009\u62E9\u673A\u5668\u4EBA");
+    return "wtt-bot/" + workspace + "/" + botId;
+  }
+  async function libraries(workspace, signal) {
+    requireWorkspace(workspace);
+    const [local, global] = await Promise.all([workspace, "*"].map((scope) => api.call({ action: "status", scope }, signal)));
+    signal?.throwIfAborted();
+    const rows = /* @__PURE__ */ new Map();
+    for (const row of [...local.libraries, ...global.libraries]) {
+      rows.set(row.id, {
+        id: row.id,
+        name: row.name,
+        count: row.count,
+        enabled: !!row.enabled && !row.offline,
+        origin: row.scope === "*" ? "\u5168\u5C40" : row.shared ? "\u5171\u4EAB" : "\u9879\u76EE"
+      });
+    }
+    return [...rows.values()];
+  }
+  async function authorize(workspace, lib, signal) {
+    const library = (await libraries(workspace, signal)).find((row) => row.id === lib);
+    if (!library?.enabled) throw Error("\u8D44\u6599\u5E93\u672A\u542F\u7528\u3001\u5DF2\u64A4\u6743\u6216\u6765\u6E90\u79BB\u7EBF\uFF0C\u8BF7\u68C0\u67E5\u7ED1\u5B9A");
+    return library.origin === "\u5168\u5C40" ? "*" : workspace;
+  }
+  return {
+    id: "wtt-knowledge",
+    version: package_default.version,
+    api: 1,
+    view: ["workspace", "lib", "path", "hash"],
+    actions: {
+      libraries: { access: "read", args: ["workspace"], returns: "libraries" },
+      search: { access: "read", args: ["workspace", "lib", "query"], returns: "citations" },
+      preview: { access: "read", args: ["workspace", "lib", "path", "hash"], returns: "source" },
+      memories: { access: "read", args: ["workspace", "scope", "botId"], returns: "preferences" },
+      remember: { access: "confirm", args: ["workspace", "botId", "body"], returns: "saved" },
+      forget: { access: "confirm", args: ["workspace", "botId", "id"], returns: "removed" }
+    },
+    libraries,
+    revision: () => api.epoch,
+    async search({ workspace, lib, query }, signal) {
+      const epoch = api.epoch;
+      const scope = await authorize(workspace, lib, signal);
+      const { hits } = await api.call({ action: "search", scope, lib, q: query }, signal);
+      if (epoch !== api.epoch) throw Error("\u68C0\u7D22\u671F\u95F4\u6388\u6743\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u8BD5");
+      return hits.filter((row) => row.lib === lib).map(({ lib: lib2, library, title, path, hash, heading, body, page, first, last }) => ({ lib: lib2, library, title, path, hash, heading, body, page, first, last }));
+    },
+    async preview({ workspace, lib, path, hash }, signal) {
+      if (!hash || !path) throw Error("\u9700\u6307\u5B9A\u8D44\u6599\u548C\u7248\u672C");
+      const epoch = api.epoch;
+      const scope = await authorize(workspace, lib, signal);
+      const file = await api.call({ action: "preview", scope, lib, path, hash }, signal);
+      if (epoch !== api.epoch || file.hash !== hash) throw Error("\u8D44\u6599\u6216\u6388\u6743\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u65B0\u68C0\u7D22");
+      return file;
+    },
+    async memories({ workspace, scope, botId, query }, signal) {
+      const target = memoryScope(workspace, scope, botId);
+      const { notes } = await api.call(query ? { action: "search", scope: target, q: query, notesOnly: true } : { action: "status", scope: target }, signal);
+      return notes.map(({ id, body, updated }) => ({ id, body, updated, scope }));
+    },
+    async remember({ workspace, botId, body, id, previous }, signal) {
+      return api.call({ action: "remember", origin: "wtt-bot", scope: memoryScope(workspace, "bot", botId), body, id, previous }, signal);
+    },
+    async forget({ workspace, botId, id }, signal) {
+      return api.call({ action: "forget", scope: memoryScope(workspace, "bot", botId), id }, signal);
+    }
+  };
+}
+
 // src/host.mjs
 import { Worker } from "node:worker_threads";
 import { join as join2, resolve as resolve2, basename as basename2, extname as extname2 } from "node:path";
@@ -179,7 +321,7 @@ function requestedMemory(messages) {
 async function recall(ctx, api, { agent, messages, step, signal }, next) {
   let timer;
   const decision = await next();
-  if (decision.kind !== "enter" || signal?.aborted || step > 1 || agent.session.header.parentSession || agent.session.header.agentPreset === "minimal")
+  if (decision.kind !== "enter" || ctx.get?.("wttBotSessions")?.owns(agent.id) || signal?.aborted || step > 1 || agent.session.header.parentSession || agent.session.header.agentPreset === "minimal")
     return decision;
   try {
     const q = messages.filter((m) => m.source?.kind === "user").flatMap(
@@ -260,6 +402,7 @@ function apply(ctx) {
   const api = service(
     join2(process.env.DSH_HOME || join2(homedir(), ".dsh"), name)
   );
+  ctx.provide?.("wttKnowledgeV1", knowledgeProvider(ctx, api));
   api.ready.catch((e) => ctx.logger?.warn?.("\u77E5\u8BC6\u5E93\u540E\u53F0\u542F\u52A8\u5931\u8D25", e.message));
   let syncing = false;
   const interval = setInterval(async () => {
@@ -303,6 +446,7 @@ function apply(ctx) {
         recordInput: false,
         async handler({ agent, rawInput, signal }) {
           try {
+            if (ctx.get?.("wttBotSessions")?.owns(agent.id)) throw Error("\u8BF7\u4ECE WTT Bot \u9009\u62E9\u673A\u5668\u4EBA\u548C\u83B7\u51C6\u7684\u8D44\u6599\u8303\u56F4");
             const id = scopeFor(ctx, agent);
             if (cmd === "wtt-remember") {
               if (!id) throw Error("\u8BF7\u5148\u5728 DSH \u4E2D\u6253\u5F00\u5DF2\u767B\u8BB0\u7684\u9879\u76EE");

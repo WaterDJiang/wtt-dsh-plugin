@@ -1,0 +1,95 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { route, watchCommands } from '../src/routes.mjs'
+
+test('明确的中文指令打开对应面板', () => {
+  for (const [text, key] of [
+    ['小瓦，帮我打开画布。', 'creation-workbench'],
+    ['帮我做一份课件', 'creation-workbench'],
+    ['看股票', 'wanalysis'],
+    ['请打开股票分析', 'wanalysis'],
+    ['进入题库', 'course-exam'],
+    ['打开右侧的记忆知识库', 'knowledge'],
+  ])
+    assert.equal(route(text), 'wtt-' + key)
+})
+
+test('否定、引用、歧义、多意图不触发', () => {
+  for (const text of [
+    '别打开画布',
+    '“看股票”',
+    '题库',
+    '打开股票吗？',
+    '打开题库，再打开股票',
+    '查资料',
+    '打开画布\n然后出题',
+  ])
+    assert.equal(route(text), undefined)
+})
+
+test('忽略回放、重复、助手和附件，支持取消订阅', () => {
+  let change, listener
+  const outputs = []
+  const stop = watchCommands(
+    {
+      subscribe(fn) {
+        listener = fn
+        return () => {
+          listener = null
+        }
+      },
+      getSnapshot: () => ({ change }),
+    },
+    (key) => outputs.push(key),
+  )
+  function send(kind, seq, source = 'user', blocks = []) {
+    change = {
+      kind,
+      entries: [
+        {
+          event: {
+            type: 'user/message',
+            seq,
+            data: {
+              source: { kind: source },
+              content: [{ type: 'text', text: '打开题库' }, ...blocks],
+            },
+          },
+        },
+      ],
+    }
+    listener()
+  }
+  send('reset', 10)
+  send('append', 11, 'assistant')
+  send('append', 12, 'user', [{ type: 'file' }])
+  send('append', 13)
+  send('append', 13)
+  assert.deepEqual(outputs, ['wtt-course-exam'])
+  stop()
+  assert.equal(listener, null)
+})
+
+import { taskCommand } from '../src/routes.mjs'
+test('会话只准备任务，拒绝否定与引用，提取目标、题数和页码', () => {
+  assert.equal(taskCommand('小瓦，帮我做一份3页的培训课件').pageCount, 3)
+  assert.equal(taskCommand('请根据手册写一篇文章').kind, 'writer')
+  assert.equal(taskCommand('看看我的自选股切周线').period, 'weekly')
+  assert.equal(taskCommand('按这版出 10 道题').adopt, true)
+  assert.equal(taskCommand('用我确认的这一版出 10 道题').count, 10)
+  assert.equal(taskCommand('帮我把访谈做成课件').kind, 'lesson')
+  assert.equal(taskCommand('看看我的自选股，切到周线').goal, '')
+  assert.equal(taskCommand('第3页这个案例出自哪里？').page, 3)
+  assert.equal(taskCommand('管理机器人').view, 'manage')
+  assert.equal(taskCommand('小瓦，帮我创作一个故事').kind, 'writer')
+  assert.equal(taskCommand('帮我起草一封邮件').kind, 'writer')
+  assert.equal(taskCommand('看一下 000001').goal, '000001')
+  assert.equal(taskCommand('看看平安银行的行情').goal, '平安银行')
+  assert.equal(taskCommand('别看股票000001'), undefined)
+  assert.equal(taskCommand('看看我的日程'), undefined)
+  assert.equal(taskCommand('查看今天的邮件'), undefined)
+  assert.equal(taskCommand('看看股票'), undefined)
+  assert.equal(taskCommand('不要生成课件'), undefined)
+  assert.equal(taskCommand('“做课件”'), undefined)
+  assert.equal(taskCommand('帮我做课件，再打开股票'), undefined)
+})

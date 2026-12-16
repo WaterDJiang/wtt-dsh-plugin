@@ -1,0 +1,110 @@
+import { models } from './generation.mjs'
+import { jobs } from './jobs.mjs'
+import { directory, preferences, retrieve } from './catalog.mjs'
+import { allowed, effective } from './profiles.mjs'
+
+export function controller(ctx, db, sessions) {
+  const services = directory(ctx)
+  const settings = preferences(db, services)
+  const tasks = jobs(ctx, db, sessions, services, settings)
+  async function run(p, signal) {
+    const { sessionId, action } = p
+    const workspace = sessions.workspace(sessionId)
+    if (!workspace) throw Error('请在当前工作区的小瓦专属会话中操作')
+    const getProfile = () => settings.profile(workspace, p.botId, p.botRevision)
+    const kb = () => services.get('knowledge')
+    if (['start', 'jobs', 'approve', 'cancel', 'retry', 'job'].includes(action))
+      return tasks.run(p, workspace, signal)
+    switch (action) {
+      case 'models':
+        return models(ctx)
+      case 'read': {
+        const profile = getProfile()
+        allowed(profile, 'source')
+        const binding = settings.binding(sessionId)
+        if (!binding.source || binding.revision !== p.bindingRevision) throw Error('请先确认原稿和版本')
+        const { source, text } = await services.get('canvas', 'read').read(binding.source, signal)
+        return { source, text: text.slice(0, 10000), truncated: text.length > 10000 }
+      }
+      case 'preview': {
+        const bot = getProfile()
+        allowed(bot, 'library')
+        if (!bot.libraries.some((l) => l.id === p.lib)) throw Error('未绑定这个资料库')
+        const result = await kb().preview({ workspace, lib: p.lib, path: p.path, hash: p.hash }, signal)
+        getProfile()
+        return result
+      }
+      case 'context': {
+        const issues = []
+        async function optional(key, read) {
+          const service = services.find(key)
+          if (!service) return []
+          try {
+            return await read(service)
+          } catch (e) {
+            issues.push(e.message)
+            return []
+          }
+        }
+        return {
+          workspace,
+          defaultModel: ctx.get('agentDefaultModel')?.currentSelection(),
+          profiles: settings.profiles(workspace),
+          capabilities: services.catalog(),
+          binding: settings.binding(sessionId),
+          projects: await optional('canvas', (s) => s.projects()),
+          courses: await optional('exam', (s) => s.projects()),
+          libraries: await optional('knowledge', (s) => s.libraries(workspace, signal)),
+          issues,
+        }
+      }
+      case 'canvases':
+        return services.get('canvas').canvases(p.projectId)
+      case 'cards':
+        return services.get('canvas').cards(p.target)
+      case 'stocks':
+        return services.get('stock').search(p.query)
+      case 'bind':
+        return settings.bind(sessionId, p.selection, signal)
+      case 'saveProfile': {
+        if (p.profile?.model) {
+          const { groups } = await models(ctx)
+          if (
+            !groups.some(
+              (g) =>
+                g.id === p.profile.model.provider &&
+                g.models.some((m) => m.id === p.profile.model.model),
+            )
+          )
+            throw Error('请从宿主可用模型中选择')
+        }
+        return settings.save(workspace, p.profile, signal)
+      }
+      case 'botMemories':
+        return kb().memories({ workspace, scope: 'bot', botId: getProfile().id }, signal)
+      case 'remember':
+        return kb().remember(
+          { workspace, botId: getProfile().id, id: p.id, body: p.body, previous: p.previous },
+          signal,
+        )
+      case 'forget':
+        return kb().forget({ workspace, botId: getProfile().id, id: p.id }, signal)
+      case 'lookup': {
+        const bot = getProfile()
+        allowed(bot, 'library')
+        const { evidence } = await retrieve(services, workspace, bot, p, signal)
+        getProfile()
+        return evidence
+      }
+      case 'quote': {
+        const bot = getProfile()
+        allowed(bot, 'quote')
+        const { period } = effective(bot, { period: p.period })
+        return services.get('stock').quote({ databaseId: p.databaseId, symbol: p.symbol, period })
+      }
+      default:
+        throw Error('无法识别此操作')
+    }
+  }
+  return { run, services, settings, report: tasks.report, close: tasks.close }
+}

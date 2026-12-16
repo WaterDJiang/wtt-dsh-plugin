@@ -359,16 +359,18 @@ export class CanvasStore {
     } catch { return 'unavailable'; }
   }
 
-  getBoard(requirementId, { withLayoutToken = false } = {}) {
-    const projected = this.store.cards.project(this.getRawBoard(requirementId));
+  getBoard(requirementId, { withLayoutToken = false, catalogOnly = false } = {}) {
+    const projected = this.store.cards.project(this.getRawBoard(requirementId, { catalogOnly }));
     const board = this.store.recycle?.filter(projected) || projected;
     return withLayoutToken ? { ...board, layoutToken: layoutToken(board) } : board;
   }
 
-  getRawBoard(requirementId) {
+  getRawBoard(requirementId, { catalogOnly = false } = {}) {
+    // 目录只取名称、位置和版本。未核验的文件不提供状态，实际读取仍由对应文件服务验哈希。
     const requirement = this.#requirement(requirementId);
     const layout = this.#layout(requirement.id);
     const deliveryInfo = sourceRef => {
+      if (catalogOnly) return {};
       const delivery = this.store.deliverables?.info(sourceRef);
       return delivery ? { delivery } : {};
     };
@@ -403,13 +405,13 @@ export class CanvasStore {
       const material = this.#materialResult(row, detail);
       const { excerpt, projectFile, refs } = detail;
       nodes.push({ ...material, id: `material:${row.id}`, kind: excerpt ? 'excerpt' : 'material', refId: row.id, excerpt: row.content.slice(0, 180), sourceHash: row.hash,
-        position: { x: 40, y: 350 + index * (CARD_HEIGHT + 32) }, status: this.#fileState(row.markdown_path, row.hash),
-        sourceStatus: material.importedFile ? this.#importState(material.id) : row.source_path ? this.#fileState(row.source_path) : null,
-        ...(projectFile ? { projectFile: { path: projectFile.source_path, hash: projectFile.source_hash, status: this.#fileState(projectFile.source_path,projectFile.source_hash,IMPORT_MAX_BYTES) } } : {}),
+        position: { x: 40, y: 350 + index * (CARD_HEIGHT + 32) }, status: catalogOnly ? null : this.#fileState(row.markdown_path, row.hash),
+        sourceStatus: catalogOnly ? null : material.importedFile ? this.#importState(material.id) : row.source_path ? this.#fileState(row.source_path) : null,
+        ...(projectFile ? { projectFile: { path: projectFile.source_path, hash: projectFile.source_hash, status: catalogOnly ? null : this.#fileState(projectFile.source_path,projectFile.source_hash,IMPORT_MAX_BYTES) } } : {}),
         ...(refs.length ? { sourceRefs: refs, sourceCardIds: refs.map(ref => ref.cardId) } : {}),
         ...(excerpt ? { excerptInfo: { sourceCardId: excerpt.source_card_id, sourceHash: excerpt.source_hash,
           start: excerpt.start_offset, end: excerpt.end_offset, quote: excerpt.quote, annotation: excerpt.annotation,
-          sourceTitle: excerpt.source_title, sourceStatus: this.#excerptSourceState(requirement.id, excerpt), rangeLabel: excerpt.range_label } } : {}) });
+          sourceTitle: excerpt.source_title, sourceStatus: catalogOnly ? null : this.#excerptSourceState(requirement.id, excerpt), rangeLabel: excerpt.range_label } } : {}) });
       if (excerpt) edges.push({ id: `excerpt:${row.id}`, source: excerpt.source_card_id, target: `material:${row.id}`, provenance: true });
       for (const ref of refs) edges.push({ id: `material-source:${ref.cardId}:${row.id}`, source: ref.cardId, target: `material:${row.id}`, provenance: true });
     });
@@ -423,7 +425,7 @@ export class CanvasStore {
       nodes.push({ ...deliveryInfo(id), id, kind: 'outline', refId: version.id, title: `大纲 v${version.number}`, number: version.number,
         createdAt: version.createdAt,
         content: version.markdown, excerpt: version.markdown.slice(0, 180), path: version.markdownPath,
-        sourceCardIds: version.sourceCardIds, sourceHash: version.hash, position: placements.get(id) || { x, y: 60 }, status: this.#fileState(version.markdownPath, version.hash) });
+        sourceCardIds: version.sourceCardIds, sourceHash: version.hash, position: placements.get(id) || { x, y: 60 }, status: catalogOnly ? null : this.#fileState(version.markdownPath, version.hash) });
       for (const source of version.sourceCardIds.length ? version.sourceCardIds : boundOutlines.has(version.id) ? [] : [reqId]) {
         edges.push({ id: `source:${source}:${version.id}`, source, target: id, provenance: true });
       }
@@ -432,7 +434,7 @@ export class CanvasStore {
         nodes.push({ ...deliveryInfo(wordId), id: wordId, kind: 'word', refId: version.id, title: `Word · 大纲 v${version.number}`, number: version.number,
           createdAt: version.createdAt,
           content: version.markdown, excerpt: version.wordPath, path: version.wordPath, sourceHash: version.hash,
-          position: placements.get(wordId) || { x, y: 380 }, status: this.#fileState(version.wordPath) });
+          position: placements.get(wordId) || { x, y: 380 }, status: catalogOnly ? null : this.#fileState(version.wordPath) });
         edges.push({ id: `word:${version.id}`, source: id, target: wordId, provenance: true });
       }
     }
@@ -440,7 +442,7 @@ export class CanvasStore {
       const isText = ['.md', '.markdown', '.txt', '.json', '.jsonl', '.csv'].includes(path.extname(file.path).toLowerCase()) && file.byteSize <= MAX_BYTES;
       let content = `已登记 ${file.kind} 文件：${file.path}\n\n二进制或超出预览范围的文件未提取正文，请下载原文件阅读。`;
       let extracted = false;
-      if (file.status === 'ready' && isText) {
+      if (!catalogOnly && file.status === 'ready' && isText) {
         try { content = this.store.tasks.files.read(file.id, { includeDelivery: false }).bytes.toString('utf8'); extracted = true; }
         catch { Object.assign(file, this.store.tasks.files.get(file.id)); }
       }

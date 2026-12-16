@@ -1,0 +1,352 @@
+import { policy } from './job-policy.mjs'
+
+const active = new Set(['generating', 'publishing'])
+const names = {
+  generating: '生成中',
+  review: '待确认',
+  publishing: '写入中',
+  completed: '已交付',
+  failed: '失败',
+  interrupted: '中断',
+  cancelled: '已取消',
+}
+const errorText = (e) =>
+  e?.name === 'TimeoutError'
+    ? '模型或插件响应超时，请检查连接后重试'
+    : String(e?.message || '任务执行失败，请核对原插件').slice(0, 360)
+function summary(job) {
+  const { id, kind, botId, botName, revision, phase, step, created, updated, attempt, parentId, error } =
+    job
+  return {
+    id,
+    kind,
+    botId,
+    botName,
+    revision,
+    phase,
+    step,
+    created,
+    updated,
+    attempt,
+    parentId,
+    error,
+    title: job.goal.slice(0, 64),
+    number: job.receipt?.source?.number ?? job.source?.number,
+    count: job.count,
+    pageCount: job.pageCount,
+    pendingWrite: !!job.draft && phase !== 'completed',
+  }
+}
+
+export function jobs(ctx, db, sessions, services, settings) {
+  db.exec(
+    'CREATE TABLE IF NOT EXISTS bot_job(id TEXT PRIMARY KEY, session TEXT NOT NULL REFERENCES bot_session(id), workspace TEXT NOT NULL, revision INTEGER NOT NULL, phase TEXT NOT NULL, updated INTEGER NOT NULL, summary TEXT NOT NULL, data TEXT NOT NULL);' +
+      'CREATE INDEX IF NOT EXISTS bot_job_history ON bot_job(session,workspace,updated DESC)',
+  )
+  const rules = policy(ctx, sessions, services, settings)
+  const running = new Map()
+  let closed = false
+  // 只等待正在执行的任务，完成或离开页面立即释放。重新读取时再次确认会话归属。
+  const listeners = new Map()
+  function changed(id) {
+    const group = listeners.get(id)
+    if (group) for (const finish of group) finish()
+  }
+  function waitForChange(id, signal, timeout = 10000) {
+    signal.throwIfAborted()
+    const group = listeners.get(id) ?? new Set()
+    if (group.size >= 12 || listeners.size >= 96) throw Error('同时打开的任务过多，请稍后刷新')
+    listeners.set(id, group)
+    return new Promise((resolve) => {
+      function finish() {
+        group.delete(finish)
+        if (!group.size) listeners.delete(id)
+        clearTimeout(timer)
+        signal.removeEventListener('abort', finish)
+        resolve()
+      }
+      const timer = setTimeout(finish, timeout)
+      group.add(finish)
+      signal.addEventListener('abort', finish, { once: true })
+    })
+  }
+  function find(id, session, workspace) {
+    const row = db
+      .prepare('SELECT data FROM bot_job WHERE id=? AND session=? AND workspace=?')
+      .get(id, session, workspace)
+    if (!row) throw Error('本会话找不到该任务')
+    return JSON.parse(row.data)
+  }
+  function origin(session, workspace, source) {
+    const row = db
+      .prepare(
+        "SELECT data FROM bot_job WHERE session=? AND workspace=? AND phase='completed' " +
+          "AND json_extract(data,'$.kind') IN ('lesson','writer') AND json_extract(data,'$.receipt.source.cardId')=? " +
+          "AND json_extract(data,'$.receipt.source.versionId')=? AND json_extract(data,'$.receipt.source.hash')=? LIMIT 1",
+      )
+      .get(session, workspace, source.cardId, source.versionId, source.hash)
+    return row ? JSON.parse(row.data) : null
+  }
+  function read(job) {
+    return find(job.id, job.sessionId, job.workspace)
+  }
+  function save(job, initial = false) {
+    const previous = job.revision
+    if (!initial) job.revision++
+    job.updated = Date.now()
+    const args = [
+      job.revision,
+      job.phase,
+      job.updated,
+      JSON.stringify(summary(job)),
+      JSON.stringify(job),
+    ]
+    const { changes } = initial
+      ? db
+          .prepare('INSERT OR IGNORE INTO bot_job VALUES(?,?,?,?,?,?,?,?)')
+          .run(job.id, job.sessionId, job.workspace, ...args)
+      : db
+          .prepare(
+            'UPDATE bot_job SET revision=?,phase=?,updated=?,summary=?,data=? WHERE id=? AND revision=?',
+          )
+          .run(...args, job.id, previous)
+    if (!changes) throw Error('任务状态已变化，请刷新')
+    changed(job.id)
+    return summary(job)
+  }
+  function discard(job) {
+    if (job.kind !== 'lesson') return
+    try {
+      services.find('canvas')?.discardDeck?.(job.target, job.id)
+    } catch {
+      /* 项目已被移除，旧进程的预览会按时释放。 */
+    }
+  }
+  function mark(job, phase, step, error = null) {
+    if (phase === 'cancelled' || phase === 'failed') discard(job)
+    Object.assign(job, { phase, step, error })
+    return save(job)
+  }
+  function complete(job, receipt) {
+    if (!receipt || (receipt.operationId ?? receipt.validation?.operationId) !== job.id)
+      throw Error('未收到匹配的交付回执')
+    job.receipt = receipt
+    return mark(job, 'completed', job.kind === 'exam' ? '已存入题库' : '已写入画布')
+  }
+  function list(session, workspace, limit = 100) {
+    return db
+      .prepare(
+        'SELECT summary FROM bot_job WHERE session=? AND workspace=? ORDER BY updated DESC,rowid DESC LIMIT ?',
+      )
+      .all(session, workspace, limit)
+      .map((row) => JSON.parse(row.summary))
+  }
+  function reconcile(job) {
+    if (job.draft && job.approvedAt && ['failed', 'interrupted'].includes(job.phase)) {
+      const receipt = rules.receipt(job)
+      if (receipt) complete(job, receipt)
+    }
+  }
+  // 插件重载没有存活的流。只核实已确认的交付，绝不自动重发模型请求。
+  for (const { data } of db
+    .prepare("SELECT data FROM bot_job WHERE phase IN ('publishing','generating')")
+    .all()) {
+    const job = JSON.parse(data)
+    mark(job, 'interrupted', '等待恢复', job.draft ? '交付结果待核对' : '生成中断，重试将再次调用模型')
+  }
+  function launch(job) {
+    const abort = new AbortController()
+    const { signal } = abort
+    running.set(job.id, abort)
+    const current = () => !closed && !signal.aborted && running.get(job.id) === abort
+    async function execute() {
+      try {
+        if (job.phase === 'publishing') {
+          const receipt = await rules.publish(job, signal)
+          if (current()) complete(job, receipt)
+        } else {
+          const draft = await rules.generate(job, signal, (step) => {
+            signal.throwIfAborted()
+            if (job.step !== step) mark(job, 'generating', step)
+          })
+          if (!current()) return
+          await rules.verifyEvidence(job, signal)
+          if (!current()) return
+          job.draft = draft
+          mark(job, 'review', '请核对内容和写入目标')
+        }
+      } catch (e) {
+        if (current()) {
+          const original = read(job)
+          try {
+            if (original.phase === 'publishing') {
+              const receipt = rules.receipt(original)
+              if (receipt) return complete(original, receipt)
+            }
+          } catch (err) {
+            return mark(original, 'failed', '交付结果待核对', errorText(err))
+          }
+          mark(original, 'failed', original.draft ? '写入未完成' : '未生成可用预览', errorText(e))
+        }
+      } finally {
+        if (running.get(job.id) === abort) running.delete(job.id)
+      }
+    }
+    void execute()
+    return summary(job)
+  }
+  async function detail(job, signal) {
+    let blocked = ''
+    let headVersionId = null
+    try {
+      reconcile(job)
+      if (job.draft) {
+        await rules.verifyEvidence(job, signal, job.phase !== 'completed')
+        headVersionId = rules.currentHead(job)
+        if (job.phase === 'completed' && !rules.receipt(job)) throw Error('原交付回执不可用')
+      }
+    } catch (e) {
+      blocked = errorText(e)
+      if (!signal.aborted) discard(job)
+    }
+    const {
+      goal,
+      query,
+      options,
+      source,
+      target,
+      course,
+      stock,
+      route,
+      delegator,
+      botRevision,
+      revise,
+      draft,
+      evidence,
+      receipt,
+    } = job
+    const pointers = evidence
+      .filter((row) => row.lib)
+      .map(({ lib, hash, page, first }) => ({ lib, hash, page, first }))
+    return {
+      ...summary(job),
+      goal,
+      options,
+      source,
+      target,
+      course,
+      stock,
+      route,
+      delegator,
+      botRevision,
+      revise,
+      market: job.market,
+      blocked,
+      headVersionId,
+      ...(blocked ? { pointers } : { draft, evidence, receipt, query, preview: job.preview }),
+    }
+  }
+  async function run(data, workspace, signal) {
+    const { action, id, sessionId, revision } = data
+    if (action === 'jobs') {
+      const interrupted = db
+        .prepare(
+          "SELECT data FROM bot_job WHERE session=? AND workspace=? AND phase IN ('interrupted','failed') AND json_extract(data,'$.approvedAt') IS NOT NULL",
+        )
+        .all(sessionId, workspace)
+      for (const { data: record } of interrupted) {
+        const job = JSON.parse(record)
+        try {
+          reconcile(job)
+        } catch (e) {
+          if (job.error !== errorText(e)) mark(job, 'failed', '交付结果待核对', errorText(e))
+        }
+      }
+      return list(sessionId, workspace)
+    }
+    if (typeof id !== 'string' || !/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(id))
+      throw Error('任务编号无效')
+    if (action === 'start') {
+      const exists = () => db.prepare('SELECT 1 FROM bot_job WHERE id=?').get(id)
+      if (exists()) return summary(find(id, sessionId, workspace))
+      const parent = data.parentId ? find(data.parentId, sessionId, workspace) : null
+      const job = await rules.plan(data, workspace, parent, signal, (source) =>
+        origin(sessionId, workspace, source),
+      )
+      if (exists()) return summary(find(id, sessionId, workspace))
+      if (closed) throw Error('服务已关闭')
+      save(job, true)
+      return launch(job)
+    }
+    const job = find(id, sessionId, workspace)
+    if (action === 'job') {
+      if (data.wait === true && revision === job.revision && active.has(job.phase)) {
+        await waitForChange(job.id, signal)
+        signal.throwIfAborted()
+        if (closed || sessions.workspace(sessionId) !== workspace) throw Error('小瓦会话已关闭')
+        return detail(find(id, sessionId, workspace), signal)
+      }
+      return detail(job, signal)
+    }
+    if (action === 'approve' && ['publishing', 'completed'].includes(job.phase)) return summary(job)
+    if (revision !== job.revision) throw Error('任务状态已更新，请重新核对')
+    reconcile(job)
+    if (job.phase === 'completed') return summary(job)
+    if (action === 'cancel') {
+      if (job.phase === 'publishing') throw Error('正在写入，请等待业务回执')
+      if (job.phase === 'cancelled') return summary(job)
+      running.get(id)?.abort()
+      delete job.draft
+      return mark(job, 'cancelled', '已取消')
+    }
+    if (data.confirmed !== true) throw Error('需要本人确认本次操作')
+    if (action === 'retry' && ['interrupted', 'failed'].includes(job.phase) && !job.draft) {
+      rules.check(job, signal)
+      job.attempt++
+      job.evidence = []
+      mark(job, 'generating', '检查输入')
+      return launch(job)
+    }
+    if (action === 'approve' && job.draft && ['review', 'interrupted', 'failed'].includes(job.phase)) {
+      rules.check(job, signal)
+      const head = rules.currentHead(job)
+      if (job.source && head !== job.source.versionId && head !== data.acceptedHead)
+        throw Error('请确认仍采用 V' + job.source.number + '，不使用新版')
+      if (job.revise && head !== job.source.versionId) throw Error('不能从旧版本覆盖最新成果')
+      job.approvedAt = Date.now()
+      job.approvedHead = head
+      mark(job, 'publishing', '复核来源与目标')
+      const result = launch(job)
+      if (data.returnDetail !== true) return result
+      if (job.phase === 'publishing') await waitForChange(id, signal, 90)
+      signal.throwIfAborted()
+      if (closed || sessions.workspace(sessionId) !== workspace) throw Error('小瓦会话已关闭')
+      return detail(find(id, sessionId, workspace), signal)
+    }
+    throw Error('当前任务不接受此操作，请刷新')
+  }
+  function report(id) {
+    const workspace = sessions.workspace(id)
+    if (!workspace) return ''
+    const rows = list(id, workspace, 6)
+    const statuses = rows.map((j) =>
+      [
+        j.id.slice(0, 8),
+        j.kind,
+        names[j.phase],
+        j.number ? 'V' + j.number : '',
+        j.count ? j.count + '题' : '',
+      ].join(' '),
+    )
+    return statuses.length
+      ? '本会话任务状态（只按回执报告，内容及出处请在右侧「任务」核对）\n' + statuses.join('\n')
+      : ''
+  }
+  function close() {
+    closed = true
+    for (const id of listeners.keys()) changed(id)
+    for (const abort of running.values()) abort.abort()
+    running.clear()
+  }
+  return { run, report, close }
+}

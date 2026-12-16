@@ -1,0 +1,2483 @@
+window.__ModuleLoader__.load({id:"@wtt/dsh-bot",factory:(require)=>{const module={exports:{}};const exports=module.exports;
+var __create = Object.create;
+var __defProp = Object.defineProperty;
+var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
+var __getOwnPropNames = Object.getOwnPropertyNames;
+var __getProtoOf = Object.getPrototypeOf;
+var __hasOwnProp = Object.prototype.hasOwnProperty;
+var __export = (target, all) => {
+  for (var name2 in all)
+    __defProp(target, name2, { get: all[name2], enumerable: true });
+};
+var __copyProps = (to, from, except, desc) => {
+  if (from && typeof from === "object" || typeof from === "function") {
+    for (let key of __getOwnPropNames(from))
+      if (!__hasOwnProp.call(to, key) && key !== except)
+        __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
+  }
+  return to;
+};
+var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__getProtoOf(mod)) : {}, __copyProps(
+  // If the importer is in node compatibility mode or this is not an ESM
+  // file that has been converted to a CommonJS file using a Babel-
+  // compatible transform (i.e. "__esModule" has not been set), then set
+  // "default" to the CommonJS "module.exports" for node compatibility.
+  isNodeMode || !mod || !mod.__esModule ? __defProp(target, "default", { value: mod, enumerable: true }) : target,
+  mod
+));
+var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
+
+// src/client.jsx
+var client_exports = {};
+__export(client_exports, {
+  apply: () => apply,
+  inject: () => inject,
+  name: () => name
+});
+module.exports = __toCommonJS(client_exports);
+var import_react10 = __toESM(require("react"), 1);
+var import_dsh_client_ui_primitives5 = require("@deepseek-ai/dsh-client-ui-primitives");
+
+// src/entry.jsx
+var import_react = __toESM(require("react"), 1);
+var import_dsh_client_ui_primitives = require("@deepseek-ai/dsh-client-ui-primitives");
+
+// src/assets/wattter-agent.png
+var wattter_agent_default = "data:image/png;base64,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";
+
+// src/routes.mjs
+var panels = [
+  ["wtt-creation-workbench", "\u521B\u4F5C", "\u521B\u4F5C\u5DE5\u4F5C\u53F0"],
+  ["wtt-wanalysis", "\u80A1\u7968", "\u80A1\u7968\u5206\u6790"],
+  ["wtt-course-exam", "\u9898\u5E93", "\u9898\u5E93"],
+  ["wtt-knowledge", "\u77E5\u8BC6\u5E93", "\u8BB0\u5FC6\u77E5\u8BC6\u5E93"]
+];
+var routes = [
+  /^(创作|画布|创作画布|创作工作台|工作台)$/,
+  /^(股票|股票分析|股市|行情|股票行情|自选股)$/,
+  /^(题库|考试|练习题库)$/,
+  /^(记忆|记忆库|知识库|记忆知识库)$/
+];
+function route(text) {
+  const command = text.trim().replace(/^(小瓦[，, ]*)?(请)?(帮我|给我)?/, "").replace(/[。！! ]+$/, "");
+  if (/^(做|制作|生成|创建)(一份|一个)?(课件|PPT)$/i.test(command)) return panels[0][0];
+  const request = command.match(/^(?:打开|展开|切换到|切到|进入|查看|看看|看一下|看)(?:右侧的?)?(.+)$/);
+  if (request) return panels[routes.findIndex((re) => re.test(request[1]))]?.[0];
+}
+function watchCommands(source, open) {
+  let last = -1;
+  return source.subscribe(() => {
+    const { change } = source.getSnapshot();
+    if (change.kind !== "append") return;
+    for (const { event } of change.entries) {
+      if (event?.type !== "user/message" || event.data.source.kind !== "user" || event.seq <= last)
+        continue;
+      last = event.seq;
+      const { content } = event.data;
+      if (content.length !== 1 || content[0].type !== "text") continue;
+      const task = taskCommand(content[0].text);
+      if (task) {
+        open(taskPanel, task);
+        continue;
+      }
+      const panel = route(content[0].text);
+      if (panel) open(panel);
+    }
+  });
+}
+var taskPanel = "wtt-bot-tasks";
+function taskCommand(text) {
+  if (typeof text !== "string" || text.length > 2e3 || /[\r\n]/.test(text)) return;
+  const goal = text.trim().replace(/^(小瓦[，, ]*)?(请)?(帮我|给我)?/, "").replace(/[。！! ]+$/, "");
+  if (/^(别|不要|不必|禁止|“|「)|[，,](再|同时|然后)(打开|进入|切换|帮我)/.test(goal)) return;
+  if (/^(?:打开|查看|管理|设置|配置)(?:我的)?机器人(?:设置)?$/.test(goal)) return { view: "manage" };
+  if (/^(?:打开|查看|看看|跟踪)(?:我的)?任务(?:列表|进度)?$/.test(goal)) return { view: "history" };
+  const page = goal.match(/^第\s*(\d+)\s*页.*(?:出自哪里|来源|出处|引用)[？?]?$/);
+  if (page) return { view: "history", page: Number(page[1]) };
+  if (/[？?]$/.test(goal)) return;
+  const exam = goal.match(
+    /^(?:请)?((?:采用|使用|按|根据|用)(?:我(?:已经|已)?确认的)?(?:这一?版|这份课件|该课件|这份材料|所选材料))?[，, ]*(?:出|生成|设计|制作)\s*(\d{1,2}|十)?\s*(?:道)?(?:单选|练习|测试|选择|考试|培训)?题(?:目)?$/
+  );
+  if (exam)
+    return {
+      view: "new",
+      kind: "exam",
+      goal,
+      count: exam[2] && exam[2] !== "\u5341" ? Number(exam[2]) : 10,
+      adopt: !!exam[1] && /版|课件/.test(exam[1])
+    };
+  if (/^(?:做|制作|生成|创建|设计|写|撰写|编写|根据|基于|把.+(?:做成|整理成|改成|转成|制成)).*(课件|幻灯片|PPTX?)(?:$|[，,：: ].*)/i.test(
+    goal
+  )) {
+    const n = goal.match(/(\d{1,2})\s*页/);
+    return { view: "new", kind: "lesson", goal, ...n ? { pageCount: Number(n[1]) } : {} };
+  }
+  if (/^(写|起草|撰写|创作|编写|改写|润色|生成|制作|根据|基于).*(文章|稿子|文案|讲稿|脚本|报告|一篇|周报|提纲|大纲|方案|邮件|故事|内容|随笔|小说|策划书|演讲稿)/.test(
+    goal
+  ))
+    return { view: "new", kind: "writer", goal };
+  const query = goal.match(/^(?:检索|查询|搜索|查找|查一下)(?:知识库|资料库)[，,：: ]*(.+)$/);
+  if (query) return { view: "new", kind: "reader", goal: query[1] };
+  const explicit = goal.match(
+    /^(?:查看|看看|打开|看一下|看|查)(?:股票|行情)?\s*((?:(?:sh|sz|bj|hk)?\d{5,6})(?:的?行情)?|[\u4e00-\u9fa5]{2,10}的行情)$/i
+  );
+  if (explicit)
+    return { view: "new", kind: "analyst", goal: explicit[1].replace(/的?行情$/, ""), period: "daily" };
+  const symbol = goal.match(
+    /^(?:查看|看看|打开|看一下|看|查)(?:我的)?(?:自选股|股票|行情)?\s*([a-zA-Z.]{0,5}\d{5,6}[.a-zA-Z]*|[\u4e00-\u9fa5]{0,10}?)(?:[，, ]*(?:切到|切换到|切|的)?)?(日线|周线)$/
+  );
+  if (symbol)
+    return {
+      view: "new",
+      kind: "analyst",
+      goal: symbol[1],
+      period: symbol[2] === "\u5468\u7EBF" ? "weekly" : "daily"
+    };
+}
+
+// src/entry.jsx
+var import_jsx_runtime = require("react/jsx-runtime");
+var paths = {
+  "wtt-bot-tasks": "M9 5h11M9 12h11M9 19h11M2 5l1.5 1.5L6 3M2 12l1.5 1.5L6 10M2 19l1.5 1.5L6 17",
+  "wtt-creation-workbench": "M14 5l5 5M4 15L16 3q1.5-1.5 3 0l2 2q1.5 1.5 0 3L9 20l-6 1zM13 21h8",
+  "wtt-wanalysis": "M3 5v15h18M6 15l5-6 4 3 6-8M16 4h5v5",
+  "wtt-course-exam": "M9 4H5v17h14V4h-4M9 2h6v4H9zM9 12l2 2 4-4M9 17h6",
+  "wtt-knowledge": "M12 6Q8 3 2 4v15q6-1 10 2 4-3 10-2V4q-6-1-10 2v15",
+  slides: "M2 4h20M4 4v12h16V4M12 16v5M8 21h8M8 12l3-3 3 2 2-3",
+  down: "M6 9l6 6 6-6",
+  next: "M5 12h14M13 6l6 6-6 6",
+  add: "M5 12h14M12 5v14",
+  history: "M3 5v5h5M3 10a9 9 0 1 1 2 8M12 7v5l3 2",
+  bots: "M7 7h10q3 0 3 3v7q0 3-3 3H7q-3 0-3-3v-7q0-3 3-3zM12 7V3M10 3h4M9 12v2M15 12v2M2 12v3M22 12v3",
+  folder: "M2 6q0-2 2-2h5l3 3h8q2 0 2 2v9q0 2-2 2H4q-2 0-2-2Z"
+};
+function Glyph({ name: name2, size = 16 }) {
+  return /* @__PURE__ */ (0, import_jsx_runtime.jsx)(
+    "svg",
+    {
+      viewBox: "0 0 24 24",
+      width: size,
+      height: size,
+      fill: "none",
+      stroke: "currentColor",
+      strokeWidth: "1.8",
+      strokeLinecap: "round",
+      strokeLinejoin: "round",
+      "aria-hidden": "true",
+      children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { d: paths[name2] })
+    }
+  );
+}
+var storageKey = "wtt-bot.workspace";
+function lastWorkspace() {
+  try {
+    return localStorage.getItem(storageKey) || "";
+  } catch {
+    return "";
+  }
+}
+function rememberWorkspace(id2) {
+  try {
+    localStorage.setItem(storageKey, id2);
+  } catch {
+  }
+}
+var titleOf = (w) => w.title === "default-workspace" ? "\u9ED8\u8BA4\u5DE5\u4F5C\u533A" : w.title || w.path.split("/").filter(Boolean).at(-1) || w.path;
+function label(w, items) {
+  return items.some((x) => x.id !== w.id && titleOf(x) === titleOf(w)) ? titleOf(w) + " \xB7 " + w.path : titleOf(w);
+}
+function Entry({ api: api2, activate }) {
+  const [items, set] = (0, import_react.useState)(null);
+  const [error, notify] = (0, import_react.useState)("");
+  const [term, search] = (0, import_react.useState)("");
+  const [busy, lock] = (0, import_react.useState)(false);
+  async function run(action, workspace, signal) {
+    notify("");
+    lock(true);
+    try {
+      const result = await api2(action, { workspace }, signal);
+      if (signal?.aborted) return;
+      if (result.sessionId) await activate(result);
+      else set(result.items);
+    } catch (e) {
+      if (!signal?.aborted) notify(e.message);
+    } finally {
+      if (!signal?.aborted) lock(false);
+    }
+  }
+  (0, import_react.useEffect)(() => {
+    const abort = new AbortController();
+    run("entry", lastWorkspace(), abort.signal);
+    return () => abort.abort();
+  }, []);
+  const filtered = items?.filter(
+    (w) => (titleOf(w) + " " + w.path).toLowerCase().includes(term.trim().toLowerCase())
+  );
+  if (!items && !error)
+    return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("main", { className: "wtt-bot-home", "aria-busy": "true", children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { role: "status", children: "\u6B63\u5728\u6253\u5F00\u5C0F\u74E6\u2026" }) });
+  return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("main", { className: "wtt-bot-home", children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("img", { src: wattter_agent_default, width: "42", height: "42", alt: "" }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("h1", { children: !items?.length ? "WTT Bot" : "\u548C\u5C0F\u74E6\u5728\u54EA\u4E2A\u5DE5\u4F5C\u533A\u804A\uFF1F" }),
+    items?.length === 0 && /* @__PURE__ */ (0, import_jsx_runtime.jsx)(import_dsh_client_ui_primitives.Button, { disabled: busy, variant: "primary", onClick: () => run("init"), children: "\u521B\u5EFA\u5DE5\u4F5C\u533A ~/WTT Bot" }),
+    !!items?.length && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
+      items.length > 5 && /* @__PURE__ */ (0, import_jsx_runtime.jsx)(
+        import_dsh_client_ui_primitives.Input,
+        {
+          placeholder: "\u641C\u7D22\u5DE5\u4F5C\u533A",
+          "aria-label": "\u641C\u7D22\u5DE5\u4F5C\u533A",
+          value: term,
+          onChange: (e) => search(e.target.value)
+        }
+      ),
+      /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { className: "wb-spaces", role: "group", "aria-label": "\u5DE5\u4F5C\u533A", children: [
+        filtered.map((w) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(
+          "button",
+          {
+            type: "button",
+            disabled: busy,
+            title: w.path,
+            "data-workspace": w.id,
+            onClick: () => run("open", w.id),
+            children: [
+              /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Glyph, { name: "folder", size: 19 }),
+              /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { dir: "auto", children: label(w, items) }),
+              /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Glyph, { name: "next" })
+            ]
+          },
+          w.id
+        )),
+        !filtered.length && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", { children: "\u6CA1\u6709\u5339\u914D\u7684\u5DE5\u4F5C\u533A" })
+      ] })
+    ] }),
+    error && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { role: "alert", children: [
+      error,
+      " ",
+      /* @__PURE__ */ (0, import_jsx_runtime.jsx)(import_dsh_client_ui_primitives.Button, { variant: "outline", disabled: busy, onClick: () => run("list"), children: "\u91CD\u65B0\u9009\u62E9" })
+    ] })
+  ] }) });
+}
+function BotMenu({ api: api2, activate, workspace, open, notify }) {
+  const [visible, show] = (0, import_react.useState)(false);
+  const [busy, lock] = (0, import_react.useState)(false);
+  const [items, set] = (0, import_react.useState)();
+  function toggle2() {
+    if (!visible)
+      api2("list").then((r) => set(r.items)).catch((e) => notify(e.message));
+    show((v) => !v);
+  }
+  async function select(key) {
+    show(false);
+    if (key === "history" || key === "manage") return open(taskPanel, { view: key });
+    if (busy) return;
+    lock(true);
+    notify("");
+    try {
+      await activate(
+        await api2(key === "new" ? "new" : "open", {
+          workspace: key === "new" ? workspace : key.slice(3)
+        })
+      );
+    } catch (e) {
+      notify(e.message);
+    } finally {
+      lock(false);
+    }
+  }
+  const actions = [
+    { id: "new", label: "\u65B0\u5BF9\u8BDD", icon: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Glyph, { name: "add" }) },
+    { id: "history", label: "\u4EFB\u52A1\u8BB0\u5F55", icon: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Glyph, { name: "history" }) },
+    { id: "manage", label: "\u7BA1\u7406\u673A\u5668\u4EBA", icon: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Glyph, { name: "bots" }) }
+  ];
+  if (items?.length > 1)
+    actions.push({
+      id: "spaces",
+      label: "\u5207\u6362\u5DE5\u4F5C\u533A",
+      icon: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Glyph, { name: "folder" }),
+      submenu: items.map((w) => ({
+        id: "ws:" + w.id,
+        label: label(w, items),
+        disabled: w.id === workspace
+      }))
+    });
+  return /* @__PURE__ */ (0, import_jsx_runtime.jsx)(
+    import_dsh_client_ui_primitives.Menu,
+    {
+      open: visible,
+      onClose: () => show(false),
+      autoFocus: true,
+      portal: true,
+      side: "top",
+      anchor: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(
+        import_dsh_client_ui_primitives.Button,
+        {
+          type: "button",
+          size: "sm",
+          variant: "ghost",
+          className: "wb-trigger",
+          title: "\u5C0F\u74E6\u83DC\u5355",
+          "aria-label": "\u5C0F\u74E6\u83DC\u5355",
+          "aria-haspopup": "menu",
+          "aria-expanded": visible,
+          disabled: busy,
+          onClick: toggle2,
+          children: [
+            /* @__PURE__ */ (0, import_jsx_runtime.jsx)("img", { src: wattter_agent_default, alt: "", width: "18", height: "18" }),
+            /* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", { children: "\u5C0F\u74E6" }),
+            /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Glyph, { name: "down", size: 12 })
+          ]
+        }
+      ),
+      items: actions,
+      onSelect: select
+    }
+  );
+}
+
+// src/panes.jsx
+var import_react9 = __toESM(require("react"), 1);
+var import_dsh_client_ui_primitives4 = require("@deepseek-ai/dsh-client-ui-primitives");
+
+// src/task-pane.jsx
+var import_react7 = __toESM(require("react"), 1);
+var import_dsh_client_ui_primitives3 = require("@deepseek-ai/dsh-client-ui-primitives");
+
+// src/task-common.jsx
+var import_react2 = __toESM(require("react"), 1);
+var import_dsh_client_ui_primitives2 = require("@deepseek-ai/dsh-client-ui-primitives");
+var import_jsx_runtime2 = require("react/jsx-runtime");
+var periodOptions = [
+  ["daily", "\u65E5\u7EBF"],
+  ["weekly", "\u5468\u7EBF"]
+];
+var modelLabel = (m) => m?.model ? m.provider + " / " + m.model : "\u8BF7\u5148\u914D\u7F6E DSH \u6587\u672C\u6A21\u578B";
+var labelFor = (items, key) => items.find((x) => x.id === key)?.name || "\u4E0D\u53EF\u7528";
+var toggle = (list, key) => list.includes(key) ? list.filter((k) => k !== key) : [...list, key];
+var botArgs = (bot) => ({ botId: bot.id, botRevision: bot.revision });
+function Btn({ children, primary = false, quiet = false, run, ...props }) {
+  return /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
+    import_dsh_client_ui_primitives2.Button,
+    {
+      type: "button",
+      size: "sm",
+      variant: primary ? "primary" : quiet ? "ghost" : "outline",
+      onClick: run,
+      ...props,
+      children
+    }
+  );
+}
+function Field({ label: label2, children }) {
+  return /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("label", { className: "wb-field", children: [
+    /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { children: label2 }),
+    children
+  ] });
+}
+function Select({ label: label2, value, on, items, empty, disabled = false }) {
+  return /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Field, { label: label2, children: /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("select", { disabled, value: value ?? "", onChange: (e) => on(e.target.value), children: [
+    empty && /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("option", { value: "", children: empty }),
+    items.map(([key, title, unavailable]) => /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("option", { value: key, disabled: !!unavailable, children: title }, key))
+  ] }) });
+}
+function Toggle({ label: label2, on, value, disabled, lock }) {
+  return /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { className: "wb-row", children: [
+    /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("span", { children: [
+      label2,
+      lock && /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("small", { children: " \xB7 \u56FA\u5B9A" })
+    ] }),
+    /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(import_dsh_client_ui_primitives2.Switch, { label: label2, disabled: disabled || lock, checked: !!value, onChange: on })
+  ] });
+}
+function Block({ title, children, action }) {
+  return /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("section", { className: "wb-block", children: [
+    title && /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { className: "wb-row", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("h3", { children: title }),
+      action
+    ] }),
+    children
+  ] });
+}
+function ErrorText({ children }) {
+  return children ? /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("div", { role: "alert", className: "wb-error", children }) : null;
+}
+function useLoad(key, fetcher) {
+  const [state, setState] = (0, import_react2.useState)({});
+  (0, import_react2.useEffect)(() => {
+    if (!key) {
+      setState({});
+      return;
+    }
+    let live = true;
+    Promise.resolve().then(fetcher).then((value) => {
+      if (live) setState({ value, key });
+    }).catch((e) => {
+      if (live) setState({ key, error: e.message });
+    });
+    return () => {
+      live = false;
+    };
+  }, [key]);
+  return state.key === key ? state : {};
+}
+function Source({ source, jump, examJobId }) {
+  if (!source) return null;
+  return /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { className: "wb-row", children: [
+    /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("strong", { children: [
+      source.title,
+      " \xB7 V",
+      source.number
+    ] }),
+    /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Btn, { quiet: true, run: () => jump("wtt-creation-workbench", { ...source, examJobId }), children: "\u5B9A\u4F4D\u539F\u7A3F" })
+  ] });
+}
+function DataPreview({ value }) {
+  if (!value) return null;
+  return /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { className: "wb-paper", children: [
+    value.text,
+    value.truncated && "\u2026"
+  ] });
+}
+function Lookup({ items, workspace, bot, jump, perform, call }) {
+  const [current, show] = (0, import_react2.useState)(null);
+  if (!items) return null;
+  return /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(Block, { title: "\u8D44\u6599\u68C0\u7D22 \xB7 " + items.length + " \u6761", children: [
+    !items.length && /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("p", { children: "\u6CA1\u6709\u627E\u5230\u5BF9\u5E94\u539F\u6587" }),
+    items.map((r) => /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("article", { className: "wb-result", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("strong", { children: r.title }),
+      /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("small", { children: [r.library, r.heading, r.page && "\u7B2C " + r.page + " \u9875", r.first && "\u7B2C " + r.first + " \u884C"].filter(Boolean).join(" \xB7 ") }),
+      /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("p", { children: r.text }),
+      /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { className: "wb-actions", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
+          Btn,
+          {
+            run: () => perform(async () => {
+              const file = await call("preview", {
+                ...botArgs(bot),
+                lib: r.lib,
+                path: r.path,
+                hash: r.hash
+              });
+              show({ id: r.id, file });
+            }),
+            children: "\u67E5\u770B\u539F\u6587"
+          }
+        ),
+        /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
+          Btn,
+          {
+            quiet: true,
+            run: () => jump("wtt-knowledge", { workspace, lib: r.lib, path: r.path, hash: r.hash }),
+            children: "\u6253\u5F00\u8D44\u6599\u5E93"
+          }
+        )
+      ] }),
+      current?.id === r.id && /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("div", { className: "wb-paper", children: current.file.source || current.file.text })
+    ] }, r.id))
+  ] });
+}
+
+// src/profiles-view.jsx
+var import_react4 = __toESM(require("react"), 1);
+
+// src/profiles.mjs
+var templates = [
+  { id: "lecture-blue@1", name: "\u6559\u5B66\u84DD \xB7 \u7B2C 1 \u7248" },
+  { id: "workshop-jade@1", name: "\u7814\u8BA8\u7EFF \xB7 \u7B2C 1 \u7248" }
+];
+var roles = {
+  lesson: ["\u8BFE\u4EF6\u8BBE\u8BA1\u5E08", "\u6839\u636E\u9009\u5B9A\u8D44\u6599\u7F16\u6392\u8BFE\u7A0B\uFF0C\u6309\u9875\u6807\u660E\u6750\u6599\u4F9D\u636E\uFF0C\u4F7F\u7528\u53EF\u7F16\u8F91\u7248\u5F0F\u3002"],
+  exam: ["\u547D\u9898\u52A9\u624B", "\u6839\u636E\u91C7\u7528\u7684\u8BFE\u4EF6\u7248\u672C\u8BBE\u8BA1\u6709\u539F\u6587\u4F9D\u636E\u7684\u7EC3\u4E60\uFF0C\u9010\u9898\u6838\u5BF9\u7B54\u6848\u548C\u89E3\u6790\u3002"],
+  writer: ["\u521B\u4F5C\u52A9\u624B", "\u7ED3\u5408\u6307\u5B9A\u8D44\u6599\u521B\u4F5C\u6587\u7AE0\u3001\u8BB2\u7A3F\u6216\u5176\u4ED6\u6587\u672C\uFF0C\u4FDD\u7559\u53EF\u6838\u67E5\u7684\u51FA\u5904\u3002"],
+  analyst: ["\u770B\u76D8\u52A9\u624B", "\u53EA\u8BFB\u672C\u673A\u5DF2\u5F52\u6863\u884C\u60C5\uFF0C\u6309\u9009\u5B9A\u8BC1\u5238\u548C\u5468\u671F\u5C55\u793A\u6570\u636E\u3002"],
+  reader: ["\u8D44\u6599\u52A9\u624B", "\u4EC5\u4ECE\u5DF2\u7ED1\u5B9A\u7684\u8D44\u6599\u5E93\u68C0\u7D22\u5E76\u5217\u51FA\u53EF\u6838\u9A8C\u7684\u539F\u6587\u3002"]
+};
+var rights = {
+  source: ["\u8BFB\u53D6\u6307\u5B9A\u753B\u5E03\u5361\u7247", ["lesson", "writer", "exam"]],
+  library: ["\u68C0\u7D22\u7ED1\u5B9A\u8D44\u6599\u5E93", ["lesson", "writer", "reader"]],
+  memory: ["\u8BFB\u53D6\u83B7\u51C6\u7684\u504F\u597D", ["lesson", "writer"]],
+  write: ["\u786E\u8BA4\u540E\u5199\u5165\u753B\u5E03", ["lesson", "writer"]],
+  delegate: ["\u59D4\u6258\u547D\u9898\u52A9\u624B", ["lesson"]],
+  receive: ["\u63A5\u6536\u8BFE\u4EF6\u59D4\u6258", ["exam"]],
+  publish: ["\u786E\u8BA4\u540E\u5165\u9898\u5E93", ["exam"]],
+  quote: ["\u8BFB\u53D6\u6307\u5B9A\u884C\u60C5", ["analyst", "lesson", "writer"]]
+};
+var modes = { optional: "\u53EF\u5F15\u7528", search: "\u5FC5\u987B\u68C0\u7D22", cite: "\u5FC5\u987B\u5F15\u7528" };
+var switches = {
+  inherit: "\u6CBF\u7528",
+  on: "\u9ED8\u8BA4\u5F00\u542F",
+  off: "\u9ED8\u8BA4\u5173\u95ED",
+  require: "\u5F3A\u5236\u5F00\u542F",
+  forbid: "\u5F3A\u5236\u5173\u95ED"
+};
+var memoryScopes = { personal: "\u4E2A\u4EBA\u8BB0\u5FC6", project: "\u9879\u76EE\u8BB0\u5FC6", bot: "\u672C\u673A\u5668\u4EBA\u8BB0\u5FC6" };
+function baseProfile(kind, id2 = kind) {
+  if (!Object.hasOwn(roles, kind)) throw Error("\u8BF7\u9009\u62E9\u53EF\u7528\u7684\u673A\u5668\u4EBA\u7C7B\u578B");
+  const [name2, mission] = roles[kind];
+  return {
+    id: id2,
+    kind,
+    name: name2,
+    mission,
+    enabled: true,
+    revision: 0,
+    model: null,
+    libraries: [],
+    rights: Object.entries(rights).filter(([key, [, types]]) => types.includes(kind) && (key !== "quote" || kind === "analyst")).map(([key]) => key),
+    memory: ["bot"],
+    template: templates[0].id,
+    fixedTemplate: true,
+    period: "daily",
+    fixedPeriod: false,
+    cite: kind === "reader" ? "require" : "inherit",
+    notes: "on",
+    singleOnly: "on"
+  };
+}
+function optionValue(mode, specified, fallback, name2) {
+  if (specified !== void 0 && typeof specified !== "boolean") throw Error(name2 + "\u5FC5\u987B\u4E3A\u5F00\u5173");
+  if (mode === "require" || mode === "forbid") {
+    const required = mode === "require";
+    if (specified !== void 0 && specified !== required) throw Error(name2 + "\u4E0E\u673A\u5668\u4EBA\u5F3A\u5236\u8BBE\u7F6E\u51B2\u7A81");
+    return required;
+  }
+  return specified ?? (mode === "inherit" ? fallback : mode === "on");
+}
+function effective(profile, options = {}) {
+  if (!profile.enabled) throw Error(profile.name + "\u5DF2\u505C\u7528");
+  const fixed = (key, locked2, values, label2) => {
+    const v = options[key] ?? profile[key];
+    if (!values.includes(v) || locked2 && v !== profile[key])
+      throw Error(label2 + "\u4E0D\u53EF\u7528\u6216\u4E0E\u56FA\u5B9A\u8BBE\u7F6E\u51B2\u7A81");
+    return v;
+  };
+  const mustCite = profile.libraries.some((l) => l.mode === "cite");
+  const cite = optionValue(profile.cite, options.cite, mustCite, "\u6807\u660E\u51FA\u5904");
+  if (mustCite && !cite && (profile.cite === "forbid" || options.cite === false))
+    throw Error("\u5FC5\u5F15\u5E93\u4E0D\u80FD\u5173\u95ED\u5F15\u7528");
+  if (options.editable === false && profile.kind === "lesson") throw Error("\u8BFE\u4EF6\u5FC5\u987B\u53EF\u7F16\u8F91");
+  return {
+    template: fixed(
+      "template",
+      profile.fixedTemplate,
+      templates.map((t) => t.id),
+      "\u8BFE\u4EF6\u6A21\u677F"
+    ),
+    period: fixed("period", profile.fixedPeriod, ["daily", "weekly"], "\u884C\u60C5\u5468\u671F"),
+    editable: profile.kind === "lesson",
+    cite: cite || mustCite,
+    notes: optionValue(profile.notes, options.notes, true, "\u8BB2\u5E08\u5907\u6CE8"),
+    singleOnly: optionValue(profile.singleOnly, options.singleOnly, true, "\u4EC5\u5355\u9009")
+  };
+}
+
+// src/model-control.jsx
+var import_react3 = __toESM(require("react"), 1);
+var import_jsx_runtime3 = require("react/jsx-runtime");
+var slot = "conversation.input.model";
+var noop = () => () => {
+};
+function ModelControl({
+  ctx,
+  useMobile,
+  useDocumentPortal,
+  selection,
+  defaultModel,
+  choose: choose2,
+  load
+}) {
+  const Menu2 = (0, import_react3.useSyncExternalStore)(
+    (fn) => ctx.slots.subscribe(slot, fn),
+    () => ctx.slots.entriesOfSlot(slot)[0]?.component ?? null
+  );
+  (0, import_react3.useSyncExternalStore)(
+    (fn) => ctx.locale.subscribe(fn),
+    () => ctx.locale.getSnapshot()
+  );
+  const t = (0, import_react3.useMemo)(() => ctx.locale.bind("model"), [ctx]);
+  const [catalog, setCatalog] = (0, import_react3.useState)(null), [error, setError] = (0, import_react3.useState)("");
+  const reload = (0, import_react3.useCallback)(async () => {
+    try {
+      setCatalog(await load());
+      setError("");
+    } catch (e) {
+      setError(e.message);
+    }
+  }, []);
+  (0, import_react3.useEffect)(() => {
+    reload();
+  }, [reload]);
+  const current = selection ?? catalog?.default ?? null;
+  const directory = (0, import_react3.useMemo)(() => {
+    const groups = catalog?.groups ?? [];
+    const snap = {
+      current,
+      routable: catalog ? !!groups.find((g) => g.id === current?.provider)?.models.some((m) => m.id === current?.model) : null,
+      groups,
+      failures: catalog?.failures ?? [],
+      status: error ? "error" : catalog ? "ready" : "loading",
+      error: error || null,
+      pending: null
+    };
+    return { subscribe: noop, getSnapshot: () => snap };
+  }, [current, catalog, error]);
+  return /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { className: "wb-actions wb-model-picker", children: [
+    Menu2 ? /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+      Menu2,
+      {
+        available: true,
+        locked: false,
+        directory,
+        useMobile,
+        useDocumentPortal,
+        load: reload,
+        select: async (value) => {
+          choose2(value);
+          return { ok: true };
+        },
+        t,
+        resolveText: (x) => ctx.locale.resolveText(x),
+        renderSlot: (_, __, opts) => opts?.fallback ?? null
+      }
+    ) : /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("small", { children: selection?.model || defaultModel || "\u9700\u914D\u7F6E DSH \u9ED8\u8BA4\u6587\u672C\u6A21\u578B" }),
+    selection && /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("button", { type: "button", className: "wb-link", onClick: () => choose2(null), children: "\u8DDF\u968F\u9ED8\u8BA4\u6A21\u578B" }),
+    error && /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("small", { children: error })
+  ] });
+}
+
+// src/profiles-view.jsx
+var import_jsx_runtime4 = require("react/jsx-runtime");
+function Notes({ bot, call, perform, busy }) {
+  const [draft, set] = (0, import_react4.useState)({ body: "" });
+  const [number, refresh] = (0, import_react4.useState)(0);
+  const [confirm, ask] = (0, import_react4.useState)("");
+  const { value, error } = useLoad(
+    bot.id + ":" + bot.revision + ":" + number,
+    () => call("botMemories", botArgs(bot))
+  );
+  const update = async (action, id2) => {
+    await call(action, { ...botArgs(bot), ...id2 ? { id: id2 } : draft });
+    set({ body: "" });
+    ask("");
+    refresh((n) => n + 1);
+  };
+  return /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(Block, { title: "\u672C\u673A\u5668\u4EBA\u8BB0\u5FC6", children: [
+    /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(ErrorText, { children: error }),
+    value?.map((n) => /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "wb-row", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { children: n.body }),
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "wb-actions", children: confirm === n.id ? /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(import_jsx_runtime4.Fragment, { children: [
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(Btn, { disabled: busy, run: () => perform(() => update("forget", n.id)), children: "\u786E\u8BA4\u9057\u5FD8" }),
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(Btn, { quiet: true, run: () => ask(""), children: "\u53D6\u6D88" })
+      ] }) : /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(import_jsx_runtime4.Fragment, { children: [
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(Btn, { quiet: true, run: () => set({ id: n.id, body: n.body, previous: n.body }), children: "\u7F16\u8F91" }),
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(Btn, { quiet: true, run: () => ask(n.id), children: "\u9057\u5FD8" })
+      ] }) })
+    ] }, n.id)),
+    /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(Field, { label: draft.id ? "\u4FEE\u6539\u504F\u597D" : "\u6DFB\u52A0\u504F\u597D", children: /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+      import_dsh_client_ui_primitives2.Input,
+      {
+        value: draft.body,
+        maxLength: 500,
+        placeholder: "\u4F8B\uFF1A\u8BA8\u8BBA\u524D\u5148\u7ED9\u5B66\u5458\u4E00\u5206\u949F\u601D\u8003",
+        onChange: (e) => set({ ...draft, body: e.target.value })
+      }
+    ) }),
+    /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "wb-actions", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(Btn, { disabled: busy || !draft.body.trim(), run: () => perform(() => update("remember")), children: draft.id ? "\u4FDD\u5B58\u4FEE\u6539" : "\u8BB0\u4F4F\u504F\u597D" }),
+      draft.id && /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(Btn, { quiet: true, run: () => set({ body: "" }), children: "\u53D6\u6D88" })
+    ] })
+  ] });
+}
+function Manage({
+  data,
+  call,
+  ctx,
+  local,
+  useMobile,
+  useDocumentPortal,
+  busy,
+  perform,
+  reload,
+  onNew,
+  addons,
+  initial
+}) {
+  const { profiles, libraries, capabilities } = data;
+  const restore = (p) => local.profiles.get(p.id || "+" + p.kind) ?? p;
+  const [bot, set] = (0, import_react4.useState)(() => {
+    const id2 = initial || local.managing;
+    return restore(profiles.find((p) => p.id === id2) || local.profiles.get(id2) || profiles[0]);
+  });
+  const [saved, setSaved] = (0, import_react4.useState)(false);
+  (0, import_react4.useEffect)(() => {
+    if (!bot.id || local.profiles.has(bot.id)) return;
+    const current = profiles.find((x) => x.id === bot.id);
+    if (current && current.revision > bot.revision) set(current);
+  }, [profiles, bot, local]);
+  const patch = (changes) => {
+    const next = { ...bot, ...changes };
+    local.profiles.set(bot.id || "+" + bot.kind, next);
+    setSaved(false);
+    set(next);
+  };
+  const supports = (k) => rights[k][1].includes(bot.kind);
+  const enabled = (k) => bot.rights.includes(k);
+  const select = (value) => {
+    setSaved(false);
+    local.managing = value;
+    if (value.startsWith("+")) {
+      const p = baseProfile(value.slice(1), null);
+      set(restore({ ...p, name: "" }));
+    } else set(restore(profiles.find((p) => p.id === value)));
+  };
+  function setMode(id2, mode) {
+    const others = bot.libraries.filter((row) => row.id !== id2);
+    patch({ libraries: mode ? [...others, { id: id2, mode }] : others });
+  }
+  const unavailable = bot.libraries.filter((b) => !libraries.some((l) => l.id === b.id)).map((b) => ({ id: b.id, name: "\u4E0D\u53EF\u7528\u7684\u5E93 #" + b.id }));
+  const save = () => perform(async () => {
+    const next = await call("saveProfile", { profile: bot });
+    local.profiles.delete(bot.id || "+" + bot.kind);
+    local.managing = next.id;
+    set(next);
+    setSaved(true);
+    await reload();
+  });
+  return /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(import_jsx_runtime4.Fragment, { children: [
+    /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(Block, { title: "\u7BA1\u7406\u673A\u5668\u4EBA", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+        Select,
+        {
+          label: "\u9009\u62E9\u6216\u65B0\u5EFA",
+          value: bot.id || "+" + bot.kind,
+          on: select,
+          items: [
+            ...profiles.map((p) => [p.id, p.name + (p.enabled ? "" : " \xB7 \u5DF2\u505C\u7528")]),
+            ...Object.entries(roles).map(([id2, [name2]]) => ["+" + id2, "\uFF0B \u65B0\u5EFA" + name2])
+          ]
+        }
+      ),
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(Field, { label: "\u540D\u79F0", children: /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(import_dsh_client_ui_primitives2.Input, { value: bot.name, maxLength: 36, onChange: (e) => patch({ name: e.target.value }) }) }),
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(Toggle, { label: "\u542F\u7528\u673A\u5668\u4EBA", value: bot.enabled, on: (enabled2) => patch({ enabled: enabled2 }) }),
+      ["writer", "lesson", "exam"].includes(bot.kind) && /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(import_jsx_runtime4.Fragment, { children: [
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(Field, { label: "\u804C\u8D23", children: /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+          "textarea",
+          {
+            rows: 3,
+            maxLength: 1200,
+            value: bot.mission,
+            onChange: (e) => patch({ mission: e.target.value })
+          }
+        ) }),
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "wb-row", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { children: "\u751F\u6210\u6A21\u578B" }),
+          /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+            ModelControl,
+            {
+              ctx,
+              useMobile,
+              useDocumentPortal,
+              selection: bot.model,
+              defaultModel: data.defaultModel?.model,
+              load: () => call("models"),
+              choose: (model) => patch({ model })
+            }
+          )
+        ] })
+      ] })
+    ] }),
+    /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(Block, { title: "\u80FD\u529B\u6743\u9650", children: Object.entries(rights).filter(([key]) => supports(key)).map(([key, [name2]]) => /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+      Toggle,
+      {
+        label: name2,
+        value: enabled(key),
+        on: () => patch({ rights: toggle(bot.rights, key) })
+      },
+      key
+    )) }),
+    bot.kind !== "reader" && /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(Block, { title: "\u4EFB\u52A1\u8BBE\u7F6E", children: [
+      bot.kind === "lesson" && /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(import_jsx_runtime4.Fragment, { children: [
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+          Select,
+          {
+            label: "\u8BFE\u4EF6\u6A21\u677F",
+            items: templates.map((t) => [t.id, t.name]),
+            value: bot.template,
+            on: (template) => patch({ template })
+          }
+        ),
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+          Toggle,
+          {
+            label: "\u56FA\u5B9A\u8BFE\u4EF6\u6A21\u677F",
+            value: bot.fixedTemplate,
+            on: (fixedTemplate) => patch({ fixedTemplate })
+          }
+        ),
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(Toggle, { label: "\u53EF\u7F16\u8F91 PPTX", value: true, lock: true }),
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+          Select,
+          {
+            label: "\u8BB2\u5E08\u5907\u6CE8",
+            value: bot.notes,
+            on: (notes) => patch({ notes }),
+            items: Object.entries(switches)
+          }
+        )
+      ] }),
+      ["lesson", "writer"].includes(bot.kind) && /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+        Select,
+        {
+          label: "\u6807\u660E\u51FA\u5904",
+          value: bot.cite,
+          on: (cite) => patch({ cite }),
+          items: Object.entries(switches)
+        }
+      ),
+      bot.kind === "exam" && /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+        Select,
+        {
+          label: "\u4EC5\u51FA\u5355\u9009\u9898",
+          value: bot.singleOnly,
+          on: (singleOnly) => patch({ singleOnly }),
+          items: Object.entries(switches)
+        }
+      ),
+      enabled("quote") && /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(import_jsx_runtime4.Fragment, { children: [
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+          Select,
+          {
+            label: "\u884C\u60C5\u5468\u671F",
+            items: periodOptions,
+            value: bot.period,
+            on: (period) => patch({ period })
+          }
+        ),
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+          Toggle,
+          {
+            label: "\u56FA\u5B9A\u884C\u60C5\u5468\u671F",
+            value: bot.fixedPeriod,
+            on: (fixedPeriod) => patch({ fixedPeriod })
+          }
+        )
+      ] })
+    ] }),
+    (enabled("library") || bot.libraries.length > 0) && /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(Block, { title: "\u77E5\u8BC6\u5E93 \xB7 \u4E8B\u5B9E\u6765\u6E90", children: [
+      libraries.length + unavailable.length === 0 && /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("p", { children: "\u5F53\u524D\u5DE5\u4F5C\u533A\u6CA1\u6709\u53EF\u7528\u7684\u8D44\u6599\u5E93" }),
+      [...libraries, ...unavailable].map((l) => /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+        Select,
+        {
+          label: l.name + " \xB7 " + (l.origin || "\u5DF2\u64A4\u6743") + (l.enabled ? "" : " \xB7 \u4E0D\u53EF\u7528"),
+          empty: "\u4E0D\u4F7F\u7528",
+          items: Object.entries(modes).map(([v, n]) => [v, n, !l.enabled]),
+          value: bot.libraries.find((b) => b.id === l.id)?.mode,
+          on: (m) => setMode(l.id, m)
+        },
+        l.id
+      ))
+    ] }),
+    enabled("memory") && /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(Block, { title: "\u8BB0\u5FC6 \xB7 \u8868\u8FBE\u504F\u597D", children: Object.entries(memoryScopes).map(([k, name2]) => /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+      Toggle,
+      {
+        label: name2,
+        value: bot.memory.includes(k),
+        on: () => patch({ memory: toggle(bot.memory, k) })
+      },
+      k
+    )) }),
+    /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "wb-actions wb-foot", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(Btn, { primary: true, disabled: busy || !bot.name.trim(), run: save, children: bot.id ? "\u4FDD\u5B58\u914D\u7F6E" : "\u521B\u5EFA\u673A\u5668\u4EBA" }),
+      saved && /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { role: "status", children: "\u5DF2\u4FDD\u5B58" }),
+      local.profiles.has(bot.id || "+" + bot.kind) && /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+        Btn,
+        {
+          quiet: true,
+          run: () => {
+            local.profiles.delete(bot.id || "+" + bot.kind);
+            select(bot.id || "+" + bot.kind);
+          },
+          children: "\u64A4\u9500\u4FEE\u6539"
+        }
+      ),
+      bot.id && bot.enabled && /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(Btn, { disabled: busy, run: () => onNew({ botId: bot.id }), children: "\u65B0\u5EFA\u4EFB\u52A1" })
+    ] }),
+    bot.id && enabled("memory") && capabilities.some((c) => c.key === "knowledge" && c.version) && /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(Notes, { ...{ bot, call, perform, busy } }, bot.id),
+    /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(Block, { title: "\u63D2\u4EF6\u72B6\u6001", children: capabilities.map((c) => /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "wb-row", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { children: c.name }),
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("small", { children: !addons.includes(c.id) ? "\u672A\u542F\u7528" : c.version ? c.version + " \xB7 " + Object.keys(c.actions).length + " \u9879\u80FD\u529B" : "\u4EC5\u89C6\u56FE" })
+    ] }, c.id)) })
+  ] });
+}
+
+// src/task-form.jsx
+var import_react5 = __toESM(require("react"), 1);
+var import_jsx_runtime5 = require("react/jsx-runtime");
+var locked = (mode) => ["require", "forbid"].includes(mode);
+var choose = (items, id2) => items?.find((row) => row.id === id2);
+var itemsOf = (rows, key = "name") => rows?.map((r) => [r.id, r[key]]) || [];
+function Stock({ bot, call, initial, stock, select, jump, options, patch, quick, busy, perform }) {
+  const [term, input] = (0, import_react5.useState)(quick ? initial.goal || "" : "");
+  const [query, search] = (0, import_react5.useState)(term);
+  const { value: results, error } = useLoad("query:" + query, () => call("stocks", { query }));
+  const [snapshot, set] = (0, import_react5.useState)(null);
+  const symbol = results?.databaseId === stock?.databaseId ? results?.symbols.find((r) => r.symbol === stock?.symbol) : null;
+  const handled = (0, import_react5.useRef)(null);
+  (0, import_react5.useEffect)(() => {
+    if (!quick || !results || handled.current === results) return;
+    handled.current = results;
+    const term2 = query.trim().toLowerCase();
+    const matches = results.symbols.filter(
+      (r) => r.name === term2 || r.symbol.toLowerCase() === term2 || r.symbol.replace(/^[a-z]+/i, "") === term2
+    );
+    if (term2 && matches.length === 1)
+      select({ symbol: matches[0].symbol, databaseId: results.databaseId });
+  }, [quick, results, query, select]);
+  async function view() {
+    const quote = await call("quote", { ...botArgs(bot), ...stock, period: options.period });
+    set(quote);
+    jump("wtt-wanalysis", {
+      symbol: quote.symbol,
+      name: quote.name,
+      period: quote.period,
+      adjust: quote.adjust,
+      databaseId: quote.databaseId
+    });
+  }
+  return /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(
+    Block,
+    {
+      title: "\u672C\u673A\u884C\u60C5",
+      action: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(Btn, { quiet: true, run: () => jump("wtt-wanalysis"), children: "\u80A1\u7968\u5206\u6790" }),
+      children: [
+        /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "wb-actions", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+            import_dsh_client_ui_primitives2.Input,
+            {
+              className: "wb-grow",
+              "aria-label": "\u8BC1\u5238\u540D\u79F0\u6216\u4EE3\u7801",
+              maxLength: 80,
+              placeholder: "\u8BC1\u5238\u540D\u79F0\u6216\u4EE3\u7801",
+              value: term,
+              onChange: (e) => input(e.target.value),
+              onKeyDown: (e) => {
+                if (e.key === "Enter" && !e.nativeEvent.isComposing) search(term);
+              }
+            }
+          ),
+          /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(Btn, { run: () => search(term), children: "\u67E5\u627E" })
+        ] }),
+        /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(ErrorText, { children: error }),
+        /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+          Select,
+          {
+            label: "\u8BC1\u5238",
+            value: symbol?.symbol,
+            empty: results && !results.symbols.length ? "\u672C\u673A\u6CA1\u6709\u5339\u914D\u7684\u8BC1\u5238" : "\u9009\u62E9\u8BC1\u5238",
+            items: results?.symbols.map((s) => [
+              s.symbol,
+              (s.favorite ? "\u2605 " : "") + s.name + " \xB7 " + s.symbol
+            ]) || [],
+            on: (v) => {
+              select(v ? { symbol: v, databaseId: results.databaseId } : null);
+              set(null);
+            }
+          }
+        ),
+        /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+          Select,
+          {
+            label: bot.fixedPeriod ? "\u884C\u60C5\u5468\u671F \xB7 \u56FA\u5B9A" : "\u884C\u60C5\u5468\u671F",
+            disabled: bot.fixedPeriod,
+            value: options.period,
+            items: periodOptions,
+            on: (period) => {
+              patch({ period });
+              set(null);
+            }
+          }
+        ),
+        quick && /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(Btn, { primary: true, disabled: busy || !symbol, run: () => perform(view), children: [
+          "\u67E5\u770B",
+          options.period === "daily" ? "\u65E5\u7EBF" : "\u5468\u7EBF"
+        ] }),
+        snapshot && /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "wb-result", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("strong", { children: [
+            snapshot.name,
+            " \xB7 ",
+            snapshot.symbol
+          ] }),
+          /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("p", { children: [
+            snapshot.asOf,
+            " \xB7 \u6536 ",
+            snapshot.bars.at(-1)?.close,
+            " \xB7",
+            " ",
+            snapshot.adjust === "qfq" ? "\u524D\u590D\u6743" : "\u4E0D\u590D\u6743"
+          ] })
+        ] })
+      ]
+    }
+  );
+}
+function Libraries({ data, bot, optional, setOptional, query, setQuery, reader }) {
+  if (!bot.libraries.length) return reader ? /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("p", { children: "\u8BF7\u5148\u5728\u300C\u673A\u5668\u4EBA\u300D\u7ED1\u5B9A\u8D44\u6599\u5E93" }) : null;
+  return /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(Block, { title: "\u77E5\u8BC6\u5E93", children: [
+    bot.libraries.map(({ id: id2, mode }) => {
+      const lib = choose(data.libraries, id2);
+      const title = (lib ? lib.name + " \xB7 " + lib.origin : "\u8D44\u6599\u5E93 #" + id2) + " \xB7 " + modes[mode];
+      return /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(import_react5.default.Fragment, { children: [
+        /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+          Toggle,
+          {
+            label: title,
+            value: mode !== "optional" || optional.includes(id2),
+            lock: mode !== "optional",
+            disabled: !lib?.enabled,
+            on: () => setOptional(toggle(optional, id2))
+          }
+        ),
+        !lib?.enabled && /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(ErrorText, { children: "\u6682\u4E0D\u53EF\u7528\uFF0C\u8BF7\u68C0\u67E5\u6388\u6743\u6216\u8D44\u6599\u6765\u6E90" })
+      ] }, id2);
+    }),
+    !reader && /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(Field, { label: "\u68C0\u7D22\u8BCD", children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+      import_dsh_client_ui_primitives2.Input,
+      {
+        placeholder: "\u7559\u7A7A\u4F7F\u7528\u4EFB\u52A1\u63CF\u8FF0",
+        maxLength: 180,
+        value: query,
+        onChange: (e) => setQuery(e.target.value)
+      }
+    ) })
+  ] });
+}
+function Form({ data, call, bot, initial, local, perform, busy, jump, showJob, onBinding, manage }) {
+  const { binding, projects, courses, capabilities } = data;
+  const { kind } = bot;
+  const exam = kind === "exam", lesson = kind === "lesson", reader = kind === "reader", analyst = kind === "analyst";
+  const parent = initial.parent;
+  const key = bot.id + "@" + bot.revision + "#" + (parent?.id || "");
+  const prior = initial.goal != null ? null : local.forms.get(key);
+  const [goal, setGoal] = (0, import_react5.useState)(initial.goal ?? prior?.goal ?? "");
+  const [count, setCount] = (0, import_react5.useState)(initial.count ?? prior?.count ?? 10);
+  const [pageCount, setPages] = (0, import_react5.useState)(initial.pageCount ?? prior?.pageCount ?? 5);
+  const [query, setQuery] = (0, import_react5.useState)(prior?.query || "");
+  const [optional, setOptional] = (0, import_react5.useState)(() => prior?.optional ?? []);
+  const [results, lookup] = (0, import_react5.useState)(null);
+  const [options, setOptions] = (0, import_react5.useState)(
+    () => prior?.options ?? effective(bot, initial.period && !bot.fixedPeriod ? { period: initial.period } : {})
+  );
+  const patch = (o) => setOptions({ ...options, ...o });
+  const [target, setTarget] = (0, import_react5.useState)(
+    () => parent?.target || prior?.target || binding.canvas || (projects.length === 1 ? { projectId: projects[0].id } : null)
+  );
+  const [source, setSource] = (0, import_react5.useState)(
+    parent?.receipt.source || (prior ? prior.source : exam ? binding.source : null)
+  );
+  const [course, setCourse] = (0, import_react5.useState)(
+    prior?.course || binding.course || (courses.length === 1 ? courses[0] : null)
+  );
+  const [read, setRead] = (0, import_react5.useState)(null);
+  const [revise, setRevise] = (0, import_react5.useState)(initial.revise === true || prior?.revise === true);
+  const [stock, setStock] = (0, import_react5.useState)(analyst && initial.goal ? null : prior?.stock || binding.stock);
+  const [useStock, takeStock] = (0, import_react5.useState)(prior?.useStock === true);
+  const [accepted, accept] = (0, import_react5.useState)(null);
+  const [operation, newOperation] = (0, import_react5.useState)(null);
+  (0, import_react5.useEffect)(() => {
+    if (goal || query)
+      local.forms.set(key, {
+        goal,
+        query,
+        count,
+        pageCount,
+        target,
+        source,
+        revise,
+        course,
+        optional,
+        options,
+        stock,
+        useStock
+      });
+    else local.forms.delete(key);
+  }, [
+    key,
+    goal,
+    query,
+    count,
+    pageCount,
+    local,
+    target,
+    source,
+    revise,
+    course,
+    optional,
+    options,
+    stock,
+    useStock
+  ]);
+  const projectId = target?.projectId, canvasId = target?.canvasId;
+  const canEdit = !reader && !analyst;
+  const { value: canvases, error: projectError } = useLoad(
+    canEdit && projectId && projectId + data.nonce,
+    () => call("canvases", { projectId })
+  );
+  (0, import_react5.useEffect)(() => {
+    if (canvases?.length === 1 && projectId && !canvasId)
+      setTarget({ projectId, canvasId: canvases[0].id });
+  }, [canvases, projectId, canvasId]);
+  const canRead = bot.rights.includes("source");
+  const { value: cards, error: cardError } = useLoad(
+    canRead && canvasId && JSON.stringify([projectId, canvasId, data.nonce]),
+    () => call("cards", { target })
+  );
+  const card = cards?.find((c) => c.nodeId === source?.nodeId && c.cardId === source?.cardId);
+  const version = card?.versions.find((v) => v.versionId === source?.versionId);
+  const newer = version && card.headVersionId !== version.versionId;
+  const model = bot.model || data.defaultModel;
+  const missing = (keys) => keys.filter((k) => !capabilities.find((c) => c.key === k)?.version).map((key2) => capabilities.find((c) => c.key === key2)?.name);
+  const absent = missing(
+    analyst ? ["stock"] : reader ? ["knowledge"] : exam ? ["canvas", "exam"] : ["canvas", ...useStock ? ["stock"] : []]
+  );
+  const needSource = exam || revise || !!source;
+  const issue = exam && !canRead ? "\u672A\u83B7\u5F97\u8BFB\u53D6\u753B\u5E03\u5361\u7247\u7684\u6743\u9650" : exam && (!Number.isInteger(count) || count < 1 || count > 16) ? "\u6BCF\u6B21\u53EF\u51FA 1 \u81F3 16 \u9898" : lesson && (!Number.isInteger(pageCount) || pageCount < 2 || pageCount > 16) ? "\u6BCF\u4EFD\u8BFE\u4EF6\u53EF\u505A 2 \u81F3 16 \u9875" : "";
+  const reason = issue || (!goal.trim() ? exam ? "\u586B\u5199\u547D\u9898\u8981\u6C42" : "\u586B\u5199\u4EFB\u52A1\u63CF\u8FF0" : !model?.model ? "\u8BF7\u914D\u7F6E DSH \u6587\u672C\u6A21\u578B" : !choose(projects, projectId) ? "\u9009\u62E9\u521B\u4F5C\u9879\u76EE" : !choose(canvases, canvasId) ? "\u9009\u62E9\u753B\u5E03" : exam && !choose(courses, course?.id) ? "\u9009\u62E9\u8003\u8BD5\u9879\u76EE" : needSource && !version ? "\u9009\u62E9\u539F\u7A3F\u548C\u7248\u672C" : newer && revise ? "\u4E0D\u80FD\u5728\u65E7\u7248\u672C\u4E0A\u8FFD\u52A0" : newer && accepted !== card.headVersionId ? "\u786E\u8BA4\u662F\u5426\u6CBF\u7528\u65E7\u7A3F" : useStock && !stock ? "\u9009\u62E9\u5F15\u7528\u7684\u8BC1\u5238" : !bot.rights.includes(exam ? "publish" : "write") ? "\u673A\u5668\u4EBA\u672A\u83B7\u5F97\u4EA4\u4ED8\u6743\u9650" : parent && exam && !bot.rights.includes("receive") ? "\u672A\u5141\u8BB8\u63A5\u6536\u59D4\u6258" : bot.libraries.some(
+    (l) => (l.mode !== "optional" || optional.includes(l.id)) && !choose(data.libraries, l.id)?.enabled
+  ) ? "\u68C0\u67E5\u8D44\u6599\u5E93\u6743\u9650" : "");
+  const ready = !reason && !absent.length;
+  const args = botArgs(bot);
+  const resetSource = (ref) => {
+    setSource(ref);
+    accept(null);
+    setRead(null);
+    if (!ref) setRevise(false);
+  };
+  const selectTarget = (t) => {
+    setTarget(t);
+    resetSource(null);
+  };
+  async function bind() {
+    const selection = {
+      revision: binding.revision,
+      canvas: target,
+      source,
+      ...exam ? { course } : {},
+      ...useStock ? { stock: { ...stock, period: options.period } } : {}
+    };
+    const bound = await call("bind", { selection });
+    onBinding(bound);
+    return bound;
+  }
+  async function inspect() {
+    const current = await bind();
+    setRead(await call("read", { ...args, bindingRevision: current.revision }));
+  }
+  async function start() {
+    const bound = await bind();
+    const id2 = operation || crypto.randomUUID();
+    newOperation(id2);
+    const row = await call("start", {
+      id: id2,
+      ...args,
+      confirmed: true,
+      model,
+      goal,
+      query,
+      optional,
+      options,
+      revise,
+      pageCount,
+      count,
+      parentId: parent?.id,
+      useSource: !!source,
+      useStock,
+      bindingRevision: bound.revision,
+      acceptedHead: accepted
+    });
+    local.forms.delete(key);
+    newOperation(null);
+    showJob(row.id);
+  }
+  if (absent.length) return /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(ErrorText, { children: [
+    absent.join("\u3001"),
+    " \u672A\u63D0\u4F9B\u6240\u9700\u80FD\u529B\uFF0C\u8BF7\u5148\u542F\u7528\u6216\u66F4\u65B0"
+  ] });
+  if (analyst)
+    return bot.rights.includes("quote") ? /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+      Stock,
+      {
+        ...{ bot, call, initial, stock, select: setStock, jump, options, patch, busy, perform },
+        quick: true
+      }
+    ) : /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("p", { children: "\u672A\u6388\u4E88\u884C\u60C5\u6743\u9650" });
+  const libraries = /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(Libraries, { ...{ bot, data, optional, setOptional, query, setQuery, reader } });
+  if (reader)
+    return /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(import_jsx_runtime5.Fragment, { children: [
+      /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(Field, { label: "\u68C0\u7D22\u539F\u6587", children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+        import_dsh_client_ui_primitives2.Input,
+        {
+          maxLength: 180,
+          placeholder: "\u77E5\u8BC6\u5E93\u5173\u952E\u8BCD",
+          value: goal,
+          onChange: (e) => setGoal(e.target.value)
+        }
+      ) }),
+      libraries,
+      /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+        Btn,
+        {
+          primary: true,
+          disabled: busy || !goal.trim() || !bot.libraries.some((l) => l.mode !== "optional" || optional.includes(l.id)),
+          run: () => perform(async () => {
+            lookup(null);
+            lookup(await call("lookup", { ...args, query: goal, optional }));
+          }),
+          children: "\u68C0\u7D22\u8D44\u6599\u5E93"
+        }
+      ),
+      /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(Lookup, { ...{ bot, jump, call, perform, workspace: data.workspace, items: results } })
+    ] });
+  return /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(import_jsx_runtime5.Fragment, { children: [
+    /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(Field, { label: exam ? "\u547D\u9898\u8981\u6C42" : "\u4EFB\u52A1\u63CF\u8FF0", children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+      "textarea",
+      {
+        value: goal,
+        maxLength: 2e3,
+        rows: 3,
+        onChange: (e) => setGoal(e.target.value),
+        placeholder: lesson ? "\u8BFE\u7A0B\u4E3B\u9898\u3001\u5B66\u5458\u548C\u6559\u5B66\u76EE\u6807" : exam ? "\u5982\uFF1A\u68C0\u9A8C\u5B66\u5458\u80FD\u5426\u5728\u573A\u666F\u4E2D\u505A\u51FA\u5224\u65AD" : "\u5199\u4EC0\u4E48\uFF0C\u5199\u7ED9\u8C01\u770B"
+      }
+    ) }),
+    /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(
+      Block,
+      {
+        title: exam ? "\u91C7\u7528\u7248\u672C" : "\u521B\u4F5C\u4F4D\u7F6E",
+        action: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(Btn, { quiet: true, run: () => jump("wtt-creation-workbench", target?.canvasId ? target : null), children: "\u521B\u4F5C\u5DE5\u4F5C\u53F0" }),
+        children: [
+          parent ? /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(import_jsx_runtime5.Fragment, { children: [
+            /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("p", { children: [
+              parent.botName,
+              " \xB7 ",
+              parent.target.projectName,
+              " / ",
+              parent.target.title
+            ] }),
+            /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(Source, { source, jump })
+          ] }) : /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(import_jsx_runtime5.Fragment, { children: [
+            /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+              Select,
+              {
+                label: "\u521B\u4F5C\u9879\u76EE",
+                value: choose(projects, projectId)?.id,
+                on: (projectId2) => selectTarget({ projectId: projectId2 }),
+                empty: projects.length ? "\u9009\u62E9\u9879\u76EE" : "\u8BF7\u5728\u5DE5\u4F5C\u53F0\u521B\u5EFA\u9879\u76EE",
+                items: projects.map((p) => [
+                  p.id,
+                  projects.some((x) => x.id !== p.id && x.name === p.name) ? p.name + " \xB7 " + p.path : p.name
+                ])
+              }
+            ),
+            projectId && /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+              Select,
+              {
+                label: "\u753B\u5E03",
+                value: choose(canvases, canvasId)?.id,
+                on: (canvasId2) => selectTarget({ projectId, canvasId: canvasId2 }),
+                empty: canvases?.length === 0 ? "\u8BF7\u5148\u5728\u5DE5\u4F5C\u53F0\u5EFA\u753B\u5E03" : "\u9009\u62E9\u753B\u5E03",
+                items: itemsOf(canvases, "title")
+              }
+            ),
+            canvasId && canRead && /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(import_jsx_runtime5.Fragment, { children: [
+              /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+                Select,
+                {
+                  label: exam ? "\u547D\u9898\u539F\u7A3F" : "\u53C2\u8003\u5361\u7247",
+                  empty: exam ? "\u6307\u5B9A\u539F\u7A3F" : "\u4E0D\u7528\u5361\u7247",
+                  value: card?.nodeId,
+                  items: cards?.map((c) => [c.nodeId, c.title + " \xB7 " + c.type]) || [],
+                  on: (nodeId) => {
+                    const c = cards.find((x) => x.nodeId === nodeId);
+                    resetSource(
+                      c ? { projectId, canvasId, nodeId, cardId: c.cardId, versionId: c.headVersionId } : null
+                    );
+                  }
+                }
+              ),
+              card && /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+                Select,
+                {
+                  label: "\u91C7\u7528\u7248\u672C",
+                  value: version?.versionId,
+                  empty: !version ? "\u7248\u672C\u5DF2\u5931\u6548" : "",
+                  items: card.versions.map((v) => [
+                    v.versionId,
+                    "V" + v.number + (v.versionId === card.headVersionId ? " \xB7 \u6700\u65B0" : "")
+                  ]),
+                  on: (versionId) => resetSource({ ...source, versionId, hash: void 0, sourceRef: void 0 })
+                }
+              )
+            ] })
+          ] }),
+          /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(ErrorText, { children: projectError || cardError || (source && cards && !version ? "\u5F53\u524D\u539F\u7A3F\u4E0D\u53EF\u7528\uFF0C\u8BF7\u91CD\u65B0\u9009\u62E9" : "") }),
+          version && /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(import_jsx_runtime5.Fragment, { children: [
+            /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { className: "wb-actions", children: /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(Btn, { disabled: busy, run: () => perform(inspect), children: [
+              "\u8BFB\u53D6 V",
+              version.number,
+              " \u539F\u7A3F"
+            ] }) }),
+            /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(DataPreview, { value: read }),
+            newer && /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+              Toggle,
+              {
+                label: "\u5DF2\u6709\u66F4\u65B0\uFF0C\u4ECD\u91C7\u7528 V" + version.number,
+                value: accepted === card.headVersionId,
+                on: (ok) => accept(ok ? card.headVersionId : null)
+              }
+            ),
+            !exam && card.type === (lesson ? "pptx" : "text") && /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(Toggle, { label: "\u5728\u539F\u5361\u8FFD\u52A0\u65B0\u7248\u672C", value: revise, on: setRevise, disabled: !!newer }),
+            newer && revise && /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(ErrorText, { children: "\u539F\u7A3F\u5DF2\u6709\u66F4\u65B0\uFF0C\u8BF7\u4ECE\u6700\u65B0\u7248\u672C\u4FEE\u8BA2" })
+          ] })
+        ]
+      }
+    ),
+    exam ? /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(
+      Block,
+      {
+        title: "\u5199\u5165\u9898\u5E93",
+        action: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(Btn, { quiet: true, run: () => jump("wtt-course-exam"), children: "\u6253\u5F00\u9898\u5E93" }),
+        children: [
+          /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+            Select,
+            {
+              label: "\u8003\u8BD5\u9879\u76EE",
+              items: itemsOf(courses),
+              empty: courses.length ? "\u9009\u62E9\u8003\u8BD5\u9879\u76EE" : "\u8BF7\u5148\u5728\u9898\u5E93\u5EFA\u8003\u8BD5\u9879\u76EE",
+              value: choose(courses, course?.id)?.id,
+              on: (id2) => setCourse(choose(courses, id2))
+            }
+          ),
+          /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(Field, { label: "\u9898\u6570", children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+            import_dsh_client_ui_primitives2.Input,
+            {
+              type: "number",
+              min: 1,
+              max: 16,
+              value: count || "",
+              onChange: (e) => setCount(Number(e.target.value))
+            }
+          ) }),
+          /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+            Toggle,
+            {
+              label: "\u4EC5\u51FA\u5355\u9009\u9898",
+              lock: locked(bot.singleOnly),
+              value: options.singleOnly,
+              on: (singleOnly) => patch({ singleOnly })
+            }
+          )
+        ]
+      }
+    ) : /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(import_jsx_runtime5.Fragment, { children: [
+      libraries,
+      bot.rights.includes("quote") && /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(import_jsx_runtime5.Fragment, { children: [
+        /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(Toggle, { label: "\u5F15\u7528\u672C\u673A\u884C\u60C5", value: useStock, on: takeStock }),
+        useStock && /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+          Stock,
+          {
+            ...{
+              bot,
+              call,
+              initial,
+              stock,
+              select: setStock,
+              jump,
+              options,
+              patch,
+              busy,
+              perform
+            }
+          }
+        )
+      ] }),
+      /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(Block, { title: "\u4EA4\u4ED8\u8BBE\u7F6E", children: [
+        lesson && /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(import_jsx_runtime5.Fragment, { children: [
+          /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+            Select,
+            {
+              label: bot.fixedTemplate ? "\u6A21\u677F \xB7 \u56FA\u5B9A" : "\u6A21\u677F",
+              items: itemsOf(templates),
+              value: options.template,
+              disabled: bot.fixedTemplate,
+              on: (template) => patch({ template })
+            }
+          ),
+          /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(Field, { label: "\u9875\u6570", children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+            import_dsh_client_ui_primitives2.Input,
+            {
+              type: "number",
+              min: 2,
+              max: 16,
+              value: pageCount || "",
+              onChange: (e) => setPages(Number(e.target.value))
+            }
+          ) }),
+          /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(Toggle, { label: "\u53EF\u7F16\u8F91 PPTX", value: true, lock: true }),
+          /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+            Toggle,
+            {
+              label: "\u8BB2\u5E08\u5907\u6CE8",
+              value: options.notes,
+              lock: locked(bot.notes),
+              on: (notes) => patch({ notes })
+            }
+          )
+        ] }),
+        /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+          Toggle,
+          {
+            label: lesson ? "\u9010\u9875\u6807\u660E\u51FA\u5904" : "\u6807\u660E\u51FA\u5904",
+            value: options.cite,
+            lock: locked(bot.cite) || bot.libraries.some((l) => l.mode === "cite"),
+            on: (cite) => patch({ cite })
+          }
+        )
+      ] })
+    ] }),
+    /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "wb-summary", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(ErrorText, { children: issue }),
+      bot.rights.includes("memory") && bot.memory.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("small", { children: [
+        "\u504F\u597D \xB7 ",
+        bot.memory.map((k) => memoryScopes[k]).join("\u3001")
+      ] }),
+      /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("small", { children: [
+        "\u6A21\u578B \xB7 ",
+        modelLabel(model)
+      ] }),
+      !bot.rights.includes(exam ? "publish" : "write") && /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(ErrorText, { children: "\u673A\u5668\u4EBA\u672A\u83B7\u5F97\u4EA4\u4ED8\u6743\u9650" }),
+      parent && exam && !bot.rights.includes("receive") && /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(ErrorText, { children: "\u672A\u5141\u8BB8\u63A5\u6536\u59D4\u6258" })
+    ] }),
+    /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "wb-actions wb-foot", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(Btn, { primary: true, disabled: busy || !ready, run: () => perform(start), children: exam ? "\u751F\u6210 " + count + " \u9898\u9884\u89C8" : "\u751F\u6210\u9884\u89C8" }),
+      reason && !issue && /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("small", { role: "status", children: reason }),
+      /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(Btn, { className: "wb-right", quiet: true, run: () => manage(bot.id), children: "\u7BA1\u7406\u673A\u5668\u4EBA" })
+    ] })
+  ] });
+}
+function NewTask(props) {
+  const { data, initial, manage } = props;
+  const active = data.profiles.filter((p) => p.enabled && (!initial.parent || p.kind === initial.kind));
+  const [id2, select] = (0, import_react5.useState)(
+    () => initial.botId || (initial.kind ? active.find((p) => p.kind === initial.kind)?.id : null)
+  );
+  (0, import_react5.useEffect)(() => {
+    if (id2) props.local.botId = id2;
+  }, [id2, props.local]);
+  const bot = choose(active, id2);
+  if (!id2 && !initial.kind)
+    return /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(
+      Block,
+      {
+        title: "\u65B0\u5EFA\u4EFB\u52A1",
+        action: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(Btn, { quiet: true, run: () => manage(), children: "\u7BA1\u7406\u673A\u5668\u4EBA" }),
+        children: [
+          /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { className: "wb-launch", children: active.map((p) => {
+            const icon = {
+              writer: "wtt-creation-workbench",
+              lesson: "slides",
+              exam: "wtt-course-exam",
+              reader: "wtt-knowledge",
+              analyst: "wtt-wanalysis"
+            }[p.kind];
+            const draft = props.local.forms.get(p.id + "@" + p.revision + "#");
+            const action = {
+              writer: "\u5199\u6587\u7AE0\u6216\u8BB2\u7A3F",
+              lesson: "\u5236\u4F5C\u8BFE\u4EF6",
+              exam: "\u4ECE\u539F\u7A3F\u51FA\u9898",
+              reader: "\u67E5\u627E\u539F\u6587",
+              analyst: "\u67E5\u770B\u672C\u673A\u884C\u60C5"
+            }[p.kind];
+            return /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("button", { type: "button", onClick: () => select(p.id), children: [
+              /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { className: "wb-icon", children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(Glyph, { name: icon, size: 19 }) }),
+              /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("span", { children: [
+                /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("strong", { children: p.name }),
+                /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("small", { children: draft ? "\u8349\u7A3F \xB7 " + draft.goal : action })
+              ] }),
+              /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(Glyph, { name: "next" })
+            ] }, p.id);
+          }) }),
+          !active.length && /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("p", { children: "\u8BF7\u5148\u542F\u7528\u4E00\u4E2A\u673A\u5668\u4EBA" })
+        ]
+      }
+    );
+  return /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(import_jsx_runtime5.Fragment, { children: [
+    /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(Block, { title: initial.parent ? "\u4EA4\u63A5\u4EFB\u52A1" : void 0, children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+      Select,
+      {
+        label: "\u6267\u884C\u673A\u5668\u4EBA",
+        items: active.map((p) => [p.id, p.name]),
+        value: bot?.id,
+        empty: !bot ? "\u9009\u62E9\u673A\u5668\u4EBA" : "",
+        on: select
+      }
+    ) }),
+    bot ? /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(Form, { ...props, bot }, bot.id + "-" + bot.revision) : /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "wb-actions", children: [
+      "\u8BF7\u542F\u7528\u5BF9\u5E94\u673A\u5668\u4EBA",
+      /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(Btn, { run: () => manage(), children: "\u7BA1\u7406\u673A\u5668\u4EBA" })
+    ] })
+  ] });
+}
+
+// src/task-detail.jsx
+var import_react6 = __toESM(require("react"), 1);
+var import_jsx_runtime6 = require("react/jsx-runtime");
+var states = {
+  generating: "\u751F\u6210\u4E2D",
+  review: "\u5F85\u786E\u8BA4",
+  publishing: "\u5199\u5165\u4E2D",
+  completed: "\u5DF2\u4EA4\u4ED8",
+  failed: "\u5931\u8D25",
+  interrupted: "\u5DF2\u4E2D\u65AD",
+  cancelled: "\u5DF2\u53D6\u6D88"
+};
+var when = new Intl.DateTimeFormat("zh-CN", {
+  month: "numeric",
+  day: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+  hour12: false
+});
+function History({ rows, showJob, onNew }) {
+  const [query, filter] = (0, import_react6.useState)("");
+  const list = rows?.filter(
+    (j) => [j.title, j.botName, states[j.phase], j.number && "V" + j.number].filter(Boolean).join(" ").toLowerCase().includes(query.trim().toLowerCase())
+  );
+  const attention = (j) => ["review", "interrupted", "failed"].includes(j.phase);
+  return /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)(Block, { title: "\u4F1A\u8BDD\u4EFB\u52A1", action: /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(Btn, { run: () => onNew({}), children: "\u65B0\u4EFB\u52A1" }), children: [
+    (rows?.length > 5 || query) && /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
+      import_dsh_client_ui_primitives2.Input,
+      {
+        type: "search",
+        placeholder: "\u641C\u7D22\u4EFB\u52A1\u3001\u673A\u5668\u4EBA\u6216\u7248\u672C",
+        "aria-label": "\u641C\u7D22\u4EFB\u52A1",
+        value: query,
+        onChange: (e) => filter(e.target.value)
+      }
+    ),
+    !rows && /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("small", { role: "status", children: "\u8BFB\u53D6\u4E2D\u2026" }),
+    rows?.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("p", { children: "\u672C\u6B21\u5BF9\u8BDD\u8FD8\u6CA1\u6709\u4EFB\u52A1" }) : list?.length === 0 && /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("p", { children: "\u6CA1\u6709\u5339\u914D\u7684\u4EFB\u52A1" }),
+    /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("div", { className: "wb-records", children: list?.sort((a, b) => Number(attention(b)) - Number(attention(a))).map((j) => /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("button", { type: "button", className: "wb-history", onClick: () => showJob(j.id), children: [
+      /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("span", { className: "wb-row", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("strong", { children: j.title }),
+        /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("span", { "data-state": j.phase, children: states[j.phase] })
+      ] }),
+      /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("small", { children: [
+        j.botName,
+        j.number && "V" + j.number,
+        j.kind === "exam" && j.count && j.count + " \u9898",
+        j.kind === "lesson" && j.pageCount && j.pageCount + " \u9875",
+        when.format(j.updated)
+      ].filter(Boolean).join(" \xB7 ") })
+    ] }, j.id)) })
+  ] });
+}
+function CopyText({ text }) {
+  const [result, set] = (0, import_react6.useState)("");
+  return /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("div", { className: "wb-actions", children: [
+    /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
+      Btn,
+      {
+        run: async () => {
+          try {
+            await navigator.clipboard.writeText(text);
+            set("\u5DF2\u590D\u5236");
+          } catch {
+            set("\u590D\u5236\u53D7\u9650\uFF0C\u53EF\u9009\u4E2D\u6B63\u6587\u624B\u52A8\u590D\u5236");
+          }
+        },
+        children: "\u590D\u5236\u6B63\u6587"
+      }
+    ),
+    /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("small", { role: "status", children: result })
+  ] });
+}
+function Citations({ refs, job, jump }) {
+  return refs.map((r, i) => {
+    const row = job.evidence.find((e) => e.id === r.id);
+    function open() {
+      if (row.lib)
+        jump("wtt-knowledge", { workspace: job.workspace, lib: row.lib, path: row.path, hash: row.hash });
+      else if (row.id === "S1") jump("wtt-wanalysis", job.stock);
+      else jump("wtt-creation-workbench", job.source);
+    }
+    return /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("blockquote", { children: [
+      /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("p", { children: [
+        "\u300C",
+        r.quote,
+        "\u300D"
+      ] }),
+      /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("button", { type: "button", className: "wb-link", onClick: open, children: [
+        row?.library && row.library + " / ",
+        r.label,
+        " \xB7 ",
+        r.hash?.slice?.(0, 8)
+      ] })
+    ] }, i);
+  });
+}
+function Preview({ job, jump, page }) {
+  const { draft } = job;
+  if (draft.kind === "writer")
+    return /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("div", { className: "wb-stack", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("div", { className: "wb-paper", children: draft.markdown }),
+      /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(CopyText, { text: draft.markdown }),
+      /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(Citations, { refs: draft.refs, job, jump })
+    ] });
+  if (draft.kind === "lesson")
+    return /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)(import_jsx_runtime6.Fragment, { children: [
+      page && page > draft.pages.length && /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)(ErrorText, { children: [
+        "\u8BE5\u8BFE\u4EF6\u53EA\u6709 ",
+        draft.pages.length,
+        " \u9875"
+      ] }),
+      draft.pages.map((p, i) => /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("article", { className: "wb-result", "data-page": i + 1, hidden: !!page && page !== i + 1, children: [
+        /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("small", { children: [
+          "\u7B2C ",
+          i + 1,
+          " \u9875 \xB7 ",
+          { list: "\u8981\u70B9", compare: "\u5BF9\u7167", steps: "\u6B65\u9AA4" }[p.layout]
+        ] }),
+        /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("h3", { children: p.title }),
+        /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("p", { children: p.lead }),
+        /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("ul", { children: p.points.map((point, k) => /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("li", { children: point }, k)) }),
+        /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(Citations, { job, refs: p.refs, jump }),
+        page && !p.refs.length && /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("small", { children: "\u8FD9\u9875\u6CA1\u6709\u6807\u6CE8\u51FA\u5904" }),
+        p.notes && /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("details", { children: [
+          /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("summary", { children: "\u8BB2\u5E08\u5907\u6CE8" }),
+          /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("p", { children: p.notes })
+        ] })
+      ] }, i))
+    ] });
+  return draft.questions.map((q, i) => /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("article", { className: "wb-result", "data-question": i + 1, children: [
+    /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("strong", { children: [
+      i + 1,
+      " \xB7 ",
+      q.stem
+    ] }),
+    q.options.map((s, k) => /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("div", { children: [
+      String.fromCharCode(65 + k),
+      ". ",
+      s
+    ] }, k)),
+    /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("b", { children: [
+      "\u7B54\u6848\u3000",
+      q.answer.map((n) => String.fromCharCode(65 + n)).join("\u3001")
+    ] }),
+    /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("p", { children: q.explanation }),
+    /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("blockquote", { children: [
+      "\u300C",
+      q.quote,
+      "\u300D",
+      /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("small", { children: [
+        q.source.title,
+        " \xB7 V",
+        job.source.number
+      ] })
+    ] })
+  ] }, i));
+}
+function Detail({ job, page, call, showJob, update, busy, perform, back, onNew, jump, data }) {
+  const [agreed, set] = (0, import_react6.useState)(null);
+  const [stop, confirm] = (0, import_react6.useState)(false);
+  if (!job) return /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("p", { children: "\u6B63\u5728\u8BFB\u53D6\u4EFB\u52A1\u2026" });
+  const { id: id2, revision, phase, kind, draft, receipt, headVersionId: head, source, options } = job;
+  const exam = kind === "exam", lesson = kind === "lesson", done = phase === "completed";
+  const fresh = source && head && head !== source.versionId;
+  const post = (action) => perform(async () => {
+    await update(
+      id2,
+      () => call(action, { id: id2, revision, confirmed: true, acceptedHead: agreed, returnDetail: true })
+    );
+  });
+  const bot = data.profiles.find((p) => p.id === job.botId);
+  const link = receipt?.source;
+  const deliver = exam ? "\u786E\u8BA4\u5165\u5E93 " + job.count + " \u9898" : job.revise ? "\u786E\u8BA4\u8FFD\u52A0\u7248\u672C" : "\u786E\u8BA4\u5199\u5165\u753B\u5E03";
+  const writing = phase === "publishing";
+  return /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)(import_jsx_runtime6.Fragment, { children: [
+    /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("div", { className: "wb-row", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(Btn, { quiet: true, run: back, children: "\u2039 \u4EFB\u52A1\u5217\u8868" }),
+      /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("span", { role: "status", "data-state": phase, children: states[phase] })
+    ] }),
+    /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)(Block, { title: draft?.title || job.goal, children: [
+      /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("p", { className: "wb-meta", children: [
+        [job.delegator?.name, job.botName].filter(Boolean).join(" \u2192 "),
+        lesson ? " \xB7 " + job.pageCount + " \u9875" : exam ? " \xB7 " + job.count + " \u9898" : "",
+        job.preview?.editable && !done ? " \xB7 \u5DF2\u6838\u9A8C\u53EF\u7F16\u8F91 PPTX" : ""
+      ] }),
+      /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("p", { children: [
+        job.target.projectName,
+        " / ",
+        job.target.title,
+        exam ? " \u2192 " + job.course.name : ""
+      ] }),
+      source && /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(Source, { source, jump, examJobId: done && exam ? id2 : null }),
+      /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("details", { className: "wb-info", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("summary", { children: "\u4EFB\u52A1\u8BE6\u60C5" }),
+        /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("div", { className: "wb-stack", children: [
+          draft && /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("p", { children: job.goal }),
+          /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("small", { children: [
+            modelLabel(job.route),
+            " \xB7 \u7B2C ",
+            job.attempt,
+            " \u6B21 \xB7 ",
+            id2.slice(0, 8)
+          ] }),
+          lesson && /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("small", { children: [
+            labelFor(templates, options.template),
+            " \xB7 \u53EF\u7F16\u8F91",
+            options.notes ? " \xB7 \u542B\u8BB2\u5E08\u5907\u6CE8" : ""
+          ] }),
+          exam && /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("small", { children: [
+            options.singleOnly ? "\u5355\u9009" : "\u6309\u6BD4\u4F8B\u6DF7\u5408",
+            " \xB7 \u9010\u9898\u5F15\u7528"
+          ] }),
+          job.parentId && /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("button", { type: "button", className: "wb-link", onClick: () => showJob(job.parentId), children: "\u67E5\u770B\u4E0A\u6E38\u4EFB\u52A1" })
+        ] })
+      ] }),
+      job.stock && /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("small", { children: [
+        job.stock.name,
+        " \xB7 ",
+        job.stock.symbol,
+        " \xB7 ",
+        options.period === "daily" ? "\u65E5\u7EBF" : "\u5468\u7EBF"
+      ] }),
+      (phase === "generating" || writing) && /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("div", { role: "status", className: "wb-working", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("progress", { "aria-label": job.step }),
+        job.step
+      ] }),
+      phase === "interrupted" && /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("small", { children: job.step }),
+      job.market && /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("small", { children: [
+        "\u672C\u673A\u5F52\u6863 \xB7 \u622A\u81F3 ",
+        job.market.asOf,
+        " \xB7 ",
+        job.market.adjust === "qfq" ? "\u524D\u590D\u6743" : "\u4E0D\u590D\u6743"
+      ] }),
+      /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(ErrorText, { children: job.blocked || job.error }),
+      job.pointers?.map((r, i) => /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("small", { children: [
+        "\u539F\u5F15\u7528 #",
+        r.lib,
+        " \xB7 ",
+        r.hash?.slice(0, 12),
+        " ",
+        r.page ? " \xB7 \u7B2C " + r.page + " \u9875" : r.first ? " \xB7 \u7B2C " + r.first + " \u884C" : ""
+      ] }, i))
+    ] }),
+    done && receipt && /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)(Block, { title: job.step, children: [
+      /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("p", { children: exam ? receipt.title + " \xB7 " + receipt.count + " \u9898" : link.title + " \xB7 V" + link.number }),
+      /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("small", { children: [
+        lesson && receipt.validation.editable ? "\u901A\u8FC7\u53EF\u7F16\u8F91\u6027\u6821\u9A8C \xB7 " : "",
+        "\u6821\u9A8C\u7801 " + link.hash.slice(0, 10)
+      ] }),
+      /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("div", { className: "wb-actions", children: exam ? /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
+        Btn,
+        {
+          primary: true,
+          run: () => jump("wtt-course-exam", {
+            courseId: receipt.courseId,
+            paperId: receipt.paperId,
+            examJobId: id2,
+            title: link.title,
+            number: link.number
+          }),
+          children: "\u6253\u5F00\u8BD5\u5377"
+        }
+      ) : /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)(import_jsx_runtime6.Fragment, { children: [
+        /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(Btn, { primary: true, run: () => jump("wtt-creation-workbench", link), children: "\u5728\u753B\u5E03\u4E2D\u67E5\u770B" }),
+        lesson && bot?.rights.includes("delegate") && /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)(
+          Btn,
+          {
+            run: () => onNew({ parent: job, kind: "exam", count: 10, goal: "\u4F9D\u7167\u786E\u8BA4\u7684\u8BFE\u4EF6\u8BBE\u8BA1\u8BFE\u5802\u7EC3\u4E60" }),
+            children: [
+              "\u91C7\u7528 V",
+              link.number,
+              " \u51FA\u9898"
+            ]
+          }
+        ),
+        /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
+          Btn,
+          {
+            run: () => onNew({
+              parent: job,
+              kind,
+              botId: job.botId,
+              revise: true,
+              pageCount: job.pageCount
+            }),
+            children: "\u7EE7\u7EED\u4FEE\u8BA2"
+          }
+        )
+      ] }) })
+    ] }),
+    draft && /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
+      Block,
+      {
+        title: page ? "\u7B2C " + page + " \u9875\u51FA\u5904" : done ? "\u4EA4\u4ED8\u5185\u5BB9" : "\u5185\u5BB9\u9884\u89C8",
+        action: page && /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(Btn, { quiet: true, run: () => showJob(id2), children: "\u67E5\u770B\u5168\u90E8" }),
+        children: /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(Preview, { job: { ...job, workspace: data.workspace }, jump, page })
+      }
+    ),
+    !done && !writing && phase !== "cancelled" && /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("div", { className: "wb-foot wb-stack", children: [
+      fresh && job.revise ? /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(ErrorText, { children: "\u5DF2\u6709\u66F4\u65B0\uFF0C\u4E0D\u80FD\u4ECE\u65E7\u7248\u672C\u8FFD\u52A0" }) : fresh ? /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
+        Toggle,
+        {
+          label: "\u5DF2\u6709\u65B0\u7248\u672C\uFF0C\u786E\u8BA4\u91C7\u7528 V" + source.number,
+          value: agreed === head,
+          on: (ok) => set(ok ? head : null)
+        }
+      ) : null,
+      /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("div", { className: "wb-actions", children: [
+        draft && !job.blocked && !stop && /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
+          Btn,
+          {
+            primary: true,
+            disabled: busy || !!fresh && (job.revise || agreed !== head),
+            run: () => post("approve"),
+            children: deliver
+          }
+        ),
+        !stop && !job.pendingWrite && ["failed", "interrupted"].includes(phase) && /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(Btn, { primary: true, disabled: busy, run: () => post("retry"), children: "\u91CD\u65B0\u8C03\u7528\u6A21\u578B" }),
+        stop ? /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)(import_jsx_runtime6.Fragment, { children: [
+          /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("small", { children: draft ? "\u53D6\u6D88\u540E\u4E22\u5F03\u9884\u89C8" : "\u505C\u6B62\u672C\u6B21\u4EFB\u52A1" }),
+          /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(Btn, { disabled: busy, run: () => post("cancel"), children: "\u786E\u8BA4\u53D6\u6D88" }),
+          /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(Btn, { quiet: true, run: () => confirm(false), children: "\u4FDD\u7559\u4EFB\u52A1" })
+        ] }) : /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(Btn, { quiet: true, disabled: busy, run: () => confirm(true), children: "\u53D6\u6D88\u4EFB\u52A1" })
+      ] })
+    ] })
+  ] });
+}
+
+// src/task-pane.jsx
+var import_jsx_runtime7 = require("react/jsx-runtime");
+var import_react8 = require("react");
+var tabs = [
+  { value: "new", label: "\u65B0\u4EFB\u52A1" },
+  { value: "history", label: "\u4EFB\u52A1\u8BB0\u5F55" },
+  { value: "manage", label: "\u673A\u5668\u4EBA" }
+];
+function TaskPane({
+  ctx,
+  sessionId,
+  api: api2,
+  request,
+  jump,
+  local,
+  useMobile,
+  useDocumentPortal,
+  useTabInfo
+}) {
+  const { tab } = useTabInfo();
+  const visible = tab.visible;
+  const area = (0, import_react7.useRef)(), ref = (0, import_react7.useRef)(0), loaded = (0, import_react7.useRef)(0), pending = (0, import_react7.useRef)(false);
+  const [data, put] = (0, import_react7.useState)(null);
+  const [error, alert] = (0, import_react7.useState)("");
+  const [busy, wait] = (0, import_react7.useState)(false);
+  const [screen, set] = (0, import_react7.useState)({ view: "new" });
+  const [rows, list] = (0, import_react7.useState)(null);
+  const [refresh, reset] = (0, import_react7.useState)(0);
+  const [job, select] = (0, import_react7.useState)(null);
+  const received = (0, import_react7.useRef)(null);
+  const id2 = (0, import_react7.useId)();
+  const watch = (0, import_react7.useCallback)((fn) => ctx.slots.subscribe("main", fn), [ctx]);
+  const addons = (0, import_react7.useSyncExternalStore)(
+    watch,
+    () => ctx.slots.entries("main").map((e) => e.options.key).join(",")
+  ).split(",");
+  const call = (0, import_react7.useCallback)(
+    (action, p, signal) => api2(action, { ...p, sessionId }, signal),
+    [sessionId, api2]
+  );
+  const reload = (0, import_react7.useCallback)(async () => {
+    const key = ++loaded.current;
+    const value = await call("context");
+    if (key === loaded.current) put({ ...value, nonce: key });
+    return value;
+  }, [call]);
+  function navigate(next) {
+    alert("");
+    ref.current++;
+    select(null);
+    set({ ...next, key: ref.current });
+    area.current?.scrollTo(0, 0);
+  }
+  const showJob = (jobId, page) => navigate({ view: "history", jobId, page });
+  const manage = (botId) => navigate({ view: "manage", botId });
+  const onNew = (initial) => navigate({ ...initial, view: "new" });
+  const perform = async (task) => {
+    if (pending.current) return;
+    pending.current = true;
+    wait(true);
+    alert("");
+    try {
+      await task();
+    } catch (e) {
+      alert(e.message);
+    } finally {
+      wait(false);
+      pending.current = false;
+    }
+  };
+  const update = (0, import_react7.useCallback)(
+    async (jobId, command) => {
+      const key = ref.current;
+      if (jobId) {
+        const reply = await command?.();
+        if (key !== ref.current) return;
+        const item = reply?.id === jobId && Object.hasOwn(reply, "blocked") ? reply : await call("job", { id: jobId });
+        if (key === ref.current) {
+          select((old) => old?.id === jobId && old.revision > item.revision ? old : item);
+          received.current = { key, item };
+          reset((n) => n + 1);
+        }
+      } else {
+        const all = await call("jobs");
+        if (key === ref.current) list(all);
+      }
+    },
+    [call]
+  );
+  (0, import_react7.useEffect)(() => {
+    if (!visible) return;
+    let live = true;
+    reload().catch((e) => {
+      if (live) alert(e.message);
+    });
+    return () => {
+      live = false;
+    };
+  }, [visible, reload, request]);
+  (0, import_react7.useEffect)(() => {
+    if (!request) return;
+    const key = ref.current;
+    let live = true;
+    if (request.adopt || request.page) {
+      call("jobs").then(async (records) => {
+        const row = records.find(
+          (j) => j.kind === "lesson" && (j.phase === "completed" || request.page && j.phase === "review")
+        );
+        if (!live || key !== ref.current) return;
+        if (!row) {
+          navigate({ view: "history" });
+          alert("\u8BF7\u5148\u5728\u672C\u4F1A\u8BDD\u4E2D\u9009\u62E9\u5DF2\u4EA4\u4ED8\u7684\u8BFE\u4EF6");
+          return;
+        }
+        if (request.page) {
+          showJob(row.id, request.page);
+          return;
+        }
+        const parent = await call("job", { id: row.id });
+        if (!live || key !== ref.current) return;
+        if (!parent.receipt) {
+          showJob(row.id);
+          return;
+        }
+        onNew({ ...request, parent });
+      }).catch((e) => {
+        if (live) alert(e.message);
+      });
+    } else navigate(request);
+    return () => {
+      live = false;
+    };
+  }, [request, call]);
+  (0, import_react7.useEffect)(() => {
+    if (!visible || screen.view !== "history") return;
+    const key = ref.current;
+    const abort = new AbortController();
+    const isActive = (j) => ["generating", "publishing"].includes(j.phase);
+    let live = true, timer;
+    async function poll(revision) {
+      if (!live || key !== ref.current) return;
+      try {
+        const fields = screen.jobId ? { id: screen.jobId, ...revision != null ? { revision, wait: true } : {} } : {};
+        const item = await call(screen.jobId ? "job" : "jobs", fields, abort.signal);
+        if (!live || key !== ref.current) return;
+        if (screen.jobId) {
+          select(
+            (old) => old?.id === item.id && (old.revision > item.revision || old.revision === item.revision && old.blocked === item.blocked && old.headVersionId === item.headVersionId) ? old : item
+          );
+          if (isActive(item)) return void poll(item.revision);
+          if (item.draft || item.blocked) timer = setTimeout(poll, 5500);
+        } else {
+          list(item);
+          timer = setTimeout(poll, item.some(isActive) ? 1e3 : 1e4);
+        }
+      } catch (e) {
+        if (live && key === ref.current) alert(e.message);
+      }
+    }
+    const last = received.current;
+    received.current = null;
+    if (last?.key === key && last.item.id === screen.jobId) {
+      if (isActive(last.item)) poll(last.item.revision);
+      else if (last.item.draft || last.item.blocked) timer = setTimeout(poll, 5500);
+    } else poll();
+    return () => {
+      live = false;
+      abort.abort();
+      clearTimeout(timer);
+    };
+  }, [visible, screen, call, refresh]);
+  const props = { data, busy, call, jump, perform, manage, onNew, showJob, local };
+  return /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "wb-tasks", ref: area, children: [
+    /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("header", { children: [
+      /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
+        import_dsh_client_ui_primitives3.SegmentedControl,
+        {
+          id: id2,
+          label: "\u5C0F\u74E6\u4EFB\u52A1",
+          value: screen.view,
+          options: tabs,
+          disabled: busy,
+          onChange: (view) => navigate({ view })
+        }
+      ),
+      /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
+        Btn,
+        {
+          quiet: true,
+          disabled: busy,
+          run: () => perform(async () => {
+            await reload();
+            if (screen.view === "history") await update(screen.jobId);
+          }),
+          children: "\u5237\u65B0"
+        }
+      )
+    ] }),
+    /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)(
+      "div",
+      {
+        className: "wb-content",
+        role: "tabpanel",
+        id: id2 + "-" + screen.view + "-panel",
+        "aria-labelledby": id2 + "-" + screen.view,
+        children: [
+          /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(ErrorText, { children: error }),
+          data?.issues?.map((e, i) => /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(ErrorText, { children: e }, i)),
+          !data ? !error && /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("p", { children: "\u6B63\u5728\u8BFB\u53D6\u9879\u76EE\u2026" }) : screen.view === "manage" ? /* @__PURE__ */ (0, import_react8.createElement)(
+            Manage,
+            {
+              ...props,
+              key: screen.key,
+              ...{ ctx, useMobile, useDocumentPortal, addons, reload, initial: screen.botId }
+            }
+          ) : screen.view === "history" ? screen.jobId ? /* @__PURE__ */ (0, import_react8.createElement)(
+            Detail,
+            {
+              ...props,
+              key: screen.key,
+              job,
+              page: screen.page,
+              back: () => navigate({ view: "history" }),
+              update
+            }
+          ) : /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(History, { ...props, rows }) : /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
+            NewTask,
+            {
+              ...props,
+              initial: screen,
+              onBinding: (binding) => put((old) => ({ ...old, binding }))
+            },
+            screen.key
+          )
+        ]
+      }
+    )
+  ] });
+}
+
+// src/panes.jsx
+var import_jsx_runtime8 = require("react/jsx-runtime");
+var tabId = (key) => "bot-" + key;
+var scoped = (name2) => "wtt.bot." + name2;
+var scopeTree = (children) => Object.fromEntries(Object.entries(children).map(([key, spec]) => [scoped(key), spec]));
+var workbenchSlots = {
+  "wtt.course.conversation": { kind: "single", scope: "session" },
+  "wtt.course.documentPreview": { kind: "single", scope: "session" }
+};
+function useScopedProps(props) {
+  const wrap = (fn) => fn && ((name2, ...args) => fn(scoped(name2), ...args));
+  const renderSlot = (0, import_react9.useMemo)(() => wrap(props.renderSlot), [props.renderSlot]);
+  const renderSlotChain = (0, import_react9.useMemo)(() => wrap(props.renderSlotChain), [props.renderSlotChain]);
+  return { ...props, renderSlot, renderSlotChain };
+}
+function mirrorWorkbench(slots) {
+  let cleanup = [], busy = false;
+  const clear = () => {
+    for (const stop of cleanup.splice(0).reverse()) stop();
+  };
+  function sync() {
+    if (busy) return;
+    busy = true;
+    const seen = /* @__PURE__ */ new Set();
+    function copy(key) {
+      if (seen.has(key)) return;
+      seen.add(key);
+      cleanup.push(slots.subscribe(key, sync));
+      for (const entry of slots.entriesOfSlot(key)) {
+        const { inject: inject2, store, locale, select, children, component: Component } = entry;
+        cleanup.push(
+          slots.register(
+            {
+              ...entry.options,
+              inject: inject2,
+              store,
+              locale,
+              select,
+              name: scoped(key),
+              ...children ? { children: scopeTree(children) } : {}
+            },
+            function Child(props) {
+              const mapped = useScopedProps(props);
+              return /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(Component, { ...mapped });
+            }
+          )
+        );
+        for (const child of Object.keys(children || {})) copy(child);
+      }
+    }
+    try {
+      clear();
+      for (const key of Object.keys(workbenchSlots)) copy(key);
+    } catch (error) {
+      clear();
+      throw error;
+    } finally {
+      busy = false;
+    }
+  }
+  sync();
+  return clear;
+}
+function usePanels(ctx) {
+  const listen = (0, import_react9.useCallback)((fn) => ctx.slots.subscribe("main", fn), [ctx]);
+  const read = () => ctx.slots.entries("main").map((e) => e.options.key).join(",");
+  return (0, import_react9.useSyncExternalStore)(listen, read).split(",");
+}
+function Related({ request, panel, api: api2, sessionId, jump }) {
+  const [error, fail] = import_react9.default.useState("");
+  const fromExam = panel === "wtt-course-exam";
+  async function follow() {
+    try {
+      const { receipt, source, blocked } = await api2("job", { sessionId, id: request.examJobId });
+      if (blocked || !receipt) throw Error(blocked || "\u539F\u56DE\u6267\u5DF2\u4E0D\u53EF\u7528");
+      const target = fromExam ? source : {
+        courseId: receipt.courseId,
+        paperId: receipt.paperId,
+        title: source.title,
+        number: source.number
+      };
+      jump(fromExam ? "wtt-creation-workbench" : "wtt-course-exam", {
+        ...target,
+        examJobId: request.examJobId
+      });
+    } catch (e) {
+      fail(e.message);
+    }
+  }
+  return /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("div", { className: "wb-related", children: [
+    /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("span", { children: [
+      request.title,
+      " \xB7 V",
+      request.number
+    ] }),
+    /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(import_dsh_client_ui_primitives4.Button, { type: "button", size: "sm", variant: "ghost", onClick: follow, children: fromExam ? "\u56DE\u5230\u91C7\u7528\u7A3F" : "\u6253\u5F00\u5BF9\u5E94\u8BD5\u5377" }),
+    error && /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("span", { role: "alert", children: error })
+  ] });
+}
+function registerPanes(ctx, api2) {
+  const { slots } = ctx;
+  let ticket = 0;
+  const requests = /* @__PURE__ */ new Map(), listeners = /* @__PURE__ */ new Set(), drafts = /* @__PURE__ */ new Map();
+  function open(sessionId, key, target) {
+    if (ctx.uiSession.adapter.current.getSnapshot().key !== sessionId || ctx.layout.panelInfo.getSnapshot().activePanelId !== null)
+      return;
+    if (key !== taskPanel && !slots.entries("main").some((e) => e.options.key === key))
+      throw Error(panels.find((p) => p[0] === key)[2] + "\u672A\u542F\u7528");
+    if (target) {
+      requests.set(sessionId + "|" + key, { ...target, ticket: ++ticket });
+      for (const notify of listeners) notify();
+    }
+    ctx.sidebarRight.openTab(tabId(key));
+  }
+  const subscribe = (fn) => {
+    listeners.add(fn);
+    return () => listeners.delete(fn);
+  };
+  for (const [key, label2] of [...panels, [taskPanel, "\u4EFB\u52A1"]]) {
+    const id2 = tabId(key);
+    const workbench = key === panels[0][0];
+    ctx.effect(
+      () => ctx.sidebarRightTabs.register({ id: id2, kind: id2, title: () => label2, keepMounted: true })
+    );
+    ctx.effect(
+      () => slots.inject(
+        "sidebar.right.pane.tab",
+        () => slots.register(
+          {
+            name: "sidebar.right.pane.tab",
+            key: id2,
+            ...workbench ? { children: scopeTree(workbenchSlots) } : {}
+          },
+          function Pane(props) {
+            const watch = (0, import_react9.useCallback)((fn) => slots.subscribe("main", fn), []);
+            const entry = (0, import_react9.useSyncExternalStore)(
+              watch,
+              () => slots.entries("main").find((e) => e.options.key === key)
+            );
+            const injected = (0, import_react9.useMemo)(() => entry?.inject?.() || {}, [entry]);
+            const mapped = useScopedProps(props);
+            const session = props.sessionId;
+            const local = (0, import_react9.useMemo)(() => {
+              if (!drafts.has(session)) drafts.set(session, { forms: /* @__PURE__ */ new Map(), profiles: /* @__PURE__ */ new Map() });
+              return drafts.get(session);
+            }, [session]);
+            const handle = session + "|" + key;
+            const request = (0, import_react9.useSyncExternalStore)(subscribe, () => requests.get(handle));
+            import_react9.default.useEffect(
+              () => () => {
+                if (request && requests.get(handle) === request) requests.delete(handle);
+              },
+              [request, handle]
+            );
+            const jump = (0, import_react9.useCallback)((name2, target) => open(session, name2, target), [session]);
+            return /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("div", { className: "wtt-bot-pane", "data-panel": key, children: key === taskPanel ? /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(
+              TaskPane,
+              {
+                ...props,
+                ctx,
+                api: api2,
+                jump,
+                request,
+                local
+              },
+              session
+            ) : entry ? /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("div", { className: "wb-surface", children: [
+              request?.examJobId && /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(
+                Related,
+                {
+                  sessionId: session,
+                  request,
+                  panel: key,
+                  api: api2,
+                  jump
+                },
+                request.ticket
+              ),
+              /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("div", { className: "wb-original", children: /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(entry.component, { ...mapped, ...injected, botTarget: request }) })
+            ] }) : /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("p", { children: [
+              "\u8BF7\u542F\u7528 WTT ",
+              label2,
+              "\u63D2\u4EF6"
+            ] }) });
+          }
+        )
+      )
+    );
+  }
+  ctx.effect(() => slots.inject(scoped("wtt.course.conversation"), () => mirrorWorkbench(slots)));
+  return open;
+}
+
+// src/client.jsx
+var import_jsx_runtime9 = require("react/jsx-runtime");
+var name = "wtt-bot-client";
+var inject = [
+  "slots",
+  "locale",
+  "layout",
+  "uiWorkspace",
+  "sessions",
+  "uiSession",
+  "sidebarRight",
+  "sidebarRightTabs"
+];
+var id = "wtt-bot";
+async function api(action, data, signal) {
+  const res = await fetch(new URL("api/wtt-bot", document.baseURI), {
+    method: "POST",
+    signal,
+    headers: { "content-type": "application/json", "x-wtt-bot": "1" },
+    body: JSON.stringify({ action, ...data })
+  });
+  const value = await res.json();
+  if (!res.ok) throw Error(value.error || "\u8BF7\u6C42\u5931\u8D25");
+  return value;
+}
+function Brand() {
+  return /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("img", { src: wattter_agent_default, alt: "", style: { width: 18, height: 18, flex: "none" } });
+}
+function Choices({ ctx, onOpen }) {
+  const available = usePanels(ctx);
+  return panels.map(([key, short, title]) => {
+    const enabled = available.includes(key);
+    return /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)(
+      import_dsh_client_ui_primitives5.Button,
+      {
+        size: "sm",
+        variant: "ghost",
+        type: "button",
+        "data-view": key,
+        disabled: !enabled,
+        title: enabled ? title : title + "\u672A\u542F\u7528",
+        "aria-label": enabled ? title : title + "\u672A\u542F\u7528",
+        onClick: () => onOpen(key),
+        children: [
+          /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(Glyph, { name: key }),
+          /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("span", { children: short })
+        ]
+      },
+      key
+    );
+  });
+}
+function apply(ctx) {
+  const watchers = /* @__PURE__ */ new Map();
+  const navigate = registerPanes(ctx, async (action, data, signal) => {
+    const result = await api(action, data, signal);
+    if (["approve", "start", "retry", "cancel"].includes(action) || action === "job" && data.wait && !["generating", "publishing"].includes(result.phase))
+      watchers.get(data.sessionId)?.();
+    return result;
+  });
+  const known = /* @__PURE__ */ new Map();
+  async function activate({ sessionId, workspace }) {
+    known.set(sessionId, workspace);
+    await ctx.uiWorkspace.openSession(sessionId);
+    rememberWorkspace(workspace);
+  }
+  function Home() {
+    return /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(Entry, { api, activate });
+  }
+  function Dock({ sessionId }) {
+    const [verified, setVerified] = (0, import_react10.useState)(null);
+    const [error, setError] = (0, import_react10.useState)("");
+    const [progress, setProgress] = (0, import_react10.useState)(null);
+    const mine = sessionId && (known.has(sessionId) || verified === sessionId);
+    (0, import_react10.useEffect)(() => {
+      setError("");
+      if (!sessionId || mine) return;
+      let live = true;
+      api("owns", { sessionId }).then(({ owned, workspace }) => {
+        if (live && owned) {
+          known.set(sessionId, workspace);
+          setVerified(sessionId);
+        }
+      }).catch((e) => console.warn("WTT Bot \u4F1A\u8BDD\u68C0\u67E5\u5931\u8D25", e.message));
+      return () => {
+        live = false;
+      };
+    }, [sessionId, mine]);
+    (0, import_react10.useEffect)(() => {
+      if (!mine) return;
+      let live = true, serial = 0, timer;
+      async function sync() {
+        const current = ++serial;
+        clearTimeout(timer);
+        try {
+          const list = await api("jobs", { sessionId });
+          if (!live || current !== serial) return;
+          const pending = list.filter((j) => j.phase === "review").length;
+          const active = list.filter((j) => ["generating", "publishing"].includes(j.phase)).length;
+          const interrupted = list.filter((j) => j.phase === "interrupted").length;
+          const label2 = pending ? pending + " \u5F85\u786E\u8BA4" : active ? active + " \u8FDB\u884C\u4E2D" : interrupted ? interrupted + " \u5F85\u6062\u590D" : "";
+          const matches = list.filter(
+            (j) => pending ? j.phase === "review" : active ? ["generating", "publishing"].includes(j.phase) : j.phase === "interrupted"
+          );
+          setProgress({ sessionId, label: label2, jobId: matches.length === 1 ? matches[0].id : void 0 });
+          if (active) timer = setTimeout(sync, 1300);
+        } catch (e) {
+          if (live) setError(e.message);
+        }
+      }
+      watchers.set(sessionId, sync);
+      sync();
+      return () => {
+        live = false;
+        clearTimeout(timer);
+        if (watchers.get(sessionId) === sync) watchers.delete(sessionId);
+      };
+    }, [mine, sessionId]);
+    function open(key, target) {
+      try {
+        setError("");
+        navigate(sessionId, key, target);
+      } catch (e) {
+        setError(e.message);
+      }
+    }
+    (0, import_react10.useEffect)(() => {
+      if (!mine) return;
+      const source = ctx.sessions.binding(sessionId)?.eventSource;
+      if (source) return watchCommands(source, open);
+    }, [mine, sessionId]);
+    if (!mine) return null;
+    return /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { className: "wtt-bot-dock", role: "group", "aria-label": "WTT Bot", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(BotMenu, { ...{ api, activate, workspace: known.get(sessionId), open, notify: setError } }),
+      /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("span", { className: "wb-vline", "aria-hidden": "true" }),
+      /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { className: "wb-tools", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)(
+          import_dsh_client_ui_primitives5.Button,
+          {
+            size: "sm",
+            variant: "ghost",
+            "data-view": taskPanel,
+            "aria-label": "\u5C0F\u74E6\u4EFB\u52A1",
+            title: "\u5C0F\u74E6\u4EFB\u52A1",
+            onClick: () => open(taskPanel),
+            children: [
+              /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(Glyph, { name: taskPanel }),
+              /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("span", { children: "\u4EFB\u52A1" })
+            ]
+          }
+        ),
+        /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(Choices, { ctx, onOpen: open })
+      ] }),
+      progress?.sessionId === sessionId && progress.label && /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(
+        import_dsh_client_ui_primitives5.Button,
+        {
+          size: "sm",
+          variant: "outline",
+          className: "wb-progress",
+          onClick: () => open(taskPanel, { view: "history", jobId: progress.jobId }),
+          children: progress.label
+        }
+      ),
+      error && /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("span", { role: "alert", children: error })
+    ] });
+  }
+  ctx.slots.inject("main", () => ctx.slots.register({ name: "main", key: id }, Home));
+  ctx.slots.inject(
+    "sidebar.panellist",
+    () => ctx.slots.register(
+      {
+        name: "sidebar.panellist",
+        id,
+        order: 9,
+        label: "WTT Bot"
+      },
+      Brand
+    )
+  );
+  const ChatTools = import_react10.default.memo(Dock, (old, next) => old.sessionId === next.sessionId);
+  ctx.slots.inject(
+    "conversation.input.dock",
+    () => ctx.slots.register(
+      {
+        name: "conversation.input.dock",
+        id,
+        order: 2
+      },
+      ChatTools
+    )
+  );
+}
+
+const plugin=module.exports;return {...plugin,apply(ctx){ctx.effect(()=>{const node=document.createElement('style');node.textContent="/* 仅在小瓦会话内显示入口，不改工作区、模型菜单或原插件的布局。 */\n.wtt-bot-home {\n  height: 100%;\n  padding: 24px;\n  display: grid;\n  place-items: center;\n  overflow: auto;\n  color: var(--dsw-alias-label-primary, inherit);\n}\n.wtt-bot-home > div {\n  display: flex;\n  flex-direction: column;\n  width: min(100%, 460px);\n  gap: 16px;\n  align-items: stretch;\n}\n.wtt-bot-home > span,\n.wtt-bot-home p {\n  color: var(--dsw-alias-label-secondary, inherit);\n  font-size: 14px;\n}\n.wtt-bot-home img {\n  align-self: center;\n}\n.wtt-bot-home h1 {\n  font-size: 24px;\n  line-height: 1.35;\n  font-weight: 580;\n  margin: 0 0 10px;\n  text-align: center;\n  text-wrap: balance;\n}\n.wtt-bot-home [role='alert'] {\n  color: var(--dsw-alias-state-error-primary, #bf3737);\n}\n.wb-spaces {\n  display: flex;\n  flex-direction: column;\n  gap: 4px;\n  overflow: auto;\n  max-height: min(51vh, 475px);\n  padding: 4px;\n}\n.wb-spaces button {\n  display: flex;\n  align-items: center;\n  gap: 14px;\n  width: 100%;\n  padding: 14px;\n  border: 0;\n  border-radius: 12px;\n  cursor: pointer;\n  text-align: left;\n  min-width: 0;\n  background: transparent;\n  font: inherit;\n  font-size: 15px;\n  color: inherit;\n}\n.wb-spaces button span {\n  flex: 1;\n  min-width: 0;\n  overflow-wrap: anywhere;\n}\n.wb-spaces button svg:last-child {\n  opacity: 0.5;\n}\n.wb-spaces button:hover,\n.wb-spaces button:focus-visible {\n  background: color-mix(in srgb, currentColor 6%, transparent);\n}\n.wtt-bot-dock {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  flex-wrap: wrap;\n  padding: 4px 0 8px;\n  container: wb-dock / inline-size;\n  width: 100%;\n  min-width: 0;\n  font-size: 14px;\n  color: var(--dsw-alias-label-primary, inherit);\n}\n.wtt-bot-dock .wb-vline {\n  height: 16px;\n  width: 1px;\n  background: var(--dsw-alias-border-l2, #d6dbe2);\n}\n.wtt-bot-dock .wb-tools {\n  display: flex;\n  align-items: center;\n  gap: 3px;\n  flex-wrap: wrap;\n}\n.wtt-bot-dock .wb-tools button,\n.wtt-bot-dock .wb-trigger {\n  display: inline-flex;\n  align-items: center;\n  height: 34px;\n  gap: 6px;\n  padding-inline: 9px;\n  font-size: 14px;\n}\n.wtt-bot-dock .wb-tools svg {\n  flex: none;\n  color: var(--dsw-alias-label-secondary, inherit);\n}\n.wtt-bot-dock .wb-trigger img {\n  height: 18px;\n  width: 18px;\n  flex: none;\n}\n.wtt-bot-dock strong {\n  font-weight: 570;\n}\n.wtt-bot-dock .wb-progress {\n  margin-left: auto;\n  border-radius: 16px;\n}\n.wtt-bot-dock [role='alert'] {\n  width: 100%;\n  color: var(--dsw-alias-state-error-primary, #c34540);\n  overflow-wrap: anywhere;\n}\n@container wb-dock (max-width:522px) {\n  .wtt-bot-dock .wb-tools button {\n    padding-inline: 7px;\n  }\n  .wtt-bot-dock .wb-tools svg {\n    display: none;\n  }\n  .wtt-bot-dock .wb-tools {\n    gap: 0;\n  }\n}\n@container wb-dock (max-width:369px) {\n  .wtt-bot-dock .wb-tools button {\n    padding-inline: 5px;\n    font-size: 13px;\n  }\n  .wtt-bot-dock .wb-trigger {\n    padding-inline: 4px;\n  }\n  .wtt-bot-dock .wb-vline {\n    display: none;\n  }\n}\n@container wb-dock (max-width:306px) {\n  .wtt-bot-dock .wb-tools svg {\n    display: block;\n  }\n  .wtt-bot-dock .wb-tools span {\n    display: none;\n  }\n  .wtt-bot-dock .wb-tools button {\n    width: 31px;\n  }\n}\n.wtt-bot-pane {\n  height: 100%;\n  width: 100%;\n  min-width: 0;\n  overflow: auto;\n  position: relative;\n}\n.wtt-bot-pane > p {\n  padding: 24px;\n}\n\n.wb-tasks {\n  --wb-muted: var(--dsw-alias-label-secondary, #707784);\n  --wb-ink: var(--dsw-alias-label-primary, inherit);\n  --wb-line: var(--dsw-alias-border-l2, #d6dbe2);\n  --wb-base: var(--dsw-alias-bg-base, Canvas);\n  --wb-surface: var(--dsw-alias-bg-layer-1, Canvas);\n  --wb-link: color-mix(\n    in srgb,\n    var(--dsw-alias-link, #3675e8) 76%,\n    var(--dsw-alias-label-primary, CanvasText)\n  );\n  --wb-danger: var(--dsw-alias-state-error-primary, #c34540);\n  position: relative;\n  height: 100%;\n  overflow: auto;\n  scrollbar-gutter: stable;\n  background: var(--wb-base);\n  color: var(--wb-ink);\n  font-size: 14px;\n  line-height: 1.55;\n  overflow-wrap: anywhere;\n  container: wb-area / inline-size;\n}\n.wb-tasks :is(header, .wb-row, .wb-actions, .wb-foot) {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  flex-wrap: wrap;\n}\n.wb-tasks :is(header, .wb-row) {\n  justify-content: space-between;\n}\n.wb-tasks header,\n.wb-tasks .wb-foot {\n  position: sticky;\n  z-index: 3;\n  background: var(--wb-base);\n}\n.wb-tasks header {\n  top: 0;\n  padding: 12px 18px;\n  border-bottom: 1px solid var(--wb-line);\n}\n.wb-tasks .wb-foot {\n  bottom: 0;\n  padding: 12px 0;\n  border-top: 1px solid var(--wb-line);\n}\n.wb-tasks :is(.wb-content, .wb-block, .wb-stack, .wb-result, .wb-history, .wb-field, .wb-summary) {\n  min-width: 0;\n  display: flex;\n  flex-direction: column;\n  gap: 10px;\n  align-items: stretch;\n}\n.wb-tasks .wb-content {\n  max-width: 720px;\n  margin: 0 auto;\n  gap: 16px;\n  padding: 16px 20px;\n}\n.wb-tasks .wb-block + .wb-block {\n  padding-top: 14px;\n  border-top: 1px solid var(--wb-line);\n}\n.wb-tasks h3,\n.wb-tasks p {\n  margin: 0;\n}\n.wb-tasks h3 {\n  font-weight: 600;\n  font-size: 16px;\n  line-height: 1.5;\n}\n.wb-tasks strong {\n  font-weight: 550;\n}\n.wb-tasks small,\n.wb-tasks .wb-field > span:first-child {\n  font-size: 13px;\n  color: var(--wb-muted);\n}\n.wb-tasks :is(.wb-field, .wb-summary, .wb-history) {\n  gap: 5px;\n}\n.wb-tasks .wb-grow,\n.wb-tasks .wb-row > span:first-child {\n  flex: 1;\n  min-width: 0;\n}\n.wb-tasks select,\n.wb-tasks textarea {\n  box-sizing: border-box;\n  font: inherit;\n  min-width: 0;\n  width: 100%;\n  border: 1px solid var(--wb-line);\n  padding: 7px 10px;\n  border-radius: 9px;\n  background: var(--wb-surface);\n  color: inherit;\n  text-overflow: ellipsis;\n}\n.wb-tasks select:disabled {\n  color: var(--wb-muted);\n}\n.wb-tasks textarea {\n  resize: vertical;\n  min-height: 62px;\n}\n.wb-tasks .wb-error {\n  background: color-mix(in srgb, var(--wb-danger) 7%, var(--wb-base));\n  color: var(--wb-danger);\n  padding: 9px 12px;\n  border-radius: 9px;\n}\n.wb-tasks .wb-content > .wb-error:first-child {\n  position: sticky;\n  top: 60px;\n  z-index: 4;\n}\n.wb-tasks .wb-paper,\n.wb-tasks .wb-result {\n  background: var(--wb-surface);\n  color: inherit;\n  padding: 14px;\n  border-radius: 12px;\n  border: 1px solid var(--wb-line);\n}\n.wb-tasks .wb-result[hidden] {\n  display: none;\n}\n.wb-tasks .wb-paper {\n  white-space: pre-wrap;\n  line-height: 1.75;\n  max-height: 48vh;\n  overflow: auto;\n}\n.wb-tasks .wb-result ul {\n  padding-left: 20px;\n  list-style: disc;\n  margin: 0;\n}\n.wb-tasks blockquote {\n  margin: 0;\n  padding: 0 0 0 12px;\n  color: var(--wb-muted);\n  font-size: 13px;\n  border-left: 2px solid var(--wb-line);\n}\n.wb-tasks blockquote small {\n  display: block;\n}\n.wb-tasks .wb-link {\n  font: inherit;\n  font-size: 13px;\n  text-align: left;\n  border: 0;\n  background: none;\n  padding: 0;\n  cursor: pointer;\n  color: var(--wb-link);\n}\n.wb-tasks summary {\n  cursor: pointer;\n  color: var(--wb-muted);\n}\n.wb-tasks [data-state] {\n  font-size: 13px;\n  flex: none;\n  color: var(--wb-muted);\n}\n.wb-tasks :is([data-state='review'], [data-state='completed']) {\n  color: var(--wb-link);\n}\n.wb-tasks :is([data-state='failed'], [data-state='interrupted']) {\n  color: var(--wb-danger);\n}\n@container wb-area (min-width: 460px) {\n  .wb-tasks .wb-field:has(select),\n  .wb-tasks .wb-field:has(input[type='number']) {\n    display: grid;\n    grid-template-columns: minmax(102px, 0.48fr) minmax(0, 1fr);\n    gap: 12px;\n    align-items: center;\n  }\n}\n@container wb-area (max-width: 359px) {\n  .wb-tasks header,\n  .wb-tasks .wb-content {\n    padding-inline: 10px;\n  }\n  .wb-tasks .wb-row {\n    gap: 5px;\n  }\n  .wb-tasks .wb-result {\n    padding: 10px;\n  }\n}\n\n.wb-surface {\n  height: 100%;\n  display: flex;\n  flex-direction: column;\n}\n.wb-original {\n  position: relative;\n  min-height: 0;\n  flex: 1;\n  overflow: auto;\n}\n.wb-related {\n  display: flex;\n  align-items: center;\n  gap: 10px;\n  padding: 5px 12px;\n  font-size: 13px;\n  color: var(--dsw-alias-label-secondary, #737780);\n  border-bottom: 1px solid var(--dsw-alias-border-l2, #ddd);\n}\n.wb-related > span:first-child {\n  flex: 1;\n  min-width: 0;\n  text-overflow: ellipsis;\n  overflow: hidden;\n  white-space: nowrap;\n}\n.wb-related > span[role='alert'] {\n  color: var(--dsw-alias-state-error-primary, #c34540);\n}\n\n.wb-tasks .wb-launch,\n.wb-tasks .wb-records {\n  display: flex;\n  flex-direction: column;\n}\n.wb-tasks .wb-launch button,\n.wb-tasks button.wb-history {\n  color: inherit;\n  font: inherit;\n  cursor: pointer;\n  border: 0;\n  text-align: left;\n  background: transparent;\n  padding: 14px 10px;\n  border-radius: 10px;\n}\n.wb-tasks .wb-launch button {\n  display: flex;\n  align-items: center;\n  gap: 14px;\n}\n.wb-tasks .wb-launch button > span:nth-child(2) {\n  min-width: 0;\n  flex: 1;\n  display: grid;\n  gap: 3px;\n}\n.wb-tasks .wb-launch small {\n  white-space: nowrap;\n  overflow: hidden;\n  text-overflow: ellipsis;\n}\n.wb-tasks .wb-launch button > svg {\n  color: var(--wb-muted);\n}\n.wb-tasks .wb-icon {\n  display: grid;\n  place-items: center;\n  height: 38px;\n  width: 38px;\n  border-radius: 12px;\n  background: color-mix(in srgb, var(--wb-link) 8%, var(--wb-base));\n  color: var(--wb-link);\n}\n.wb-tasks .wb-launch strong {\n  font-size: 15px;\n}\n.wb-tasks .wb-records .wb-history + .wb-history {\n  position: relative;\n}\n.wb-tasks .wb-records .wb-history + .wb-history:before {\n  content: '';\n  position: absolute;\n  inset: 0 10px auto;\n  border-top: 1px solid var(--wb-line);\n}\n.wb-tasks :is(.wb-launch button, .wb-history):is(:hover, :focus-visible) {\n  background: color-mix(in srgb, currentColor 4%, transparent);\n}\n.wb-tasks .wb-right {\n  margin-left: auto;\n}\n.wb-tasks .wb-meta {\n  color: var(--wb-muted);\n}\n.wb-tasks [data-state] {\n  font-size: 12px;\n  font-weight: 540;\n  display: inline-flex;\n  align-items: center;\n  gap: 5px;\n}\n.wb-tasks [data-state]::before {\n  content: '';\n  display: inline-block;\n  width: 6px;\n  height: 6px;\n  border-radius: 50%;\n  background: currentColor;\n}\n.wb-tasks [data-state='completed'] {\n  color: var(--wb-muted);\n}\n.wb-tasks [data-state='review'] {\n  color: var(--wb-link);\n}\n.wb-tasks .wb-info > div {\n  padding: 8px 0 0;\n}\n.wb-tasks .wb-info summary,\n.wb-tasks .wb-result summary,\n.wb-tasks .wb-link {\n  min-height: 28px;\n  line-height: 1.6;\n}\n.wb-tasks .wb-info summary {\n  font-size: 13px;\n}\n.wb-tasks .wb-working {\n  display: flex;\n  align-items: center;\n  gap: 12px;\n}\n.wb-tasks progress {\n  accent-color: var(--wb-link);\n  height: 6px;\n  max-width: 32%;\n}\n.wb-tasks :is(input, textarea, select, button, summary) {\n  scroll-margin-block: 96px;\n}\n.wb-tasks .wb-foot {\n  gap: 10px;\n}\n.wb-tasks .wb-foot button {\n  min-height: 34px;\n}\n.wb-tasks .wb-content > .wb-block > h3,\n.wb-tasks .wb-content > .wb-block:first-child .wb-row h3 {\n  font-size: 17px;\n}\n.wb-tasks .wb-result[data-page] {\n  padding: 18px;\n  gap: 12px;\n}\n.wb-tasks .wb-result[data-page] h3 {\n  font-size: 17px;\n}\n.wb-tasks .wb-result[data-page] small:first-child {\n  font-variant-numeric: tabular-nums;\n}\n.wb-tasks\n  :is(\n    .wb-content,\n    .wb-block,\n    .wb-row,\n    .wb-actions,\n    .wb-field,\n    .wb-stack,\n    .wb-summary,\n    .wb-foot,\n    .wb-result\n  )\n  > * {\n  min-width: 0;\n  max-width: 100%;\n}\n.wb-tasks :is(.wb-history strong, .wb-link) {\n  overflow-wrap: anywhere;\n}\n.wb-tasks .wb-history strong {\n  display: -webkit-box;\n  -webkit-line-clamp: 2;\n  -webkit-box-orient: vertical;\n  overflow: hidden;\n}\n.wb-tasks .wb-link {\n  white-space: normal;\n}\n.wb-tasks .wb-row [role='switch'] {\n  flex-shrink: 0;\n}\n:is(.wb-tasks, .wtt-bot-home, .wtt-bot-dock)\n  :is(button, select, input, textarea, summary):focus-visible {\n  outline: 2px solid var(--dsw-alias-link, #3675e8);\n  outline-offset: 2px;\n}\n@container wb-area (max-width:380px) {\n  .wb-tasks .wb-result[data-page] {\n    padding: 12px;\n  }\n  .wb-tasks .wb-launch button {\n    padding-inline: 4px;\n  }\n  .wb-tasks .wb-foot small {\n    order: 3;\n    width: 100%;\n  }\n  .wb-tasks .wb-foot button {\n    min-height: 36px;\n  }\n}\n@media (prefers-reduced-motion: reduce) {\n  .wb-tasks *,\n  .wtt-bot-dock * {\n    animation-duration: 0.01ms !important;\n    transition-duration: 0.01ms !important;\n    scroll-behavior: auto !important;\n  }\n}\n\n.wb-tasks :is(input, textarea)::placeholder,\n.wb-tasks .wb-model-picker button span {\n  color: var(--wb-muted);\n  opacity: 1;\n}\n";document.head.append(node);return ()=>node.remove()});return plugin.apply(ctx)}}}});

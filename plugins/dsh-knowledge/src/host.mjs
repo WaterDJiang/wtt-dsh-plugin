@@ -1,3 +1,4 @@
+import { knowledgeProvider } from './bot-bridge.mjs'
 import { Worker } from 'node:worker_threads'
 import { join, resolve, basename, extname } from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -188,6 +189,7 @@ export async function recall(
   const decision = await next()
   if (
     decision.kind !== 'enter' ||
+    ctx.get?.('wttBotSessions')?.owns(agent.id) ||
     signal?.aborted ||
     step > 1 ||
     agent.session.header.parentSession ||
@@ -294,6 +296,7 @@ export function apply(ctx) {
   const api = service(
     join(process.env.DSH_HOME || join(homedir(), '.dsh'), name),
   )
+  ctx.provide?.('wttKnowledgeV1', knowledgeProvider(ctx, api))
   api.ready.catch((e) => ctx.logger?.warn?.('知识库后台启动失败', e.message))
   let syncing = false
   const interval = setInterval(async () => {
@@ -337,6 +340,7 @@ export function apply(ctx) {
         recordInput: false,
         async handler({ agent, rawInput, signal }) {
           try {
+            if (ctx.get?.('wttBotSessions')?.owns(agent.id)) throw Error('请从 WTT Bot 选择机器人和获准的资料范围')
             const id = scopeFor(ctx, agent)
             if (cmd === 'wtt-remember') {
               if (!id) throw Error('请先在 DSH 中打开已登记的项目')
