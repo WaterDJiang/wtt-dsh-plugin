@@ -33,6 +33,12 @@
           "zh": "知识管理",
           "en": "Knowledge management"
         }
+      },
+      "assistants": {
+        "title": {
+          "zh": "智能助手",
+          "en": "Assistants"
+        }
       }
     },
     "labels": {
@@ -88,6 +94,12 @@
         "title": {
           "zh": "项目记忆",
           "en": "Project memory"
+        }
+      },
+      "wtt-bot": {
+        "title": {
+          "zh": "小瓦对话",
+          "en": "Xiaowa chat"
         }
       }
     },
@@ -158,6 +170,19 @@
         "sortKeys": {}
       },
       "versions": [
+        {
+          "version": "0.68.1",
+          "publishTimestamp": 1797447700,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/WaterDJiang/wtt-dsh-plugin",
+            "commit": "5664ebfcd74bd5dd2d2d4f9ba9cbd4292244a2e8",
+            "path": "plugins/dsh-creation-workbench"
+          },
+          "engines": {
+            "dsh": ">=0.2.1-rc.5 || >=0.2.2-rc.0"
+          }
+        },
         {
           "version": "0.68.0",
           "publishTimestamp": 1797276029,
@@ -909,6 +934,19 @@
       },
       "versions": [
         {
+          "version": "0.5.29",
+          "publishTimestamp": 1797447700,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/WaterDJiang/wtt-dsh-plugin",
+            "commit": "5664ebfcd74bd5dd2d2d4f9ba9cbd4292244a2e8",
+            "path": "plugins/dsh-wanalysis"
+          },
+          "engines": {
+            "dsh": ">=0.2.1-rc.5 || >=0.2.2-rc.0 || >=0.3.0-rc.0"
+          }
+        },
+        {
           "version": "0.5.28",
           "publishTimestamp": 1797219040,
           "source": {
@@ -1262,6 +1300,19 @@
       },
       "versions": [
         {
+          "version": "0.9.0",
+          "publishTimestamp": 1797447700,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/WaterDJiang/wtt-dsh-plugin",
+            "commit": "5664ebfcd74bd5dd2d2d4f9ba9cbd4292244a2e8",
+            "path": "plugins/dsh-course-exam"
+          },
+          "engines": {
+            "dsh": ">=0.2.1-rc.5"
+          }
+        },
+        {
           "version": "0.8.3",
           "publishTimestamp": 1797056837,
           "source": {
@@ -1405,6 +1456,19 @@
       },
       "versions": [
         {
+          "version": "0.1.1",
+          "publishTimestamp": 1797447700,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/WaterDJiang/wtt-dsh-plugin",
+            "commit": "5664ebfcd74bd5dd2d2d4f9ba9cbd4292244a2e8",
+            "path": "plugins/dsh-knowledge"
+          },
+          "engines": {
+            "dsh": ">=0.3.0-rc.2"
+          }
+        },
+        {
           "version": "0.1.0",
           "publishTimestamp": 1797359153,
           "source": {
@@ -1412,6 +1476,59 @@
             "url": "https://github.com/WaterDJiang/wtt-dsh-plugin",
             "commit": "d0a885f973c694a168baa76b858d3bfa35a02b6a",
             "path": "plugins/dsh-knowledge"
+          },
+          "engines": {
+            "dsh": ">=0.3.0-rc.2"
+          }
+        }
+      ]
+    },
+    {
+      "name": "@wtt/dsh-bot",
+      "title": {
+        "zh": "WTT Bot",
+        "en": "WTT Bot"
+      },
+      "description": {
+        "zh": "在小瓦对话中管理机器人，调用创作、股票、题库和记忆知识库，核对版本与来源后交付。",
+        "en": "Coordinate WTT workflows with Xiaowa, review sources and versions, and approve delivery alongside your chat."
+      },
+      "author": "Wattter (WTT)",
+      "homepage": "https://github.com/WaterDJiang/wtt-dsh-plugin/tree/main/plugins/dsh-bot",
+      "repository": {
+        "url": "https://github.com/WaterDJiang/wtt-dsh-plugin",
+        "directory": "plugins/dsh-bot"
+      },
+      "icon": "../plugins/dsh-bot/src/assets/wattter-agent.png",
+      "metadata": {
+        "category": "assistants",
+        "keywords": [
+          "dsh-plugin",
+          "WTT Bot",
+          "小瓦",
+          "对话",
+          "机器人",
+          "课件",
+          "画布",
+          "题库",
+          "股票",
+          "知识库",
+          "记忆"
+        ],
+        "labels": [
+          "wtt-bot"
+        ],
+        "sortKeys": {}
+      },
+      "versions": [
+        {
+          "version": "0.2.0",
+          "publishTimestamp": 1797447700,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/WaterDJiang/wtt-dsh-plugin",
+            "commit": "5664ebfcd74bd5dd2d2d4f9ba9cbd4292244a2e8",
+            "path": "plugins/dsh-bot"
           },
           "engines": {
             "dsh": ">=0.3.0-rc.2"
