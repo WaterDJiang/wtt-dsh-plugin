@@ -1490,8 +1490,8 @@
         "en": "WTT Bot"
       },
       "description": {
-        "zh": "在小瓦对话中管理机器人，调用创作、股票、题库和记忆知识库，核对版本与来源后交付。",
-        "en": "Coordinate WTT workflows with Xiaowa, review sources and versions, and approve delivery alongside your chat."
+        "zh": "和小瓦或专业机器人私聊，建群指定群主，@ 成员讨论，按需展开创作、股票、题库和记忆知识库。",
+        "en": "Chat with Xiaowa or individual bots, create groups, assign a lead and mention teammates. Open WTT tools alongside the conversation."
       },
       "author": "Wattter (WTT)",
       "homepage": "https://github.com/WaterDJiang/wtt-dsh-plugin/tree/main/plugins/dsh-bot",
@@ -1508,6 +1508,10 @@
           "小瓦",
           "对话",
           "机器人",
+          "私聊",
+          "群聊",
+          "群主",
+          "团队协作",
           "课件",
           "画布",
           "题库",
@@ -1521,6 +1525,19 @@
         "sortKeys": {}
       },
       "versions": [
+        {
+          "version": "0.3.0",
+          "publishTimestamp": 1797489951,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/WaterDJiang/wtt-dsh-plugin",
+            "commit": "e9388211d8b89d4d721fa4347b05e4e7506851a6",
+            "path": "plugins/dsh-bot"
+          },
+          "engines": {
+            "dsh": ">=0.3.0-rc.2"
+          }
+        },
         {
           "version": "0.2.0",
           "publishTimestamp": 1797447700,
