@@ -161,7 +161,8 @@
           "小瓦",
           "Xiaowa",
           "WTT Bot",
-          "微信接待"
+          "微信接待",
+          "工作区"
         ],
         "labels": [
           "presentations",
@@ -172,6 +173,19 @@
         "sortKeys": {}
       },
       "versions": [
+        {
+          "version": "0.70.0",
+          "publishTimestamp": 1797529073,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/WaterDJiang/wtt-dsh-plugin",
+            "commit": "9568e1957c5d45d8b71dc579d108b73665c64b4b",
+            "path": "plugins/dsh-creation-workbench"
+          },
+          "engines": {
+            "dsh": ">=0.2.1-rc.5 || >=0.2.2-rc.0"
+          }
+        },
         {
           "version": "0.69.0",
           "publishTimestamp": 1797521642,
@@ -1537,7 +1551,9 @@
           "自定义机器人",
           "微信接待",
           "第三方连接",
-          "WeChat"
+          "WeChat",
+          "工作区",
+          "对话工作区"
         ],
         "labels": [
           "wtt-bot"
@@ -1545,6 +1561,19 @@
         "sortKeys": {}
       },
       "versions": [
+        {
+          "version": "0.6.0",
+          "publishTimestamp": 1797529073,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/WaterDJiang/wtt-dsh-plugin",
+            "commit": "9568e1957c5d45d8b71dc579d108b73665c64b4b",
+            "path": "plugins/dsh-bot"
+          },
+          "engines": {
+            "dsh": ">=0.3.0-rc.2"
+          }
+        },
         {
           "version": "0.5.0",
           "publishTimestamp": 1797521642,
