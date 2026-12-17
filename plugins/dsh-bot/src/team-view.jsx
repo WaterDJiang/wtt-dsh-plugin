@@ -4,9 +4,8 @@ import {
   Input,
   Modal,
   IconPanelLeftOutlineRegular as Panel,
-  IconSettingsOutlineRegular as Settings,
 } from '@deepseek-ai/dsh-client-ui-primitives'
-import { Glyph, Face, rememberWorkspace } from './entry.jsx'
+import { Glyph, Face, rememberWorkspace, Management } from './entry.jsx'
 import { chief, limit, membersFor, validateGroup } from './team-routing.mjs'
 import { taskPanel } from './routes.mjs'
 import { Chat } from './team-chat.jsx'
@@ -70,20 +69,21 @@ function GroupForm({ initial, roster, submit, close }) {
           <span>
             成员 · {members.length} / {limit}
           </span>
-          {!initial && ['lesson', 'exam'].every((k) => bots.some((b) => b.id === k && b.enabled)) && (
-            <Button
-              size="sm"
-              disabled={busy}
-              onClick={() => {
-                name(title || '课程研发组')
-                set([chief.id, 'lesson', 'exam'])
-                lead(chief.id)
-                fail('')
-              }}
-            >
-              预选课程研发组
-            </Button>
-          )}
+          {!initial &&
+            ['lesson', 'exam'].every((k) => bots.some((b) => b.id === k && b.enabled)) && (
+              <Button
+                size="sm"
+                disabled={busy}
+                onClick={() => {
+                  name(title || '课程研发组')
+                  set([chief.id, 'lesson', 'exam'])
+                  lead(chief.id)
+                  fail('')
+                }}
+              >
+                预选课程研发组
+              </Button>
+            )}
         </div>
         <div className="wt-picks" role="group" aria-label="选择群成员">
           {bots.map((b) => {
@@ -128,7 +128,19 @@ function GroupForm({ initial, roster, submit, close }) {
   )
 }
 
-function Directory({ data, current, pick, close, manage, create, addBot, disabled, read }) {
+function Directory({
+  data,
+  current,
+  pick,
+  close,
+  manage,
+  create,
+  addBot,
+  disabled,
+  read,
+  channels,
+}) {
+  const mobile = data.rooms.find((r) => r.type === 'dm' && r.owner === chief.id)
   const [term, search] = useState('')
   const groups = data.rooms.filter((r) => r.type === 'group')
   const matches = (name) => name.toLowerCase().includes(term.trim().toLowerCase())
@@ -163,7 +175,8 @@ function Directory({ data, current, pick, close, manage, create, addBot, disable
     .slice(1)
     .filter(
       (b) =>
-        (b.enabled || data.rooms.some((r) => r.type === 'dm' && r.owner === b.id)) && matches(b.name),
+        (b.enabled || data.rooms.some((r) => r.type === 'dm' && r.owner === b.id)) &&
+        matches(b.name),
     )
   return (
     <>
@@ -183,6 +196,14 @@ function Directory({ data, current, pick, close, manage, create, addBot, disable
           />
         )}
         {matches(chief.name) && row(chief, null, '总助手', !current)}
+        {mobile &&
+          matches('小瓦 · 微信') &&
+          row(
+            { ...chief, id: 'wx-chief', name: '小瓦 · 微信' },
+            mobile,
+            data.receiver === mobile.session ? '接待中' : '',
+            current?.session === mobile.session,
+          )}
         <div className="wt-section">
           <h3>群聊</h3>
           {!!groups.length && (
@@ -218,10 +239,7 @@ function Directory({ data, current, pick, close, manage, create, addBot, disable
         })}
         {!visible.length && <p>{term ? '没有匹配的机器人' : '暂无可用机器人'}</p>}
       </div>
-      <button type="button" className="wt-manage" onClick={manage}>
-        <Settings size={17} />
-        管理机器人
-      </button>
+      <Management {...{ manage, channels }} />
     </>
   )
 }
@@ -236,6 +254,7 @@ function Team({
   navigate,
   drafts,
   Tools,
+  Channels,
   read,
   directory,
 }) {
@@ -285,9 +304,11 @@ function Team({
       window.removeEventListener('focus', reload)
     }
   }, [reload, onChange, directory, sessionId, workspace])
-  useEffect(() => {
+  useLayoutEffect(() => {
     const small = window.matchMedia('(max-width: 960px)')
     const measure = () => compact(small.matches || area.current.clientWidth < 770)
+    // 恢复右栏时先按会话实宽布置，避免首帧管理菜单挂到即将收起的侧栏上。
+    measure()
     const observer = new ResizeObserver(measure)
     observer.observe(area.current)
     small.addEventListener('change', measure)
@@ -305,6 +326,31 @@ function Team({
     const timer = setTimeout(reload, 1800)
     return () => clearTimeout(timer)
   }, [data, sessionId, reload])
+  // 只有本工作区确实接待微信时才检查新发言，后台或未连接时不轮询。
+  useEffect(() => {
+    if (!data?.receiver) return
+    const abort = new AbortController()
+    let timer
+    async function poll() {
+      if (!document.hidden) {
+        try {
+          const { last, session } = await call('activity', {}, abort.signal)
+          const item = data.rooms.find((r) => r.session === data.receiver)
+          if (
+            !abort.signal.aborted &&
+            (session !== data.receiver || item?.last !== last || item?.running)
+          )
+            await reload()
+        } catch {}
+      }
+      if (!abort.signal.aborted) timer = setTimeout(poll, 2600)
+    }
+    timer = setTimeout(poll, 2600)
+    return () => {
+      abort.abort()
+      clearTimeout(timer)
+    }
+  }, [data, call, reload])
   function toggle(value) {
     collapse(value)
     try {
@@ -362,6 +408,7 @@ function Team({
         show(null)
         open(taskPanel, { view: 'manage', create: {} })
       }}
+      channels={() => show('channels')}
       manage={() => manage()}
     />
   )
@@ -417,6 +464,7 @@ function Team({
               drafts,
               Tools,
               manage,
+              channels: () => show('channels'),
               trigger: sidebar ? null : trigger,
               edit: () => show('edit'),
             }}
@@ -430,12 +478,19 @@ function Team({
         )}
       </div>
       {modal === 'directory' && (
-        <Modal open headless title="团队会话" className="wt-modal wt-drawer" onClose={() => show(null)}>
+        <Modal
+          open
+          headless
+          title="团队会话"
+          className="wt-modal wt-drawer"
+          onClose={() => show(null)}
+        >
           <nav aria-label="团队会话" className="wt-sidebar">
             {dir}
           </nav>
         </Modal>
       )}
+      {modal === 'channels' && <Channels sessionId={sessionId} close={() => show(null)} />}
       {(modal === 'edit' || modal === 'create') && (
         <GroupForm
           initial={modal === 'edit' ? room : null}

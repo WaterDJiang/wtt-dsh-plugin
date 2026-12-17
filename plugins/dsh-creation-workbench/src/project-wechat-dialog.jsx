@@ -21,6 +21,7 @@ export function ProjectWeChatDialog({ projectId, canvasId, request, onClose }) {
   const folderId=useId(),pathId=useId();
   const openingCanvas=useRef(canvasId);
   const [state,setState]=useState(null),[parent,setParent]=useState('');
+  const [restoring,setRestoring]=useState(null);
   const [readError,setReadError]=useState('');
   const [pin,setPin]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState('');
   useEffect(()=>{
@@ -34,7 +35,7 @@ export function ProjectWeChatDialog({ projectId, canvasId, request, onClose }) {
       try{
         const result=await request('project-wechat-'+action,data,projectId,undefined,controller.signal);
         if(!controller.signal.aborted&&version===epoch.current){
-          setReadError('');setState(result);setParent(current=>current||result.parentProjectId||'');
+          setReadError('');setState(result);setRestoring(value=>value===result.routeVersion?value:null);setParent(current=>current||result.parentProjectId||'');
         }
       }catch(cause){if(!controller.signal.aborted&&version===epoch.current)setReadError(cause.message);}
       finally{reading=false;}
@@ -83,13 +84,18 @@ export function ProjectWeChatDialog({ projectId, canvasId, request, onClose }) {
           <input autoFocus type="password" inputMode="numeric" autoComplete="one-time-code" maxLength={10} value={pin}
             onChange={event=>setPin(event.target.value.replace(/[^0-9]/g,''))} disabled={busy}/>
         </label>}
-        {state?.target&&<section className="wtt-wechat-target">
+        {state?.bound&&!pairing&&state.routed&&<section className="wtt-wechat-target">
+          <h3>当前接待</h3>
+          <p>{state.receiverName}</p>
+          <small>在 WTT Bot 的「管理 → 第三方连接」切换。</small>
+        </section>}
+        {state?.target&&(!state.routed||pairing)&&<section className="wtt-wechat-target">
           <h3>{pairing?'首次扫码的起始位置':'微信当前工作位置'}</h3>
           <dl><dt>项目</dt><dd>{state.target.projectName}</dd>
             <dt>画布</dt><dd>{state.target.canvasTitle||'暂无画布'}</dd></dl>
         </section>}
         {state?.targetError&&<UserError error={state.targetError}/>}
-        {state?.bound&&!pairing&&phase!=='expired'&&<p className="wtt-wechat-guide">
+        {state?.bound&&!state.routed&&!pairing&&phase!=='expired'&&<p className="wtt-wechat-guide">
           在微信 ClawBot 私聊发送<strong>「菜单」</strong>，可切换项目、切换或新建画布。
         </p>}
         {visibleError&&<UserError error={visibleError}/>}
@@ -102,9 +108,16 @@ export function ProjectWeChatDialog({ projectId, canvasId, request, onClose }) {
             </select>
             {selected&&<small id={pathId} className="wtt-wechat-path">{selected.path}</small>}
           </div>
+          {state.routed&&phase!=='expired'&&(restoring?<div>
+            <p>改回后，后续微信消息将由工作台小瓦接待。</p>
+            <div className="wtt-wechat-actions">
+              <UiButton disabled={busy} onClick={()=>setRestoring(null)}>取消</UiButton>
+              <UiButton variant="primary" disabled={busy} onClick={()=>void change('restore-workbench',{routeVersion:restoring})}>确认切换</UiButton>
+            </div>
+          </div>:<UiButton disabled={busy} onClick={()=>setRestoring(state.routeVersion)}>改回工作台小瓦</UiButton>)}
           <div className="wtt-wechat-actions">
-            <UiButton disabled={busy} onClick={()=>void change('disconnect',{})}>断开微信</UiButton>
-            {canSave&&<UiButton variant="primary" disabled={busy} onClick={()=>void change('parent',{parentProjectId:parent})}>保存目录</UiButton>}
+            <UiButton disabled={busy} onClick={()=>void change('disconnect',{routeVersion:state.routeVersion})}>断开微信</UiButton>
+            {canSave&&<UiButton variant="primary" disabled={busy} onClick={()=>void change('parent',{parentProjectId:parent,routeVersion:state.routeVersion})}>保存目录</UiButton>}
           </div>
         </details>}
       </DialogBody>

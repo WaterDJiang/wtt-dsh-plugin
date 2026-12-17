@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { createWeChatTransport, wechatApiOrigin, wechatOrigin } from './wechat-ilink.mjs';
-import { ProjectWeChatState } from './project-wechat-state.mjs';
+import { ProjectWeChatState, wechatTextLimit } from './project-wechat-state.mjs';
 import { ProjectWeChatDispatch } from './project-wechat-dispatch.mjs';
 
 function validField(value,max=512) {
@@ -78,12 +78,70 @@ export class ProjectWeChat {
     }
   }
 
+  receiverService() {
+    const bot=this.ctx.get?.('wttBotReceiverV1');
+    return bot?.api===1 && bot.id==='wtt-bot' ? bot : null;
+  }
+
+  routing(account=this.state?.binding()) {
+    if(!account)return null;
+    const version=createHash('sha256').update(JSON.stringify([account.ref,account.routeVersion])).digest('hex');
+    return {version,target:account.receiver||null};
+  }
+
+  currentReceiver(){
+    const account=this.state?.binding();
+    if(!account||account.expired||this.bindingPending||this.pairing)return null;
+    const {target:position}=this.targetStatus(account,null);
+    return {...this.routing(account),position};
+  }
+
+  routeLabel(account) {
+    if(!account.receiver)return '工作台小瓦';
+    try{return this.receiverService()?.describe(account.receiver)||'接待对象不可用';}
+    catch{return '接待对象不可用';}
+  }
+
+  checkSelection(version,move) {
+    const account=this.state?.binding();
+    if(!account||account.expired||this.bindingPending||this.pairing)throw Error('请先完成微信连接');
+    this.lease();
+    if(this.routing(account).version!==version)throw Error('接待设置已变化，请刷新');
+    if(move){
+      const {position}=this.currentReceiver();
+      if(position?.projectId!==move.from?.projectId||position?.canvasId!==move.from?.canvasId)
+        throw Error('微信工作位置已变化，请重新核对');
+      const {projectId,canvasId}=move;
+      if(!this.projects.records.has(projectId)||!canvasId||!this.projects.get(projectId).store.listCanvasTitles().some(c=>c.id===canvasId))
+        throw Error('所选项目或画布已不可用，请刷新');
+    }
+    return account;
+  }
+
+  selectReceiver(version,target,move) {
+    if(move&&target?.kind!=='chief')throw Error('只有总助手能在接待页更换工作位置');
+    const account=this.checkSelection(version,move);
+    let receiver=null;
+    const routeVersion=randomUUID();
+    if(target!==null){
+      const {workspace,session,kind}=target;
+      receiver={workspace,session,kind,id:routeVersion};
+      if(!this.receiverService()?.describe(receiver))throw Error('接待对象不可用，请重新选择');
+    }
+    this.state.transaction(()=>{
+      if(move)this.state.select(account.key,move.projectId,move.canvasId);
+      this.state.bind({...account,receiver,routeVersion});
+    });
+    return this.routing();
+  }
+
   status(defaultProjectId) {
     const account=this.state?.binding(), pair=this.pairing;
     const choices=this.projects.list().projects.map(({id,name,path:pathName})=>({id,name,path:pathName}));
     return {
       phase:pair?.phase||(account?.expired?'expired':account?(this.connection||'connecting'):'unbound'),
       bound:Boolean(account),parentProjectId:pair?.parentProjectId||account?.parentProjectId||defaultProjectId||this.projects.defaultProjectId,
+      ...(account?{routeVersion:this.routing(account).version,receiverName:this.routeLabel(account),routed:!!account.receiver}:{}),
       projects:choices,...this.targetStatus(account,pair),...(pair?.content?{qr:pair.content,pairingId:pair.id}:{}),
       ...(this.error?{error:this.error}:{}),...(account?this.state.status(account.key):{}),
     };
@@ -92,6 +150,12 @@ export class ProjectWeChat {
   async action(action,data={},defaultProjectId) {
     if(action==='status')return this.status(defaultProjectId);
     this.init();
+    if(data?.routeVersion!==undefined && this.routing()?.version!==data.routeVersion)
+      throw Error('微信绑定或接待设置已变化，请刷新后重试');
+    if(action==='restore-workbench'){
+      this.selectReceiver(data.routeVersion,null);
+      return this.status(defaultProjectId);
+    }
     if(action==='connect'||action==='pair'){
       const account=this.state.binding();
       if(this.pairing&&(action==='connect'||data.refresh!==true))return this.status(defaultProjectId);
@@ -196,6 +260,8 @@ export class ProjectWeChat {
     const ref='WTT_WECHAT_BOT_'+randomUUID().replaceAll('-','').toUpperCase();
     const key=createHash('sha256').update(JSON.stringify([answer.ilink_bot_id,answer.ilink_user_id])).digest('hex');
     const account={ref,key,owner:answer.ilink_user_id,origin:wechatApiOrigin(answer.baseurl||attempt.origin),parentProjectId:attempt.parentProjectId};
+    // 重新校验同一账号时保留接待选择。换号和先断开再绑定都从工作台开始。
+    if(previous?.key===key && previous.receiver)account.receiver=previous.receiver;
     this.bindingPending=true;
     try {
       await this.provider().set(ref,answer.bot_token);
@@ -230,9 +296,24 @@ export class ProjectWeChat {
       }
       if(!account||!this.active(account))return;
       if(!this.poll&&!this.retryUntilTime())this.poll=this.pollUpdates(account).finally(()=>{this.poll=null;});
-      if(!this.work)this.work=this.process(account).finally(()=>{this.work=null;});
-      if(!this.delivery)this.delivery=this.flush(account).finally(()=>{this.delivery=null;});
+      if(!this.work)this.work=this.process(account).then(ready=>{
+        if(ready)this.deliver(account);
+      }).finally(()=>{this.work=null;});
+      this.deliver(account);
     }catch(error){this.error=error.message;}
+  }
+
+  deliver(account) {
+    if(!this.delivery&&this.active(account))this.delivery=this.flush(account).finally(()=>{this.delivery=null;});
+  }
+
+  // 仅在收到新消息或本机助手完成时唤醒同一循环，重试、租约和发送仍由工作台负责。
+  wake(account) {
+    if(!this.active(account)||this.waking)return;
+    this.waking=setImmediate(()=>{
+      this.waking=null;
+      if(this.active(account))this.tick();
+    });
   }
 
   retryUntilTime() {return this.retryAt>Date.now();}
@@ -245,7 +326,7 @@ export class ProjectWeChat {
       if(!this.active(account))return;
       const response=await this.transport.updates(auth,this.state.peer(account.key).cursor||'',AbortSignal.any([abort.signal,this.controller.signal]));
       if(!this.active(account))return;
-      this.state.accept(account.key,response,inbound(response.msgs,account.owner));
+      if(this.state.accept(account.key,response,inbound(response.msgs,account.owner)))this.wake(account);
       this.connection='online';
       if(this.receiveError){if(this.error===this.receiveError)this.error=null;this.receiveError=null;}
     }catch(error){
@@ -259,12 +340,53 @@ export class ProjectWeChat {
     }finally{this.pollController=null;}
   }
 
+  async receive(row,account,active) {
+    const target=JSON.parse(row.receiver);
+    const current=()=>active() && this.state.binding()?.receiver?.id===target.id;
+    if(!current()){
+      if(active())this.state.finish(row,'接待对象已切换，请重新发送。');
+      return true;
+    }
+    const bot=this.receiverService();
+    const unavailable='接待对象不可用，请在 WTT Bot 的「管理 → 第三方连接」核对。';
+    if(!bot){this.state.finish(row,unavailable);return true;}
+    if(!row.text||row.text.length>6000){
+      this.state.finish(row,'请发送 1 至 6000 字的文字消息，长内容可分段发送。');
+      return true;
+    }
+    try{
+      const result=await bot.receive({target,requestId:row.request_id,text:row.text,
+        dialog:this.state.dialog(row),current,signal:this.controller.signal,
+        wake:()=>{if(current())this.wake(account);}});
+      if(!current())return false;
+      if(result?.pending)return false;
+      if(result?.project===true && target.kind==='chief'){
+        // 只有总助手明确委托的工作台动作才进原执行器。其他机器人不会误触发画布操作。
+        await this.dispatch.process({...row,text:result.text||row.text},account,current);
+        return true;
+      }
+      const answer=result?.text?.trim();
+      if(!answer)throw Error('缺少接待回复');
+      this.state.finish(row,answer,answer.length<=wechatTextLimit && result.dialog?.kind==='bot-review'?result.dialog:null);
+    }catch{
+      if(current())this.state.finish(row,unavailable);
+    }
+    return true;
+  }
+
   async process(account) {
     const db=this.state.db,active=()=>this.active(account);
     try{
+      let ready=false;
       const waiting=db.prepare("SELECT * FROM wx_inbox WHERE account=? AND phase='queued' ORDER BY seq LIMIT 8").all(account.key);
       for(const row of waiting){
         if(!active())return;
+        if(row.receiver){
+          // 保持本人消息的顺序。等待模型时原工作台任务照常核对进度。
+          if(!await this.receive(row,account,active))break;
+          ready=true;
+          continue;
+        }
         try{await this.dispatch.process(row,account,active);}
         catch(error){if(active())this.state.finish(row,String(error.message).slice(0,1200));}
       }
@@ -274,6 +396,7 @@ export class ProjectWeChat {
         try{await this.dispatch.inspect(row,active);}
         catch(error){if(active())this.error='微信委托 '+row.seq+' 待核对：'+String(error.message).slice(0,260);}
       }
+      return ready;
     }catch(error){if(active())this.error=error.message;}
   }
 
@@ -285,6 +408,13 @@ export class ProjectWeChat {
       if(!context||!waiting)return;
       const auth=await this.credential(account);
       if(!active())return;
+      if(waiting.notice.startsWith('reply:')){
+        const item=db.prepare('SELECT receiver FROM wx_inbox WHERE account=? AND seq=?').get(account.key,Number(waiting.notice.slice(6)));
+        if(item?.receiver && JSON.parse(item.receiver).id!==this.state.binding()?.receiver?.id){
+          db.prepare("UPDATE wx_outbox SET phase='withdrawn' WHERE seq=? AND phase='pending'").run(waiting.seq);
+          return;
+        }
+      }
       const claim=db.prepare("UPDATE wx_outbox SET phase='sending' WHERE seq=? AND phase='pending'").run(waiting.seq);
       if(!claim.changes)return;
       const abort=new AbortController();this.sendController=abort;
@@ -303,7 +433,7 @@ export class ProjectWeChat {
   close() {
     if(this.closed)return;
     this.closed=true;
-    clearInterval(this.interval);this.cancelPairing();
+    clearInterval(this.interval);clearImmediate(this.waking);this.cancelPairing();
     this.controller.abort();
     this.state?.release(this.holder);
     this.state?.close();

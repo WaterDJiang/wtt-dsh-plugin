@@ -3,6 +3,7 @@ import { Button } from '@deepseek-ai/dsh-client-ui-primitives'
 import { Entry, BotMenu, Glyph, rememberWorkspace } from './entry.jsx'
 import logo from './assets/wattter-agent.png'
 import { registerPanes, usePanels } from './panes.jsx'
+import { ChannelDialog } from './channels-view.jsx'
 import { TeamFrame } from './team-view.jsx'
 import { panels, taskPanel, watchCommands } from './routes.mjs'
 
@@ -116,7 +117,26 @@ export function apply(ctx) {
     return <Entry api={api} activate={activate} />
   }
 
+  function Channels({ sessionId, close }) {
+    const enabled = usePanels(ctx).includes('wtt-creation-workbench')
+    const updated = () => {
+      for (const refresh of refreshTeam) refresh()
+    }
+    return (
+      <ChannelDialog
+        {...{ enabled, api, sessionId, close, updated }}
+        visit={async (target) => {
+          await activate({ workspace: known.get(sessionId), sessionId: target })
+          close()
+        }}
+      />
+    )
+  }
   function Dock({ sessionId, team, currentBot }) {
+    const [channelSession, channel] = useState(null)
+    useEffect(() => {
+      channel(null)
+    }, [sessionId])
     const [verified, setVerified] = useState(null)
     const [error, setError] = useState('')
     const [progress, setProgress] = useState(null)
@@ -197,7 +217,13 @@ export function apply(ctx) {
       <div className="wtt-bot-dock" role="group" aria-label="WTT Bot">
         {!team && (
           <>
-            <BotMenu {...{ api, activate, workspace: known.get(sessionId), open, notify: setError }} />
+            <BotMenu
+              {...{ api, activate, workspace: known.get(sessionId), open, notify: setError }}
+              channels={() => channel(sessionId)}
+            />
+            {channelSession === sessionId && (
+              <Channels sessionId={sessionId} close={() => channel(null)} />
+            )}
             <span className="wb-vline" aria-hidden="true" />
           </>
         )}
@@ -208,7 +234,9 @@ export function apply(ctx) {
             data-view={taskPanel}
             aria-label="小瓦任务"
             title="小瓦任务"
-            onClick={() => open(taskPanel, currentBot ? { view: 'new', botId: currentBot } : undefined)}
+            onClick={() =>
+              open(taskPanel, currentBot ? { view: 'new', botId: currentBot } : undefined)
+            }
           >
             <Glyph name={taskPanel} />
             <span>任务</span>
@@ -234,6 +262,7 @@ export function apply(ctx) {
     return (
       <TeamFrame
         {...{ api, known, verify, activate, navigate, onChange, drafts, read, directory }}
+        Channels={Channels}
         Tools={Dock}
       >
         {children}

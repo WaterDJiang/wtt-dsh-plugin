@@ -443,6 +443,70 @@ var panels = [
   ["wtt-course-exam", "\u9898\u5E93", "\u9898\u5E93"],
   ["wtt-knowledge", "\u77E5\u8BC6\u5E93", "\u8BB0\u5FC6\u77E5\u8BC6\u5E93"]
 ];
+function workbenchCommand(text) {
+  if (typeof text !== "string" || text.length > 2e3 || /[\r\n]/.test(text)) return;
+  const phrase = text.trim().replace(/^(?:小瓦[，, ]*)?(?:请)?(?:帮我|给我)?/, "").replace(/[。！! ]+$/, "");
+  if (/[？?]$|[，,](?:再|同时|然后)(?:打开|进入|切换|帮我)/.test(phrase)) return;
+  const direct = phrase.match(/^(?:交给|让|用)(?:创作)?工作台[，,：:\s]*(.*)$/);
+  if (direct) return { view: "new", workbench: true, goal: direct[1] };
+  if (/^(?:做|画|创作|制作|生成|设计|剪辑|拍摄|绘制|画出|剪一段).*(图片|插画|配图|海报|视频|短片|宣传片|音频|动画|封面|信息图|长图)(?:$|[，,：: ].*)/.test(
+    phrase
+  ))
+    return { view: "new", workbench: true, goal: phrase };
+}
+function taskCommand(text) {
+  if (typeof text !== "string" || text.length > 2e3 || /[\r\n]/.test(text)) return;
+  const goal = text.trim().replace(/^(小瓦[，, ]*)?(请)?(帮我|给我)?/, "").replace(/[。！! ]+$/, "");
+  if (/^(别|不要|不必|禁止|“|「)|[，,](再|同时|然后)(打开|进入|切换|帮我)/.test(goal)) return;
+  if (/^(?:打开|查看|管理|设置|配置)(?:我的)?机器人(?:设置)?$/.test(goal)) return { view: "manage" };
+  if (/^(?:打开|查看|看看|跟踪)(?:我的)?任务(?:列表|进度)?$/.test(goal)) return { view: "history" };
+  const page = goal.match(/^第\s*(\d+)\s*页.*(?:出自哪里|来源|出处|引用)[？?]?$/);
+  if (page) return { view: "history", page: Number(page[1]) };
+  if (/[？?]$/.test(goal)) return;
+  const exam = goal.match(
+    /^(?:请)?((?:采用|使用|按|根据|用)(?:我(?:已经|已)?确认的)?(?:这一?版|这份课件|该课件|这份材料|所选材料))?[，, ]*(?:出|生成|设计|制作)\s*(\d{1,2}|十)?\s*(?:道)?(?:单选|练习|测试|选择|考试|培训)?题(?:目)?$/
+  );
+  if (exam)
+    return {
+      view: "new",
+      kind: "exam",
+      goal,
+      count: exam[2] && exam[2] !== "\u5341" ? Number(exam[2]) : 10,
+      adopt: !!exam[1] && /版|课件/.test(exam[1])
+    };
+  if (/^(?:做|制作|生成|创建|设计|写|撰写|编写|根据|基于|把.+(?:做成|整理成|改成|转成|制成)).*(课件|幻灯片|PPTX?)(?:$|[，,：: ].*)/i.test(
+    goal
+  )) {
+    const n = goal.match(/(\d{1,2})\s*页/);
+    return { view: "new", kind: "lesson", goal, ...n ? { pageCount: Number(n[1]) } : {} };
+  }
+  if (/^(写|起草|撰写|创作|编写|改写|润色|生成|制作|根据|基于).*(文章|稿子|文案|讲稿|脚本|报告|一篇|周报|提纲|大纲|方案|邮件|故事|内容|随笔|小说|策划书|演讲稿|通知稿|通知书)/.test(
+    goal
+  ))
+    return { view: "new", kind: "writer", goal };
+  const query = goal.match(/^(?:检索|查询|搜索|查找|查一下)(?:知识库|资料库)[，,：: ]*(.+)$/);
+  if (query) return { view: "new", kind: "reader", goal: query[1] };
+  const explicit = goal.match(
+    /^(?:查看|看看|打开|看一下|看|查)(?:股票|行情)?\s*((?:(?:sh|sz|bj|hk)?\d{5,6})(?:的?行情)?|[\u4e00-\u9fa5]{2,10}的行情)$/i
+  );
+  if (explicit)
+    return {
+      view: "new",
+      kind: "analyst",
+      goal: explicit[1].replace(/的?行情$/, ""),
+      period: "daily"
+    };
+  const symbol = goal.match(
+    /^(?:查看|看看|打开|看一下|看|查)(?:我的)?(?:自选股|股票|行情)?\s*([a-zA-Z.]{0,5}\d{5,6}[.a-zA-Z]*|[\u4e00-\u9fa5]{0,10}?)(?:[，, ]*(?:切到|切换到|切|的)?)?(日线|周线)$/
+  );
+  if (symbol)
+    return {
+      view: "new",
+      kind: "analyst",
+      goal: symbol[1],
+      period: symbol[2] === "\u5468\u7EBF" ? "weekly" : "daily"
+    };
+}
 
 // src/catalog.mjs
 var providers = {
@@ -757,7 +821,18 @@ async function respond(ctx, services, task, update, check) {
 }
 
 // src/team.mjs
-var info = ({ id, name: name2, kind, mission, enabled, model, revision, libraries, avatar, rights: rights2 }) => ({
+var info = ({
+  id,
+  name: name2,
+  kind,
+  mission,
+  enabled,
+  model,
+  revision,
+  libraries,
+  avatar,
+  rights: rights2
+}) => ({
   id,
   name: name2,
   kind,
@@ -835,18 +910,18 @@ function team(ctx, db, sessions, services, settings, tasks) {
     if (all.some((r) => r.session !== except && r.type === "group" && r.title === group.title))
       throw Error("\u5DF2\u6709\u540C\u540D\u7FA4\u804A\uFF0C\u8BF7\u6362\u4E00\u4E2A\u540D\u79F0");
   }
-  async function enter(p, workspace, signal) {
+  async function enter(p, workspace, signal, channel = false) {
     const direct = p.action === "team.direct";
     const roster = botList(workspace);
     const existing = rooms(workspace);
-    const bot = direct ? roster.find((b) => b.id === p.botId && b !== chief) : null;
+    const bot = direct ? roster.find((b) => b.id === p.botId && (channel || b !== chief)) : null;
     if (direct && !bot) throw Error("\u627E\u4E0D\u5230\u8FD9\u4F4D\u673A\u5668\u4EBA");
     if (bot) {
       const old = existing.find((r) => r.type === "dm" && r.owner === bot.id);
       if (old) return { workspace, sessionId: old.session };
       if (!bot.enabled) throw Error(bot.name + "\u5DF2\u505C\u7528");
     }
-    const group = bot ? { title: bot.name, members: [bot.id], owner: bot.id } : validateGroup(p.group, roster);
+    const group = bot ? { title: bot === chief ? "\u5C0F\u74E6 \xB7 \u5FAE\u4FE1" : bot.name, members: [bot.id], owner: bot.id } : validateGroup(p.group, roster);
     if (!bot) checkTitle(existing, group);
     const key = JSON.stringify([workspace, bot ? "dm" : "group", bot?.id || group.title]);
     if (!opening.has(key)) {
@@ -858,7 +933,8 @@ function team(ctx, db, sessions, services, settings, tasks) {
         if (!bot) {
           validateGroup(group, botList(workspace));
           checkTitle(rooms(workspace), group);
-        } else if (!settings.profile(workspace, bot.id, bot.revision).enabled) throw Error("\u5DF2\u505C\u7528");
+        } else if (bot !== chief && !settings.profile(workspace, bot.id, bot.revision).enabled)
+          throw Error("\u5DF2\u505C\u7528");
         db.prepare("INSERT INTO bot_room VALUES(?,?,?,?,?,1)").run(
           sessionId,
           bot ? "dm" : "group",
@@ -920,7 +996,7 @@ function team(ctx, db, sessions, services, settings, tasks) {
     const roster = botList(workspace);
     const items = [];
     for (const row of rows.slice(0, 40).reverse()) {
-      const { guard: permission, ...post } = unpack(row);
+      const { guard: permission, channel: internal, ...post } = unpack(row);
       if (post.status === "interrupted") post.error = "\u4E0A\u6B21\u56DE\u590D\u4E2D\u65AD\uFF0C\u672A\u81EA\u52A8\u91CD\u53D1";
       if (permission) {
         post.protected = true;
@@ -949,10 +1025,11 @@ function team(ctx, db, sessions, services, settings, tasks) {
       first: current?.first
     };
   }
-  function start(p, workspace) {
+  function start(p, workspace, channel) {
     const { sessionId: session, turn, quote } = p;
     const room = roomFor(session);
-    if (typeof turn !== "string" || !keyPattern.test(turn)) throw Error("\u6D88\u606F\u7F16\u53F7\u65E0\u6548");
+    if (typeof turn !== "string" || !keyPattern.test(turn) || !channel && turn.startsWith("wx-"))
+      throw Error("\u6D88\u606F\u7F16\u53F7\u65E0\u6548");
     if (db.prepare("SELECT seq FROM bot_post WHERE session=? AND turn=? AND stage='user'").get(session, turn))
       return { turn };
     if (live.has(session)) throw Error("\u6B63\u5728\u56DE\u590D\uFF0C\u8BF7\u7B49\u5F85\u5B8C\u6210\u6216\u5148\u505C\u6B62");
@@ -966,9 +1043,11 @@ function team(ctx, db, sessions, services, settings, tasks) {
     if (cited?.guard) throw Error("\u542B\u4E13\u5C5E\u8D44\u6599\u7684\u56DE\u590D\u4E0D\u80FD\u8F6C\u53D1\u7ED9\u5176\u4ED6\u6210\u5458");
     let remaining = 16e3;
     const history2 = [];
-    for (const row of db.prepare("SELECT * FROM bot_post WHERE session=? AND status='done' ORDER BY seq DESC LIMIT 24").all(session)) {
+    for (const row of db.prepare(
+      "SELECT * FROM bot_post WHERE session=? AND status='done' ORDER BY seq DESC LIMIT 24"
+    ).all(session)) {
       const post = unpack(row);
-      if (post.guard) continue;
+      if (post.guard || post.notice || channel && channel !== post.channel) continue;
       const entry = publicText(post);
       if ((remaining -= entry.text.length) < 0) break;
       history2.unshift(entry);
@@ -977,11 +1056,11 @@ function team(ctx, db, sessions, services, settings, tasks) {
       session,
       turn,
       "user",
-      "\u6211",
+      channel ? "\u6211 \xB7 \u5FAE\u4FE1" : "\u6211",
       "user",
       Date.now(),
       "done",
-      JSON.stringify({ text, quote, collaborate: plan.together })
+      JSON.stringify({ text, quote, collaborate: plan.together, channel })
     ).lastInsertRowid;
     const run2 = {
       first,
@@ -1009,7 +1088,7 @@ function team(ctx, db, sessions, services, settings, tasks) {
       history: history2,
       quoted: cited ? publicText(cited) : void 0,
       question: text,
-      receipts: tasks.report(session)
+      receipts: channel ? "" : tasks.report(session)
     };
     async function say(bot, stage, details = {}) {
       if (signal.aborted) return;
@@ -1041,7 +1120,7 @@ function team(ctx, db, sessions, services, settings, tasks) {
           check
         );
         check();
-        finish.run("done", JSON.stringify(result), seq);
+        finish.run("done", JSON.stringify({ ...result, channel }), seq);
         return result.guard ? { name: bot.name, private: true } : publicText({ ...result, name: bot.name });
       } catch (e) {
         if (signal.aborted) return;
@@ -1057,7 +1136,9 @@ function team(ctx, db, sessions, services, settings, tasks) {
       if (!plan.together) return Promise.all(plan.selected.map((bot) => say(bot, "answer")));
       const brief = await say(plan.owner, "plan");
       if (!brief || brief.failed) return;
-      const replies = await Promise.all(plan.selected.map((bot) => say(bot, "contribute", { brief })));
+      const replies = await Promise.all(
+        plan.selected.map((bot) => say(bot, "contribute", { brief }))
+      );
       if (!signal.aborted) await say(plan.owner, "summary", { brief, replies });
     }
     exchange().catch(() => {
@@ -1066,6 +1147,7 @@ function team(ctx, db, sessions, services, settings, tasks) {
       if (live.get(session) === run2) {
         live.delete(session);
         changed(run2);
+        run2.wake?.();
       }
     });
     return { turn };
@@ -1079,12 +1161,25 @@ function team(ctx, db, sessions, services, settings, tasks) {
     );
     live.delete(session);
     changed(run2);
+    run2.wake?.();
+  }
+  function receiverId(workspace) {
+    const target = ctx.get("wttWeChatV1")?.target?.();
+    if (target?.workspace === workspace && sessions.workspace(target.session) === workspace)
+      return target.session;
+    return null;
   }
   async function run(p, workspace, signal) {
     const session = p.sessionId;
     switch (p.action) {
+      case "team.activity": {
+        const session2 = receiverId(workspace);
+        const last = session2 ? db.prepare("SELECT max(seq) AS last FROM bot_post WHERE session=?").get(session2).last : null;
+        return { session: session2, last };
+      }
       case "team.list":
         return {
+          receiver: receiverId(workspace),
           roster: botList(workspace).map(info),
           rooms: rooms(workspace),
           model: ctx.get("agentDefaultModel")?.currentSelection()?.model
@@ -1118,11 +1213,455 @@ function team(ctx, db, sessions, services, settings, tasks) {
         throw Error("\u65E0\u6CD5\u8BC6\u522B\u6B64\u64CD\u4F5C");
     }
   }
+  function describe({ workspace, session, kind }) {
+    guard(session, workspace);
+    const room = roomFor(session);
+    if (kind === "group" && room.type === "group") {
+      if (!botList(workspace).some((b) => b.id === room.owner && b.enabled))
+        throw Error("\u7FA4\u4E3B\u5DF2\u505C\u7528");
+      return "\u7FA4\u804A \xB7 " + room.title;
+    }
+    if (room.type !== "dm") throw Error("\u63A5\u5F85\u4F1A\u8BDD\u4E0D\u5339\u914D");
+    if (room.owner === chief.id && kind === "chief") return "\u5C0F\u74E6 \xB7 \u603B\u52A9\u624B";
+    if (kind !== "dm") throw Error("\u673A\u5668\u4EBA\u63A5\u5F85\u914D\u7F6E\u65E0\u6548");
+    const bot = settings.profile(workspace, room.owner);
+    if (!bot.enabled) throw Error("\u673A\u5668\u4EBA\u5DF2\u505C\u7528");
+    return "\u673A\u5668\u4EBA \xB7 " + bot.name;
+  }
+  const turnRows = db.prepare("SELECT * FROM bot_post WHERE session=? AND turn=? ORDER BY seq");
+  function receive({ target, requestId, text, wake }) {
+    const { session, workspace, id } = target;
+    describe(target);
+    const turn = "wx-" + requestId;
+    const rows = turnRows.all(session, turn).map(unpack);
+    if (!rows.length) {
+      if (live.has(session) || live.size >= 8) return { pending: true };
+      let plan;
+      try {
+        plan = planTurn(roomFor(session), botList(workspace), text);
+      } catch {
+        return { text: "\u672A\u627E\u5230\u53EF\u63A5\u8BDD\u7684\u6210\u5458\uFF0C\u8BF7\u68C0\u67E5\u70B9\u540D\u548C\u542F\u7528\u72B6\u6001\u3002" };
+      }
+      start({ sessionId: session, text, turn, signature: plan.signature }, workspace, id);
+      const run2 = live.get(session);
+      if (run2 && wake) run2.wake = wake;
+      return { pending: true };
+    }
+    if (rows[0].channel !== id || rows[0].text !== text.trim()) throw Error("\u672C\u8F6E\u6D88\u606F\u4E0E\u539F\u8BF7\u6C42\u4E0D\u7B26");
+    if (live.get(session)?.turn === turn) return { pending: true };
+    const replies = rows.filter((row) => row.stage === (rows[0].collaborate ? "summary" : "answer"));
+    if (!replies.length) return { text: "\u672C\u8F6E\u672A\u80FD\u5B8C\u6210\uFF0C\u8BF7\u5728\u684C\u9762 WTT Bot \u67E5\u770B\u3002" };
+    const lines = replies.map((row) => {
+      const label = target.kind === "group" ? row.name + "\n" : "";
+      if (row.status !== "done") return label + "\u56DE\u590D\u4E2D\u65AD\uFF0C\u8BF7\u5728\u684C\u9762\u67E5\u770B\u3002";
+      if (row.guard) return label + "\u56DE\u590D\u5305\u542B\u4E13\u5C5E\u8D44\u6599\u6216\u8BB0\u5FC6\uFF0C\u8BF7\u5728\u684C\u9762\u67E5\u770B\u3002";
+      return label + row.text;
+    });
+    const answer = lines.join("\n\n");
+    return {
+      text: answer.length > 3500 ? answer.slice(0, 3450) + "\n\n\u5B8C\u6574\u56DE\u590D\u8BF7\u5728\u684C\u9762\u67E5\u770B\u3002" : answer
+    };
+  }
+  function notice(target, requestId, text, reply, jobId, query) {
+    const turn = "wx-" + requestId;
+    if (turnRows.get(target.session, turn)) return;
+    const stamp = Date.now();
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      for (const [bot, name2, stage, body] of [
+        ["user", "\u6211 \xB7 \u5FAE\u4FE1", "user", text],
+        [chief.id, chief.name, "answer", reply]
+      ]) {
+        insert.run(
+          target.session,
+          turn,
+          bot,
+          name2,
+          stage,
+          stamp,
+          "done",
+          JSON.stringify({
+            text: body,
+            notice: true,
+            channel: target.id,
+            ...stage === "answer" ? { jobId, query } : {}
+          })
+        );
+      }
+      db.exec("COMMIT");
+    } catch (error) {
+      db.exec("ROLLBACK");
+      throw error;
+    }
+  }
   function close() {
     closed = true;
     for (const [id, run2] of live) stop(id, run2, "interrupted");
   }
-  return { run, close, syncTitle };
+  return {
+    run,
+    close,
+    syncTitle,
+    describe,
+    receive,
+    notice,
+    roomFor,
+    rooms,
+    direct: (sessionId, workspace, botId, signal) => enter({ action: "team.direct", sessionId, botId }, workspace, signal, true)
+  };
+}
+
+// src/mobile-tasks.mjs
+import { randomBytes } from "node:crypto";
+var desktop = "\u5728 WTT Bot \u6253\u5F00\u300C\u5C0F\u74E6 \xB7 \u5FAE\u4FE1 \u2192 \u4EFB\u52A1 \u2192 \u4EFB\u52A1\u8BB0\u5F55\u300D\u6838\u5BF9\u3002";
+var menu = [
+  "\u6211\u662F\u5C0F\u74E6\uFF0C\u5F53\u524D\u7531 WTT Bot \u63A5\u5F85\u3002",
+  "\u53EF\u4EE5\u53D1\u300C\u505A\u4E00\u4EFD 5 \u9875\u7684\u5165\u804C\u57F9\u8BAD\u8BFE\u4EF6\u300D\u300C\u8D77\u8349\u4E00\u4EFD\u4F1A\u8BAE\u901A\u77E5\u7A3F\u300D\u300C\u91C7\u7528\u8FD9\u4E00\u7248\u51FA 5 \u9053\u9898\u300D\u300C\u67E5\u770B\u4EFB\u52A1\u300D\u3002",
+  "\u4E5F\u53EF\u4EE5\u53D1\u300C\u770B 000001\u300D\u300C\u67E5\u8BE2\u77E5\u8BC6\u5E93 \u62A5\u9500\u300D\u6216\u300C\u5DE5\u4F5C\u53F0 \u83DC\u5355\u300D\u3002",
+  "\u5199\u5165\u753B\u5E03\u6216\u9898\u5E93\u524D\uFF0C\u8BF7\u6838\u5BF9\u9884\u89C8\u5E76\u6309\u63D0\u793A\u786E\u8BA4\u3002"
+].join("\n");
+function targetOf(job) {
+  return job.kind === "exam" ? "\u9898\u5E93 \xB7 " + job.course.name : "\u753B\u5E03 \xB7 " + job.target.projectName + " / " + job.target.title + (job.revise ? " \xB7 \u8FFD\u52A0\u65B0\u7248\u672C" : " \xB7 \u65B0\u5361\u7247");
+}
+function content(draft) {
+  if (draft.kind === "writer") return draft.markdown;
+  if (draft.kind === "lesson")
+    return draft.pages.map(
+      (p, i) => [i + 1 + ". " + p.title, p.lead, ...p.points, p.notes ? "\u8BB2\u5E08\u5907\u6CE8 \xB7 " + p.notes : ""].filter(Boolean).join("\n")
+    ).join("\n\n");
+  return draft.questions.map(
+    (q, i) => [
+      i + 1 + ". " + q.stem,
+      ...q.options.map((v, k) => String.fromCharCode(65 + k) + ". " + v),
+      "\u7B54\u6848 " + q.answer.map((k) => String.fromCharCode(65 + k)).join("\u3001"),
+      q.explanation,
+      "\u539F\u6587 \xB7 " + q.quote
+    ].join("\n")
+  ).join("\n\n");
+}
+function mobilePreview(job, channel) {
+  if (job.blocked) return { text: "\u6765\u6E90\u3001\u6743\u9650\u6216\u76EE\u6807\u5DF2\u53D8\u5316\u3002" + desktop };
+  if (job.phase === "completed")
+    return {
+      text: "\u5DF2\u4EA4\u4ED8\u5230" + targetOf(job) + (job.receipt?.source?.number ? " \xB7 V" + job.receipt.source.number : "") + "\u3002"
+    };
+  if (job.phase !== "review" || !job.draft)
+    return { text: "\u5F53\u524D\u4EFB\u52A1" + (job.step || "\u5C1A\u672A\u751F\u6210\u53EF\u7528\u9884\u89C8") + "\u3002" + desktop };
+  if (job.privateContext || job.evidence?.some((row) => row.lib))
+    return { text: "\u9884\u89C8\u542B\u4E13\u5C5E\u8D44\u6599\u6216\u8BB0\u5FC6\uFF0C\u53EA\u80FD" + desktop };
+  if (job.source && job.headVersionId !== job.source.versionId)
+    return { text: "\u539F\u7A3F\u5DF2\u6709\u65B0\u7248\u672C\uFF0C\u8BF7" + desktop };
+  const code = randomBytes(4).toString("hex").toUpperCase();
+  const contents = [
+    job.botName + " \xB7 \u5F85\u786E\u8BA4",
+    targetOf(job),
+    job.source ? "\u91C7\u7528\u300C" + job.source.title + "\u300DV" + job.source.number : "",
+    job.draft.title,
+    content(job.draft)
+  ].filter(Boolean).join("\n\n");
+  const text = contents + "\n\n\u6838\u5BF9\u540E\uFF0C\u5728 15 \u5206\u949F\u5185\u76F4\u63A5\u56DE\u590D\u300C\u786E\u8BA4\u5199\u5165 " + code + "\u300D\u3002\u4E5F\u53EF\u4EE5\u5728\u684C\u9762\u786E\u8BA4\u3002";
+  if (text.length > 3500) return { text: "\u5B8C\u6574\u9884\u89C8\u8F83\u957F\uFF0C\u8BF7" + desktop };
+  return {
+    text,
+    dialog: { kind: "bot-review", channel, job: job.id, revision: job.revision, code }
+  };
+}
+async function queryPlugin(command, workspace, services, settings, signal) {
+  const profile = settings.profile(workspace, command.kind);
+  if (command.kind === "analyst") {
+    allowed(profile, "quote");
+    const stock = services.get("stock", "quote");
+    const { databaseId, symbols } = await stock.search(command.goal);
+    const matching = symbols.filter(
+      (s) => s.symbol.toLowerCase() === command.goal.toLowerCase() || s.name === command.goal
+    );
+    const list = matching.length === 1 ? matching : symbols;
+    if (!list.length) return "\u672C\u673A\u884C\u60C5\u5E93\u6CA1\u6709\u5339\u914D\u7684\u8BC1\u5238\u3002";
+    if (list.length !== 1)
+      return "\u8BF7\u7528\u8BC1\u5238\u4EE3\u7801\u6307\u5B9A\u4E00\u53EA\u3002\n" + list.slice(0, 8).map((s) => s.symbol + " " + s.name).join("\n");
+    const { period } = effective(profile, { period: command.period });
+    const q = await stock.quote({ databaseId, symbol: list[0].symbol, period });
+    const bar = q.bars.at(-1);
+    if (!bar) return "\u672C\u673A\u6682\u65E0\u8BE5\u8BC1\u5238\u7684\u884C\u60C5\u8BB0\u5F55\u3002";
+    return [
+      q.name + " " + q.symbol,
+      "\u672C\u673A\u884C\u60C5 \xB7 " + q.asOf + " \xB7 " + (q.period === "weekly" ? "\u5468\u7EBF" : "\u65E5\u7EBF"),
+      "\u5F00 " + bar.open + "  \u9AD8 " + bar.high + "  \u4F4E " + bar.low + "  \u6536 " + bar.close
+    ].join("\n");
+  }
+  allowed(profile, "library");
+  if (!profile.libraries.length) return "\u8BF7\u5728\u300C\u7BA1\u7406 \u2192 \u673A\u5668\u4EBA\u7BA1\u7406\u300D\u7ED9\u8D44\u6599\u52A9\u624B\u7ED1\u5B9A\u8D44\u6599\u5E93\u3002";
+  const { evidence } = await retrieve(
+    services,
+    workspace,
+    { ...profile, memory: [] },
+    { query: command.goal, optional: profile.libraries.map((l) => l.id) },
+    signal
+  );
+  return evidence.length ? "\u5DF2\u5728\u6388\u6743\u8D44\u6599\u5E93\u627E\u5230 " + evidence.length + " \u5904\u5339\u914D\u3002\u8BF7\u5728\u684C\u9762\u70B9\u300C\u67E5\u770B\u6765\u6E90\u300D\u6838\u5BF9\u539F\u6587\u3002" : "\u6388\u6743\u8D44\u6599\u5E93\u6CA1\u6709\u5339\u914D\u7684\u5185\u5BB9\u3002";
+}
+function mobileTasks(ctx, db, services, settings, tasks, chats) {
+  const find = db.prepare(
+    "SELECT id,kind,phase,revision FROM (SELECT *,json_extract(data,'$.kind') kind FROM bot_job) WHERE session=? AND json_extract(data,'$.channel')=? AND id=?"
+  );
+  const latest = db.prepare(
+    "SELECT id FROM bot_job WHERE session=? AND json_extract(data,'$.channel')=? AND (? IS NULL OR (phase='completed' AND json_extract(data,'$.kind')=?)) ORDER BY updated DESC,rowid DESC LIMIT 1"
+  );
+  return async function dispatch({ target, requestId, text, dialog, current, signal, wake }) {
+    const { workspace, session: sessionId, id: channel } = target;
+    const guard = () => {
+      signal.throwIfAborted();
+      if (!current()) throw Error("\u63A5\u5F85\u5DF2\u5207\u6362");
+      chats.describe(target);
+    };
+    const call = (action, id, other = {}) => tasks.run({ action, id, sessionId, ...other }, workspace, signal, channel);
+    const phrase = text.trim().replace(/^小瓦[，, ]*/, "");
+    const command = taskCommand(phrase);
+    const confirm = phrase.match(/^确认写入\s*([a-f0-9]{8})$/i);
+    function reply(value, jobId) {
+      guard();
+      const result = typeof value === "string" ? { text: value } : value;
+      const label = result.dialog ? "\u5DF2\u751F\u6210\u9884\u89C8\uFF0C\u6838\u5BF9\u76EE\u6807\u540E\u518D\u786E\u8BA4\u5199\u5165\u3002" : result.text;
+      chats.notice(
+        target,
+        requestId,
+        confirm ? "\u786E\u8BA4\u672C\u6B21\u9884\u89C8" : text,
+        label,
+        jobId,
+        command?.kind === "reader" ? command.goal : void 0
+      );
+      return result;
+    }
+    async function review(id, wait = false) {
+      guard();
+      const item = find.get(sessionId, channel, id);
+      if (!item) return reply("\u6B64\u63A5\u5F85\u4F1A\u8BDD\u8FD8\u6CA1\u6709\u53EF\u67E5\u770B\u7684\u4EFB\u52A1\u3002");
+      if (["publishing", "generating"].includes(item.phase) && wait) {
+        tasks.notifyWhenReady(id, wake);
+        return { pending: true };
+      }
+      const job = await call("job", id);
+      return reply(mobilePreview(job, channel), id);
+    }
+    try {
+      if (/^(菜单|帮助|你能做什么)[？?。]?$/.test(phrase)) return reply(menu);
+      if (dialog?.kind === "bot-review" && /^(?:好|好的|可以|行|同意|确认|没问题|按这个做|开始|收到)[。！!]*$/.test(phrase))
+        return reply("\u8FD9\u6761\u6D88\u606F\u4E0D\u4F1A\u5199\u5165\u3002\u53D1\u9001\u300C\u67E5\u770B\u4EFB\u52A1\u300D\u91CD\u65B0\u6838\u5BF9\u9884\u89C8\u548C\u786E\u8BA4\u7801\u3002");
+      if (confirm || /^(确认写入|确认入库|同意写入|批准写入|确认发布)/.test(phrase)) {
+        if (!confirm || dialog?.kind !== "bot-review" || dialog.channel !== channel || !Number.isFinite(dialog.expiresAt) || dialog.expiresAt <= Date.now() || confirm[1].toUpperCase() !== dialog.code)
+          return reply("\u8BF7\u56DE\u590D\u5F53\u524D\u9884\u89C8\u672B\u5C3E\u7684\u5B8C\u6574\u786E\u8BA4\u6307\u4EE4\u3002\u4E5F\u53EF\u4EE5\u53D1\u9001\u300C\u67E5\u770B\u4EFB\u52A1\u300D\u91CD\u65B0\u6838\u5BF9\u3002");
+        const item = find.get(sessionId, channel, dialog.job);
+        if (!item) return reply("\u8FD9\u4EFD\u9884\u89C8\u5DF2\u5931\u6548\u3002" + desktop);
+        if (["completed", "publishing"].includes(item.phase)) return await review(item.id, true);
+        if (item.phase !== "review" || item.revision !== dialog.revision)
+          return reply("\u9884\u89C8\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u65B0\u6838\u5BF9\u3002" + desktop);
+        const previous = await call("job", item.id);
+        guard();
+        if (previous.revision !== dialog.revision || !mobilePreview(previous, channel).dialog)
+          return reply("\u5F53\u524D\u7248\u672C\u4E0D\u518D\u5141\u8BB8\u4ECE\u5FAE\u4FE1\u786E\u8BA4\u3002" + desktop, item.id);
+        await call("approve", item.id, { revision: item.revision, confirmed: true });
+        return await review(item.id, true);
+      }
+      if (command?.view === "history" || /^(任务进度|查看预览|我的任务|最近任务|查看任务记录)$/.test(phrase)) {
+        const job = latest.get(sessionId, channel, null, null);
+        return job ? await review(job.id) : reply("\u8FD8\u6CA1\u6709\u4ECE\u6B64\u63A5\u5F85\u4F1A\u8BDD\u53D1\u8D77\u7684\u4EFB\u52A1\u3002");
+      }
+      if (command?.kind === "analyst" || command?.kind === "reader") {
+        const answer = await queryPlugin(command, workspace, services, settings, signal);
+        return reply(answer);
+      }
+      const explicit = phrase.match(/^(?:交给|请|让|用)?(?:创作)?工作台[，,：:\s]+(.+)$/s);
+      if (explicit) return { project: true, text: explicit[1] };
+      const media = workbenchCommand(phrase);
+      if (media?.goal) return { project: true, text: media.goal };
+      const revise = /^(?:请|帮我|请帮我)?(?:修改|调整|改写|润色|修订|改稿|修改一下|改一下)(?:上(?:一)?版|刚才|这份|原稿|稿件|课件|文章|稿子|文案|讲稿|[，,：:\s]|$)/.test(
+        phrase
+      );
+      let kind = command?.kind;
+      if (revise) kind = /(课件|PPT|幻灯片)/i.test(phrase) ? "lesson" : "writer";
+      if (["writer", "lesson", "exam"].includes(kind)) {
+        if (find.get(sessionId, channel, requestId)) return await review(requestId, true);
+        const binding = settings.binding(sessionId);
+        if (!binding.canvas) return reply("\u8BF7\u5728\u300C\u7BA1\u7406 \u2192 \u7B2C\u4E09\u65B9\u8FDE\u63A5\u300D\u786E\u8BA4\u603B\u52A9\u624B\u7684\u76EE\u6807\u753B\u5E03\u3002");
+        if (kind === "exam" && !binding.course)
+          return reply("\u8BF7\u5728\u300C\u7BA1\u7406 \u2192 \u7B2C\u4E09\u65B9\u8FDE\u63A5\u300D\u7ED9\u603B\u52A9\u624B\u9009\u62E9\u9898\u5E93\u9879\u76EE\u3002");
+        const from = kind === "exam" ? "lesson" : revise ? kind : null;
+        const parentId = from ? latest.get(sessionId, channel, from, from)?.id : null;
+        if (from && !parentId)
+          return reply(
+            "\u8BF7\u5148\u5728\u672C\u6B21\u5FAE\u4FE1\u63A5\u5F85\u4E2D\u786E\u8BA4\u4E00\u4EFD" + (from === "lesson" ? "\u8BFE\u4EF6" : "\u539F\u7A3F") + "\uFF0C\u6216\u5728\u684C\u9762\u9009\u5B9A\u5DF2\u6709\u7248\u672C\u3002"
+          );
+        const bot = settings.profile(workspace, kind);
+        const model = await routeFor(ctx, bot);
+        guard();
+        await call("start", requestId, {
+          botId: bot.id,
+          kind,
+          botRevision: bot.revision,
+          confirmed: true,
+          bindingRevision: binding.revision,
+          model,
+          goal: command?.goal || phrase,
+          pageCount: command?.pageCount,
+          count: command?.count,
+          parentId,
+          revise
+        });
+        return await review(requestId, true);
+      }
+      if (/^(?:请|帮我|给我|请帮我)?(?:打开|新建|切换|切到|列出|查看|创建).*(?:画布|项目)|^(?:画布|项目|刚才的计划发我看看|做好了吗|工作台进度)[？?。]?$/.test(
+        phrase
+      ))
+        return { project: true, text: phrase === "\u5DE5\u4F5C\u53F0\u8FDB\u5EA6" ? "\u8FDB\u5EA6" : phrase };
+      if (dialog && dialog.kind !== "bot-review" && dialog.channel === channel && dialog.expiresAt > Date.now()) {
+        if (dialog.kind === "approve" && /^(?:按这个做|确认执行|同意|按计划执行|确认\s+[a-zA-Z0-9]+)[。！!]*$/.test(phrase))
+          return { project: true, text: phrase };
+        if (dialog.kind === "approve" && /^(?:好|好的|可以|行|没问题)[。！!]*$/.test(phrase))
+          return reply("\u5C1A\u672A\u6267\u884C\uFF0C\u8BF7\u53D1\u9001\u300C\u5DE5\u4F5C\u53F0 \u8FDB\u5EA6\u300D\u6838\u5BF9\u8BA1\u5212\u3002");
+        if (["choice", "name"].includes(dialog.kind) || dialog.kind === "menu" && /^(?:选|第)?[一二三123](个|项)?$/.test(phrase))
+          return { project: true, text: phrase };
+      }
+      return null;
+    } catch (e) {
+      guard();
+      const message = /^(请先|未绑定|此机器人|资料库|必查库|机器人已停用|请从|仅支持|课件页数|题数|请选择|任务状态|微信接待|任务描述|该版本不属于|原稿已有新版本)/.test(
+        e.message
+      ) && e.message.length < 90 && !/[\\/]/.test(e.message) ? e.message : "\u4EFB\u52A1\u672A\u5B8C\u6210\uFF0C\u8BF7\u5728\u684C\u9762\u6838\u5BF9\u63D2\u4EF6\u3001\u539F\u7A3F\u53CA\u6388\u6743\u3002";
+      return reply(message);
+    }
+  };
+}
+
+// src/channels.mjs
+function channels(ctx, db, sessions, services, settings, tasks, chats) {
+  const assistant = mobileTasks(ctx, db, services, settings, tasks, chats);
+  function connection() {
+    const wx = ctx.get("wttWeChatV1");
+    if (wx?.api !== 1 || wx.id !== "wtt-creation-workbench")
+      throw Error("\u8BF7\u66F4\u65B0\u5E76\u542F\u7528 WTT \u521B\u4F5C\u5DE5\u4F5C\u53F0 0.69.0 \u6216\u66F4\u9AD8\u7248\u672C");
+    return wx;
+  }
+  function list(workspace, wx) {
+    const current = wx.current();
+    if (!current) throw Error("\u8BF7\u5148\u5B8C\u6210\u5FAE\u4FE1\u7ED1\u5B9A");
+    const { version, target, position } = current;
+    const rooms = chats.rooms(workspace);
+    const bots = settings.profiles(workspace).filter((b) => b.enabled);
+    const roster = [chief, ...bots];
+    const options = [
+      { kind: "workbench", id: "workbench", name: "\u5DE5\u4F5C\u53F0\u5C0F\u74E6" },
+      { kind: "chief", id: chief.id, name: "\u5C0F\u74E6 \xB7 \u603B\u52A9\u624B" },
+      ...bots.map(({ id, name: name2, revision }) => ({ kind: "dm", id, name: name2, revision })),
+      ...rooms.filter((r) => r.type === "group" && roster.some((b) => b.id === r.owner)).map((r) => ({ kind: "group", id: r.session, name: r.title, revision: r.revision }))
+    ];
+    const room = rooms.find((r) => r.session === target?.session && target.workspace === workspace);
+    const selected = target ? room && options.find(
+      (o) => o.kind === target.kind && o.id === (room.type === "group" ? room.session : room.owner)
+    ) : options[0];
+    const mobile = rooms.find((r) => r.type === "dm" && r.owner === chief.id);
+    const binding = mobile ? settings.binding(mobile.session) : null;
+    let courses = [], courseError = "";
+    try {
+      courses = services.find("exam")?.projects() || [];
+    } catch {
+      courseError = "\u9898\u5E93\u9879\u76EE\u6682\u4E0D\u53EF\u7528";
+    }
+    return {
+      version,
+      options,
+      selected: selected || null,
+      sessionId: selected ? room?.session : null,
+      elsewhere: !!target && target.workspace !== workspace,
+      position,
+      courses,
+      courseError,
+      course: binding?.course,
+      bindingRevision: binding?.revision || 0,
+      moved: target?.kind === "chief" && (binding?.canvas?.projectId !== position?.projectId || binding?.canvas?.canvasId !== (position?.canvasId ?? void 0))
+    };
+  }
+  async function manage(p, workspace, signal) {
+    const wx = connection();
+    const state = list(workspace, wx);
+    if (p.action === "channel.info") return state;
+    if (p.action !== "channel.save" || p.confirmed !== true) throw Error("\u8BF7\u5148\u786E\u8BA4\u63A5\u5F85\u8BBE\u7F6E");
+    const pick = state.options.find(
+      (o) => o.kind === p.kind && o.id === p.id && o.revision === p.revision
+    );
+    if (!pick || p.version !== state.version) throw Error("\u63A5\u5F85\u8BBE\u7F6E\u5DF2\u53D8\u5316\uFF0C\u8BF7\u5237\u65B0\u540E\u6838\u5BF9");
+    signal.throwIfAborted();
+    const { kind, id } = pick;
+    let receiver = null;
+    let move, course;
+    if (kind === "chief") {
+      if (state.position?.projectId !== p.projectId || state.position?.canvasId !== p.canvasId)
+        throw Error("\u5FAE\u4FE1\u5DE5\u4F5C\u4F4D\u7F6E\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u65B0\u6838\u5BF9");
+      if (p.move) {
+        if (!p.move.projectId || !p.move.canvasId || !wx.check)
+          throw Error("\u8BF7\u9009\u62E9\u6709\u6548\u7684\u5DE5\u4F5C\u9879\u76EE\u548C\u753B\u5E03");
+        move = { from: state.position, projectId: p.move.projectId, canvasId: p.move.canvasId };
+      }
+      course = state.courses.find((c) => c.id === p.course?.id && c.epoch === p.course?.epoch);
+      if (p.course && !course) throw Error("\u9898\u5E93\u9879\u76EE\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u65B0\u9009\u62E9");
+      if (p.bindingRevision !== state.bindingRevision) throw Error("\u9879\u76EE\u5DF2\u66F4\u65B0\uFF0C\u8BF7\u5237\u65B0\u540E\u91CD\u8BD5");
+    } else if (p.move || p.course) throw Error("\u8BF7\u5148\u9009\u62E9\u603B\u52A9\u624B");
+    wx.check?.(state.version, move);
+    if (kind !== "workbench") {
+      const session = kind === "group" ? id : (await chats.direct(p.sessionId, workspace, id, signal)).sessionId;
+      receiver = { kind, workspace, session };
+      chats.describe(receiver);
+      if (sessions.workspace(p.sessionId) !== workspace || wx !== connection() || wx.current()?.version !== state.version)
+        throw Error("\u5FAE\u4FE1\u6216\u5DE5\u4F5C\u533A\u5DF2\u53D8\u5316\uFF0C\u8BF7\u5237\u65B0");
+      if (kind === "chief") {
+        const original = wx.current().position;
+        if (original?.canvasId !== p.canvasId || original?.projectId !== p.projectId)
+          throw Error("\u5FAE\u4FE1\u5DE5\u4F5C\u4F4D\u7F6E\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u65B0\u6838\u5BF9");
+        wx.check?.(state.version, move);
+        const position = move || original;
+        const current = settings.binding(session);
+        if (p.bindingRevision !== current.revision) throw Error("\u9879\u76EE\u5DF2\u66F4\u65B0\uFF0C\u8BF7\u5237\u65B0\u540E\u91CD\u8BD5");
+        const same2 = current.canvas && position?.projectId === current.canvas.projectId && position.canvasId === current.canvas.canvasId;
+        if (!same2 || course?.id !== current.course?.id || course?.epoch !== current.course?.epoch) {
+          await settings.bind(
+            session,
+            {
+              revision: current.revision,
+              course: course || null,
+              ...same2 ? {} : { canvas: position?.canvasId ? position : null }
+            },
+            signal
+          );
+        }
+      }
+    }
+    signal.throwIfAborted();
+    if (sessions.workspace(p.sessionId) !== workspace || wx !== connection())
+      throw Error("\u5FAE\u4FE1\u6216\u5DE5\u4F5C\u533A\u5DF2\u53D8\u5316\uFF0C\u8BF7\u5237\u65B0");
+    if (kind === "dm") settings.profile(workspace, id, pick.revision);
+    wx.select(state.version, receiver, move);
+    return list(workspace, wx);
+  }
+  const bridge = {
+    id: "wtt-bot",
+    api: 1,
+    describe: chats.describe,
+    async receive(event) {
+      const { target, text, requestId, current, signal } = event;
+      if (!current() || signal.aborted || !target?.id || !/^[a-f0-9-]{36}$/i.test(requestId))
+        throw Error("\u63A5\u5F85\u8BF7\u6C42\u5DF2\u5931\u6548");
+      chats.describe(target);
+      const bound = connection().target();
+      if (!bound || ["id", "kind", "session", "workspace"].some((k) => target[k] !== bound[k]))
+        throw Error("\u63A5\u5F85\u5BF9\u8C61\u5DF2\u53D8\u5316\uFF0C\u8BF7\u5237\u65B0");
+      if (target.kind === "chief") {
+        const answer = await assistant(event);
+        if (answer) return answer;
+      }
+      if (!current() || signal.aborted) throw Error("\u63A5\u5F85\u5DF2\u66F4\u6539");
+      return chats.receive({ ...event, text: text.trim() });
+    }
+  };
+  return { manage, bridge };
 }
 
 // src/job-policy.mjs
@@ -1156,7 +1695,18 @@ function policy(ctx, sessions, services, settings) {
   const exam = () => services.get("exam", "preview");
   function check(job, signal, checkBinding = true) {
     signal?.throwIfAborted();
-    const { workspace, sessionId, botId, botRevision, kind, target, source, course, stock, options } = job;
+    const {
+      workspace,
+      sessionId,
+      botId,
+      botRevision,
+      kind,
+      target,
+      source,
+      course,
+      stock,
+      options
+    } = job;
     if (sessions.workspace(sessionId) !== workspace) throw Error("\u539F\u4F1A\u8BDD\u5DF2\u5F52\u6863\u6216\u79FB\u51FA\u5DE5\u4F5C\u533A");
     const p = forTask(settings.profile(workspace, botId, botRevision), kind);
     if (examScope(p)) throw Error(examScope(p));
@@ -1170,6 +1720,11 @@ function policy(ctx, sessions, services, settings) {
       allowed(parent, "delegate");
     }
     if (checkBinding) {
+      if (job.channel) {
+        const wx = ctx.get("wttWeChatV1")?.current?.();
+        if (wx?.target?.id !== job.channel || wx.target.kind !== "chief" || wx.target.session !== sessionId || wx.target.workspace !== workspace || !same(wx.position, target, canvasKeys))
+          throw Error("\u5FAE\u4FE1\u63A5\u5F85\u6216\u5DE5\u4F5C\u4F4D\u7F6E\u5DF2\u53D8\u5316\uFF0C\u8BF7\u5728\u300C\u7BA1\u7406 \u2192 \u7B2C\u4E09\u65B9\u8FDE\u63A5\u300D\u6838\u5BF9\u540E\u53E6\u5EFA\u4EFB\u52A1");
+      }
       const live = settings.binding(sessionId);
       if (!same(live.canvas, target, canvasKeys) || source && !same(
         live.source,
@@ -1203,7 +1758,8 @@ function policy(ctx, sessions, services, settings) {
     const revise = data.revise === true;
     if (revise && question) throw Error("\u547D\u9898\u4E0D\u80FD\u4FEE\u8BA2\u539F\u7A3F");
     const source = parent ? parent.receipt.source : data.useSource === true || question || revise ? binding.source : null;
-    if ((question || data.useSource === true || revise) && !source) throw Error("\u8BF7\u6307\u5B9A\u753B\u5E03\u5361\u7247\u548C\u7248\u672C");
+    if ((question || data.useSource === true || revise) && !source)
+      throw Error("\u8BF7\u6307\u5B9A\u753B\u5E03\u5361\u7247\u548C\u7248\u672C");
     if (source && !same(source, target, canvasKeys)) throw Error("\u8BE5\u7248\u672C\u4E0D\u5C5E\u4E8E\u6240\u9009\u753B\u5E03");
     if (revise && source.type !== (kind === "lesson" ? "pptx" : "text"))
       throw Error("\u8FFD\u52A0\u7248\u672C\u65F6\u4F5C\u54C1\u7C7B\u578B\u5FC5\u987B\u4E00\u81F4");
@@ -1247,6 +1803,7 @@ function policy(ctx, sessions, services, settings) {
       revise,
       boundSource: source ? binding.source : null,
       parentId: origin?.id || null,
+      ...origin?.privateContext ? { privateContext: true } : {},
       inherited: [...inherited.values()],
       delegator: delegate ? { id: origin.botId, revision: origin.botRevision, name: origin.botName } : null,
       created: Date.now(),
@@ -1325,6 +1882,8 @@ function policy(ctx, sessions, services, settings) {
     const { kind, workspace, options } = job;
     if (kind === "lesson") await canvas().checkTemplate(job.target, options.template, signal);
     const knowledge = kind === "exam" ? { evidence: [], notes: [] } : await retrieve(services, workspace, profile, job, signal);
+    if (knowledge.notes.length || knowledge.evidence.length || job.inherited.length)
+      job.privateContext = true;
     const sources = evidenceFor({ document, knowledge, market });
     job.evidence = sources.map(({ text, ...locator }) => locator);
     if (market) {
@@ -1378,7 +1937,8 @@ function policy(ctx, sessions, services, settings) {
     const request = requestFor(job);
     const guard = async () => {
       await verifyEvidence(job, signal);
-      if (job.source && currentHead(job) !== job.approvedHead) throw Error("\u539F\u7A3F\u5DF2\u6709\u65B0\u7248\u672C\uFF0C\u8BF7\u91CD\u65B0\u786E\u8BA4");
+      if (job.source && currentHead(job) !== job.approvedHead)
+        throw Error("\u539F\u7A3F\u5DF2\u6709\u65B0\u7248\u672C\uFF0C\u8BF7\u91CD\u65B0\u786E\u8BA4");
     };
     if (job.kind === "exam") {
       await guard();
@@ -1402,7 +1962,20 @@ var names = {
 };
 var errorText = (e) => e?.name === "TimeoutError" ? "\u6A21\u578B\u6216\u63D2\u4EF6\u54CD\u5E94\u8D85\u65F6\uFF0C\u8BF7\u68C0\u67E5\u8FDE\u63A5\u540E\u91CD\u8BD5" : String(e?.message || "\u4EFB\u52A1\u6267\u884C\u5931\u8D25\uFF0C\u8BF7\u6838\u5BF9\u539F\u63D2\u4EF6").slice(0, 360);
 function summary(job) {
-  const { id, kind, botId, botName, revision, phase, step, created, updated, attempt, parentId, error } = job;
+  const {
+    id,
+    kind,
+    botId,
+    botName,
+    revision,
+    phase,
+    step,
+    created,
+    updated,
+    attempt,
+    parentId,
+    error
+  } = job;
   return {
     id,
     kind,
@@ -1429,6 +2002,7 @@ function jobs(ctx, db, sessions, services, settings) {
   );
   const rules = policy(ctx, sessions, services, settings);
   const running = /* @__PURE__ */ new Map();
+  const onSettled = /* @__PURE__ */ new Map();
   let closed = false;
   const listeners = /* @__PURE__ */ new Map();
   function changed(id) {
@@ -1516,7 +2090,12 @@ function jobs(ctx, db, sessions, services, settings) {
   }
   for (const { data } of db.prepare("SELECT data FROM bot_job WHERE phase IN ('publishing','generating')").all()) {
     const job = JSON.parse(data);
-    mark(job, "interrupted", "\u7B49\u5F85\u6062\u590D", job.draft ? "\u4EA4\u4ED8\u7ED3\u679C\u5F85\u6838\u5BF9" : "\u751F\u6210\u4E2D\u65AD\uFF0C\u91CD\u8BD5\u5C06\u518D\u6B21\u8C03\u7528\u6A21\u578B");
+    mark(
+      job,
+      "interrupted",
+      "\u7B49\u5F85\u6062\u590D",
+      job.draft ? "\u4EA4\u4ED8\u7ED3\u679C\u5F85\u6838\u5BF9" : "\u751F\u6210\u4E2D\u65AD\uFF0C\u91CD\u8BD5\u5C06\u518D\u6B21\u8C03\u7528\u6A21\u578B"
+    );
   }
   function launch(job) {
     const abort = new AbortController();
@@ -1553,7 +2132,12 @@ function jobs(ctx, db, sessions, services, settings) {
           mark(original, "failed", original.draft ? "\u5199\u5165\u672A\u5B8C\u6210" : "\u672A\u751F\u6210\u53EF\u7528\u9884\u89C8", errorText(e));
         }
       } finally {
-        if (running.get(job.id) === abort) running.delete(job.id);
+        if (running.get(job.id) === abort) {
+          running.delete(job.id);
+          const wake = onSettled.get(job.id);
+          onSettled.delete(job.id);
+          wake?.();
+        }
       }
     }
     void execute();
@@ -1605,10 +2189,11 @@ function jobs(ctx, db, sessions, services, settings) {
       market: job.market,
       blocked,
       headVersionId,
+      ...job.privateContext ? { privateContext: true } : {},
       ...blocked ? { pointers } : { draft, evidence, receipt, query, preview: job.preview }
     };
   }
-  async function run(data, workspace, signal) {
+  async function run(data, workspace, signal, channel) {
     const { action, id, sessionId, revision } = data;
     if (action === "jobs") {
       const interrupted = db.prepare(
@@ -1639,6 +2224,10 @@ function jobs(ctx, db, sessions, services, settings) {
       );
       if (exists()) return summary(find(id, sessionId, workspace));
       if (closed) throw Error("\u670D\u52A1\u5DF2\u5173\u95ED");
+      if (channel) {
+        job2.channel = channel;
+        rules.check(job2, signal);
+      }
       save(job2, true);
       return launch(job2);
     }
@@ -1709,8 +2298,12 @@ function jobs(ctx, db, sessions, services, settings) {
     for (const id of listeners.keys()) changed(id);
     for (const abort of running.values()) abort.abort();
     running.clear();
+    onSettled.clear();
   }
-  return { run, report, close };
+  function notifyWhenReady(id, wake) {
+    if (wake && running.has(id)) onSettled.set(id, wake);
+  }
+  return { run, report, close, notifyWhenReady };
 }
 
 // src/controller.mjs
@@ -1719,10 +2312,13 @@ function controller(ctx, db, sessions) {
   const settings = preferences(db, services);
   const tasks = jobs(ctx, db, sessions, services, settings);
   const chats = team(ctx, db, sessions, services, settings, tasks);
+  const channel = channels(ctx, db, sessions, services, settings, tasks, chats);
   async function run(p, signal) {
     const { sessionId, action } = p;
     const workspace = sessions.workspace(sessionId);
     if (!workspace) throw Error("\u8BF7\u5728\u5F53\u524D\u5DE5\u4F5C\u533A\u7684\u5C0F\u74E6\u4E13\u5C5E\u4F1A\u8BDD\u4E2D\u64CD\u4F5C");
+    if (action === "channel.info" || action === "channel.save")
+      return channel.manage(p, workspace, signal);
     if (action?.startsWith("team.")) return chats.run(p, workspace, signal);
     const getProfile = () => settings.profile(workspace, p.botId, p.botRevision);
     const kb = () => services.get("knowledge");
@@ -1740,7 +2336,8 @@ function controller(ctx, db, sessions) {
         const profile = getProfile();
         allowed(profile, "source");
         const binding = settings.binding(sessionId);
-        if (!binding.source || binding.revision !== p.bindingRevision) throw Error("\u8BF7\u5148\u786E\u8BA4\u539F\u7A3F\u548C\u7248\u672C");
+        if (!binding.source || binding.revision !== p.bindingRevision)
+          throw Error("\u8BF7\u5148\u786E\u8BA4\u539F\u7A3F\u548C\u7248\u672C");
         const { source, text } = await services.get("canvas", "read").read(binding.source, signal);
         return { source, text: text.slice(0, 1e4), truncated: text.length > 1e4 };
       }
@@ -1748,7 +2345,10 @@ function controller(ctx, db, sessions) {
         const bot = getProfile();
         allowed(bot, "library");
         if (!bot.libraries.some((l) => l.id === p.lib)) throw Error("\u672A\u7ED1\u5B9A\u8FD9\u4E2A\u8D44\u6599\u5E93");
-        const result = await kb().preview({ workspace, lib: p.lib, path: p.path, hash: p.hash }, signal);
+        const result = await kb().preview(
+          { workspace, lib: p.lib, path: p.path, hash: p.hash },
+          signal
+        );
         getProfile();
         return result;
       }
@@ -1827,6 +2427,7 @@ function controller(ctx, db, sessions) {
     services,
     settings,
     report: tasks.report,
+    receiver: channel.bridge,
     close() {
       chats.close();
       tasks.close();
@@ -1841,8 +2442,13 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 var name = "wtt-bot";
-var inject = ["connection", "workspaceRegistry", "workspaceController", "sessionController"];
-var identity = "\u4F60\u662F WTT Bot \u7684\u7EDF\u4E00\u52A9\u624B\u5C0F\u74E6\u3002\u7528\u6237\u53EF\u5728\u53F3\u680F\u6253\u5F00\u521B\u4F5C\u3001\u80A1\u7968\u3001\u9898\u5E93\u548C\u8BB0\u5FC6\u77E5\u8BC6\u5E93\u3002\u7528\u6237\u53EF\u8BF4\u505A\u8BFE\u4EF6\u3001\u5199\u6587\u7AE0\u3001\u91C7\u7528\u8FD9\u7248\u51FA10\u9053\u9898\u3001\u67E5\u770B\u4EFB\u52A1\u6216\u7BA1\u7406\u673A\u5668\u4EBA\u3002\u7528\u6237\u660E\u786E\u8BF7\u6C42\u65B0\u5EFA\u673A\u5668\u4EBA\u65F6\uFF0C\u5F15\u5BFC\u5176\u5728\u53F3\u4FA7\u6838\u5BF9\u540D\u79F0\u3001\u804C\u8D23\u548C\u6743\u9650\u540E\u70B9\u51FB\u300C\u521B\u5EFA\u673A\u5668\u4EBA\u300D\u3002\u4E0D\u80FD\u58F0\u79F0\u5DF2\u66FF\u7528\u6237\u521B\u5EFA\u6216\u6388\u6743\u3002\u6536\u5230\u59D4\u6258\u8BF7\u5F15\u5BFC\u7528\u6237\u5728\u53F3\u680F\u300C\u4EFB\u52A1\u300D\u6838\u5BF9\u9879\u76EE\u3001\u6A21\u578B\u548C\u8D44\u6599\u540E\u751F\u6210\u9884\u89C8\uFF0C\u5E76\u518D\u6B21\u786E\u8BA4\u4EA4\u4ED8\u3002\u5BFC\u822A\u4E0D\u4EE3\u8868\u5DF2\u8BFB\u53D6\u3001\u7ED1\u5B9A\u6216\u4FEE\u6539\u4EFB\u4F55\u9879\u76EE\u3002\u6CA1\u6709\u5DE5\u5177\u56DE\u6267\u65F6\u4E0D\u8981\u58F0\u79F0\u5B8C\u6210\u4E86\u63D2\u4EF6\u64CD\u4F5C\u3002";
+var inject = [
+  "connection",
+  "workspaceRegistry",
+  "workspaceController",
+  "sessionController"
+];
+var identity = "\u4F60\u662F WTT Bot \u7684\u7EDF\u4E00\u52A9\u624B\u5C0F\u74E6\u3002\u7528\u6237\u53EF\u5728\u53F3\u680F\u6253\u5F00\u521B\u4F5C\u3001\u80A1\u7968\u3001\u9898\u5E93\u548C\u8BB0\u5FC6\u77E5\u8BC6\u5E93\u3002\u7528\u6237\u53EF\u8BF4\u505A\u8BFE\u4EF6\u3001\u5199\u6587\u7AE0\u3001\u91C7\u7528\u8FD9\u7248\u51FA10\u9053\u9898\u3001\u67E5\u770B\u4EFB\u52A1\u6216\u7BA1\u7406\u673A\u5668\u4EBA\u3002\u7528\u6237\u660E\u786E\u8BF7\u6C42\u65B0\u5EFA\u673A\u5668\u4EBA\u65F6\uFF0C\u5F15\u5BFC\u5176\u5728\u53F3\u4FA7\u6838\u5BF9\u540D\u79F0\u3001\u804C\u8D23\u548C\u6743\u9650\u540E\u70B9\u51FB\u300C\u521B\u5EFA\u673A\u5668\u4EBA\u300D\u3002\u4E0D\u80FD\u58F0\u79F0\u5DF2\u66FF\u7528\u6237\u521B\u5EFA\u6216\u6388\u6743\u3002\u6536\u5230\u59D4\u6258\u8BF7\u5F15\u5BFC\u7528\u6237\u5728\u53F3\u680F\u300C\u4EFB\u52A1\u300D\u6838\u5BF9\u9879\u76EE\u3001\u6A21\u578B\u548C\u8D44\u6599\u540E\u751F\u6210\u9884\u89C8\uFF0C\u5E76\u518D\u6B21\u786E\u8BA4\u4EA4\u4ED8\u3002\u5BFC\u822A\u4E0D\u4EE3\u8868\u5DF2\u8BFB\u53D6\u3001\u7ED1\u5B9A\u6216\u4FEE\u6539\u4EFB\u4F55\u9879\u76EE\u3002\u4F60\u53EF\u4EE5\u5728\u300C\u7BA1\u7406 \u2192 \u7B2C\u4E09\u65B9\u8FDE\u63A5\u300D\u5B89\u6392\u5FAE\u4FE1\u63A5\u5F85\uFF0C\u7528\u6237\u9700\u81EA\u884C\u6838\u5BF9\u5E76\u4FDD\u5B58\u3002\u4E0D\u5F97\u5728\u804A\u5929\u4E2D\u7D22\u8981\u4E8C\u7EF4\u7801\u3001\u6821\u9A8C\u7801\u6216\u51ED\u636E\u3002\u6CA1\u6709\u5DE5\u5177\u56DE\u6267\u65F6\u4E0D\u8981\u58F0\u79F0\u5B8C\u6210\u4E86\u63D2\u4EF6\u64CD\u4F5C\u3002";
 async function identify({ agent, step, signal }, next, owns, report = () => "") {
   const result = await next();
   if (result.kind !== "enter" || signal?.aborted || step > 1 || agent.session.header.parentSession || !owns(agent.id))
@@ -1887,7 +2493,8 @@ function registry(ctx, db) {
     const workspace2 = workspaces.get(key);
     if (!workspace2) throw Error("\u5DE5\u4F5C\u533A\u4E0D\u53EF\u7528\uFF0C\u8BF7\u91CD\u65B0\u9009\u62E9");
     const agents = ctx.get?.("agents");
-    if (!agents?.create || !workspace2.attachSession) throw Error("\u5BBF\u4E3B\u4E0D\u652F\u6301\u72EC\u7ACB\u56E2\u961F\u4F1A\u8BDD\uFF0C\u8BF7\u5347\u7EA7 DSH");
+    if (!agents?.create || !workspace2.attachSession)
+      throw Error("\u5BBF\u4E3B\u4E0D\u652F\u6301\u72EC\u7ACB\u56E2\u961F\u4F1A\u8BDD\uFF0C\u8BF7\u5347\u7EA7 DSH");
     const sessionId = randomUUID2(), time = Date.now();
     const seed = [
       { type: "turn/start", data: { turn: 1 } },
@@ -1973,6 +2580,7 @@ function apply(ctx) {
   const sessions = registry(ctx, db);
   ctx.provide("wttBotSessions", { owns: sessions.owns });
   const hub = controller(ctx, db, sessions);
+  ctx.provide("wttBotReceiverV1", hub.receiver);
   ctx.on("dispose", () => {
     hub.close();
     db.close();
@@ -1990,6 +2598,8 @@ function apply(ctx) {
           const raw = await req.text();
           if (raw.length > 48e3) throw Error("\u8BF7\u6C42\u592A\u957F");
           const input = JSON.parse(raw);
+          if (input.action === "channel.save" && (!req.headers.get("content-type")?.toLowerCase().startsWith("application/json") || ![null, "same-origin", "none"].includes(req.headers.get("sec-fetch-site"))))
+            return Response.json({ error: "\u8BF7\u4ECE WTT Bot \u7BA1\u7406\u83DC\u5355\u8BBE\u7F6E\u63A5\u5F85" }, { status: 403 });
           const actor = ["entry", "init", "list", "new", "open", "owns"].includes(input.action) ? sessions : hub;
           const result = await actor.run(input, req.signal);
           if (actor === sessions || input.action === "team.create" || input.action === "team.direct") {

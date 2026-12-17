@@ -2225,6 +2225,7 @@ function ProjectInputDock({ sessionId, useInput, inputActions, bridge }) {
   const [skillMenu, setSkillMenu] = (0, import_react5.useState)(null), [query, setQuery] = (0, import_react5.useState)("");
   const draft = useInput((v2) => v2.draft), phase = useInput((v2) => v2.phase), draftRev = useInput((v2) => v2.draftRev);
   const projectClaim = useInput((v2) => v2.claim?.token === TOKEN + " ");
+  const attached = useInput((v2) => !!v2.attachmentIds?.length);
   const occurrences = useInput((v2) => v2.occurrences);
   const controller = owner2 && bridge.skillController(sessionId);
   const revising = !!owner2?.revising;
@@ -2298,6 +2299,23 @@ function ProjectInputDock({ sessionId, useInput, inputActions, bridge }) {
     if (!bridge.begin(sessionId, { start: 0, end: hasToken ? TOKEN.length : 0, draftRev }) && !hasToken)
       inputActions.setDraft(TOKEN + " " + draft);
   }, [!!owner2, phase, draft, draftRev, inputActions, bridge, sessionId]);
+  const handled = (0, import_react5.useRef)(null);
+  (0, import_react5.useLayoutEffect)(() => {
+    const item = owner2?.handoff;
+    if (!item || !owner2.chatActive || handled.current === item || phase === "plain") return;
+    handled.current = item;
+    if (item.session && item.session !== sessionId || revising || phase !== "claimed" || !projectClaim || attached || owner2.references.length || occurrences?.length || draft.trim() !== TOKEN) {
+      owner2.finishHandoff("\u5DF2\u6709\u8349\u7A3F\u3001\u5F15\u7528\u6216\u6B63\u5728\u7F16\u8F91\uFF0C\u672A\u5E26\u5165\u65B0\u5185\u5BB9\u3002\u8BF7\u4FDD\u7559\u6216\u5B8C\u6210\u539F\u8F93\u5165\u540E\u4ECE\u5C0F\u74E6\u91CD\u8BD5\u3002");
+      return;
+    }
+    const caret = triggerDraft(draft, []).length;
+    if (!inputActions.insertText(item.text, { start: caret, end: caret, draftRev })) {
+      owner2.finishHandoff("\u8F93\u5165\u5DF2\u53D8\u5316\uFF0C\u8BF7\u6838\u5BF9\u8349\u7A3F\u540E\u4ECE\u5C0F\u74E6\u91CD\u8BD5\u3002");
+      return;
+    }
+    owner2.finishHandoff();
+    inputActions.focus?.();
+  }, [owner2, revising, sessionId, phase, projectClaim, attached, occurrences, draft, draftRev, inputActions]);
   (0, import_react5.useLayoutEffect)(() => {
     if (!owner2?.chatActive || revising || phase !== "claimed" || !projectClaim || !controller?.toggleSource || !draft.includes("/", TOKEN.length)) return;
     const frame2 = requestAnimationFrame(() => {
@@ -15950,7 +15968,13 @@ var ProjectAgentFloat = import_react29.default.memo(function ProjectAgentFloat2(
     toggle(false);
     canvasActions.current.locate(ref);
   };
+  const [handoff, setHandoff] = (0, import_react29.useState)(null);
   const owner2 = {
+    handoff,
+    finishHandoff(message2) {
+      setHandoff(null);
+      if (message2) setError(message2);
+    },
     team,
     emptyChat: !!chat?.emptyChat && !chat.running,
     revising: editingHere,
@@ -16047,10 +16071,17 @@ var ProjectAgentFloat = import_react29.default.memo(function ProjectAgentFloat2(
     } else if (!open) setTab("chat");
     toggle(!open);
   };
-  (0, import_react29.useImperativeHandle)(chatRef, () => () => {
+  (0, import_react29.useImperativeHandle)(chatRef, () => (text2) => {
     setTab("chat");
     toggle(true);
-  }, [key]);
+    if (typeof text2 === "string" && text2.trim()) {
+      if (editingHere || busy || starting || state?.running || team.open || picking) {
+        setError("\u9879\u76EE\u52A9\u624B\u6B63\u5FD9\u3002\u5DF2\u4FDD\u7559\u539F\u8F93\u5165\uFF0C\u8BF7\u7A0D\u540E\u4ECE\u5C0F\u74E6\u91CD\u8BD5\u3002");
+        return;
+      }
+      setHandoff({ text: text2.trim(), session });
+    }
+  }, [key, editingHere, busy, starting, state?.running, team.open, picking, session]);
   const pageTo = (value) => {
     revisionIntent.current = null;
     setFocusPlan(null);
@@ -57057,6 +57088,14 @@ function CanvasContent({
       setNotice("\u8BF7\u5148\u7ED3\u675F\u5F53\u524D\u7F16\u8F91\uFF0C\u518D\u4ECE\u5C0F\u74E6\u5B9A\u4F4D\u6210\u679C\u3002");
       return;
     }
+    if (typeof botAsset.assistantDraft === "string") {
+      if (botAsset.assistantDraft.length > 2e3 || !assistantChat.current) {
+        setNotice("\u6682\u65F6\u65E0\u6CD5\u5E26\u5165\u5DE5\u4F5C\u53F0\uFF0C\u8BF7\u6838\u5BF9\u4EFB\u52A1\u957F\u5EA6\u548C\u753B\u5E03\u72B6\u6001\u3002");
+        return;
+      }
+      assistantChat.current(botAsset.assistantDraft);
+      return;
+    }
     void (async () => {
       const updated = await loadBoard({ preserveViewport: true, requireStableLayout: true });
       if (!mounted.current || botSeen.current !== botAsset.ticket || !activeRef.current) return;
@@ -59349,6 +59388,7 @@ function ProjectWeChatDialog({ projectId, canvasId, request, onClose }) {
   const folderId = (0, import_react74.useId)(), pathId = (0, import_react74.useId)();
   const openingCanvas = (0, import_react74.useRef)(canvasId);
   const [state, setState] = (0, import_react74.useState)(null), [parent, setParent] = (0, import_react74.useState)("");
+  const [restoring, setRestoring] = (0, import_react74.useState)(null);
   const [readError, setReadError] = (0, import_react74.useState)("");
   const [pin, setPin] = (0, import_react74.useState)(""), [busy, setBusy] = (0, import_react74.useState)(false), [error, setError] = (0, import_react74.useState)("");
   (0, import_react74.useEffect)(() => {
@@ -59364,6 +59404,7 @@ function ProjectWeChatDialog({ projectId, canvasId, request, onClose }) {
         if (!controller.signal.aborted && version2 === epoch.current) {
           setReadError("");
           setState(result);
+          setRestoring((value) => value === result.routeVersion ? value : null);
           setParent((current) => current || result.parentProjectId || "");
         }
       } catch (cause) {
@@ -59435,7 +59476,7 @@ function ProjectWeChatDialog({ projectId, canvasId, request, onClose }) {
       onChange: (event) => setPin(event.target.value.replace(/[^0-9]/g, "")),
       disabled: busy
     }
-  )), state?.target && /* @__PURE__ */ import_react74.default.createElement("section", { className: "wtt-wechat-target" }, /* @__PURE__ */ import_react74.default.createElement("h3", null, pairing ? "\u9996\u6B21\u626B\u7801\u7684\u8D77\u59CB\u4F4D\u7F6E" : "\u5FAE\u4FE1\u5F53\u524D\u5DE5\u4F5C\u4F4D\u7F6E"), /* @__PURE__ */ import_react74.default.createElement("dl", null, /* @__PURE__ */ import_react74.default.createElement("dt", null, "\u9879\u76EE"), /* @__PURE__ */ import_react74.default.createElement("dd", null, state.target.projectName), /* @__PURE__ */ import_react74.default.createElement("dt", null, "\u753B\u5E03"), /* @__PURE__ */ import_react74.default.createElement("dd", null, state.target.canvasTitle || "\u6682\u65E0\u753B\u5E03"))), state?.targetError && /* @__PURE__ */ import_react74.default.createElement(UserError, { error: state.targetError }), state?.bound && !pairing && phase !== "expired" && /* @__PURE__ */ import_react74.default.createElement("p", { className: "wtt-wechat-guide" }, "\u5728\u5FAE\u4FE1 ClawBot \u79C1\u804A\u53D1\u9001", /* @__PURE__ */ import_react74.default.createElement("strong", null, "\u300C\u83DC\u5355\u300D"), "\uFF0C\u53EF\u5207\u6362\u9879\u76EE\u3001\u5207\u6362\u6216\u65B0\u5EFA\u753B\u5E03\u3002"), visibleError && /* @__PURE__ */ import_react74.default.createElement(UserError, { error: visibleError }), state?.bound && !pairing && /* @__PURE__ */ import_react74.default.createElement("details", { className: "wtt-wechat-settings" }, /* @__PURE__ */ import_react74.default.createElement("summary", null, "\u8FDE\u63A5\u8BBE\u7F6E"), /* @__PURE__ */ import_react74.default.createElement("div", { className: "wtt-field" }, /* @__PURE__ */ import_react74.default.createElement("label", { htmlFor: folderId }, "\u5FAE\u4FE1\u65B0\u5EFA\u9879\u76EE\u7684\u5B58\u653E\u76EE\u5F55"), /* @__PURE__ */ import_react74.default.createElement("select", { id: folderId, "aria-describedby": selected2 ? pathId : void 0, value: parent, disabled: busy, onChange: (event) => setParent(event.target.value) }, state.projects.map((project) => /* @__PURE__ */ import_react74.default.createElement("option", { key: project.id, value: project.id }, project.name))), selected2 && /* @__PURE__ */ import_react74.default.createElement("small", { id: pathId, className: "wtt-wechat-path" }, selected2.path)), /* @__PURE__ */ import_react74.default.createElement("div", { className: "wtt-wechat-actions" }, /* @__PURE__ */ import_react74.default.createElement(UiButton, { disabled: busy, onClick: () => void change("disconnect", {}) }, "\u65AD\u5F00\u5FAE\u4FE1"), canSave && /* @__PURE__ */ import_react74.default.createElement(UiButton, { variant: "primary", disabled: busy, onClick: () => void change("parent", { parentProjectId: parent }) }, "\u4FDD\u5B58\u76EE\u5F55")))), (canPair || phase === "pin") && /* @__PURE__ */ import_react74.default.createElement(DialogFooter, null, canPair && /* @__PURE__ */ import_react74.default.createElement(UiButton, { variant: "primary", disabled: busy, onClick: () => void change("pair", { canvasId: openingCanvas.current, refresh: Boolean(qr.error) }) }, busy ? "\u6B63\u5728\u83B7\u53D6\u2026" : "\u83B7\u53D6\u4E8C\u7EF4\u7801"), phase === "pin" && /* @__PURE__ */ import_react74.default.createElement(UiButton, { type: "submit", variant: "primary", disabled: busy || !pin }, "\u63D0\u4EA4\u6821\u9A8C\u7801"))));
+  )), state?.bound && !pairing && state.routed && /* @__PURE__ */ import_react74.default.createElement("section", { className: "wtt-wechat-target" }, /* @__PURE__ */ import_react74.default.createElement("h3", null, "\u5F53\u524D\u63A5\u5F85"), /* @__PURE__ */ import_react74.default.createElement("p", null, state.receiverName), /* @__PURE__ */ import_react74.default.createElement("small", null, "\u5728 WTT Bot \u7684\u300C\u7BA1\u7406 \u2192 \u7B2C\u4E09\u65B9\u8FDE\u63A5\u300D\u5207\u6362\u3002")), state?.target && (!state.routed || pairing) && /* @__PURE__ */ import_react74.default.createElement("section", { className: "wtt-wechat-target" }, /* @__PURE__ */ import_react74.default.createElement("h3", null, pairing ? "\u9996\u6B21\u626B\u7801\u7684\u8D77\u59CB\u4F4D\u7F6E" : "\u5FAE\u4FE1\u5F53\u524D\u5DE5\u4F5C\u4F4D\u7F6E"), /* @__PURE__ */ import_react74.default.createElement("dl", null, /* @__PURE__ */ import_react74.default.createElement("dt", null, "\u9879\u76EE"), /* @__PURE__ */ import_react74.default.createElement("dd", null, state.target.projectName), /* @__PURE__ */ import_react74.default.createElement("dt", null, "\u753B\u5E03"), /* @__PURE__ */ import_react74.default.createElement("dd", null, state.target.canvasTitle || "\u6682\u65E0\u753B\u5E03"))), state?.targetError && /* @__PURE__ */ import_react74.default.createElement(UserError, { error: state.targetError }), state?.bound && !state.routed && !pairing && phase !== "expired" && /* @__PURE__ */ import_react74.default.createElement("p", { className: "wtt-wechat-guide" }, "\u5728\u5FAE\u4FE1 ClawBot \u79C1\u804A\u53D1\u9001", /* @__PURE__ */ import_react74.default.createElement("strong", null, "\u300C\u83DC\u5355\u300D"), "\uFF0C\u53EF\u5207\u6362\u9879\u76EE\u3001\u5207\u6362\u6216\u65B0\u5EFA\u753B\u5E03\u3002"), visibleError && /* @__PURE__ */ import_react74.default.createElement(UserError, { error: visibleError }), state?.bound && !pairing && /* @__PURE__ */ import_react74.default.createElement("details", { className: "wtt-wechat-settings" }, /* @__PURE__ */ import_react74.default.createElement("summary", null, "\u8FDE\u63A5\u8BBE\u7F6E"), /* @__PURE__ */ import_react74.default.createElement("div", { className: "wtt-field" }, /* @__PURE__ */ import_react74.default.createElement("label", { htmlFor: folderId }, "\u5FAE\u4FE1\u65B0\u5EFA\u9879\u76EE\u7684\u5B58\u653E\u76EE\u5F55"), /* @__PURE__ */ import_react74.default.createElement("select", { id: folderId, "aria-describedby": selected2 ? pathId : void 0, value: parent, disabled: busy, onChange: (event) => setParent(event.target.value) }, state.projects.map((project) => /* @__PURE__ */ import_react74.default.createElement("option", { key: project.id, value: project.id }, project.name))), selected2 && /* @__PURE__ */ import_react74.default.createElement("small", { id: pathId, className: "wtt-wechat-path" }, selected2.path)), state.routed && phase !== "expired" && (restoring ? /* @__PURE__ */ import_react74.default.createElement("div", null, /* @__PURE__ */ import_react74.default.createElement("p", null, "\u6539\u56DE\u540E\uFF0C\u540E\u7EED\u5FAE\u4FE1\u6D88\u606F\u5C06\u7531\u5DE5\u4F5C\u53F0\u5C0F\u74E6\u63A5\u5F85\u3002"), /* @__PURE__ */ import_react74.default.createElement("div", { className: "wtt-wechat-actions" }, /* @__PURE__ */ import_react74.default.createElement(UiButton, { disabled: busy, onClick: () => setRestoring(null) }, "\u53D6\u6D88"), /* @__PURE__ */ import_react74.default.createElement(UiButton, { variant: "primary", disabled: busy, onClick: () => void change("restore-workbench", { routeVersion: restoring }) }, "\u786E\u8BA4\u5207\u6362"))) : /* @__PURE__ */ import_react74.default.createElement(UiButton, { disabled: busy, onClick: () => setRestoring(state.routeVersion) }, "\u6539\u56DE\u5DE5\u4F5C\u53F0\u5C0F\u74E6")), /* @__PURE__ */ import_react74.default.createElement("div", { className: "wtt-wechat-actions" }, /* @__PURE__ */ import_react74.default.createElement(UiButton, { disabled: busy, onClick: () => void change("disconnect", { routeVersion: state.routeVersion }) }, "\u65AD\u5F00\u5FAE\u4FE1"), canSave && /* @__PURE__ */ import_react74.default.createElement(UiButton, { variant: "primary", disabled: busy, onClick: () => void change("parent", { parentProjectId: parent, routeVersion: state.routeVersion }) }, "\u4FDD\u5B58\u76EE\u5F55")))), (canPair || phase === "pin") && /* @__PURE__ */ import_react74.default.createElement(DialogFooter, null, canPair && /* @__PURE__ */ import_react74.default.createElement(UiButton, { variant: "primary", disabled: busy, onClick: () => void change("pair", { canvasId: openingCanvas.current, refresh: Boolean(qr.error) }) }, busy ? "\u6B63\u5728\u83B7\u53D6\u2026" : "\u83B7\u53D6\u4E8C\u7EF4\u7801"), phase === "pin" && /* @__PURE__ */ import_react74.default.createElement(UiButton, { type: "submit", variant: "primary", disabled: busy || !pin }, "\u63D0\u4EA4\u6821\u9A8C\u7801"))));
 }
 
 // src/client.jsx
@@ -60098,7 +60139,7 @@ function WorkbenchPage({
       }
       if (botVisit.current !== botTarget.ticket) return;
       setView("canvas");
-      setBotAsset(botTarget.cardId ? botTarget : null);
+      setBotAsset(botTarget.cardId || typeof botTarget.assistantDraft === "string" ? botTarget : null);
     })().catch((cause) => setError(messageOf8(cause)));
   }, [active, workspace, botTarget, project.id]);
   const reference = canvasSessions.current.get(selectedId);

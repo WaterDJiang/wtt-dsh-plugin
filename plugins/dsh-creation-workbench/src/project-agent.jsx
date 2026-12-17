@@ -683,7 +683,12 @@ export const ProjectAgentFloat=React.memo(function ProjectAgentFloat({skillCatal
     if(delivery?.outputs.some(o=>o.versionId===ref.versionId))setDelivery(null);
     updateReturn(tab==='chat'?null:planId||null);toggle(false);canvasActions.current.locate(ref);
   };
+  const [handoff,setHandoff]=useState(null);
   const owner={
+    handoff,finishHandoff(message){
+      setHandoff(null);
+      if(message)setError(message);
+    },
     team,emptyChat:!!chat?.emptyChat&&!chat.running,revising:editingHere,
     revisionBanner:editingHere&&<div className="wtt-chat-edit" role="group" aria-label="正在修改">
       <span>修改 · {edit.step.title} · V{card.number}</span>
@@ -737,7 +742,16 @@ export const ProjectAgentFloat=React.memo(function ProjectAgentFloat({skillCatal
     else if(!open)setTab('chat');
     toggle(!open);
   };
-  useImperativeHandle(chatRef, () => () => { setTab('chat'); toggle(true); }, [key]);
+  useImperativeHandle(chatRef, () => text => {
+    setTab('chat'); toggle(true);
+    if(typeof text==='string'&&text.trim()){
+      if(editingHere||busy||starting||state?.running||team.open||picking){
+        setError('项目助手正忙。已保留原输入，请稍后从小瓦重试。');
+        return;
+      }
+      setHandoff({text:text.trim(),session});
+    }
+  }, [key,editingHere,busy,starting,state?.running,team.open,picking,session]);
   const pageTo=value=>{revisionIntent.current=null;setFocusPlan(null);setPage(value);};
   const list=state?.view==='plans'&&state.focusPlan===focusPlan&&state.query===query&&state.filter===filter&&state.page===page?state:null;
   const matched=list?.matched??list?.total??0;

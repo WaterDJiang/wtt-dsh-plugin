@@ -39,8 +39,18 @@ export function policy(ctx, sessions, services, settings) {
   // 审批绑定的是已登记的业务对象，不跟随任一业务页当前显示的项目。
   function check(job, signal, checkBinding = true) {
     signal?.throwIfAborted()
-    const { workspace, sessionId, botId, botRevision, kind, target, source, course, stock, options } =
-      job
+    const {
+      workspace,
+      sessionId,
+      botId,
+      botRevision,
+      kind,
+      target,
+      source,
+      course,
+      stock,
+      options,
+    } = job
     if (sessions.workspace(sessionId) !== workspace) throw Error('原会话已归档或移出工作区')
     const p = forTask(settings.profile(workspace, botId, botRevision), kind)
     if (examScope(p)) throw Error(examScope(p))
@@ -54,6 +64,17 @@ export function policy(ctx, sessions, services, settings) {
       allowed(parent, 'delegate')
     }
     if (checkBinding) {
+      if (job.channel) {
+        const wx = ctx.get('wttWeChatV1')?.current?.()
+        if (
+          wx?.target?.id !== job.channel ||
+          wx.target.kind !== 'chief' ||
+          wx.target.session !== sessionId ||
+          wx.target.workspace !== workspace ||
+          !same(wx.position, target, canvasKeys)
+        )
+          throw Error('微信接待或工作位置已变化，请在「管理 → 第三方连接」核对后另建任务')
+      }
       const live = settings.binding(sessionId)
       if (
         !same(live.canvas, target, canvasKeys) ||
@@ -103,7 +124,8 @@ export function policy(ctx, sessions, services, settings) {
       : data.useSource === true || question || revise
         ? binding.source
         : null
-    if ((question || data.useSource === true || revise) && !source) throw Error('请指定画布卡片和版本')
+    if ((question || data.useSource === true || revise) && !source)
+      throw Error('请指定画布卡片和版本')
     if (source && !same(source, target, canvasKeys)) throw Error('该版本不属于所选画布')
     if (revise && source.type !== (kind === 'lesson' ? 'pptx' : 'text'))
       throw Error('追加版本时作品类型必须一致')
@@ -150,6 +172,7 @@ export function policy(ctx, sessions, services, settings) {
       revise,
       boundSource: source ? binding.source : null,
       parentId: origin?.id || null,
+      ...(origin?.privateContext ? { privateContext: true } : {}),
       inherited: [...inherited.values()],
       delegator: delegate
         ? { id: origin.botId, revision: origin.botRevision, name: origin.botName }
@@ -248,6 +271,8 @@ export function policy(ctx, sessions, services, settings) {
       kind === 'exam'
         ? { evidence: [], notes: [] }
         : await retrieve(services, workspace, profile, job, signal)
+    if (knowledge.notes.length || knowledge.evidence.length || job.inherited.length)
+      job.privateContext = true
     const sources = evidenceFor({ document, knowledge, market })
     job.evidence = sources.map(({ text, ...locator }) => locator)
     if (market) {
@@ -302,7 +327,8 @@ export function policy(ctx, sessions, services, settings) {
     const request = requestFor(job)
     const guard = async () => {
       await verifyEvidence(job, signal)
-      if (job.source && currentHead(job) !== job.approvedHead) throw Error('原稿已有新版本，请重新确认')
+      if (job.source && currentHead(job) !== job.approvedHead)
+        throw Error('原稿已有新版本，请重新确认')
     }
     if (job.kind === 'exam') {
       await guard()

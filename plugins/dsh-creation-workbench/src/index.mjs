@@ -98,6 +98,13 @@ export function apply(ctx, config = {}) {
   }
   ctx.effect(() => () => coordinators.close());
   const wechat = new ProjectWeChat(ctx,projects,coordinators);
+  ctx.provide?.('wttWeChatV1', {
+    api:1, id:'wtt-creation-workbench',
+    current:()=>wechat.currentReceiver(),
+    target:()=>wechat.state?.binding()?.receiver,
+    check:(version,move)=>wechat.checkSelection(version,move),
+    select:(version,target,move)=>wechat.selectReceiver(version,target,move),
+  });
   ctx.effect(() => () => wechat.close());
   ctx.on?.('agent/pre-step',async({agent,messages},next)=>{
     const decision=await next();

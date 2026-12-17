@@ -24,7 +24,10 @@ test('点名支持中文标点、全角 @、重名消歧、并列和去重，拒
   assert.deepEqual(plan('请看看').selected, [chief])
   assert.deepEqual(plan('＠命题助手，@课件设计师 一起看 @命题助手').selected, [exam, lesson])
   assert.equal(plan('请写给 test@local.dev').calls, 1)
-  assert.equal(withoutMentions('@课件设计师帮我写给 test@local.dev', roster), '帮我写给 test@local.dev')
+  assert.equal(
+    withoutMentions('@课件设计师帮我写给 test@local.dev', roster),
+    '帮我写给 test@local.dev',
+  )
   assert.equal(plan('小瓦，组织大家设计一门 AI 企业培训课程。').calls, 4)
   assert.equal(plan('不要让大家一起讨论').calls, 1)
   assert.equal(plan('请大家一起讨论', false).calls, 1)
@@ -41,7 +44,10 @@ test('点名支持中文标点、全角 @、重名消歧、并列和去重，拒
   assert.deepEqual(mentions('@创作助手', [{ name: '创作' }, { name: '创作助手' }]), [
     { name: '创作助手' },
   ])
-  assert.throws(() => planTurn(group, [chief, lesson, { ...exam, enabled: false }], '@命题助手'), /停用/)
+  assert.throws(
+    () => planTurn(group, [chief, lesson, { ...exam, enabled: false }], '@命题助手'),
+    /停用/,
+  )
   for (const invalid of [
     { title: ' ' },
     { members: ['exam'] },
@@ -82,7 +88,9 @@ async function fixture(t) {
     sessionController: {
       async list() {
         return {
-          items: spaces.flatMap((w) => w.sessionIds.map((sessionId) => ({ cwd: w.path, sessionId }))),
+          items: spaces.flatMap((w) =>
+            w.sessionIds.map((sessionId) => ({ cwd: w.path, sessionId })),
+          ),
         }
       },
       async create({ workspaceId }) {
@@ -151,6 +159,7 @@ async function fixture(t) {
   state.ctx = ctx
   const sessions = (state.sessions = registry(ctx, db))
   let hub = controller(ctx, db, sessions)
+  state.bridge = () => hub.receiver
   state.restart = () => {
     hub.close()
     hub = controller(ctx, db, sessions)
@@ -160,7 +169,9 @@ async function fixture(t) {
     db.close()
   })
   const signal = new AbortController().signal
-  const main = (state.main = (await sessions.run({ action: 'open', workspace: 'a' }, signal)).sessionId)
+  const main = (state.main = (
+    await sessions.run({ action: 'open', workspace: 'a' }, signal)
+  ).sessionId)
   const api = (state.api = (action, fields = {}, sessionId = main) =>
     hub.run({ action, sessionId, ...fields }, signal))
   state.create = async (g = group) => (await api('team.create', { group: g })).sessionId
@@ -394,7 +405,6 @@ test('每一位默认成员均可独立私聊，引用不足时明确标记，�
   assert.match(row.error, /已变化/)
 })
 
-
 test('空白机器人能私聊和担任群主，修改身份保留记录，重复、冒名、停用和过时设置受限', async (t) => {
   const f = await fixture(t)
   const make = (profile) => f.api('saveProfile', { profile })
@@ -436,4 +446,163 @@ test('空白机器人能私聊和担任群主，修改身份保留记录，重�
   assert.equal(await f.dm(on.id), room)
   assert.match(JSON.stringify(await f.history(room)), /评一下课程/)
   assert.deepEqual((await f.api('team.list')).roster.find((v) => v.id === bot.id).tasks, ['lesson'])
+})
+
+async function paired(t) {
+  const f = await fixture(t)
+  let version = randomUUID(),
+    target = null
+  const wx = (f.ctx.wttWeChatV1 = {
+    id: 'wtt-creation-workbench',
+    api: 1,
+    current: () => ({ version, target }),
+    target: () => target,
+    select(value, next) {
+      assert.equal(version, value)
+      version = randomUUID()
+      target = next ? { ...next, id: version } : null
+    },
+  })
+  f.select = async (kind, id, options = {}) => {
+    const state = await f.api('channel.info')
+    const item = state.options.find((o) => o.kind === kind && o.id === id)
+    assert.ok(item)
+    return f.api('channel.save', {
+      ...item,
+      version: state.version,
+      bindingRevision: state.bindingRevision,
+      confirmed: true,
+      ...options,
+    })
+  }
+  f.event = (text, opts = {}) => ({
+    text,
+    requestId: randomUUID(),
+    target,
+    signal: new AbortController().signal,
+    current: () => wx.target()?.id === target?.id,
+    ...opts,
+  })
+  f.receive = async (event) => {
+    for (let i = 0; i < 120; i++) {
+      const r = await f.bridge().receive(event)
+      if (!r.pending) return r
+      await tick()
+    }
+    assert.fail('未完成微信轮次')
+  }
+  return f
+}
+
+test('微信接待默认不变，保存需明确选择，跨区、重放、旧版本、归档、冒充微信消息均被拒绝', async (t) => {
+  const f = await paired(t)
+  const s = await f.api('channel.info')
+  assert.equal(s.selected.kind, 'workbench')
+  assert.equal(s.options.length, 7)
+  assert.equal((await f.api('team.list')).rooms.length, 0)
+  await assert.rejects(f.select('dm', 'lesson', { confirmed: false }), /确认/)
+  await assert.rejects(f.select('dm', 'lesson', { version: 'expired' }), /变化/)
+  await assert.rejects(f.select('dm', 'lesson', { revision: 500 }), /变化/)
+  assert.equal((await f.api('team.list')).rooms.length, 0)
+  const { sessionId: id } = await f.select('dm', 'lesson')
+  assert.equal(id, await f.dm())
+  const other = (
+    await f.sessions.run({ action: 'open', workspace: 'b' }, new AbortController().signal)
+  ).sessionId
+  const o = await f.api('channel.info', {}, other)
+  assert.equal(o.elsewhere, true)
+  assert.equal(o.selected, null)
+  assert.ok(!JSON.stringify(o).includes(id))
+  await assert.rejects(f.send(id, '伪造', { turn: 'wx-' + randomUUID() }))
+  await f.send(id, '桌面内容不可传给微信')
+  await f.done(id)
+  const hello = f.event('在手机上提问')
+  const reply = await f.receive(hello)
+  assert.match(reply.text, /在手机上提问/)
+  assert.doesNotMatch(JSON.stringify(f.calls.at(-1)), /桌面内容/)
+  const rows = await f.done(id)
+  assert.equal(rows.length, 4)
+  assert.equal(rows[2].name, '我 · 微信')
+  assert.ok(!JSON.stringify(rows).includes(hello.target.id))
+  f.restart()
+  assert.deepEqual(await f.receive(hello), reply)
+  assert.equal(f.calls.length, 2)
+  await assert.rejects(f.receive({ ...hello, text: '篡改原文' }), /不符/)
+  await assert.rejects(f.receive({ ...hello, current: () => false }), /失效/)
+  await assert.rejects(f.receive({ ...hello, target: { ...hello.target, workspace: 'b' } }))
+  f.ctx.workspaceRegistry.archivedSessionIds.push(id)
+  assert.equal((await f.api('channel.info')).selected, null)
+  assert.equal((await f.api('team.activity')).session, null)
+  await assert.rejects(f.receive(hello))
+  await f.select('workbench', 'workbench')
+  assert.equal(f.ctx.wttWeChatV1.target(), null)
+})
+
+test('微信群聊沿用群主、点名和协作规则，只返回汇总，重绑不带入旧微信历史', async (t) => {
+  const f = await paired(t),
+    id = await f.create()
+  await f.select('group', id)
+  const first = f.event('仅第一次的问候')
+  assert.match((await f.receive(first)).text, /小瓦/)
+  assert.equal(f.calls[0].speaker.id, 'xiaowa')
+  assert.match((await f.receive(f.event('@命题助手 说说练习'))).text, /命题助手/)
+  assert.equal(f.calls.length, 2)
+  assert.match((await f.receive(f.event('@已删除成员'))).text, /点名/)
+  assert.equal(f.calls.length, 2)
+  const answer = await f.receive(f.event('请大家一起讨论'))
+  assert.match(answer.text, /summary/)
+  assert.doesNotMatch(answer.text, /的plan|的answer/)
+  assert.equal(f.calls.length, 6)
+  await f.select('workbench', 'workbench')
+  await f.select('group', id)
+  await f.receive(f.event('再来'))
+  assert.doesNotMatch(JSON.stringify(f.calls.at(-1)), /仅第一次/)
+  assert.equal(f.calls.length, 7)
+})
+
+test('微信不发专属资料和记忆，停用机器人后既不重放也不转交小瓦', async (t) => {
+  const f = await paired(t)
+  const role = await f.api('saveProfile', {
+    profile: { ...lesson, libraries: [{ id: 1, mode: 'cite' }] },
+  })
+  f.memory = true
+  const { sessionId: id } = await f.select('dm', 'lesson')
+  const event = f.event('查询规章')
+  const r = await f.receive(event)
+  assert.match(r.text, /请在桌面/)
+  assert.doesNotMatch(r.text, /原始材料|私人语气|不可转发/)
+  assert.equal((await f.done(id)).at(-1).protected, true)
+  await f.api('saveProfile', { profile: { ...role, enabled: false } })
+  await assert.rejects(f.receive(event), /停用/)
+  assert.equal((await f.api('channel.info')).selected, null)
+  assert.equal(f.calls.length, 1)
+})
+
+test('微信总助手由手动选择创建，帮助、预览、拒绝错误码和转交工作台无需模型或写入权限', async (t) => {
+  const f = await paired(t)
+  await assert.rejects(f.dm('xiaowa'))
+  const { sessionId: id } = await f.select('chief', chief.id)
+  assert.notEqual(id, f.main)
+  assert.equal((await f.api('team.activity')).session, id)
+  assert.match((await f.receive(f.event('菜单'))).text, /WTT Bot/)
+  assert.match((await f.receive(f.event('做课件'))).text, /画布/)
+  assert.match((await f.receive(f.event('查看任务'))).text, /还没有/)
+  assert.deepEqual(await f.receive(f.event('工作台 菜单')), { project: true, text: '菜单' })
+  assert.deepEqual(await f.receive(f.event('设计一张插画')), {
+    project: true,
+    text: '设计一张插画',
+  })
+  for (const d of [
+    null,
+    {},
+    { expiresAt: Date.now() - 10 },
+    { expiresAt: Date.now() + 50, channel: 'wrong' },
+  ]) {
+    const event = f.event('确认写入 1234ABCD')
+    const dialog = { kind: 'bot-review', code: '1234ABCD', channel: event.target.id, ...d }
+    assert.match((await f.receive({ ...event, dialog })).text, /当前预览/)
+  }
+  assert.equal(f.calls.length, 0)
+  assert.equal((await f.api('jobs', {}, id)).length, 0)
+  assert.doesNotMatch(JSON.stringify(await f.done(id)), /1234ABCD/)
 })

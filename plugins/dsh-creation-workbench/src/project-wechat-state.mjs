@@ -43,6 +43,9 @@ export class ProjectWeChatState {
       if (!this.db.prepare("SELECT 1 FROM pragma_table_info('wx_outbox') WHERE name='dialog'").get()) {
         this.db.exec('ALTER TABLE wx_outbox ADD COLUMN dialog TEXT');
       }
+      if (!this.db.prepare("SELECT 1 FROM pragma_table_info('wx_inbox') WHERE name='receiver'").get()) {
+        this.db.exec('ALTER TABLE wx_inbox ADD COLUMN receiver TEXT');
+      }
       if (!this.db.prepare("SELECT 1 FROM pragma_table_info('wx_inbox') WHERE name='approval_seq'").get()) {
         this.db.exec('ALTER TABLE wx_inbox ADD COLUMN approval_seq INTEGER');
       }
@@ -96,20 +99,27 @@ export class ProjectWeChatState {
   }
 
   accept(account,response,messages) {
-    this.transaction(()=>{
+    return this.transaction(()=>{
       const set=this.db.prepare(`INSERT INTO wx_peer(account,cursor) VALUES(?,?)
         ON CONFLICT(account) DO UPDATE SET cursor=CASE WHEN excluded.cursor<>'' THEN excluded.cursor ELSE cursor END`);
       set.run(account,typeof response.get_updates_buf==='string'?response.get_updates_buf:'');
-      const add=this.db.prepare('INSERT OR IGNORE INTO wx_inbox(account,message_id,request_id,text) VALUES(?,?,?,?)');
+      const binding=this.binding();
+      const receiver=binding?.key===account && binding.receiver ? JSON.stringify(binding.receiver) : null;
+      const add=this.db.prepare('INSERT OR IGNORE INTO wx_inbox(account,message_id,request_id,text,receiver) VALUES(?,?,?,?,?)');
       const updateToken=this.db.prepare('UPDATE wx_peer SET token=? WHERE account=?');
+      let accepted=false;
       for(const item of messages){
-        if(add.run(account,item.id,randomUUID(),item.text).changes&&item.token)updateToken.run(item.token,account);
+        if(!add.run(account,item.id,randomUUID(),item.text,receiver).changes)continue;
+        accepted=true;
+        if(item.token)updateToken.run(item.token,account);
       }
+      return accepted&&!!receiver;
     });
   }
 
   queue(row,notice,text,dialog,after=row.seq) {
-    const offer = dialog ? JSON.stringify({...dialog,after,expiresAt:Date.now()+15*60_000}) : null;
+    const channel=row.receiver ? JSON.parse(row.receiver).id : null;
+    const offer = dialog ? JSON.stringify({...dialog,channel,after,expiresAt:Date.now()+15*60_000}) : null;
     this.db.prepare('INSERT OR IGNORE INTO wx_outbox(account,notice,client_id,text,dialog) VALUES(?,?,?,?,?)')
       .run(row.account,notice,'wtt-'+randomUUID(),text.slice(0,wechatTextLimit),offer);
   }
@@ -118,7 +128,9 @@ export class ProjectWeChatState {
     const sent = this.db.prepare("SELECT dialog FROM wx_outbox WHERE account=? AND phase='sent' ORDER BY seq DESC LIMIT 1").get(row.account);
     if (!sent?.dialog) return null;
     const dialog = JSON.parse(sent.dialog);
-    if (dialog.expiresAt <= Date.now()) return null;
+    if (!Number.isFinite(dialog.expiresAt) || dialog.expiresAt <= Date.now()) return null;
+    const channel=row.receiver ? JSON.parse(row.receiver).id : null;
+    if ((dialog.channel??null)!==channel) return null;
     const previous = this.db.prepare('SELECT seq FROM wx_inbox WHERE account=? AND seq<? ORDER BY seq DESC LIMIT 1').get(row.account,row.seq);
     return dialog.after === previous?.seq ? dialog : null;
   }

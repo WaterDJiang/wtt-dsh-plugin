@@ -186,6 +186,7 @@ export function ProjectInputDock({sessionId,useInput,inputActions,bridge}){
   const [skillMenu,setSkillMenu]=useState(null),[query,setQuery]=useState('');
   const draft=useInput(v=>v.draft),phase=useInput(v=>v.phase),draftRev=useInput(v=>v.draftRev);
   const projectClaim=useInput(v=>v.claim?.token===TOKEN+' ');
+  const attached=useInput(v=>!!v.attachmentIds?.length);
   const occurrences=useInput(v=>v.occurrences);
   const controller=owner&&bridge.skillController(sessionId);
   const revising=!!owner?.revising;
@@ -255,6 +256,25 @@ export function ProjectInputDock({sessionId,useInput,inputActions,bridge}){
     if(!bridge.begin(sessionId,{start:0,end:hasToken?TOKEN.length:0,draftRev})&&!hasToken)
       inputActions.setDraft(TOKEN+' '+draft);
   },[!!owner,phase,draft,draftRev,inputActions,bridge,sessionId]);
+  // 仅在原生项目输入框可用时按草稿版本插入。绝不清空草稿或自动发送。
+  const handled=useRef(null);
+  useLayoutEffect(()=>{
+    const item=owner?.handoff;
+    if(!item||!owner.chatActive||handled.current===item||phase==='plain')return;
+    handled.current=item;
+    if((item.session&&item.session!==sessionId)||revising||phase!=='claimed'||!projectClaim||
+       attached||owner.references.length||occurrences?.length||draft.trim()!==TOKEN){
+      owner.finishHandoff('已有草稿、引用或正在编辑，未带入新内容。请保留或完成原输入后从小瓦重试。');
+      return;
+    }
+    const caret=triggerDraft(draft,[]).length;
+    if(!inputActions.insertText(item.text,{start:caret,end:caret,draftRev})){
+      owner.finishHandoff('输入已变化，请核对草稿后从小瓦重试。');
+      return;
+    }
+    owner.finishHandoff();
+    inputActions.focus?.();
+  },[owner,revising,sessionId,phase,projectClaim,attached,occurrences,draft,draftRev,inputActions]);
   useLayoutEffect(()=>{
     if(!owner?.chatActive||revising||phase!=='claimed'||!projectClaim||!controller?.toggleSource||!draft.includes('/',TOKEN.length))return;
     // Let DSH finish its editor selection updates before launching the skill list.

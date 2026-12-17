@@ -5,6 +5,9 @@ var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
 var __getOwnPropNames = Object.getOwnPropertyNames;
 var __getProtoOf = Object.getPrototypeOf;
 var __hasOwnProp = Object.prototype.hasOwnProperty;
+var __commonJS = (cb, mod) => function __require() {
+  return mod || (0, cb[__getOwnPropNames(cb)[0]])((mod = { exports: {} }).exports, mod), mod.exports;
+};
 var __export = (target, all) => {
   for (var name2 in all)
     __defProp(target, name2, { get: all[name2], enumerable: true });
@@ -27,6 +30,1693 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
 ));
 var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
 
+// node_modules/qrcode-generator/dist/qrcode.js
+var require_qrcode = __commonJS({
+  "node_modules/qrcode-generator/dist/qrcode.js"(exports, module2) {
+    var qrcode = (function() {
+      var qrcode2 = function(typeNumber, errorCorrectionLevel) {
+        var PAD0 = 236;
+        var PAD1 = 17;
+        var _typeNumber = typeNumber;
+        var _errorCorrectionLevel = QRErrorCorrectionLevel[errorCorrectionLevel];
+        var _modules = null;
+        var _moduleCount = 0;
+        var _dataCache = null;
+        var _dataList = [];
+        var _this = {};
+        var makeImpl = function(test, maskPattern) {
+          _moduleCount = _typeNumber * 4 + 17;
+          _modules = (function(moduleCount) {
+            var modules = new Array(moduleCount);
+            for (var row = 0; row < moduleCount; row += 1) {
+              modules[row] = new Array(moduleCount);
+              for (var col = 0; col < moduleCount; col += 1) {
+                modules[row][col] = null;
+              }
+            }
+            return modules;
+          })(_moduleCount);
+          setupPositionProbePattern(0, 0);
+          setupPositionProbePattern(_moduleCount - 7, 0);
+          setupPositionProbePattern(0, _moduleCount - 7);
+          setupPositionAdjustPattern();
+          setupTimingPattern();
+          setupTypeInfo(test, maskPattern);
+          if (_typeNumber >= 7) {
+            setupTypeNumber(test);
+          }
+          if (_dataCache == null) {
+            _dataCache = createData(_typeNumber, _errorCorrectionLevel, _dataList);
+          }
+          mapData(_dataCache, maskPattern);
+        };
+        var setupPositionProbePattern = function(row, col) {
+          for (var r = -1; r <= 7; r += 1) {
+            if (row + r <= -1 || _moduleCount <= row + r) continue;
+            for (var c = -1; c <= 7; c += 1) {
+              if (col + c <= -1 || _moduleCount <= col + c) continue;
+              if (0 <= r && r <= 6 && (c == 0 || c == 6) || 0 <= c && c <= 6 && (r == 0 || r == 6) || 2 <= r && r <= 4 && 2 <= c && c <= 4) {
+                _modules[row + r][col + c] = true;
+              } else {
+                _modules[row + r][col + c] = false;
+              }
+            }
+          }
+        };
+        var getBestMaskPattern = function() {
+          var minLostPoint = 0;
+          var pattern = 0;
+          for (var i = 0; i < 8; i += 1) {
+            makeImpl(true, i);
+            var lostPoint = QRUtil.getLostPoint(_this);
+            if (i == 0 || minLostPoint > lostPoint) {
+              minLostPoint = lostPoint;
+              pattern = i;
+            }
+          }
+          return pattern;
+        };
+        var setupTimingPattern = function() {
+          for (var r = 8; r < _moduleCount - 8; r += 1) {
+            if (_modules[r][6] != null) {
+              continue;
+            }
+            _modules[r][6] = r % 2 == 0;
+          }
+          for (var c = 8; c < _moduleCount - 8; c += 1) {
+            if (_modules[6][c] != null) {
+              continue;
+            }
+            _modules[6][c] = c % 2 == 0;
+          }
+        };
+        var setupPositionAdjustPattern = function() {
+          var pos = QRUtil.getPatternPosition(_typeNumber);
+          for (var i = 0; i < pos.length; i += 1) {
+            for (var j = 0; j < pos.length; j += 1) {
+              var row = pos[i];
+              var col = pos[j];
+              if (_modules[row][col] != null) {
+                continue;
+              }
+              for (var r = -2; r <= 2; r += 1) {
+                for (var c = -2; c <= 2; c += 1) {
+                  if (r == -2 || r == 2 || c == -2 || c == 2 || r == 0 && c == 0) {
+                    _modules[row + r][col + c] = true;
+                  } else {
+                    _modules[row + r][col + c] = false;
+                  }
+                }
+              }
+            }
+          }
+        };
+        var setupTypeNumber = function(test) {
+          var bits = QRUtil.getBCHTypeNumber(_typeNumber);
+          for (var i = 0; i < 18; i += 1) {
+            var mod = !test && (bits >> i & 1) == 1;
+            _modules[Math.floor(i / 3)][i % 3 + _moduleCount - 8 - 3] = mod;
+          }
+          for (var i = 0; i < 18; i += 1) {
+            var mod = !test && (bits >> i & 1) == 1;
+            _modules[i % 3 + _moduleCount - 8 - 3][Math.floor(i / 3)] = mod;
+          }
+        };
+        var setupTypeInfo = function(test, maskPattern) {
+          var data = _errorCorrectionLevel << 3 | maskPattern;
+          var bits = QRUtil.getBCHTypeInfo(data);
+          for (var i = 0; i < 15; i += 1) {
+            var mod = !test && (bits >> i & 1) == 1;
+            if (i < 6) {
+              _modules[i][8] = mod;
+            } else if (i < 8) {
+              _modules[i + 1][8] = mod;
+            } else {
+              _modules[_moduleCount - 15 + i][8] = mod;
+            }
+          }
+          for (var i = 0; i < 15; i += 1) {
+            var mod = !test && (bits >> i & 1) == 1;
+            if (i < 8) {
+              _modules[8][_moduleCount - i - 1] = mod;
+            } else if (i < 9) {
+              _modules[8][15 - i - 1 + 1] = mod;
+            } else {
+              _modules[8][15 - i - 1] = mod;
+            }
+          }
+          _modules[_moduleCount - 8][8] = !test;
+        };
+        var mapData = function(data, maskPattern) {
+          var inc = -1;
+          var row = _moduleCount - 1;
+          var bitIndex = 7;
+          var byteIndex = 0;
+          var maskFunc = QRUtil.getMaskFunction(maskPattern);
+          for (var col = _moduleCount - 1; col > 0; col -= 2) {
+            if (col == 6) col -= 1;
+            while (true) {
+              for (var c = 0; c < 2; c += 1) {
+                if (_modules[row][col - c] == null) {
+                  var dark = false;
+                  if (byteIndex < data.length) {
+                    dark = (data[byteIndex] >>> bitIndex & 1) == 1;
+                  }
+                  var mask = maskFunc(row, col - c);
+                  if (mask) {
+                    dark = !dark;
+                  }
+                  _modules[row][col - c] = dark;
+                  bitIndex -= 1;
+                  if (bitIndex == -1) {
+                    byteIndex += 1;
+                    bitIndex = 7;
+                  }
+                }
+              }
+              row += inc;
+              if (row < 0 || _moduleCount <= row) {
+                row -= inc;
+                inc = -inc;
+                break;
+              }
+            }
+          }
+        };
+        var createBytes = function(buffer, rsBlocks) {
+          var offset = 0;
+          var maxDcCount = 0;
+          var maxEcCount = 0;
+          var dcdata = new Array(rsBlocks.length);
+          var ecdata = new Array(rsBlocks.length);
+          for (var r = 0; r < rsBlocks.length; r += 1) {
+            var dcCount = rsBlocks[r].dataCount;
+            var ecCount = rsBlocks[r].totalCount - dcCount;
+            maxDcCount = Math.max(maxDcCount, dcCount);
+            maxEcCount = Math.max(maxEcCount, ecCount);
+            dcdata[r] = new Array(dcCount);
+            for (var i = 0; i < dcdata[r].length; i += 1) {
+              dcdata[r][i] = 255 & buffer.getBuffer()[i + offset];
+            }
+            offset += dcCount;
+            var rsPoly = QRUtil.getErrorCorrectPolynomial(ecCount);
+            var rawPoly = qrPolynomial(dcdata[r], rsPoly.getLength() - 1);
+            var modPoly = rawPoly.mod(rsPoly);
+            ecdata[r] = new Array(rsPoly.getLength() - 1);
+            for (var i = 0; i < ecdata[r].length; i += 1) {
+              var modIndex = i + modPoly.getLength() - ecdata[r].length;
+              ecdata[r][i] = modIndex >= 0 ? modPoly.getAt(modIndex) : 0;
+            }
+          }
+          var totalCodeCount = 0;
+          for (var i = 0; i < rsBlocks.length; i += 1) {
+            totalCodeCount += rsBlocks[i].totalCount;
+          }
+          var data = new Array(totalCodeCount);
+          var index = 0;
+          for (var i = 0; i < maxDcCount; i += 1) {
+            for (var r = 0; r < rsBlocks.length; r += 1) {
+              if (i < dcdata[r].length) {
+                data[index] = dcdata[r][i];
+                index += 1;
+              }
+            }
+          }
+          for (var i = 0; i < maxEcCount; i += 1) {
+            for (var r = 0; r < rsBlocks.length; r += 1) {
+              if (i < ecdata[r].length) {
+                data[index] = ecdata[r][i];
+                index += 1;
+              }
+            }
+          }
+          return data;
+        };
+        var createData = function(typeNumber2, errorCorrectionLevel2, dataList) {
+          var rsBlocks = QRRSBlock.getRSBlocks(typeNumber2, errorCorrectionLevel2);
+          var buffer = qrBitBuffer();
+          for (var i = 0; i < dataList.length; i += 1) {
+            var data = dataList[i];
+            buffer.put(data.getMode(), 4);
+            buffer.put(data.getLength(), QRUtil.getLengthInBits(data.getMode(), typeNumber2));
+            data.write(buffer);
+          }
+          var totalDataCount = 0;
+          for (var i = 0; i < rsBlocks.length; i += 1) {
+            totalDataCount += rsBlocks[i].dataCount;
+          }
+          if (buffer.getLengthInBits() > totalDataCount * 8) {
+            throw "code length overflow. (" + buffer.getLengthInBits() + ">" + totalDataCount * 8 + ")";
+          }
+          if (buffer.getLengthInBits() + 4 <= totalDataCount * 8) {
+            buffer.put(0, 4);
+          }
+          while (buffer.getLengthInBits() % 8 != 0) {
+            buffer.putBit(false);
+          }
+          while (true) {
+            if (buffer.getLengthInBits() >= totalDataCount * 8) {
+              break;
+            }
+            buffer.put(PAD0, 8);
+            if (buffer.getLengthInBits() >= totalDataCount * 8) {
+              break;
+            }
+            buffer.put(PAD1, 8);
+          }
+          return createBytes(buffer, rsBlocks);
+        };
+        _this.addData = function(data, mode) {
+          mode = mode || "Byte";
+          var newData = null;
+          switch (mode) {
+            case "Numeric":
+              newData = qrNumber(data);
+              break;
+            case "Alphanumeric":
+              newData = qrAlphaNum(data);
+              break;
+            case "Byte":
+              newData = qr8BitByte(data);
+              break;
+            case "Kanji":
+              newData = qrKanji(data);
+              break;
+            default:
+              throw "mode:" + mode;
+          }
+          _dataList.push(newData);
+          _dataCache = null;
+        };
+        _this.isDark = function(row, col) {
+          if (row < 0 || _moduleCount <= row || col < 0 || _moduleCount <= col) {
+            throw row + "," + col;
+          }
+          return _modules[row][col];
+        };
+        _this.getModuleCount = function() {
+          return _moduleCount;
+        };
+        _this.make = function() {
+          if (_typeNumber < 1) {
+            var typeNumber2 = 1;
+            for (; typeNumber2 < 40; typeNumber2++) {
+              var rsBlocks = QRRSBlock.getRSBlocks(typeNumber2, _errorCorrectionLevel);
+              var buffer = qrBitBuffer();
+              for (var i = 0; i < _dataList.length; i++) {
+                var data = _dataList[i];
+                buffer.put(data.getMode(), 4);
+                buffer.put(data.getLength(), QRUtil.getLengthInBits(data.getMode(), typeNumber2));
+                data.write(buffer);
+              }
+              var totalDataCount = 0;
+              for (var i = 0; i < rsBlocks.length; i++) {
+                totalDataCount += rsBlocks[i].dataCount;
+              }
+              if (buffer.getLengthInBits() <= totalDataCount * 8) {
+                break;
+              }
+            }
+            _typeNumber = typeNumber2;
+          }
+          makeImpl(false, getBestMaskPattern());
+        };
+        _this.createTableTag = function(cellSize, margin) {
+          cellSize = cellSize || 2;
+          margin = typeof margin == "undefined" ? cellSize * 4 : margin;
+          var qrHtml = "";
+          qrHtml += '<table style="';
+          qrHtml += " border-width: 0px; border-style: none;";
+          qrHtml += " border-collapse: collapse;";
+          qrHtml += " padding: 0px; margin: " + margin + "px;";
+          qrHtml += '">';
+          qrHtml += "<tbody>";
+          for (var r = 0; r < _this.getModuleCount(); r += 1) {
+            qrHtml += "<tr>";
+            for (var c = 0; c < _this.getModuleCount(); c += 1) {
+              qrHtml += '<td style="';
+              qrHtml += " border-width: 0px; border-style: none;";
+              qrHtml += " border-collapse: collapse;";
+              qrHtml += " padding: 0px; margin: 0px;";
+              qrHtml += " width: " + cellSize + "px;";
+              qrHtml += " height: " + cellSize + "px;";
+              qrHtml += " background-color: ";
+              qrHtml += _this.isDark(r, c) ? "#000000" : "#ffffff";
+              qrHtml += ";";
+              qrHtml += '"/>';
+            }
+            qrHtml += "</tr>";
+          }
+          qrHtml += "</tbody>";
+          qrHtml += "</table>";
+          return qrHtml;
+        };
+        _this.createSvgTag = function(cellSize, margin, alt, title) {
+          var opts = {};
+          if (typeof arguments[0] == "object") {
+            opts = arguments[0];
+            cellSize = opts.cellSize;
+            margin = opts.margin;
+            alt = opts.alt;
+            title = opts.title;
+          }
+          cellSize = cellSize || 2;
+          margin = typeof margin == "undefined" ? cellSize * 4 : margin;
+          alt = typeof alt === "string" ? { text: alt } : alt || {};
+          alt.text = alt.text || null;
+          alt.id = alt.text ? alt.id || "qrcode-description" : null;
+          title = typeof title === "string" ? { text: title } : title || {};
+          title.text = title.text || null;
+          title.id = title.text ? title.id || "qrcode-title" : null;
+          var size = _this.getModuleCount() * cellSize + margin * 2;
+          var c, mc, r, mr, qrSvg = "", rect;
+          rect = "l" + cellSize + ",0 0," + cellSize + " -" + cellSize + ",0 0,-" + cellSize + "z ";
+          qrSvg += '<svg version="1.1" xmlns="http://www.w3.org/2000/svg"';
+          qrSvg += !opts.scalable ? ' width="' + size + 'px" height="' + size + 'px"' : "";
+          qrSvg += ' viewBox="0 0 ' + size + " " + size + '" ';
+          qrSvg += ' preserveAspectRatio="xMinYMin meet"';
+          qrSvg += title.text || alt.text ? ' role="img" aria-labelledby="' + escapeXml([title.id, alt.id].join(" ").trim()) + '"' : "";
+          qrSvg += ">";
+          qrSvg += title.text ? '<title id="' + escapeXml(title.id) + '">' + escapeXml(title.text) + "</title>" : "";
+          qrSvg += alt.text ? '<description id="' + escapeXml(alt.id) + '">' + escapeXml(alt.text) + "</description>" : "";
+          qrSvg += '<rect width="100%" height="100%" fill="white" cx="0" cy="0"/>';
+          qrSvg += '<path d="';
+          for (r = 0; r < _this.getModuleCount(); r += 1) {
+            mr = r * cellSize + margin;
+            for (c = 0; c < _this.getModuleCount(); c += 1) {
+              if (_this.isDark(r, c)) {
+                mc = c * cellSize + margin;
+                qrSvg += "M" + mc + "," + mr + rect;
+              }
+            }
+          }
+          qrSvg += '" stroke="transparent" fill="black"/>';
+          qrSvg += "</svg>";
+          return qrSvg;
+        };
+        _this.createDataURL = function(cellSize, margin) {
+          cellSize = cellSize || 2;
+          margin = typeof margin == "undefined" ? cellSize * 4 : margin;
+          var size = _this.getModuleCount() * cellSize + margin * 2;
+          var min = margin;
+          var max = size - margin;
+          return createDataURL(size, size, function(x, y) {
+            if (min <= x && x < max && min <= y && y < max) {
+              var c = Math.floor((x - min) / cellSize);
+              var r = Math.floor((y - min) / cellSize);
+              return _this.isDark(r, c) ? 0 : 1;
+            } else {
+              return 1;
+            }
+          });
+        };
+        _this.createImgTag = function(cellSize, margin, alt) {
+          cellSize = cellSize || 2;
+          margin = typeof margin == "undefined" ? cellSize * 4 : margin;
+          var size = _this.getModuleCount() * cellSize + margin * 2;
+          var img = "";
+          img += "<img";
+          img += ' src="';
+          img += _this.createDataURL(cellSize, margin);
+          img += '"';
+          img += ' width="';
+          img += size;
+          img += '"';
+          img += ' height="';
+          img += size;
+          img += '"';
+          if (alt) {
+            img += ' alt="';
+            img += escapeXml(alt);
+            img += '"';
+          }
+          img += "/>";
+          return img;
+        };
+        var escapeXml = function(s) {
+          var escaped = "";
+          for (var i = 0; i < s.length; i += 1) {
+            var c = s.charAt(i);
+            switch (c) {
+              case "<":
+                escaped += "&lt;";
+                break;
+              case ">":
+                escaped += "&gt;";
+                break;
+              case "&":
+                escaped += "&amp;";
+                break;
+              case '"':
+                escaped += "&quot;";
+                break;
+              default:
+                escaped += c;
+                break;
+            }
+          }
+          return escaped;
+        };
+        var _createHalfASCII = function(margin) {
+          var cellSize = 1;
+          margin = typeof margin == "undefined" ? cellSize * 2 : margin;
+          var size = _this.getModuleCount() * cellSize + margin * 2;
+          var min = margin;
+          var max = size - margin;
+          var y, x, r1, r2, p;
+          var blocks = {
+            "\u2588\u2588": "\u2588",
+            "\u2588 ": "\u2580",
+            " \u2588": "\u2584",
+            "  ": " "
+          };
+          var blocksLastLineNoMargin = {
+            "\u2588\u2588": "\u2580",
+            "\u2588 ": "\u2580",
+            " \u2588": " ",
+            "  ": " "
+          };
+          var ascii = "";
+          for (y = 0; y < size; y += 2) {
+            r1 = Math.floor((y - min) / cellSize);
+            r2 = Math.floor((y + 1 - min) / cellSize);
+            for (x = 0; x < size; x += 1) {
+              p = "\u2588";
+              if (min <= x && x < max && min <= y && y < max && _this.isDark(r1, Math.floor((x - min) / cellSize))) {
+                p = " ";
+              }
+              if (min <= x && x < max && min <= y + 1 && y + 1 < max && _this.isDark(r2, Math.floor((x - min) / cellSize))) {
+                p += " ";
+              } else {
+                p += "\u2588";
+              }
+              ascii += margin < 1 && y + 1 >= max ? blocksLastLineNoMargin[p] : blocks[p];
+            }
+            ascii += "\n";
+          }
+          if (size % 2 && margin > 0) {
+            return ascii.substring(0, ascii.length - size - 1) + Array(size + 1).join("\u2580");
+          }
+          return ascii.substring(0, ascii.length - 1);
+        };
+        _this.createASCII = function(cellSize, margin) {
+          cellSize = cellSize || 1;
+          if (cellSize < 2) {
+            return _createHalfASCII(margin);
+          }
+          cellSize -= 1;
+          margin = typeof margin == "undefined" ? cellSize * 2 : margin;
+          var size = _this.getModuleCount() * cellSize + margin * 2;
+          var min = margin;
+          var max = size - margin;
+          var y, x, r, p;
+          var white = Array(cellSize + 1).join("\u2588\u2588");
+          var black = Array(cellSize + 1).join("  ");
+          var ascii = "";
+          var line = "";
+          for (y = 0; y < size; y += 1) {
+            r = Math.floor((y - min) / cellSize);
+            line = "";
+            for (x = 0; x < size; x += 1) {
+              p = 1;
+              if (min <= x && x < max && min <= y && y < max && _this.isDark(r, Math.floor((x - min) / cellSize))) {
+                p = 0;
+              }
+              line += p ? white : black;
+            }
+            for (r = 0; r < cellSize; r += 1) {
+              ascii += line + "\n";
+            }
+          }
+          return ascii.substring(0, ascii.length - 1);
+        };
+        _this.renderTo2dContext = function(context, cellSize) {
+          cellSize = cellSize || 2;
+          var length = _this.getModuleCount();
+          for (var row = 0; row < length; row++) {
+            for (var col = 0; col < length; col++) {
+              context.fillStyle = _this.isDark(row, col) ? "black" : "white";
+              context.fillRect(col * cellSize, row * cellSize, cellSize, cellSize);
+            }
+          }
+        };
+        return _this;
+      };
+      qrcode2.stringToBytesFuncs = {
+        "default": function(s) {
+          var bytes = [];
+          for (var i = 0; i < s.length; i += 1) {
+            var c = s.charCodeAt(i);
+            bytes.push(c & 255);
+          }
+          return bytes;
+        }
+      };
+      qrcode2.stringToBytes = qrcode2.stringToBytesFuncs["default"];
+      qrcode2.createStringToBytes = function(unicodeData, numChars) {
+        var unicodeMap = (function() {
+          var bin = base64DecodeInputStream(unicodeData);
+          var read = function() {
+            var b = bin.read();
+            if (b == -1) throw "eof";
+            return b;
+          };
+          var count = 0;
+          var unicodeMap2 = {};
+          while (true) {
+            var b0 = bin.read();
+            if (b0 == -1) break;
+            var b1 = read();
+            var b2 = read();
+            var b3 = read();
+            var k = String.fromCharCode(b0 << 8 | b1);
+            var v = b2 << 8 | b3;
+            unicodeMap2[k] = v;
+            count += 1;
+          }
+          if (count != numChars) {
+            throw count + " != " + numChars;
+          }
+          return unicodeMap2;
+        })();
+        var unknownChar = "?".charCodeAt(0);
+        return function(s) {
+          var bytes = [];
+          for (var i = 0; i < s.length; i += 1) {
+            var c = s.charCodeAt(i);
+            if (c < 128) {
+              bytes.push(c);
+            } else {
+              var b = unicodeMap[s.charAt(i)];
+              if (typeof b == "number") {
+                if ((b & 255) == b) {
+                  bytes.push(b);
+                } else {
+                  bytes.push(b >>> 8);
+                  bytes.push(b & 255);
+                }
+              } else {
+                bytes.push(unknownChar);
+              }
+            }
+          }
+          return bytes;
+        };
+      };
+      var QRMode = {
+        MODE_NUMBER: 1 << 0,
+        MODE_ALPHA_NUM: 1 << 1,
+        MODE_8BIT_BYTE: 1 << 2,
+        MODE_KANJI: 1 << 3
+      };
+      var QRErrorCorrectionLevel = {
+        L: 1,
+        M: 0,
+        Q: 3,
+        H: 2
+      };
+      var QRMaskPattern = {
+        PATTERN000: 0,
+        PATTERN001: 1,
+        PATTERN010: 2,
+        PATTERN011: 3,
+        PATTERN100: 4,
+        PATTERN101: 5,
+        PATTERN110: 6,
+        PATTERN111: 7
+      };
+      var QRUtil = (function() {
+        var PATTERN_POSITION_TABLE = [
+          [],
+          [6, 18],
+          [6, 22],
+          [6, 26],
+          [6, 30],
+          [6, 34],
+          [6, 22, 38],
+          [6, 24, 42],
+          [6, 26, 46],
+          [6, 28, 50],
+          [6, 30, 54],
+          [6, 32, 58],
+          [6, 34, 62],
+          [6, 26, 46, 66],
+          [6, 26, 48, 70],
+          [6, 26, 50, 74],
+          [6, 30, 54, 78],
+          [6, 30, 56, 82],
+          [6, 30, 58, 86],
+          [6, 34, 62, 90],
+          [6, 28, 50, 72, 94],
+          [6, 26, 50, 74, 98],
+          [6, 30, 54, 78, 102],
+          [6, 28, 54, 80, 106],
+          [6, 32, 58, 84, 110],
+          [6, 30, 58, 86, 114],
+          [6, 34, 62, 90, 118],
+          [6, 26, 50, 74, 98, 122],
+          [6, 30, 54, 78, 102, 126],
+          [6, 26, 52, 78, 104, 130],
+          [6, 30, 56, 82, 108, 134],
+          [6, 34, 60, 86, 112, 138],
+          [6, 30, 58, 86, 114, 142],
+          [6, 34, 62, 90, 118, 146],
+          [6, 30, 54, 78, 102, 126, 150],
+          [6, 24, 50, 76, 102, 128, 154],
+          [6, 28, 54, 80, 106, 132, 158],
+          [6, 32, 58, 84, 110, 136, 162],
+          [6, 26, 54, 82, 110, 138, 166],
+          [6, 30, 58, 86, 114, 142, 170]
+        ];
+        var G15 = 1 << 10 | 1 << 8 | 1 << 5 | 1 << 4 | 1 << 2 | 1 << 1 | 1 << 0;
+        var G18 = 1 << 12 | 1 << 11 | 1 << 10 | 1 << 9 | 1 << 8 | 1 << 5 | 1 << 2 | 1 << 0;
+        var G15_MASK = 1 << 14 | 1 << 12 | 1 << 10 | 1 << 4 | 1 << 1;
+        var _this = {};
+        var getBCHDigit = function(data) {
+          var digit = 0;
+          while (data != 0) {
+            digit += 1;
+            data >>>= 1;
+          }
+          return digit;
+        };
+        _this.getBCHTypeInfo = function(data) {
+          var d = data << 10;
+          while (getBCHDigit(d) - getBCHDigit(G15) >= 0) {
+            d ^= G15 << getBCHDigit(d) - getBCHDigit(G15);
+          }
+          return (data << 10 | d) ^ G15_MASK;
+        };
+        _this.getBCHTypeNumber = function(data) {
+          var d = data << 12;
+          while (getBCHDigit(d) - getBCHDigit(G18) >= 0) {
+            d ^= G18 << getBCHDigit(d) - getBCHDigit(G18);
+          }
+          return data << 12 | d;
+        };
+        _this.getPatternPosition = function(typeNumber) {
+          return PATTERN_POSITION_TABLE[typeNumber - 1];
+        };
+        _this.getMaskFunction = function(maskPattern) {
+          switch (maskPattern) {
+            case QRMaskPattern.PATTERN000:
+              return function(i, j) {
+                return (i + j) % 2 == 0;
+              };
+            case QRMaskPattern.PATTERN001:
+              return function(i, j) {
+                return i % 2 == 0;
+              };
+            case QRMaskPattern.PATTERN010:
+              return function(i, j) {
+                return j % 3 == 0;
+              };
+            case QRMaskPattern.PATTERN011:
+              return function(i, j) {
+                return (i + j) % 3 == 0;
+              };
+            case QRMaskPattern.PATTERN100:
+              return function(i, j) {
+                return (Math.floor(i / 2) + Math.floor(j / 3)) % 2 == 0;
+              };
+            case QRMaskPattern.PATTERN101:
+              return function(i, j) {
+                return i * j % 2 + i * j % 3 == 0;
+              };
+            case QRMaskPattern.PATTERN110:
+              return function(i, j) {
+                return (i * j % 2 + i * j % 3) % 2 == 0;
+              };
+            case QRMaskPattern.PATTERN111:
+              return function(i, j) {
+                return (i * j % 3 + (i + j) % 2) % 2 == 0;
+              };
+            default:
+              throw "bad maskPattern:" + maskPattern;
+          }
+        };
+        _this.getErrorCorrectPolynomial = function(errorCorrectLength) {
+          var a = qrPolynomial([1], 0);
+          for (var i = 0; i < errorCorrectLength; i += 1) {
+            a = a.multiply(qrPolynomial([1, QRMath.gexp(i)], 0));
+          }
+          return a;
+        };
+        _this.getLengthInBits = function(mode, type) {
+          if (1 <= type && type < 10) {
+            switch (mode) {
+              case QRMode.MODE_NUMBER:
+                return 10;
+              case QRMode.MODE_ALPHA_NUM:
+                return 9;
+              case QRMode.MODE_8BIT_BYTE:
+                return 8;
+              case QRMode.MODE_KANJI:
+                return 8;
+              default:
+                throw "mode:" + mode;
+            }
+          } else if (type < 27) {
+            switch (mode) {
+              case QRMode.MODE_NUMBER:
+                return 12;
+              case QRMode.MODE_ALPHA_NUM:
+                return 11;
+              case QRMode.MODE_8BIT_BYTE:
+                return 16;
+              case QRMode.MODE_KANJI:
+                return 10;
+              default:
+                throw "mode:" + mode;
+            }
+          } else if (type < 41) {
+            switch (mode) {
+              case QRMode.MODE_NUMBER:
+                return 14;
+              case QRMode.MODE_ALPHA_NUM:
+                return 13;
+              case QRMode.MODE_8BIT_BYTE:
+                return 16;
+              case QRMode.MODE_KANJI:
+                return 12;
+              default:
+                throw "mode:" + mode;
+            }
+          } else {
+            throw "type:" + type;
+          }
+        };
+        _this.getLostPoint = function(qrcode3) {
+          var moduleCount = qrcode3.getModuleCount();
+          var lostPoint = 0;
+          for (var row = 0; row < moduleCount; row += 1) {
+            for (var col = 0; col < moduleCount; col += 1) {
+              var sameCount = 0;
+              var dark = qrcode3.isDark(row, col);
+              for (var r = -1; r <= 1; r += 1) {
+                if (row + r < 0 || moduleCount <= row + r) {
+                  continue;
+                }
+                for (var c = -1; c <= 1; c += 1) {
+                  if (col + c < 0 || moduleCount <= col + c) {
+                    continue;
+                  }
+                  if (r == 0 && c == 0) {
+                    continue;
+                  }
+                  if (dark == qrcode3.isDark(row + r, col + c)) {
+                    sameCount += 1;
+                  }
+                }
+              }
+              if (sameCount > 5) {
+                lostPoint += 3 + sameCount - 5;
+              }
+            }
+          }
+          ;
+          for (var row = 0; row < moduleCount - 1; row += 1) {
+            for (var col = 0; col < moduleCount - 1; col += 1) {
+              var count = 0;
+              if (qrcode3.isDark(row, col)) count += 1;
+              if (qrcode3.isDark(row + 1, col)) count += 1;
+              if (qrcode3.isDark(row, col + 1)) count += 1;
+              if (qrcode3.isDark(row + 1, col + 1)) count += 1;
+              if (count == 0 || count == 4) {
+                lostPoint += 3;
+              }
+            }
+          }
+          for (var row = 0; row < moduleCount; row += 1) {
+            for (var col = 0; col < moduleCount - 6; col += 1) {
+              if (qrcode3.isDark(row, col) && !qrcode3.isDark(row, col + 1) && qrcode3.isDark(row, col + 2) && qrcode3.isDark(row, col + 3) && qrcode3.isDark(row, col + 4) && !qrcode3.isDark(row, col + 5) && qrcode3.isDark(row, col + 6)) {
+                lostPoint += 40;
+              }
+            }
+          }
+          for (var col = 0; col < moduleCount; col += 1) {
+            for (var row = 0; row < moduleCount - 6; row += 1) {
+              if (qrcode3.isDark(row, col) && !qrcode3.isDark(row + 1, col) && qrcode3.isDark(row + 2, col) && qrcode3.isDark(row + 3, col) && qrcode3.isDark(row + 4, col) && !qrcode3.isDark(row + 5, col) && qrcode3.isDark(row + 6, col)) {
+                lostPoint += 40;
+              }
+            }
+          }
+          var darkCount = 0;
+          for (var col = 0; col < moduleCount; col += 1) {
+            for (var row = 0; row < moduleCount; row += 1) {
+              if (qrcode3.isDark(row, col)) {
+                darkCount += 1;
+              }
+            }
+          }
+          var ratio = Math.abs(100 * darkCount / moduleCount / moduleCount - 50) / 5;
+          lostPoint += ratio * 10;
+          return lostPoint;
+        };
+        return _this;
+      })();
+      var QRMath = (function() {
+        var EXP_TABLE = new Array(256);
+        var LOG_TABLE = new Array(256);
+        for (var i = 0; i < 8; i += 1) {
+          EXP_TABLE[i] = 1 << i;
+        }
+        for (var i = 8; i < 256; i += 1) {
+          EXP_TABLE[i] = EXP_TABLE[i - 4] ^ EXP_TABLE[i - 5] ^ EXP_TABLE[i - 6] ^ EXP_TABLE[i - 8];
+        }
+        for (var i = 0; i < 255; i += 1) {
+          LOG_TABLE[EXP_TABLE[i]] = i;
+        }
+        var _this = {};
+        _this.glog = function(n) {
+          if (n < 1) {
+            throw "glog(" + n + ")";
+          }
+          return LOG_TABLE[n];
+        };
+        _this.gexp = function(n) {
+          while (n < 0) {
+            n += 255;
+          }
+          while (n >= 256) {
+            n -= 255;
+          }
+          return EXP_TABLE[n];
+        };
+        return _this;
+      })();
+      function qrPolynomial(num, shift) {
+        if (typeof num.length == "undefined") {
+          throw num.length + "/" + shift;
+        }
+        var _num = (function() {
+          var offset = 0;
+          while (offset < num.length && num[offset] == 0) {
+            offset += 1;
+          }
+          var _num2 = new Array(num.length - offset + shift);
+          for (var i = 0; i < num.length - offset; i += 1) {
+            _num2[i] = num[i + offset];
+          }
+          return _num2;
+        })();
+        var _this = {};
+        _this.getAt = function(index) {
+          return _num[index];
+        };
+        _this.getLength = function() {
+          return _num.length;
+        };
+        _this.multiply = function(e) {
+          var num2 = new Array(_this.getLength() + e.getLength() - 1);
+          for (var i = 0; i < _this.getLength(); i += 1) {
+            for (var j = 0; j < e.getLength(); j += 1) {
+              num2[i + j] ^= QRMath.gexp(QRMath.glog(_this.getAt(i)) + QRMath.glog(e.getAt(j)));
+            }
+          }
+          return qrPolynomial(num2, 0);
+        };
+        _this.mod = function(e) {
+          if (_this.getLength() - e.getLength() < 0) {
+            return _this;
+          }
+          var ratio = QRMath.glog(_this.getAt(0)) - QRMath.glog(e.getAt(0));
+          var num2 = new Array(_this.getLength());
+          for (var i = 0; i < _this.getLength(); i += 1) {
+            num2[i] = _this.getAt(i);
+          }
+          for (var i = 0; i < e.getLength(); i += 1) {
+            num2[i] ^= QRMath.gexp(QRMath.glog(e.getAt(i)) + ratio);
+          }
+          return qrPolynomial(num2, 0).mod(e);
+        };
+        return _this;
+      }
+      ;
+      var QRRSBlock = (function() {
+        var RS_BLOCK_TABLE = [
+          // L
+          // M
+          // Q
+          // H
+          // 1
+          [1, 26, 19],
+          [1, 26, 16],
+          [1, 26, 13],
+          [1, 26, 9],
+          // 2
+          [1, 44, 34],
+          [1, 44, 28],
+          [1, 44, 22],
+          [1, 44, 16],
+          // 3
+          [1, 70, 55],
+          [1, 70, 44],
+          [2, 35, 17],
+          [2, 35, 13],
+          // 4
+          [1, 100, 80],
+          [2, 50, 32],
+          [2, 50, 24],
+          [4, 25, 9],
+          // 5
+          [1, 134, 108],
+          [2, 67, 43],
+          [2, 33, 15, 2, 34, 16],
+          [2, 33, 11, 2, 34, 12],
+          // 6
+          [2, 86, 68],
+          [4, 43, 27],
+          [4, 43, 19],
+          [4, 43, 15],
+          // 7
+          [2, 98, 78],
+          [4, 49, 31],
+          [2, 32, 14, 4, 33, 15],
+          [4, 39, 13, 1, 40, 14],
+          // 8
+          [2, 121, 97],
+          [2, 60, 38, 2, 61, 39],
+          [4, 40, 18, 2, 41, 19],
+          [4, 40, 14, 2, 41, 15],
+          // 9
+          [2, 146, 116],
+          [3, 58, 36, 2, 59, 37],
+          [4, 36, 16, 4, 37, 17],
+          [4, 36, 12, 4, 37, 13],
+          // 10
+          [2, 86, 68, 2, 87, 69],
+          [4, 69, 43, 1, 70, 44],
+          [6, 43, 19, 2, 44, 20],
+          [6, 43, 15, 2, 44, 16],
+          // 11
+          [4, 101, 81],
+          [1, 80, 50, 4, 81, 51],
+          [4, 50, 22, 4, 51, 23],
+          [3, 36, 12, 8, 37, 13],
+          // 12
+          [2, 116, 92, 2, 117, 93],
+          [6, 58, 36, 2, 59, 37],
+          [4, 46, 20, 6, 47, 21],
+          [7, 42, 14, 4, 43, 15],
+          // 13
+          [4, 133, 107],
+          [8, 59, 37, 1, 60, 38],
+          [8, 44, 20, 4, 45, 21],
+          [12, 33, 11, 4, 34, 12],
+          // 14
+          [3, 145, 115, 1, 146, 116],
+          [4, 64, 40, 5, 65, 41],
+          [11, 36, 16, 5, 37, 17],
+          [11, 36, 12, 5, 37, 13],
+          // 15
+          [5, 109, 87, 1, 110, 88],
+          [5, 65, 41, 5, 66, 42],
+          [5, 54, 24, 7, 55, 25],
+          [11, 36, 12, 7, 37, 13],
+          // 16
+          [5, 122, 98, 1, 123, 99],
+          [7, 73, 45, 3, 74, 46],
+          [15, 43, 19, 2, 44, 20],
+          [3, 45, 15, 13, 46, 16],
+          // 17
+          [1, 135, 107, 5, 136, 108],
+          [10, 74, 46, 1, 75, 47],
+          [1, 50, 22, 15, 51, 23],
+          [2, 42, 14, 17, 43, 15],
+          // 18
+          [5, 150, 120, 1, 151, 121],
+          [9, 69, 43, 4, 70, 44],
+          [17, 50, 22, 1, 51, 23],
+          [2, 42, 14, 19, 43, 15],
+          // 19
+          [3, 141, 113, 4, 142, 114],
+          [3, 70, 44, 11, 71, 45],
+          [17, 47, 21, 4, 48, 22],
+          [9, 39, 13, 16, 40, 14],
+          // 20
+          [3, 135, 107, 5, 136, 108],
+          [3, 67, 41, 13, 68, 42],
+          [15, 54, 24, 5, 55, 25],
+          [15, 43, 15, 10, 44, 16],
+          // 21
+          [4, 144, 116, 4, 145, 117],
+          [17, 68, 42],
+          [17, 50, 22, 6, 51, 23],
+          [19, 46, 16, 6, 47, 17],
+          // 22
+          [2, 139, 111, 7, 140, 112],
+          [17, 74, 46],
+          [7, 54, 24, 16, 55, 25],
+          [34, 37, 13],
+          // 23
+          [4, 151, 121, 5, 152, 122],
+          [4, 75, 47, 14, 76, 48],
+          [11, 54, 24, 14, 55, 25],
+          [16, 45, 15, 14, 46, 16],
+          // 24
+          [6, 147, 117, 4, 148, 118],
+          [6, 73, 45, 14, 74, 46],
+          [11, 54, 24, 16, 55, 25],
+          [30, 46, 16, 2, 47, 17],
+          // 25
+          [8, 132, 106, 4, 133, 107],
+          [8, 75, 47, 13, 76, 48],
+          [7, 54, 24, 22, 55, 25],
+          [22, 45, 15, 13, 46, 16],
+          // 26
+          [10, 142, 114, 2, 143, 115],
+          [19, 74, 46, 4, 75, 47],
+          [28, 50, 22, 6, 51, 23],
+          [33, 46, 16, 4, 47, 17],
+          // 27
+          [8, 152, 122, 4, 153, 123],
+          [22, 73, 45, 3, 74, 46],
+          [8, 53, 23, 26, 54, 24],
+          [12, 45, 15, 28, 46, 16],
+          // 28
+          [3, 147, 117, 10, 148, 118],
+          [3, 73, 45, 23, 74, 46],
+          [4, 54, 24, 31, 55, 25],
+          [11, 45, 15, 31, 46, 16],
+          // 29
+          [7, 146, 116, 7, 147, 117],
+          [21, 73, 45, 7, 74, 46],
+          [1, 53, 23, 37, 54, 24],
+          [19, 45, 15, 26, 46, 16],
+          // 30
+          [5, 145, 115, 10, 146, 116],
+          [19, 75, 47, 10, 76, 48],
+          [15, 54, 24, 25, 55, 25],
+          [23, 45, 15, 25, 46, 16],
+          // 31
+          [13, 145, 115, 3, 146, 116],
+          [2, 74, 46, 29, 75, 47],
+          [42, 54, 24, 1, 55, 25],
+          [23, 45, 15, 28, 46, 16],
+          // 32
+          [17, 145, 115],
+          [10, 74, 46, 23, 75, 47],
+          [10, 54, 24, 35, 55, 25],
+          [19, 45, 15, 35, 46, 16],
+          // 33
+          [17, 145, 115, 1, 146, 116],
+          [14, 74, 46, 21, 75, 47],
+          [29, 54, 24, 19, 55, 25],
+          [11, 45, 15, 46, 46, 16],
+          // 34
+          [13, 145, 115, 6, 146, 116],
+          [14, 74, 46, 23, 75, 47],
+          [44, 54, 24, 7, 55, 25],
+          [59, 46, 16, 1, 47, 17],
+          // 35
+          [12, 151, 121, 7, 152, 122],
+          [12, 75, 47, 26, 76, 48],
+          [39, 54, 24, 14, 55, 25],
+          [22, 45, 15, 41, 46, 16],
+          // 36
+          [6, 151, 121, 14, 152, 122],
+          [6, 75, 47, 34, 76, 48],
+          [46, 54, 24, 10, 55, 25],
+          [2, 45, 15, 64, 46, 16],
+          // 37
+          [17, 152, 122, 4, 153, 123],
+          [29, 74, 46, 14, 75, 47],
+          [49, 54, 24, 10, 55, 25],
+          [24, 45, 15, 46, 46, 16],
+          // 38
+          [4, 152, 122, 18, 153, 123],
+          [13, 74, 46, 32, 75, 47],
+          [48, 54, 24, 14, 55, 25],
+          [42, 45, 15, 32, 46, 16],
+          // 39
+          [20, 147, 117, 4, 148, 118],
+          [40, 75, 47, 7, 76, 48],
+          [43, 54, 24, 22, 55, 25],
+          [10, 45, 15, 67, 46, 16],
+          // 40
+          [19, 148, 118, 6, 149, 119],
+          [18, 75, 47, 31, 76, 48],
+          [34, 54, 24, 34, 55, 25],
+          [20, 45, 15, 61, 46, 16]
+        ];
+        var qrRSBlock = function(totalCount, dataCount) {
+          var _this2 = {};
+          _this2.totalCount = totalCount;
+          _this2.dataCount = dataCount;
+          return _this2;
+        };
+        var _this = {};
+        var getRsBlockTable = function(typeNumber, errorCorrectionLevel) {
+          switch (errorCorrectionLevel) {
+            case QRErrorCorrectionLevel.L:
+              return RS_BLOCK_TABLE[(typeNumber - 1) * 4 + 0];
+            case QRErrorCorrectionLevel.M:
+              return RS_BLOCK_TABLE[(typeNumber - 1) * 4 + 1];
+            case QRErrorCorrectionLevel.Q:
+              return RS_BLOCK_TABLE[(typeNumber - 1) * 4 + 2];
+            case QRErrorCorrectionLevel.H:
+              return RS_BLOCK_TABLE[(typeNumber - 1) * 4 + 3];
+            default:
+              return void 0;
+          }
+        };
+        _this.getRSBlocks = function(typeNumber, errorCorrectionLevel) {
+          var rsBlock = getRsBlockTable(typeNumber, errorCorrectionLevel);
+          if (typeof rsBlock == "undefined") {
+            throw "bad rs block @ typeNumber:" + typeNumber + "/errorCorrectionLevel:" + errorCorrectionLevel;
+          }
+          var length = rsBlock.length / 3;
+          var list = [];
+          for (var i = 0; i < length; i += 1) {
+            var count = rsBlock[i * 3 + 0];
+            var totalCount = rsBlock[i * 3 + 1];
+            var dataCount = rsBlock[i * 3 + 2];
+            for (var j = 0; j < count; j += 1) {
+              list.push(qrRSBlock(totalCount, dataCount));
+            }
+          }
+          return list;
+        };
+        return _this;
+      })();
+      var qrBitBuffer = function() {
+        var _buffer = [];
+        var _length = 0;
+        var _this = {};
+        _this.getBuffer = function() {
+          return _buffer;
+        };
+        _this.getAt = function(index) {
+          var bufIndex = Math.floor(index / 8);
+          return (_buffer[bufIndex] >>> 7 - index % 8 & 1) == 1;
+        };
+        _this.put = function(num, length) {
+          for (var i = 0; i < length; i += 1) {
+            _this.putBit((num >>> length - i - 1 & 1) == 1);
+          }
+        };
+        _this.getLengthInBits = function() {
+          return _length;
+        };
+        _this.putBit = function(bit) {
+          var bufIndex = Math.floor(_length / 8);
+          if (_buffer.length <= bufIndex) {
+            _buffer.push(0);
+          }
+          if (bit) {
+            _buffer[bufIndex] |= 128 >>> _length % 8;
+          }
+          _length += 1;
+        };
+        return _this;
+      };
+      var qrNumber = function(data) {
+        var _mode = QRMode.MODE_NUMBER;
+        var _data = data;
+        var _this = {};
+        _this.getMode = function() {
+          return _mode;
+        };
+        _this.getLength = function(buffer) {
+          return _data.length;
+        };
+        _this.write = function(buffer) {
+          var data2 = _data;
+          var i = 0;
+          while (i + 2 < data2.length) {
+            buffer.put(strToNum(data2.substring(i, i + 3)), 10);
+            i += 3;
+          }
+          if (i < data2.length) {
+            if (data2.length - i == 1) {
+              buffer.put(strToNum(data2.substring(i, i + 1)), 4);
+            } else if (data2.length - i == 2) {
+              buffer.put(strToNum(data2.substring(i, i + 2)), 7);
+            }
+          }
+        };
+        var strToNum = function(s) {
+          var num = 0;
+          for (var i = 0; i < s.length; i += 1) {
+            num = num * 10 + chatToNum(s.charAt(i));
+          }
+          return num;
+        };
+        var chatToNum = function(c) {
+          if ("0" <= c && c <= "9") {
+            return c.charCodeAt(0) - "0".charCodeAt(0);
+          }
+          throw "illegal char :" + c;
+        };
+        return _this;
+      };
+      var qrAlphaNum = function(data) {
+        var _mode = QRMode.MODE_ALPHA_NUM;
+        var _data = data;
+        var _this = {};
+        _this.getMode = function() {
+          return _mode;
+        };
+        _this.getLength = function(buffer) {
+          return _data.length;
+        };
+        _this.write = function(buffer) {
+          var s = _data;
+          var i = 0;
+          while (i + 1 < s.length) {
+            buffer.put(
+              getCode(s.charAt(i)) * 45 + getCode(s.charAt(i + 1)),
+              11
+            );
+            i += 2;
+          }
+          if (i < s.length) {
+            buffer.put(getCode(s.charAt(i)), 6);
+          }
+        };
+        var getCode = function(c) {
+          if ("0" <= c && c <= "9") {
+            return c.charCodeAt(0) - "0".charCodeAt(0);
+          } else if ("A" <= c && c <= "Z") {
+            return c.charCodeAt(0) - "A".charCodeAt(0) + 10;
+          } else {
+            switch (c) {
+              case " ":
+                return 36;
+              case "$":
+                return 37;
+              case "%":
+                return 38;
+              case "*":
+                return 39;
+              case "+":
+                return 40;
+              case "-":
+                return 41;
+              case ".":
+                return 42;
+              case "/":
+                return 43;
+              case ":":
+                return 44;
+              default:
+                throw "illegal char :" + c;
+            }
+          }
+        };
+        return _this;
+      };
+      var qr8BitByte = function(data) {
+        var _mode = QRMode.MODE_8BIT_BYTE;
+        var _data = data;
+        var _bytes = qrcode2.stringToBytes(data);
+        var _this = {};
+        _this.getMode = function() {
+          return _mode;
+        };
+        _this.getLength = function(buffer) {
+          return _bytes.length;
+        };
+        _this.write = function(buffer) {
+          for (var i = 0; i < _bytes.length; i += 1) {
+            buffer.put(_bytes[i], 8);
+          }
+        };
+        return _this;
+      };
+      var qrKanji = function(data) {
+        var _mode = QRMode.MODE_KANJI;
+        var _data = data;
+        var stringToBytes = qrcode2.stringToBytesFuncs["SJIS"];
+        if (!stringToBytes) {
+          throw "sjis not supported.";
+        }
+        !(function(c, code) {
+          var test = stringToBytes(c);
+          if (test.length != 2 || (test[0] << 8 | test[1]) != code) {
+            throw "sjis not supported.";
+          }
+        })("\u53CB", 38726);
+        var _bytes = stringToBytes(data);
+        var _this = {};
+        _this.getMode = function() {
+          return _mode;
+        };
+        _this.getLength = function(buffer) {
+          return ~~(_bytes.length / 2);
+        };
+        _this.write = function(buffer) {
+          var data2 = _bytes;
+          var i = 0;
+          while (i + 1 < data2.length) {
+            var c = (255 & data2[i]) << 8 | 255 & data2[i + 1];
+            if (33088 <= c && c <= 40956) {
+              c -= 33088;
+            } else if (57408 <= c && c <= 60351) {
+              c -= 49472;
+            } else {
+              throw "illegal char at " + (i + 1) + "/" + c;
+            }
+            c = (c >>> 8 & 255) * 192 + (c & 255);
+            buffer.put(c, 13);
+            i += 2;
+          }
+          if (i < data2.length) {
+            throw "illegal char at " + (i + 1);
+          }
+        };
+        return _this;
+      };
+      var byteArrayOutputStream = function() {
+        var _bytes = [];
+        var _this = {};
+        _this.writeByte = function(b) {
+          _bytes.push(b & 255);
+        };
+        _this.writeShort = function(i) {
+          _this.writeByte(i);
+          _this.writeByte(i >>> 8);
+        };
+        _this.writeBytes = function(b, off, len) {
+          off = off || 0;
+          len = len || b.length;
+          for (var i = 0; i < len; i += 1) {
+            _this.writeByte(b[i + off]);
+          }
+        };
+        _this.writeString = function(s) {
+          for (var i = 0; i < s.length; i += 1) {
+            _this.writeByte(s.charCodeAt(i));
+          }
+        };
+        _this.toByteArray = function() {
+          return _bytes;
+        };
+        _this.toString = function() {
+          var s = "";
+          s += "[";
+          for (var i = 0; i < _bytes.length; i += 1) {
+            if (i > 0) {
+              s += ",";
+            }
+            s += _bytes[i];
+          }
+          s += "]";
+          return s;
+        };
+        return _this;
+      };
+      var base64EncodeOutputStream = function() {
+        var _buffer = 0;
+        var _buflen = 0;
+        var _length = 0;
+        var _base64 = "";
+        var _this = {};
+        var writeEncoded = function(b) {
+          _base64 += String.fromCharCode(encode(b & 63));
+        };
+        var encode = function(n) {
+          if (n < 0) {
+          } else if (n < 26) {
+            return 65 + n;
+          } else if (n < 52) {
+            return 97 + (n - 26);
+          } else if (n < 62) {
+            return 48 + (n - 52);
+          } else if (n == 62) {
+            return 43;
+          } else if (n == 63) {
+            return 47;
+          }
+          throw "n:" + n;
+        };
+        _this.writeByte = function(n) {
+          _buffer = _buffer << 8 | n & 255;
+          _buflen += 8;
+          _length += 1;
+          while (_buflen >= 6) {
+            writeEncoded(_buffer >>> _buflen - 6);
+            _buflen -= 6;
+          }
+        };
+        _this.flush = function() {
+          if (_buflen > 0) {
+            writeEncoded(_buffer << 6 - _buflen);
+            _buffer = 0;
+            _buflen = 0;
+          }
+          if (_length % 3 != 0) {
+            var padlen = 3 - _length % 3;
+            for (var i = 0; i < padlen; i += 1) {
+              _base64 += "=";
+            }
+          }
+        };
+        _this.toString = function() {
+          return _base64;
+        };
+        return _this;
+      };
+      var base64DecodeInputStream = function(str) {
+        var _str = str;
+        var _pos = 0;
+        var _buffer = 0;
+        var _buflen = 0;
+        var _this = {};
+        _this.read = function() {
+          while (_buflen < 8) {
+            if (_pos >= _str.length) {
+              if (_buflen == 0) {
+                return -1;
+              }
+              throw "unexpected end of file./" + _buflen;
+            }
+            var c = _str.charAt(_pos);
+            _pos += 1;
+            if (c == "=") {
+              _buflen = 0;
+              return -1;
+            } else if (c.match(/^\s$/)) {
+              continue;
+            }
+            _buffer = _buffer << 6 | decode(c.charCodeAt(0));
+            _buflen += 6;
+          }
+          var n = _buffer >>> _buflen - 8 & 255;
+          _buflen -= 8;
+          return n;
+        };
+        var decode = function(c) {
+          if (65 <= c && c <= 90) {
+            return c - 65;
+          } else if (97 <= c && c <= 122) {
+            return c - 97 + 26;
+          } else if (48 <= c && c <= 57) {
+            return c - 48 + 52;
+          } else if (c == 43) {
+            return 62;
+          } else if (c == 47) {
+            return 63;
+          } else {
+            throw "c:" + c;
+          }
+        };
+        return _this;
+      };
+      var gifImage = function(width, height) {
+        var _width = width;
+        var _height = height;
+        var _data = new Array(width * height);
+        var _this = {};
+        _this.setPixel = function(x, y, pixel) {
+          _data[y * _width + x] = pixel;
+        };
+        _this.write = function(out) {
+          out.writeString("GIF87a");
+          out.writeShort(_width);
+          out.writeShort(_height);
+          out.writeByte(128);
+          out.writeByte(0);
+          out.writeByte(0);
+          out.writeByte(0);
+          out.writeByte(0);
+          out.writeByte(0);
+          out.writeByte(255);
+          out.writeByte(255);
+          out.writeByte(255);
+          out.writeString(",");
+          out.writeShort(0);
+          out.writeShort(0);
+          out.writeShort(_width);
+          out.writeShort(_height);
+          out.writeByte(0);
+          var lzwMinCodeSize = 2;
+          var raster = getLZWRaster(lzwMinCodeSize);
+          out.writeByte(lzwMinCodeSize);
+          var offset = 0;
+          while (raster.length - offset > 255) {
+            out.writeByte(255);
+            out.writeBytes(raster, offset, 255);
+            offset += 255;
+          }
+          out.writeByte(raster.length - offset);
+          out.writeBytes(raster, offset, raster.length - offset);
+          out.writeByte(0);
+          out.writeString(";");
+        };
+        var bitOutputStream = function(out) {
+          var _out = out;
+          var _bitLength = 0;
+          var _bitBuffer = 0;
+          var _this2 = {};
+          _this2.write = function(data, length) {
+            if (data >>> length != 0) {
+              throw "length over";
+            }
+            while (_bitLength + length >= 8) {
+              _out.writeByte(255 & (data << _bitLength | _bitBuffer));
+              length -= 8 - _bitLength;
+              data >>>= 8 - _bitLength;
+              _bitBuffer = 0;
+              _bitLength = 0;
+            }
+            _bitBuffer = data << _bitLength | _bitBuffer;
+            _bitLength = _bitLength + length;
+          };
+          _this2.flush = function() {
+            if (_bitLength > 0) {
+              _out.writeByte(_bitBuffer);
+            }
+          };
+          return _this2;
+        };
+        var getLZWRaster = function(lzwMinCodeSize) {
+          var clearCode = 1 << lzwMinCodeSize;
+          var endCode = (1 << lzwMinCodeSize) + 1;
+          var bitLength = lzwMinCodeSize + 1;
+          var table = lzwTable();
+          for (var i = 0; i < clearCode; i += 1) {
+            table.add(String.fromCharCode(i));
+          }
+          table.add(String.fromCharCode(clearCode));
+          table.add(String.fromCharCode(endCode));
+          var byteOut = byteArrayOutputStream();
+          var bitOut = bitOutputStream(byteOut);
+          bitOut.write(clearCode, bitLength);
+          var dataIndex = 0;
+          var s = String.fromCharCode(_data[dataIndex]);
+          dataIndex += 1;
+          while (dataIndex < _data.length) {
+            var c = String.fromCharCode(_data[dataIndex]);
+            dataIndex += 1;
+            if (table.contains(s + c)) {
+              s = s + c;
+            } else {
+              bitOut.write(table.indexOf(s), bitLength);
+              if (table.size() < 4095) {
+                if (table.size() == 1 << bitLength) {
+                  bitLength += 1;
+                }
+                table.add(s + c);
+              }
+              s = c;
+            }
+          }
+          bitOut.write(table.indexOf(s), bitLength);
+          bitOut.write(endCode, bitLength);
+          bitOut.flush();
+          return byteOut.toByteArray();
+        };
+        var lzwTable = function() {
+          var _map = {};
+          var _size = 0;
+          var _this2 = {};
+          _this2.add = function(key) {
+            if (_this2.contains(key)) {
+              throw "dup key:" + key;
+            }
+            _map[key] = _size;
+            _size += 1;
+          };
+          _this2.size = function() {
+            return _size;
+          };
+          _this2.indexOf = function(key) {
+            return _map[key];
+          };
+          _this2.contains = function(key) {
+            return typeof _map[key] != "undefined";
+          };
+          return _this2;
+        };
+        return _this;
+      };
+      var createDataURL = function(width, height, getPixel) {
+        var gif = gifImage(width, height);
+        for (var y = 0; y < height; y += 1) {
+          for (var x = 0; x < width; x += 1) {
+            gif.setPixel(x, y, getPixel(x, y));
+          }
+        }
+        var b = byteArrayOutputStream();
+        gif.write(b);
+        var base64 = base64EncodeOutputStream();
+        var bytes = b.toByteArray();
+        for (var i = 0; i < bytes.length; i += 1) {
+          base64.writeByte(bytes[i]);
+        }
+        base64.flush();
+        return "data:image/gif;base64," + base64;
+      };
+      return qrcode2;
+    })();
+    !(function() {
+      qrcode.stringToBytesFuncs["UTF-8"] = function(s) {
+        function toUTF8Array(str) {
+          var utf8 = [];
+          for (var i = 0; i < str.length; i++) {
+            var charcode = str.charCodeAt(i);
+            if (charcode < 128) utf8.push(charcode);
+            else if (charcode < 2048) {
+              utf8.push(
+                192 | charcode >> 6,
+                128 | charcode & 63
+              );
+            } else if (charcode < 55296 || charcode >= 57344) {
+              utf8.push(
+                224 | charcode >> 12,
+                128 | charcode >> 6 & 63,
+                128 | charcode & 63
+              );
+            } else {
+              i++;
+              charcode = 65536 + ((charcode & 1023) << 10 | str.charCodeAt(i) & 1023);
+              utf8.push(
+                240 | charcode >> 18,
+                128 | charcode >> 12 & 63,
+                128 | charcode >> 6 & 63,
+                128 | charcode & 63
+              );
+            }
+          }
+          return utf8;
+        }
+        return toUTF8Array(s);
+      };
+    })();
+    (function(factory) {
+      if (typeof define === "function" && define.amd) {
+        define([], factory);
+      } else if (typeof exports === "object") {
+        module2.exports = factory();
+      }
+    })(function() {
+      return qrcode;
+    });
+  }
+});
+
 // src/client.jsx
 var client_exports = {};
 __export(client_exports, {
@@ -35,8 +1725,8 @@ __export(client_exports, {
   name: () => name
 });
 module.exports = __toCommonJS(client_exports);
-var import_react13 = __toESM(require("react"), 1);
-var import_dsh_client_ui_primitives7 = require("@deepseek-ai/dsh-client-ui-primitives");
+var import_react16 = __toESM(require("react"), 1);
+var import_dsh_client_ui_primitives9 = require("@deepseek-ai/dsh-client-ui-primitives");
 
 // src/entry.jsx
 var import_react = __toESM(require("react"), 1);
@@ -61,7 +1751,9 @@ var routes = [
 function route(text) {
   const command = text.trim().replace(/^(小瓦[，, ]*)?(请)?(帮我|给我)?/, "").replace(/[。！! ]+$/, "");
   if (/^(做|制作|生成|创建)(一份|一个)?(课件|PPT)$/i.test(command)) return panels[0][0];
-  const request = command.match(/^(?:打开|展开|切换到|切到|进入|查看|看看|看一下|看)(?:右侧的?)?(.+)$/);
+  const request = command.match(
+    /^(?:打开|展开|切换到|切到|进入|查看|看看|看一下|看)(?:右侧的?)?(.+)$/
+  );
   if (request) return panels[routes.findIndex((re) => re.test(request[1]))]?.[0];
 }
 function watchCommands(source, open) {
@@ -75,7 +1767,7 @@ function watchCommands(source, open) {
       last = event.seq;
       const { content } = event.data;
       if (content.length !== 1 || content[0].type !== "text") continue;
-      const task = profileCommand(content[0].text) || taskCommand(content[0].text);
+      const task = profileCommand(content[0].text) || workbenchCommand(content[0].text) || taskCommand(content[0].text);
       if (task) {
         open(taskPanel, task);
         continue;
@@ -109,7 +1801,8 @@ function profileCommand(text) {
   ))
     return;
   const match = goal.match(/^(?:创建|新建|新增|添加|建)\s*(?:一?[个位名])?\s*(.*)$/u);
-  if (!match || !match[1] || /^(?:不要|不需要|别|取消|能否|如何|怎么|可以吗)/u.test(match[1])) return;
+  if (!match || !match[1] || /^(?:不要|不需要|别|取消|能否|如何|怎么|可以吗)/u.test(match[1]))
+    return;
   const raw = match[1];
   const parts = raw.split(/[，,；;。]/u);
   let title = parts.shift().trim();
@@ -127,11 +1820,24 @@ function profileCommand(text) {
     title
   ))
     return;
-  if (!explicit && /(?:文章|报告|方案|指南|大纲|教程|名单|岗位|课程介绍|表格|脚本|故事|课件|PPT|培训)的/u.test(title))
+  if (!explicit && /(?:文章|报告|方案|指南|大纲|教程|名单|岗位|课程介绍|表格|脚本|故事|课件|PPT|培训)的/u.test(
+    title
+  ))
     return;
   if (title.length > 36 || /[@＠，,。；;：:、\p{Cc}]/u.test(title) || mission.length > 1200) return;
   if (!title && !explicit) return;
   return { view: "manage", create: { name: title, mission: mission || suggestedMission(title) } };
+}
+function workbenchCommand(text) {
+  if (typeof text !== "string" || text.length > 2e3 || /[\r\n]/.test(text)) return;
+  const phrase = text.trim().replace(/^(?:小瓦[，, ]*)?(?:请)?(?:帮我|给我)?/, "").replace(/[。！! ]+$/, "");
+  if (/[？?]$|[，,](?:再|同时|然后)(?:打开|进入|切换|帮我)/.test(phrase)) return;
+  const direct = phrase.match(/^(?:交给|让|用)(?:创作)?工作台[，,：:\s]*(.*)$/);
+  if (direct) return { view: "new", workbench: true, goal: direct[1] };
+  if (/^(?:做|画|创作|制作|生成|设计|剪辑|拍摄|绘制|画出|剪一段).*(图片|插画|配图|海报|视频|短片|宣传片|音频|动画|封面|信息图|长图)(?:$|[，,：: ].*)/.test(
+    phrase
+  ))
+    return { view: "new", workbench: true, goal: phrase };
 }
 function taskCommand(text) {
   if (typeof text !== "string" || text.length > 2e3 || /[\r\n]/.test(text)) return;
@@ -159,7 +1865,7 @@ function taskCommand(text) {
     const n = goal.match(/(\d{1,2})\s*页/);
     return { view: "new", kind: "lesson", goal, ...n ? { pageCount: Number(n[1]) } : {} };
   }
-  if (/^(写|起草|撰写|创作|编写|改写|润色|生成|制作|根据|基于).*(文章|稿子|文案|讲稿|脚本|报告|一篇|周报|提纲|大纲|方案|邮件|故事|内容|随笔|小说|策划书|演讲稿)/.test(
+  if (/^(写|起草|撰写|创作|编写|改写|润色|生成|制作|根据|基于).*(文章|稿子|文案|讲稿|脚本|报告|一篇|周报|提纲|大纲|方案|邮件|故事|内容|随笔|小说|策划书|演讲稿|通知稿|通知书)/.test(
     goal
   ))
     return { view: "new", kind: "writer", goal };
@@ -169,7 +1875,12 @@ function taskCommand(text) {
     /^(?:查看|看看|打开|看一下|看|查)(?:股票|行情)?\s*((?:(?:sh|sz|bj|hk)?\d{5,6})(?:的?行情)?|[\u4e00-\u9fa5]{2,10}的行情)$/i
   );
   if (explicit)
-    return { view: "new", kind: "analyst", goal: explicit[1].replace(/的?行情$/, ""), period: "daily" };
+    return {
+      view: "new",
+      kind: "analyst",
+      goal: explicit[1].replace(/的?行情$/, ""),
+      period: "daily"
+    };
   const symbol = goal.match(
     /^(?:查看|看看|打开|看一下|看|查)(?:我的)?(?:自选股|股票|行情)?\s*([a-zA-Z.]{0,5}\d{5,6}[.a-zA-Z]*|[\u4e00-\u9fa5]{0,10}?)(?:[，, ]*(?:切到|切换到|切|的)?)?(日线|周线)$/
   );
@@ -311,7 +2022,46 @@ function Entry({ api: api2, activate }) {
     ] })
   ] }) });
 }
-function BotMenu({ api: api2, activate, workspace, open, notify }) {
+var management = [
+  { id: "manage", label: "\u673A\u5668\u4EBA\u7BA1\u7406", icon: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Glyph, { name: "bots" }) },
+  { id: "channels", label: "\u7B2C\u4E09\u65B9\u8FDE\u63A5", icon: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(import_dsh_client_ui_primitives.IconLinkOutlineRegular, { size: 16 }) }
+];
+function Management({ manage, channels }) {
+  const [open, toggle2] = (0, import_react.useState)(false);
+  return /* @__PURE__ */ (0, import_jsx_runtime.jsx)(
+    import_dsh_client_ui_primitives.Menu,
+    {
+      open,
+      autoFocus: true,
+      portal: true,
+      side: "top",
+      onClose: () => toggle2(false),
+      anchor: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(
+        "button",
+        {
+          type: "button",
+          className: "wt-manage",
+          "aria-label": "\u7BA1\u7406",
+          "aria-haspopup": "menu",
+          "aria-expanded": open,
+          onClick: () => toggle2((v) => !v),
+          children: [
+            /* @__PURE__ */ (0, import_jsx_runtime.jsx)(import_dsh_client_ui_primitives.IconSettingsOutlineRegular, { size: 17 }),
+            "\u7BA1\u7406",
+            /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Glyph, { name: "down", size: 13 })
+          ]
+        }
+      ),
+      items: management,
+      onSelect: (key) => {
+        toggle2(false);
+        if (key === "manage") manage();
+        else if (key === "channels") channels();
+      }
+    }
+  );
+}
+function BotMenu({ api: api2, activate, workspace, open, notify, channels }) {
   const [visible, show] = (0, import_react.useState)(false);
   const [busy, lock] = (0, import_react.useState)(false);
   const [items, set] = (0, import_react.useState)();
@@ -322,6 +2072,8 @@ function BotMenu({ api: api2, activate, workspace, open, notify }) {
   }
   async function select(key) {
     show(false);
+    if (key === "channels") return channels();
+    if (key === "workbench") return open(taskPanel, { view: "new", workbench: true });
     if (key === "create") return open(taskPanel, { view: "manage", create: {} });
     if (key === "history" || key === "manage") return open(taskPanel, { view: key });
     if (busy) return;
@@ -341,9 +2093,10 @@ function BotMenu({ api: api2, activate, workspace, open, notify }) {
   }
   const actions = [
     { id: "new", label: "\u65B0\u5BF9\u8BDD", icon: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Glyph, { name: "add" }) },
+    { id: "workbench", label: "\u4EA4\u7ED9\u5DE5\u4F5C\u53F0", icon: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Glyph, { name: "wtt-creation-workbench" }) },
     { id: "history", label: "\u4EFB\u52A1\u8BB0\u5F55", icon: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Glyph, { name: "history" }) },
     { id: "create", label: "\u65B0\u5EFA\u673A\u5668\u4EBA", icon: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Glyph, { name: "add" }) },
-    { id: "manage", label: "\u7BA1\u7406\u673A\u5668\u4EBA", icon: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Glyph, { name: "bots" }) }
+    { id: "manage-menu", label: "\u7BA1\u7406", icon: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(import_dsh_client_ui_primitives.IconSettingsOutlineRegular, { size: 16 }), submenu: management }
   ];
   if (items?.length > 1)
     actions.push({
@@ -413,11 +2166,11 @@ function Face({ bot, size = 29 }) {
 }
 
 // src/panes.jsx
-var import_react9 = __toESM(require("react"), 1);
+var import_react10 = __toESM(require("react"), 1);
 var import_dsh_client_ui_primitives4 = require("@deepseek-ai/dsh-client-ui-primitives");
 
 // src/task-pane.jsx
-var import_react7 = __toESM(require("react"), 1);
+var import_react8 = __toESM(require("react"), 1);
 var import_dsh_client_ui_primitives3 = require("@deepseek-ai/dsh-client-ui-primitives");
 
 // src/task-common.jsx
@@ -454,7 +2207,7 @@ function Field({ label: label2, children }) {
 function Select({ label: label2, value, on, items, empty, disabled = false }) {
   return /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Field, { label: label2, children: /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("select", { disabled, value: value ?? "", onChange: (e) => on(e.target.value), children: [
     empty && /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("option", { value: "", children: empty }),
-    items.map(([key, title, unavailable]) => /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("option", { value: key, disabled: !!unavailable, children: title }, key))
+    items.map(([key, title, unavailable2]) => /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("option", { value: key, disabled: !!unavailable2, children: title }, key))
   ] }) });
 }
 function Toggle({ label: label2, on, value, disabled, lock }) {
@@ -1041,7 +2794,7 @@ function Manage(props) {
     const others = bot.libraries.filter((row) => row.id !== id2);
     patch({ libraries: mode ? [...others, { id: id2, mode }] : others });
   }
-  const unavailable = bot.libraries.filter((b) => !libraries.some((l) => l.id === b.id)).map((b) => ({ id: b.id, name: "\u4E0D\u53EF\u7528\u7684\u5E93 #" + b.id }));
+  const unavailable2 = bot.libraries.filter((b) => !libraries.some((l) => l.id === b.id)).map((b) => ({ id: b.id, name: "\u4E0D\u53EF\u7528\u7684\u5E93 #" + b.id }));
   const save = () => perform(async () => {
     const next = await call("saveProfile", { profile: bot });
     local.profiles.delete(key);
@@ -1267,8 +3020,8 @@ function Manage(props) {
       ] })
     ] }),
     (enabled("library") || bot.libraries.length > 0) && /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(Block, { title: "\u77E5\u8BC6\u5E93 \xB7 \u4E8B\u5B9E\u6765\u6E90", children: [
-      libraries.length + unavailable.length === 0 && /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("p", { children: "\u5F53\u524D\u5DE5\u4F5C\u533A\u6CA1\u6709\u53EF\u7528\u7684\u8D44\u6599\u5E93" }),
-      [...libraries, ...unavailable].map((l) => /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+      libraries.length + unavailable2.length === 0 && /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("p", { children: "\u5F53\u524D\u5DE5\u4F5C\u533A\u6CA1\u6709\u53EF\u7528\u7684\u8D44\u6599\u5E93" }),
+      [...libraries, ...unavailable2].map((l) => /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
         Select,
         {
           label: l.name + " \xB7 " + (l.origin || "\u5DF2\u64A4\u6743") + (l.enabled ? "" : " \xB7 \u4E0D\u53EF\u7528"),
@@ -1311,19 +3064,187 @@ function Manage(props) {
 }
 
 // src/task-form.jsx
+var import_react6 = __toESM(require("react"), 1);
+
+// src/workbench-task.jsx
 var import_react5 = __toESM(require("react"), 1);
+
+// src/wechat.mjs
+var states = {
+  unbound: ["\u672A\u8FDE\u63A5", "idle"],
+  preparing: ["\u6B63\u5728\u83B7\u53D6\u4E8C\u7EF4\u7801", "ongoing"],
+  scan: ["\u7B49\u5F85\u626B\u7801", "warning"],
+  scanned: ["\u8BF7\u5728\u624B\u673A\u4E0A\u786E\u8BA4", "ongoing"],
+  pin: ["\u7B49\u5F85\u6821\u9A8C", "warning"],
+  connecting: ["\u5DF2\u7ED1\u5B9A\uFF0C\u6B63\u5728\u8FDE\u63A5", "ongoing"],
+  online: ["\u5DF2\u8FDE\u63A5", "done"],
+  expired: ["\u6388\u6743\u5DF2\u8FC7\u671F", "error"],
+  retrying: ["\u6B63\u5728\u91CD\u8FDE", "ongoing"],
+  elsewhere: ["\u5DF2\u5728\u53E6\u4E00\u53F0 DSH \u8FD0\u884C", "warning"]
+};
+var isPairing = (phase) => ["preparing", "scan", "scanned", "pin"].includes(phase);
+var unavailable = "\u8BF7\u5B89\u88C5\u6216\u542F\u7528 WTT \u521B\u4F5C\u5DE5\u4F5C\u53F0\uFF0C\u5DF2\u6709\u5B89\u88C5\u53EF\u68C0\u67E5\u66F4\u65B0\u3002";
+function payload(action, input) {
+  const { projectId, canvasId, pairingId, parentProjectId, pin } = input;
+  switch (action) {
+    case "status":
+      return {};
+    case "disconnect":
+      return { routeVersion: input.routeVersion };
+    case "connect":
+    case "pair":
+      if (!projectId) throw Error("\u8BF7\u9009\u62E9\u8D77\u59CB\u9879\u76EE");
+      return { canvasId: canvasId || void 0, routeVersion: input.routeVersion };
+    case "parent":
+      if (!parentProjectId) throw Error("\u8BF7\u9009\u62E9\u5B58\u653E\u76EE\u5F55");
+      return { parentProjectId, routeVersion: input.routeVersion };
+    case "cancel":
+    case "pin":
+      if (!pairingId) throw Error("\u8BF7\u91CD\u65B0\u83B7\u53D6\u4E8C\u7EF4\u7801");
+      if (action === "cancel") return { pairingId };
+      if (typeof pin !== "string" || !/^\d{1,10}$/.test(pin))
+        throw Error("\u8BF7\u8F93\u5165\u624B\u673A\u5FAE\u4FE1\u663E\u793A\u7684\u6570\u5B57\u6821\u9A8C\u7801");
+      return { pairingId, pin };
+    default:
+      throw Error("\u4E0D\u652F\u6301\u7684\u5FAE\u4FE1\u64CD\u4F5C");
+  }
+}
+async function wechat(action, input = {}, signal, base = document.baseURI) {
+  const url = new URL("api/wtt-creation-workbench", base);
+  const data = payload(action, input);
+  if (action === "connect" || action === "pair") url.searchParams.set("projectId", input.projectId);
+  const res = await fetch(url, {
+    method: "POST",
+    mode: "same-origin",
+    credentials: "same-origin",
+    redirect: "error",
+    cache: "no-store",
+    signal,
+    headers: { "Content-Type": "application/json", "X-WTT-WeChat": "1" },
+    body: JSON.stringify({ action: "project-wechat-" + action, data })
+  });
+  const value = await res.json().catch(() => null);
+  if (res.status === 404 || res.status === 405 || !value) throw Error(unavailable);
+  if (!res.ok || value.ok === false) {
+    const message = typeof value.error === "string" ? value.error : value.error?.message;
+    throw Error(message || "\u6682\u65F6\u65E0\u6CD5\u8BFB\u53D6\u5FAE\u4FE1\u8FDE\u63A5\uFF0C\u8BF7\u91CD\u8BD5");
+  }
+  if (!Object.hasOwn(states, value.phase) || !Array.isArray(value.projects) || typeof value.bound !== "boolean")
+    throw Error(unavailable);
+  return value;
+}
+function pickProject(rows, chosen, defaultId) {
+  if (chosen) return rows.some((v) => v.id === chosen) ? chosen : "";
+  return rows.find((v) => v.id === defaultId)?.id || rows[0]?.id || "";
+}
+function projectLabel(projects, current) {
+  return projects.some((p) => p.id !== current.id && p.name === current.name) ? current.name + " \xB7 " + current.path : current.name;
+}
+
+// src/workbench-task.jsx
 var import_jsx_runtime5 = require("react/jsx-runtime");
+function WorkbenchTask({ data, initial, local, call, jump, onNew, perform, busy }) {
+  const { projects, binding, capabilities: capabilities2, nonce } = data;
+  const service = capabilities2.find((c) => c.key === "canvas");
+  const enabled = service?.view?.includes("assistantDraft");
+  const target = local.workbench ?? binding.canvas;
+  const [selected, choose2] = (0, import_react5.useState)(
+    target?.projectId || (projects.length === 1 ? projects[0].id : "")
+  );
+  const [canvas, pick] = (0, import_react5.useState)(target?.canvasId || "");
+  const [goal, edit] = (0, import_react5.useState)(local.workbench?.goal || initial.goal || "");
+  const [incoming, offer] = (0, import_react5.useState)(initial.goal && goal !== initial.goal ? initial.goal : null);
+  const projectId = projects.find((p) => p.id === selected)?.id;
+  const { value: boards, error } = useLoad(
+    enabled && projectId && [projectId, nonce].join("/"),
+    () => call("canvases", { projectId })
+  );
+  const canvasId = boards?.find((c) => c.id === canvas)?.id || (!canvas && boards?.length === 1 ? boards[0].id : "");
+  (0, import_react5.useEffect)(() => {
+    local.workbench = { projectId: selected, canvasId: canvas, goal };
+  }, [local, selected, canvas, goal]);
+  function transfer() {
+    if (!projectId || !canvasId || !enabled || busy) return;
+    jump("wtt-creation-workbench", { projectId, canvasId, assistantDraft: goal.trim() });
+    local.workbench = { projectId, canvasId, goal };
+  }
+  return /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+    Block,
+    {
+      title: "\u4EA4\u7ED9\u5DE5\u4F5C\u53F0",
+      action: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(Btn, { quiet: true, run: () => onNew({}), children: "\u8FD4\u56DE\u4EFB\u52A1" }),
+      children: !enabled ? /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(ErrorText, { children: "\u8BF7\u542F\u7528 WTT \u521B\u4F5C\u5DE5\u4F5C\u53F0 0.69.0 \u6216\u66F4\u9AD8\u7248\u672C\u3002" }) : /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(import_jsx_runtime5.Fragment, { children: [
+        /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+          Select,
+          {
+            label: "\u521B\u4F5C\u9879\u76EE",
+            empty: projects.length ? "\u9009\u62E9\u9879\u76EE" : "\u6682\u65E0\u9879\u76EE",
+            items: projects.map((p) => [p.id, projectLabel(projects, p)]),
+            value: projectId,
+            on: (id2) => {
+              choose2(id2);
+              pick("");
+            }
+          }
+        ),
+        /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+          Select,
+          {
+            label: "\u753B\u5E03",
+            disabled: !boards?.length,
+            empty: !projectId ? "\u8BF7\u5148\u9009\u9879\u76EE" : boards?.length ? "\u9009\u62E9\u753B\u5E03" : boards ? "\u6682\u65E0\u753B\u5E03" : error ? "\u8BFB\u53D6\u5931\u8D25" : "\u6B63\u5728\u8BFB\u53D6\u2026",
+            items: boards?.map((c) => [c.id, c.title]) || [],
+            value: canvasId,
+            on: pick
+          }
+        ),
+        /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(ErrorText, { children: error }),
+        /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(Field, { label: "\u4EFB\u52A1\u8981\u6C42", children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+          "textarea",
+          {
+            value: goal,
+            maxLength: 2e3,
+            rows: 4,
+            placeholder: "\u5982\uFF0C\u8BBE\u8BA1\u4E00\u5F20\u8BFE\u7A0B\u6D77\u62A5",
+            onChange: (e) => edit(e.target.value)
+          }
+        ) }),
+        incoming && /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "wb-row", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("small", { children: "\u5DF2\u4FDD\u7559\u539F\u8349\u7A3F" }),
+          /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+            Btn,
+            {
+              run: () => {
+                edit(incoming);
+                offer(null);
+              },
+              children: "\u6539\u7528\u521A\u624D\u7684\u8981\u6C42"
+            }
+          )
+        ] }),
+        /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("small", { children: "\u5E26\u5165\u753B\u5E03\u7684\u5C0F\u74E6\u5BF9\u8BDD\uFF0C\u786E\u8BA4\u53D1\u9001\u540E\u518D\u6267\u884C\u3002" }),
+        /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "wb-row", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(Btn, { primary: true, disabled: busy || !canvasId, run: () => perform(transfer), children: "\u5728\u753B\u5E03\u4E2D\u7EE7\u7EED" }),
+          /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(Btn, { quiet: true, run: () => jump("wtt-creation-workbench"), children: "\u6253\u5F00\u5DE5\u4F5C\u53F0" })
+        ] })
+      ] })
+    }
+  );
+}
+
+// src/task-form.jsx
+var import_jsx_runtime6 = require("react/jsx-runtime");
 var locked = (mode) => ["require", "forbid"].includes(mode);
 var choose = (items, id2) => items?.find((row) => row.id === id2);
 var itemsOf = (rows, key = "name") => rows?.map((r) => [r.id, r[key]]) || [];
 function Stock({ bot, call, initial, stock, select, jump, options, patch, quick, busy, perform }) {
-  const [term, input] = (0, import_react5.useState)(quick ? initial.goal || "" : "");
-  const [query, search] = (0, import_react5.useState)(term);
+  const [term, input] = (0, import_react6.useState)(quick ? initial.goal || "" : "");
+  const [query, search] = (0, import_react6.useState)(term);
   const { value: results, error } = useLoad("query:" + query, () => call("stocks", { query }));
-  const [snapshot, set] = (0, import_react5.useState)(null);
+  const [snapshot, set] = (0, import_react6.useState)(null);
   const symbol = results?.databaseId === stock?.databaseId ? results?.symbols.find((r) => r.symbol === stock?.symbol) : null;
-  const handled = (0, import_react5.useRef)(null);
-  (0, import_react5.useEffect)(() => {
+  const handled = (0, import_react6.useRef)(null);
+  (0, import_react6.useEffect)(() => {
     if (!quick || !results || handled.current === results) return;
     handled.current = results;
     const term2 = query.trim().toLowerCase();
@@ -1344,14 +3265,14 @@ function Stock({ bot, call, initial, stock, select, jump, options, patch, quick,
       databaseId: quote.databaseId
     });
   }
-  return /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(
+  return /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)(
     Block,
     {
       title: "\u672C\u673A\u884C\u60C5",
-      action: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(Btn, { quiet: true, run: () => jump("wtt-wanalysis"), children: "\u80A1\u7968\u5206\u6790" }),
+      action: /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(Btn, { quiet: true, run: () => jump("wtt-wanalysis"), children: "\u80A1\u7968\u5206\u6790" }),
       children: [
-        /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "wb-actions", children: [
-          /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+        /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("div", { className: "wb-actions", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
             import_dsh_client_ui_primitives2.Input,
             {
               className: "wb-grow",
@@ -1365,10 +3286,10 @@ function Stock({ bot, call, initial, stock, select, jump, options, patch, quick,
               }
             }
           ),
-          /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(Btn, { run: () => search(term), children: "\u67E5\u627E" })
+          /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(Btn, { run: () => search(term), children: "\u67E5\u627E" })
         ] }),
-        /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(ErrorText, { children: error }),
-        /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+        /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(ErrorText, { children: error }),
+        /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
           Select,
           {
             label: "\u8BC1\u5238",
@@ -1384,7 +3305,7 @@ function Stock({ bot, call, initial, stock, select, jump, options, patch, quick,
             }
           }
         ),
-        /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+        /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
           Select,
           {
             label: bot.fixedPeriod ? "\u884C\u60C5\u5468\u671F \xB7 \u56FA\u5B9A" : "\u884C\u60C5\u5468\u671F",
@@ -1397,17 +3318,17 @@ function Stock({ bot, call, initial, stock, select, jump, options, patch, quick,
             }
           }
         ),
-        quick && /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(Btn, { primary: true, disabled: busy || !symbol, run: () => perform(view), children: [
+        quick && /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)(Btn, { primary: true, disabled: busy || !symbol, run: () => perform(view), children: [
           "\u67E5\u770B",
           options.period === "daily" ? "\u65E5\u7EBF" : "\u5468\u7EBF"
         ] }),
-        snapshot && /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "wb-result", children: [
-          /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("strong", { children: [
+        snapshot && /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("div", { className: "wb-result", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("strong", { children: [
             snapshot.name,
             " \xB7 ",
             snapshot.symbol
           ] }),
-          /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("p", { children: [
+          /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("p", { children: [
             snapshot.asOf,
             " \xB7 \u6536 ",
             snapshot.bars.at(-1)?.close,
@@ -1421,13 +3342,13 @@ function Stock({ bot, call, initial, stock, select, jump, options, patch, quick,
   );
 }
 function Libraries({ data, bot, optional, setOptional, query, setQuery, reader }) {
-  if (!bot.libraries.length) return reader ? /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("p", { children: "\u8BF7\u5148\u5728\u300C\u673A\u5668\u4EBA\u300D\u7ED1\u5B9A\u8D44\u6599\u5E93" }) : null;
-  return /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(Block, { title: "\u77E5\u8BC6\u5E93", children: [
+  if (!bot.libraries.length) return reader ? /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("p", { children: "\u8BF7\u5148\u5728\u300C\u673A\u5668\u4EBA\u300D\u7ED1\u5B9A\u8D44\u6599\u5E93" }) : null;
+  return /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)(Block, { title: "\u77E5\u8BC6\u5E93", children: [
     bot.libraries.map(({ id: id2, mode }) => {
       const lib = choose(data.libraries, id2);
       const title = (lib ? lib.name + " \xB7 " + lib.origin : "\u8D44\u6599\u5E93 #" + id2) + " \xB7 " + modes[mode];
-      return /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(import_react5.default.Fragment, { children: [
-        /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+      return /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)(import_react6.default.Fragment, { children: [
+        /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
           Toggle,
           {
             label: title,
@@ -1437,10 +3358,10 @@ function Libraries({ data, bot, optional, setOptional, query, setQuery, reader }
             on: () => setOptional(toggle(optional, id2))
           }
         ),
-        !lib?.enabled && /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(ErrorText, { children: "\u6682\u4E0D\u53EF\u7528\uFF0C\u8BF7\u68C0\u67E5\u6388\u6743\u6216\u8D44\u6599\u6765\u6E90" })
+        !lib?.enabled && /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(ErrorText, { children: "\u6682\u4E0D\u53EF\u7528\uFF0C\u8BF7\u68C0\u67E5\u6388\u6743\u6216\u8D44\u6599\u6765\u6E90" })
       ] }, id2);
     }),
-    !reader && /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(Field, { label: "\u68C0\u7D22\u8BCD", children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+    !reader && /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(Field, { label: "\u68C0\u7D22\u8BCD", children: /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
       import_dsh_client_ui_primitives2.Input,
       {
         placeholder: "\u7559\u7A7A\u4F7F\u7528\u4EFB\u52A1\u63CF\u8FF0",
@@ -1472,32 +3393,32 @@ function Form({
   const key = formKey(bot, kind, parent);
   const cached = local.forms.get(key);
   const prior = initial.goal != null && cached?.token !== token ? null : cached;
-  const [goal, setGoal] = (0, import_react5.useState)(prior?.goal ?? initial.goal ?? "");
-  const [count, setCount] = (0, import_react5.useState)(prior?.count ?? initial.count ?? 10);
-  const [pageCount, setPages] = (0, import_react5.useState)(prior?.pageCount ?? initial.pageCount ?? 5);
-  const [query, setQuery] = (0, import_react5.useState)(prior?.query || "");
-  const [optional, setOptional] = (0, import_react5.useState)(() => prior?.optional ?? []);
-  const [results, lookup] = (0, import_react5.useState)(null);
-  const [options, setOptions] = (0, import_react5.useState)(
+  const [goal, setGoal] = (0, import_react6.useState)(prior?.goal ?? initial.goal ?? "");
+  const [count, setCount] = (0, import_react6.useState)(prior?.count ?? initial.count ?? 10);
+  const [pageCount, setPages] = (0, import_react6.useState)(prior?.pageCount ?? initial.pageCount ?? 5);
+  const [query, setQuery] = (0, import_react6.useState)(prior?.query || "");
+  const [optional, setOptional] = (0, import_react6.useState)(() => prior?.optional ?? []);
+  const [results, lookup] = (0, import_react6.useState)(null);
+  const [options, setOptions] = (0, import_react6.useState)(
     () => prior?.options ?? effective(bot, initial.period && !bot.fixedPeriod ? { period: initial.period } : {})
   );
   const patch = (o) => setOptions({ ...options, ...o });
-  const [target, setTarget] = (0, import_react5.useState)(
+  const [target, setTarget] = (0, import_react6.useState)(
     () => parent?.target || prior?.target || binding.canvas || (projects.length === 1 ? { projectId: projects[0].id } : null)
   );
-  const [source, setSource] = (0, import_react5.useState)(
+  const [source, setSource] = (0, import_react6.useState)(
     parent?.receipt.source || (prior ? prior.source : exam ? binding.source : null)
   );
-  const [course, setCourse] = (0, import_react5.useState)(
+  const [course, setCourse] = (0, import_react6.useState)(
     prior?.course || binding.course || (courses.length === 1 ? courses[0] : null)
   );
-  const [read, setRead] = (0, import_react5.useState)(null);
-  const [revise, setRevise] = (0, import_react5.useState)(initial.revise === true || prior?.revise === true);
-  const [stock, setStock] = (0, import_react5.useState)(analyst && initial.goal ? null : prior?.stock || binding.stock);
-  const [useStock, takeStock] = (0, import_react5.useState)(prior?.useStock === true);
-  const [accepted, accept] = (0, import_react5.useState)(null);
-  const [operation, newOperation] = (0, import_react5.useState)(null);
-  (0, import_react5.useEffect)(() => {
+  const [read, setRead] = (0, import_react6.useState)(null);
+  const [revise, setRevise] = (0, import_react6.useState)(initial.revise === true || prior?.revise === true);
+  const [stock, setStock] = (0, import_react6.useState)(analyst && initial.goal ? null : prior?.stock || binding.stock);
+  const [useStock, takeStock] = (0, import_react6.useState)(prior?.useStock === true);
+  const [accepted, accept] = (0, import_react6.useState)(null);
+  const [operation, newOperation] = (0, import_react6.useState)(null);
+  (0, import_react6.useEffect)(() => {
     if (goal || query || initial.goal != null)
       local.forms.set(key, {
         token,
@@ -1539,7 +3460,7 @@ function Form({
     canEdit && projectId && projectId + data.nonce,
     () => call("canvases", { projectId })
   );
-  (0, import_react5.useEffect)(() => {
+  (0, import_react6.useEffect)(() => {
     if (canvases?.length === 1 && projectId && !canvasId)
       setTarget({ projectId, canvasId: canvases[0].id });
   }, [canvases, projectId, canvasId]);
@@ -1616,22 +3537,23 @@ function Form({
     newOperation(null);
     showJob(row.id);
   }
-  if (absent.length) return /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(ErrorText, { children: [
-    absent.join("\u3001"),
-    " \u672A\u63D0\u4F9B\u6240\u9700\u80FD\u529B\uFF0C\u8BF7\u5148\u542F\u7528\u6216\u66F4\u65B0"
-  ] });
+  if (absent.length)
+    return /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)(ErrorText, { children: [
+      absent.join("\u3001"),
+      " \u672A\u63D0\u4F9B\u6240\u9700\u80FD\u529B\uFF0C\u8BF7\u5148\u542F\u7528\u6216\u66F4\u65B0"
+    ] });
   if (analyst)
-    return bot.rights.includes("quote") ? /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+    return bot.rights.includes("quote") ? /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
       Stock,
       {
         ...{ bot, call, initial, stock, select: setStock, jump, options, patch, busy, perform },
         quick: true
       }
-    ) : /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("p", { children: "\u672A\u6388\u4E88\u884C\u60C5\u6743\u9650" });
-  const libraries = /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(Libraries, { ...{ bot, data, optional, setOptional, query, setQuery, reader } });
+    ) : /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("p", { children: "\u672A\u6388\u4E88\u884C\u60C5\u6743\u9650" });
+  const libraries = /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(Libraries, { ...{ bot, data, optional, setOptional, query, setQuery, reader } });
   if (reader)
-    return /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(import_jsx_runtime5.Fragment, { children: [
-      /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(Field, { label: "\u68C0\u7D22\u539F\u6587", children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+    return /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)(import_jsx_runtime6.Fragment, { children: [
+      /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(Field, { label: "\u68C0\u7D22\u539F\u6587", children: /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
         import_dsh_client_ui_primitives2.Input,
         {
           maxLength: 180,
@@ -1641,7 +3563,7 @@ function Form({
         }
       ) }),
       libraries,
-      /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+      /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
         Btn,
         {
           primary: true,
@@ -1653,10 +3575,10 @@ function Form({
           children: "\u68C0\u7D22\u8D44\u6599\u5E93"
         }
       ),
-      /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(Lookup, { ...{ bot, jump, call, perform, workspace: data.workspace, items: results } })
+      /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(Lookup, { ...{ bot, jump, call, perform, workspace: data.workspace, items: results } })
     ] });
-  return /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(import_jsx_runtime5.Fragment, { children: [
-    /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(Field, { label: exam ? "\u547D\u9898\u8981\u6C42" : "\u4EFB\u52A1\u63CF\u8FF0", children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+  return /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)(import_jsx_runtime6.Fragment, { children: [
+    /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(Field, { label: exam ? "\u547D\u9898\u8981\u6C42" : "\u4EFB\u52A1\u63CF\u8FF0", children: /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
       "textarea",
       {
         value: goal,
@@ -1666,23 +3588,23 @@ function Form({
         placeholder: lesson ? "\u8BFE\u7A0B\u4E3B\u9898\u3001\u5B66\u5458\u548C\u6559\u5B66\u76EE\u6807" : exam ? "\u5982\uFF1A\u68C0\u9A8C\u5B66\u5458\u80FD\u5426\u5728\u573A\u666F\u4E2D\u505A\u51FA\u5224\u65AD" : "\u5199\u4EC0\u4E48\uFF0C\u5199\u7ED9\u8C01\u770B"
       }
     ) }),
-    /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(
+    /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)(
       Block,
       {
         title: exam ? "\u91C7\u7528\u7248\u672C" : "\u521B\u4F5C\u4F4D\u7F6E",
-        action: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(Btn, { quiet: true, run: () => jump("wtt-creation-workbench", target?.canvasId ? target : null), children: "\u521B\u4F5C\u5DE5\u4F5C\u53F0" }),
+        action: /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(Btn, { quiet: true, run: () => jump("wtt-creation-workbench", target?.canvasId ? target : null), children: "\u521B\u4F5C\u5DE5\u4F5C\u53F0" }),
         children: [
-          parent ? /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(import_jsx_runtime5.Fragment, { children: [
-            /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("p", { children: [
+          parent ? /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)(import_jsx_runtime6.Fragment, { children: [
+            /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("p", { children: [
               parent.botName,
               " \xB7 ",
               parent.target.projectName,
               " / ",
               parent.target.title
             ] }),
-            /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(Source, { source, jump })
-          ] }) : /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(import_jsx_runtime5.Fragment, { children: [
-            /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+            /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(Source, { source, jump })
+          ] }) : /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)(import_jsx_runtime6.Fragment, { children: [
+            /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
               Select,
               {
                 label: "\u521B\u4F5C\u9879\u76EE",
@@ -1695,7 +3617,7 @@ function Form({
                 ])
               }
             ),
-            projectId && /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+            projectId && /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
               Select,
               {
                 label: "\u753B\u5E03",
@@ -1705,8 +3627,8 @@ function Form({
                 items: itemsOf(canvases, "title")
               }
             ),
-            canvasId && canRead && /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(import_jsx_runtime5.Fragment, { children: [
-              /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+            canvasId && canRead && /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)(import_jsx_runtime6.Fragment, { children: [
+              /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
                 Select,
                 {
                   label: exam ? "\u547D\u9898\u539F\u7A3F" : "\u53C2\u8003\u5361\u7247",
@@ -1716,12 +3638,18 @@ function Form({
                   on: (nodeId) => {
                     const c = cards.find((x) => x.nodeId === nodeId);
                     resetSource(
-                      c ? { projectId, canvasId, nodeId, cardId: c.cardId, versionId: c.headVersionId } : null
+                      c ? {
+                        projectId,
+                        canvasId,
+                        nodeId,
+                        cardId: c.cardId,
+                        versionId: c.headVersionId
+                      } : null
                     );
                   }
                 }
               ),
-              card && /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+              card && /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
                 Select,
                 {
                   label: "\u91C7\u7528\u7248\u672C",
@@ -1736,15 +3664,15 @@ function Form({
               )
             ] })
           ] }),
-          /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(ErrorText, { children: projectError || cardError || (source && cards && !version ? "\u5F53\u524D\u539F\u7A3F\u4E0D\u53EF\u7528\uFF0C\u8BF7\u91CD\u65B0\u9009\u62E9" : "") }),
-          version && /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(import_jsx_runtime5.Fragment, { children: [
-            /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { className: "wb-actions", children: /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(Btn, { disabled: busy, run: () => perform(inspect), children: [
+          /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(ErrorText, { children: projectError || cardError || (source && cards && !version ? "\u5F53\u524D\u539F\u7A3F\u4E0D\u53EF\u7528\uFF0C\u8BF7\u91CD\u65B0\u9009\u62E9" : "") }),
+          version && /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)(import_jsx_runtime6.Fragment, { children: [
+            /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("div", { className: "wb-actions", children: /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)(Btn, { disabled: busy, run: () => perform(inspect), children: [
               "\u8BFB\u53D6 V",
               version.number,
               " \u539F\u7A3F"
             ] }) }),
-            /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(DataPreview, { value: read }),
-            newer && /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+            /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(DataPreview, { value: read }),
+            newer && /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
               Toggle,
               {
                 label: "\u5DF2\u6709\u66F4\u65B0\uFF0C\u4ECD\u91C7\u7528 V" + version.number,
@@ -1752,19 +3680,19 @@ function Form({
                 on: (ok) => accept(ok ? card.headVersionId : null)
               }
             ),
-            !exam && card.type === (lesson ? "pptx" : "text") && /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(Toggle, { label: "\u5728\u539F\u5361\u8FFD\u52A0\u65B0\u7248\u672C", value: revise, on: setRevise, disabled: !!newer }),
-            newer && revise && /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(ErrorText, { children: "\u539F\u7A3F\u5DF2\u6709\u66F4\u65B0\uFF0C\u8BF7\u4ECE\u6700\u65B0\u7248\u672C\u4FEE\u8BA2" })
+            !exam && card.type === (lesson ? "pptx" : "text") && /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(Toggle, { label: "\u5728\u539F\u5361\u8FFD\u52A0\u65B0\u7248\u672C", value: revise, on: setRevise, disabled: !!newer }),
+            newer && revise && /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(ErrorText, { children: "\u539F\u7A3F\u5DF2\u6709\u66F4\u65B0\uFF0C\u8BF7\u4ECE\u6700\u65B0\u7248\u672C\u4FEE\u8BA2" })
           ] })
         ]
       }
     ),
-    exam ? /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(
+    exam ? /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)(
       Block,
       {
         title: "\u5199\u5165\u9898\u5E93",
-        action: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(Btn, { quiet: true, run: () => jump("wtt-course-exam"), children: "\u6253\u5F00\u9898\u5E93" }),
+        action: /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(Btn, { quiet: true, run: () => jump("wtt-course-exam"), children: "\u6253\u5F00\u9898\u5E93" }),
         children: [
-          /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+          /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
             Select,
             {
               label: "\u8003\u8BD5\u9879\u76EE",
@@ -1774,7 +3702,7 @@ function Form({
               on: (id2) => setCourse(choose(courses, id2))
             }
           ),
-          /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(Field, { label: "\u9898\u6570", children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+          /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(Field, { label: "\u9898\u6570", children: /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
             import_dsh_client_ui_primitives2.Input,
             {
               type: "number",
@@ -1784,7 +3712,7 @@ function Form({
               onChange: (e) => setCount(Number(e.target.value))
             }
           ) }),
-          /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+          /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
             Toggle,
             {
               label: "\u4EC5\u51FA\u5355\u9009\u9898",
@@ -1795,11 +3723,11 @@ function Form({
           )
         ]
       }
-    ) : /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(import_jsx_runtime5.Fragment, { children: [
+    ) : /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)(import_jsx_runtime6.Fragment, { children: [
       libraries,
-      bot.rights.includes("quote") && /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(import_jsx_runtime5.Fragment, { children: [
-        /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(Toggle, { label: "\u5F15\u7528\u672C\u673A\u884C\u60C5", value: useStock, on: takeStock }),
-        useStock && /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+      bot.rights.includes("quote") && /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)(import_jsx_runtime6.Fragment, { children: [
+        /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(Toggle, { label: "\u5F15\u7528\u672C\u673A\u884C\u60C5", value: useStock, on: takeStock }),
+        useStock && /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
           Stock,
           {
             ...{
@@ -1817,9 +3745,9 @@ function Form({
           }
         )
       ] }),
-      /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(Block, { title: "\u4EA4\u4ED8\u8BBE\u7F6E", children: [
-        lesson && /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(import_jsx_runtime5.Fragment, { children: [
-          /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+      /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)(Block, { title: "\u4EA4\u4ED8\u8BBE\u7F6E", children: [
+        lesson && /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)(import_jsx_runtime6.Fragment, { children: [
+          /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
             Select,
             {
               label: bot.fixedTemplate ? "\u6A21\u677F \xB7 \u56FA\u5B9A" : "\u6A21\u677F",
@@ -1829,7 +3757,7 @@ function Form({
               on: (template) => patch({ template })
             }
           ),
-          /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(Field, { label: "\u9875\u6570", children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+          /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(Field, { label: "\u9875\u6570", children: /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
             import_dsh_client_ui_primitives2.Input,
             {
               type: "number",
@@ -1839,8 +3767,8 @@ function Form({
               onChange: (e) => setPages(Number(e.target.value))
             }
           ) }),
-          /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(Toggle, { label: "\u53EF\u7F16\u8F91 PPTX", value: true, lock: true }),
-          /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+          /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(Toggle, { label: "\u53EF\u7F16\u8F91 PPTX", value: true, lock: true }),
+          /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
             Toggle,
             {
               label: "\u8BB2\u5E08\u5907\u6CE8",
@@ -1850,7 +3778,7 @@ function Form({
             }
           )
         ] }),
-        /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+        /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
           Toggle,
           {
             label: lesson ? "\u9010\u9875\u6807\u660E\u51FA\u5904" : "\u6807\u660E\u51FA\u5904",
@@ -1861,97 +3789,110 @@ function Form({
         )
       ] })
     ] }),
-    /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "wb-summary", children: [
-      /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(ErrorText, { children: issue }),
-      bot.rights.includes("memory") && bot.memory.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("small", { children: [
+    /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("div", { className: "wb-summary", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(ErrorText, { children: issue }),
+      bot.rights.includes("memory") && bot.memory.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("small", { children: [
         "\u504F\u597D \xB7 ",
         bot.memory.map((k) => memoryScopes[k]).join("\u3001")
       ] }),
-      /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("small", { children: [
+      /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("small", { children: [
         "\u6A21\u578B \xB7 ",
         modelLabel(model)
       ] }),
-      !bot.rights.includes(exam ? "publish" : "write") && /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(ErrorText, { children: "\u673A\u5668\u4EBA\u672A\u83B7\u5F97\u4EA4\u4ED8\u6743\u9650" }),
-      parent && exam && !bot.rights.includes("receive") && /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(ErrorText, { children: "\u672A\u5141\u8BB8\u63A5\u6536\u59D4\u6258" })
+      !bot.rights.includes(exam ? "publish" : "write") && /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(ErrorText, { children: "\u673A\u5668\u4EBA\u672A\u83B7\u5F97\u4EA4\u4ED8\u6743\u9650" }),
+      parent && exam && !bot.rights.includes("receive") && /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(ErrorText, { children: "\u672A\u5141\u8BB8\u63A5\u6536\u59D4\u6258" })
     ] }),
-    /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "wb-actions wb-foot", children: [
-      /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(Btn, { primary: true, disabled: busy || !ready, run: () => perform(start), children: exam ? "\u751F\u6210 " + count + " \u9898\u9884\u89C8" : "\u751F\u6210\u9884\u89C8" }),
-      reason && !issue && /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("small", { role: "status", children: reason }),
-      /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(Btn, { className: "wb-right", quiet: true, run: () => manage(bot.id), children: "\u7BA1\u7406\u673A\u5668\u4EBA" })
+    /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("div", { className: "wb-actions wb-foot", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(Btn, { primary: true, disabled: busy || !ready, run: () => perform(start), children: exam ? "\u751F\u6210 " + count + " \u9898\u9884\u89C8" : "\u751F\u6210\u9884\u89C8" }),
+      reason && !issue && /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("small", { role: "status", children: reason }),
+      /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(Btn, { className: "wb-right", quiet: true, run: () => manage(bot.id), children: "\u7BA1\u7406\u673A\u5668\u4EBA" })
     ] })
   ] });
 }
 var formKey = (bot, kind, parent) => [bot.id, bot.revision, kind, parent?.id || ""].join("#");
 function NewTask(props) {
   const { data, initial, manage } = props;
-  const [token] = (0, import_react5.useState)(() => Symbol());
+  const [token] = (0, import_react6.useState)(() => Symbol());
   const active = data.profiles.filter(
     (p) => p.enabled && taskKinds(p).length && (!initial.parent || taskKinds(p).includes(initial.kind))
   );
-  const [id2, select] = (0, import_react5.useState)(
+  const [id2, select] = (0, import_react6.useState)(
     () => initial.botId || (initial.kind ? active.find((p) => taskKinds(p).includes(initial.kind))?.id : null)
   );
-  (0, import_react5.useEffect)(() => {
+  (0, import_react6.useEffect)(() => {
     if (id2) props.local.botId = id2;
   }, [id2, props.local]);
   const bot = choose(active, id2);
   const choices = taskKinds(bot);
-  const [action, changeAction] = (0, import_react5.useState)(initial.kind);
+  const [action, changeAction] = (0, import_react6.useState)(initial.kind);
   const kind = choices.includes(action) ? action : choices[0];
+  if (initial.workbench) return /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(WorkbenchTask, { ...props });
   if (!id2 && !initial.kind)
-    return /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(
+    return /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)(
       Block,
       {
         title: "\u65B0\u5EFA\u4EFB\u52A1",
-        action: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(Btn, { quiet: true, run: () => manage(), children: "\u7BA1\u7406\u673A\u5668\u4EBA" }),
+        action: /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(Btn, { quiet: true, run: () => manage(), children: "\u7BA1\u7406\u673A\u5668\u4EBA" }),
         children: [
-          /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { className: "wb-launch", children: active.map((p) => {
-            const icon = {
-              writer: "wtt-creation-workbench",
-              lesson: "slides",
-              exam: "wtt-course-exam",
-              reader: "wtt-knowledge",
-              analyst: "wtt-wanalysis"
-            }[p.kind];
-            const draftKind = taskKinds(p).find((k) => {
-              const row = props.local.forms.get(formKey(p, k));
-              return row?.goal || row?.query;
-            });
-            const draft = draftKind && props.local.forms.get(formKey(p, draftKind));
-            const action2 = p.kind === "custom" ? taskKinds(p).map((k) => actionNames[k]).join(" \xB7 ") : {
-              writer: "\u5199\u6587\u7AE0\u6216\u8BB2\u7A3F",
-              lesson: "\u5236\u4F5C\u8BFE\u4EF6",
-              exam: "\u4ECE\u539F\u7A3F\u51FA\u9898",
-              reader: "\u67E5\u627E\u539F\u6587",
-              analyst: "\u67E5\u770B\u672C\u673A\u884C\u60C5"
-            }[p.kind];
-            return /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(
-              "button",
-              {
-                type: "button",
-                onClick: () => {
-                  changeAction(draftKind);
-                  select(p.id);
+          /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("div", { className: "wb-launch", children: [
+            active.map((p) => {
+              const icon = {
+                writer: "wtt-creation-workbench",
+                lesson: "slides",
+                exam: "wtt-course-exam",
+                reader: "wtt-knowledge",
+                analyst: "wtt-wanalysis"
+              }[p.kind];
+              const draftKind = taskKinds(p).find((k) => {
+                const row = props.local.forms.get(formKey(p, k));
+                return row?.goal || row?.query;
+              });
+              const draft = draftKind && props.local.forms.get(formKey(p, draftKind));
+              const action2 = p.kind === "custom" ? taskKinds(p).map((k) => actionNames[k]).join(" \xB7 ") : {
+                writer: "\u5199\u6587\u7AE0\u6216\u8BB2\u7A3F",
+                lesson: "\u5236\u4F5C\u8BFE\u4EF6",
+                exam: "\u4ECE\u539F\u7A3F\u51FA\u9898",
+                reader: "\u67E5\u627E\u539F\u6587",
+                analyst: "\u67E5\u770B\u672C\u673A\u884C\u60C5"
+              }[p.kind];
+              return /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)(
+                "button",
+                {
+                  type: "button",
+                  onClick: () => {
+                    changeAction(draftKind);
+                    select(p.id);
+                  },
+                  children: [
+                    p.kind === "custom" ? /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(Face, { bot: p, size: 34 }) : /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("span", { className: "wb-icon", children: /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(Glyph, { name: icon, size: 19 }) }),
+                    /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("span", { children: [
+                      /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("strong", { children: p.name }),
+                      /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("small", { children: draft ? "\u8349\u7A3F \xB7 " + (draft.goal || draft.query) : action2 })
+                    ] }),
+                    /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(Glyph, { name: "next" })
+                  ]
                 },
-                children: [
-                  p.kind === "custom" ? /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(Face, { bot: p, size: 34 }) : /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { className: "wb-icon", children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(Glyph, { name: icon, size: 19 }) }),
-                  /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("span", { children: [
-                    /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("strong", { children: p.name }),
-                    /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("small", { children: draft ? "\u8349\u7A3F \xB7 " + (draft.goal || draft.query) : action2 })
-                  ] }),
-                  /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(Glyph, { name: "next" })
-                ]
-              },
-              p.id
-            );
-          }) }),
-          !active.length && /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("p", { children: "\u8BF7\u5148\u542F\u7528\u4E00\u4E2A\u673A\u5668\u4EBA" })
+                p.id
+              );
+            }),
+            data.capabilities.some(
+              (c) => c.key === "canvas" && c.view?.includes("assistantDraft")
+            ) && /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("button", { type: "button", onClick: () => props.onNew({ workbench: true }), children: [
+              /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("span", { className: "wb-icon", children: /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(Glyph, { name: "wtt-creation-workbench", size: 19 }) }),
+              /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("span", { children: [
+                /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("strong", { children: "\u4EA4\u7ED9\u5DE5\u4F5C\u53F0" }),
+                /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("small", { children: props.local.workbench?.goal ? "\u8349\u7A3F \xB7 " + props.local.workbench.goal : "\u6D77\u62A5\u3001\u89C6\u9891\u548C\u9879\u76EE\u4EFB\u52A1" })
+              ] }),
+              /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(Glyph, { name: "next" })
+            ] })
+          ] }),
+          !active.length && /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("p", { children: "\u8BF7\u5148\u542F\u7528\u4E00\u4E2A\u673A\u5668\u4EBA" })
         ]
       }
     );
-  return /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(import_jsx_runtime5.Fragment, { children: [
-    /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(Block, { title: initial.parent ? "\u4EA4\u63A5\u4EFB\u52A1" : void 0, children: [
-      /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+  return /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)(import_jsx_runtime6.Fragment, { children: [
+    /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)(Block, { title: initial.parent ? "\u4EA4\u63A5\u4EFB\u52A1" : void 0, children: [
+      /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
         Select,
         {
           label: "\u6267\u884C\u673A\u5668\u4EBA",
@@ -1964,7 +3905,7 @@ function NewTask(props) {
           }
         }
       ),
-      bot?.kind === "custom" && /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+      bot?.kind === "custom" && /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
         Select,
         {
           label: "\u4EFB\u52A1\u7C7B\u578B",
@@ -1975,7 +3916,7 @@ function NewTask(props) {
         }
       )
     ] }),
-    bot ? /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+    bot ? /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
       Form,
       {
         ...props,
@@ -1983,17 +3924,17 @@ function NewTask(props) {
         bot: forTask(bot, kind)
       },
       formKey(bot, kind, initial.parent)
-    ) : /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "wb-actions", children: [
+    ) : /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("div", { className: "wb-actions", children: [
       id2 && choose(data.profiles, id2)?.kind === "custom" ? "\u6B64\u673A\u5668\u4EBA\u5C1A\u672A\u83B7\u5F97\u4EFB\u52A1\u6743\u9650" : "\u8BF7\u542F\u7528\u5BF9\u5E94\u673A\u5668\u4EBA",
-      /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(Btn, { run: () => manage(id2), children: "\u7BA1\u7406\u673A\u5668\u4EBA" })
+      /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(Btn, { run: () => manage(id2), children: "\u7BA1\u7406\u673A\u5668\u4EBA" })
     ] })
   ] });
 }
 
 // src/task-detail.jsx
-var import_react6 = __toESM(require("react"), 1);
-var import_jsx_runtime6 = require("react/jsx-runtime");
-var states = {
+var import_react7 = __toESM(require("react"), 1);
+var import_jsx_runtime7 = require("react/jsx-runtime");
+var states2 = {
   generating: "\u751F\u6210\u4E2D",
   review: "\u5F85\u786E\u8BA4",
   publishing: "\u5199\u5165\u4E2D",
@@ -2010,13 +3951,13 @@ var when = new Intl.DateTimeFormat("zh-CN", {
   hour12: false
 });
 function History({ rows, showJob, onNew }) {
-  const [query, filter] = (0, import_react6.useState)("");
+  const [query, filter] = (0, import_react7.useState)("");
   const list = rows?.filter(
-    (j) => [j.title, j.botName, states[j.phase], j.number && "V" + j.number].filter(Boolean).join(" ").toLowerCase().includes(query.trim().toLowerCase())
+    (j) => [j.title, j.botName, states2[j.phase], j.number && "V" + j.number].filter(Boolean).join(" ").toLowerCase().includes(query.trim().toLowerCase())
   );
   const attention = (j) => ["review", "interrupted", "failed"].includes(j.phase);
-  return /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)(Block, { title: "\u4F1A\u8BDD\u4EFB\u52A1", action: /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(Btn, { run: () => onNew({}), children: "\u65B0\u4EFB\u52A1" }), children: [
-    (rows?.length > 5 || query) && /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
+  return /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)(Block, { title: "\u4F1A\u8BDD\u4EFB\u52A1", action: /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(Btn, { run: () => onNew({}), children: "\u65B0\u4EFB\u52A1" }), children: [
+    (rows?.length > 5 || query) && /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
       import_dsh_client_ui_primitives2.Input,
       {
         type: "search",
@@ -2026,14 +3967,14 @@ function History({ rows, showJob, onNew }) {
         onChange: (e) => filter(e.target.value)
       }
     ),
-    !rows && /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("small", { role: "status", children: "\u8BFB\u53D6\u4E2D\u2026" }),
-    rows?.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("p", { children: "\u672C\u6B21\u5BF9\u8BDD\u8FD8\u6CA1\u6709\u4EFB\u52A1" }) : list?.length === 0 && /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("p", { children: "\u6CA1\u6709\u5339\u914D\u7684\u4EFB\u52A1" }),
-    /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("div", { className: "wb-records", children: list?.sort((a, b) => Number(attention(b)) - Number(attention(a))).map((j) => /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("button", { type: "button", className: "wb-history", onClick: () => showJob(j.id), children: [
-      /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("span", { className: "wb-row", children: [
-        /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("strong", { children: j.title }),
-        /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("span", { "data-state": j.phase, children: states[j.phase] })
+    !rows && /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("small", { role: "status", children: "\u8BFB\u53D6\u4E2D\u2026" }),
+    rows?.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("p", { children: "\u672C\u6B21\u5BF9\u8BDD\u8FD8\u6CA1\u6709\u4EFB\u52A1" }) : list?.length === 0 && /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("p", { children: "\u6CA1\u6709\u5339\u914D\u7684\u4EFB\u52A1" }),
+    /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("div", { className: "wb-records", children: list?.sort((a, b) => Number(attention(b)) - Number(attention(a))).map((j) => /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("button", { type: "button", className: "wb-history", onClick: () => showJob(j.id), children: [
+      /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("span", { className: "wb-row", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("strong", { children: j.title }),
+        /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { "data-state": j.phase, children: states2[j.phase] })
       ] }),
-      /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("small", { children: [
+      /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("small", { children: [
         j.botName,
         j.number && "V" + j.number,
         j.kind === "exam" && j.count && j.count + " \u9898",
@@ -2044,9 +3985,9 @@ function History({ rows, showJob, onNew }) {
   ] });
 }
 function CopyText({ text }) {
-  const [result, set] = (0, import_react6.useState)("");
-  return /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("div", { className: "wb-actions", children: [
-    /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
+  const [result, set] = (0, import_react7.useState)("");
+  return /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "wb-actions", children: [
+    /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
       Btn,
       {
         run: async () => {
@@ -2060,7 +4001,7 @@ function CopyText({ text }) {
         children: "\u590D\u5236\u6B63\u6587"
       }
     ),
-    /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("small", { role: "status", children: result })
+    /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("small", { role: "status", children: result })
   ] });
 }
 function Citations({ refs, job, jump }) {
@@ -2072,13 +4013,13 @@ function Citations({ refs, job, jump }) {
       else if (row.id === "S1") jump("wtt-wanalysis", job.stock);
       else jump("wtt-creation-workbench", job.source);
     }
-    return /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("blockquote", { children: [
-      /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("p", { children: [
+    return /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("blockquote", { children: [
+      /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("p", { children: [
         "\u300C",
         r.quote,
         "\u300D"
       ] }),
-      /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("button", { type: "button", className: "wb-link", onClick: open, children: [
+      /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("button", { type: "button", className: "wb-link", onClick: open, children: [
         row?.library && row.library + " / ",
         r.label,
         " \xB7 ",
@@ -2090,57 +4031,57 @@ function Citations({ refs, job, jump }) {
 function Preview({ job, jump, page }) {
   const { draft } = job;
   if (draft.kind === "writer")
-    return /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("div", { className: "wb-stack", children: [
-      /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("div", { className: "wb-paper", children: draft.markdown }),
-      /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(CopyText, { text: draft.markdown }),
-      /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(Citations, { refs: draft.refs, job, jump })
+    return /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "wb-stack", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("div", { className: "wb-paper", children: draft.markdown }),
+      /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(CopyText, { text: draft.markdown }),
+      /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(Citations, { refs: draft.refs, job, jump })
     ] });
   if (draft.kind === "lesson")
-    return /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)(import_jsx_runtime6.Fragment, { children: [
-      page && page > draft.pages.length && /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)(ErrorText, { children: [
+    return /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)(import_jsx_runtime7.Fragment, { children: [
+      page && page > draft.pages.length && /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)(ErrorText, { children: [
         "\u8BE5\u8BFE\u4EF6\u53EA\u6709 ",
         draft.pages.length,
         " \u9875"
       ] }),
-      draft.pages.map((p, i) => /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("article", { className: "wb-result", "data-page": i + 1, hidden: !!page && page !== i + 1, children: [
-        /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("small", { children: [
+      draft.pages.map((p, i) => /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("article", { className: "wb-result", "data-page": i + 1, hidden: !!page && page !== i + 1, children: [
+        /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("small", { children: [
           "\u7B2C ",
           i + 1,
           " \u9875 \xB7 ",
           { list: "\u8981\u70B9", compare: "\u5BF9\u7167", steps: "\u6B65\u9AA4" }[p.layout]
         ] }),
-        /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("h3", { children: p.title }),
-        /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("p", { children: p.lead }),
-        /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("ul", { children: p.points.map((point, k) => /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("li", { children: point }, k)) }),
-        /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(Citations, { job, refs: p.refs, jump }),
-        page && !p.refs.length && /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("small", { children: "\u8FD9\u9875\u6CA1\u6709\u6807\u6CE8\u51FA\u5904" }),
-        p.notes && /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("details", { children: [
-          /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("summary", { children: "\u8BB2\u5E08\u5907\u6CE8" }),
-          /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("p", { children: p.notes })
+        /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("h3", { children: p.title }),
+        /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("p", { children: p.lead }),
+        /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("ul", { children: p.points.map((point, k) => /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("li", { children: point }, k)) }),
+        /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(Citations, { job, refs: p.refs, jump }),
+        page && !p.refs.length && /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("small", { children: "\u8FD9\u9875\u6CA1\u6709\u6807\u6CE8\u51FA\u5904" }),
+        p.notes && /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("details", { children: [
+          /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("summary", { children: "\u8BB2\u5E08\u5907\u6CE8" }),
+          /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("p", { children: p.notes })
         ] })
       ] }, i))
     ] });
-  return draft.questions.map((q, i) => /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("article", { className: "wb-result", "data-question": i + 1, children: [
-    /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("strong", { children: [
+  return draft.questions.map((q, i) => /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("article", { className: "wb-result", "data-question": i + 1, children: [
+    /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("strong", { children: [
       i + 1,
       " \xB7 ",
       q.stem
     ] }),
-    q.options.map((s, k) => /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("div", { children: [
+    q.options.map((s, k) => /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { children: [
       String.fromCharCode(65 + k),
       ". ",
       s
     ] }, k)),
-    /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("b", { children: [
+    /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("b", { children: [
       "\u7B54\u6848\u3000",
       q.answer.map((n) => String.fromCharCode(65 + n)).join("\u3001")
     ] }),
-    /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("p", { children: q.explanation }),
-    /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("blockquote", { children: [
+    /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("p", { children: q.explanation }),
+    /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("blockquote", { children: [
       "\u300C",
       q.quote,
       "\u300D",
-      /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("small", { children: [
+      /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("small", { children: [
         q.source.title,
         " \xB7 V",
         job.source.number
@@ -2149,9 +4090,9 @@ function Preview({ job, jump, page }) {
   ] }, i));
 }
 function Detail({ job, page, call, showJob, update, busy, perform, back, onNew, jump, data }) {
-  const [agreed, set] = (0, import_react6.useState)(null);
-  const [stop, confirm] = (0, import_react6.useState)(false);
-  if (!job) return /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("p", { children: "\u6B63\u5728\u8BFB\u53D6\u4EFB\u52A1\u2026" });
+  const [agreed, set] = (0, import_react7.useState)(null);
+  const [stop, confirm] = (0, import_react7.useState)(false);
+  if (!job) return /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("p", { children: "\u6B63\u5728\u8BFB\u53D6\u4EFB\u52A1\u2026" });
   const { id: id2, revision, phase, kind, draft, receipt, headVersionId: head, source, options } = job;
   const exam = kind === "exam", lesson = kind === "lesson", done = phase === "completed";
   const fresh = source && head && head !== source.versionId;
@@ -2165,67 +4106,67 @@ function Detail({ job, page, call, showJob, update, busy, perform, back, onNew, 
   const link = receipt?.source;
   const deliver = exam ? "\u786E\u8BA4\u5165\u5E93 " + job.count + " \u9898" : job.revise ? "\u786E\u8BA4\u8FFD\u52A0\u7248\u672C" : "\u786E\u8BA4\u5199\u5165\u753B\u5E03";
   const writing = phase === "publishing";
-  return /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)(import_jsx_runtime6.Fragment, { children: [
-    /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("div", { className: "wb-row", children: [
-      /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(Btn, { quiet: true, run: back, children: "\u2039 \u4EFB\u52A1\u5217\u8868" }),
-      /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("span", { role: "status", "data-state": phase, children: states[phase] })
+  return /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)(import_jsx_runtime7.Fragment, { children: [
+    /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "wb-row", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(Btn, { quiet: true, run: back, children: "\u2039 \u4EFB\u52A1\u5217\u8868" }),
+      /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { role: "status", "data-state": phase, children: states2[phase] })
     ] }),
-    /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)(Block, { title: draft?.title || job.goal, children: [
-      /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("p", { className: "wb-meta", children: [
+    /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)(Block, { title: draft?.title || job.goal, children: [
+      /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("p", { className: "wb-meta", children: [
         [job.delegator?.name, job.botName].filter(Boolean).join(" \u2192 "),
         lesson ? " \xB7 " + job.pageCount + " \u9875" : exam ? " \xB7 " + job.count + " \u9898" : "",
         job.preview?.editable && !done ? " \xB7 \u5DF2\u6838\u9A8C\u53EF\u7F16\u8F91 PPTX" : ""
       ] }),
-      /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("p", { children: [
+      /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("p", { children: [
         job.target.projectName,
         " / ",
         job.target.title,
         exam ? " \u2192 " + job.course.name : ""
       ] }),
-      source && /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(Source, { source, jump, examJobId: done && exam ? id2 : null }),
-      /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("details", { className: "wb-info", children: [
-        /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("summary", { children: "\u4EFB\u52A1\u8BE6\u60C5" }),
-        /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("div", { className: "wb-stack", children: [
-          draft && /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("p", { children: job.goal }),
-          /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("small", { children: [
+      source && /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(Source, { source, jump, examJobId: done && exam ? id2 : null }),
+      /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("details", { className: "wb-info", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("summary", { children: "\u4EFB\u52A1\u8BE6\u60C5" }),
+        /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "wb-stack", children: [
+          draft && /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("p", { children: job.goal }),
+          /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("small", { children: [
             modelLabel(job.route),
             " \xB7 \u7B2C ",
             job.attempt,
             " \u6B21 \xB7 ",
             id2.slice(0, 8)
           ] }),
-          lesson && /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("small", { children: [
+          lesson && /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("small", { children: [
             labelFor(templates, options.template),
             " \xB7 \u53EF\u7F16\u8F91",
             options.notes ? " \xB7 \u542B\u8BB2\u5E08\u5907\u6CE8" : ""
           ] }),
-          exam && /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("small", { children: [
+          exam && /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("small", { children: [
             options.singleOnly ? "\u5355\u9009" : "\u6309\u6BD4\u4F8B\u6DF7\u5408",
             " \xB7 \u9010\u9898\u5F15\u7528"
           ] }),
-          job.parentId && /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("button", { type: "button", className: "wb-link", onClick: () => showJob(job.parentId), children: "\u67E5\u770B\u4E0A\u6E38\u4EFB\u52A1" })
+          job.parentId && /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("button", { type: "button", className: "wb-link", onClick: () => showJob(job.parentId), children: "\u67E5\u770B\u4E0A\u6E38\u4EFB\u52A1" })
         ] })
       ] }),
-      job.stock && /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("small", { children: [
+      job.stock && /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("small", { children: [
         job.stock.name,
         " \xB7 ",
         job.stock.symbol,
         " \xB7 ",
         options.period === "daily" ? "\u65E5\u7EBF" : "\u5468\u7EBF"
       ] }),
-      (phase === "generating" || writing) && /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("div", { role: "status", className: "wb-working", children: [
-        /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("progress", { "aria-label": job.step }),
+      (phase === "generating" || writing) && /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { role: "status", className: "wb-working", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("progress", { "aria-label": job.step }),
         job.step
       ] }),
-      phase === "interrupted" && /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("small", { children: job.step }),
-      job.market && /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("small", { children: [
+      phase === "interrupted" && /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("small", { children: job.step }),
+      job.market && /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("small", { children: [
         "\u672C\u673A\u5F52\u6863 \xB7 \u622A\u81F3 ",
         job.market.asOf,
         " \xB7 ",
         job.market.adjust === "qfq" ? "\u524D\u590D\u6743" : "\u4E0D\u590D\u6743"
       ] }),
-      /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(ErrorText, { children: job.blocked || job.error }),
-      job.pointers?.map((r, i) => /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("small", { children: [
+      /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(ErrorText, { children: job.blocked || job.error }),
+      job.pointers?.map((r, i) => /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("small", { children: [
         "\u539F\u5F15\u7528 #",
         r.lib,
         " \xB7 ",
@@ -2234,13 +4175,13 @@ function Detail({ job, page, call, showJob, update, busy, perform, back, onNew, 
         r.page ? " \xB7 \u7B2C " + r.page + " \u9875" : r.first ? " \xB7 \u7B2C " + r.first + " \u884C" : ""
       ] }, i))
     ] }),
-    done && receipt && /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)(Block, { title: job.step, children: [
-      /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("p", { children: exam ? receipt.title + " \xB7 " + receipt.count + " \u9898" : link.title + " \xB7 V" + link.number }),
-      /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("small", { children: [
+    done && receipt && /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)(Block, { title: job.step, children: [
+      /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("p", { children: exam ? receipt.title + " \xB7 " + receipt.count + " \u9898" : link.title + " \xB7 V" + link.number }),
+      /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("small", { children: [
         lesson && receipt.validation.editable ? "\u901A\u8FC7\u53EF\u7F16\u8F91\u6027\u6821\u9A8C \xB7 " : "",
         "\u6821\u9A8C\u7801 " + link.hash.slice(0, 10)
       ] }),
-      /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("div", { className: "wb-actions", children: exam ? /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
+      /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("div", { className: "wb-actions", children: exam ? /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
         Btn,
         {
           primary: true,
@@ -2253,9 +4194,9 @@ function Detail({ job, page, call, showJob, update, busy, perform, back, onNew, 
           }),
           children: "\u6253\u5F00\u8BD5\u5377"
         }
-      ) : /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)(import_jsx_runtime6.Fragment, { children: [
-        /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(Btn, { primary: true, run: () => jump("wtt-creation-workbench", link), children: "\u5728\u753B\u5E03\u4E2D\u67E5\u770B" }),
-        lesson && bot?.rights.includes("delegate") && /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)(
+      ) : /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)(import_jsx_runtime7.Fragment, { children: [
+        /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(Btn, { primary: true, run: () => jump("wtt-creation-workbench", link), children: "\u5728\u753B\u5E03\u4E2D\u67E5\u770B" }),
+        lesson && bot?.rights.includes("delegate") && /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)(
           Btn,
           {
             run: () => onNew({ parent: job, kind: "exam", count: 10, goal: "\u4F9D\u7167\u786E\u8BA4\u7684\u8BFE\u4EF6\u8BBE\u8BA1\u8BFE\u5802\u7EC3\u4E60" }),
@@ -2266,7 +4207,7 @@ function Detail({ job, page, call, showJob, update, busy, perform, back, onNew, 
             ]
           }
         ),
-        /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
+        /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
           Btn,
           {
             run: () => onNew({
@@ -2281,16 +4222,16 @@ function Detail({ job, page, call, showJob, update, busy, perform, back, onNew, 
         )
       ] }) })
     ] }),
-    draft && /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
+    draft && /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
       Block,
       {
         title: page ? "\u7B2C " + page + " \u9875\u51FA\u5904" : done ? "\u4EA4\u4ED8\u5185\u5BB9" : "\u5185\u5BB9\u9884\u89C8",
-        action: page && /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(Btn, { quiet: true, run: () => showJob(id2), children: "\u67E5\u770B\u5168\u90E8" }),
-        children: /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(Preview, { job: { ...job, workspace: data.workspace }, jump, page })
+        action: page && /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(Btn, { quiet: true, run: () => showJob(id2), children: "\u67E5\u770B\u5168\u90E8" }),
+        children: /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(Preview, { job: { ...job, workspace: data.workspace }, jump, page })
       }
     ),
-    !done && !writing && phase !== "cancelled" && /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("div", { className: "wb-foot wb-stack", children: [
-      fresh && job.revise ? /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(ErrorText, { children: "\u5DF2\u6709\u66F4\u65B0\uFF0C\u4E0D\u80FD\u4ECE\u65E7\u7248\u672C\u8FFD\u52A0" }) : fresh ? /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
+    !done && !writing && phase !== "cancelled" && /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "wb-foot wb-stack", children: [
+      fresh && job.revise ? /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(ErrorText, { children: "\u5DF2\u6709\u66F4\u65B0\uFF0C\u4E0D\u80FD\u4ECE\u65E7\u7248\u672C\u8FFD\u52A0" }) : fresh ? /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
         Toggle,
         {
           label: "\u5DF2\u6709\u65B0\u7248\u672C\uFF0C\u786E\u8BA4\u91C7\u7528 V" + source.number,
@@ -2298,8 +4239,8 @@ function Detail({ job, page, call, showJob, update, busy, perform, back, onNew, 
           on: (ok) => set(ok ? head : null)
         }
       ) : null,
-      /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)("div", { className: "wb-actions", children: [
-        draft && !job.blocked && !stop && /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
+      /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "wb-actions", children: [
+        draft && !job.blocked && !stop && /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
           Btn,
           {
             primary: true,
@@ -2308,20 +4249,20 @@ function Detail({ job, page, call, showJob, update, busy, perform, back, onNew, 
             children: deliver
           }
         ),
-        !stop && !job.pendingWrite && ["failed", "interrupted"].includes(phase) && /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(Btn, { primary: true, disabled: busy, run: () => post("retry"), children: "\u91CD\u65B0\u8C03\u7528\u6A21\u578B" }),
-        stop ? /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)(import_jsx_runtime6.Fragment, { children: [
-          /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("small", { children: draft ? "\u53D6\u6D88\u540E\u4E22\u5F03\u9884\u89C8" : "\u505C\u6B62\u672C\u6B21\u4EFB\u52A1" }),
-          /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(Btn, { disabled: busy, run: () => post("cancel"), children: "\u786E\u8BA4\u53D6\u6D88" }),
-          /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(Btn, { quiet: true, run: () => confirm(false), children: "\u4FDD\u7559\u4EFB\u52A1" })
-        ] }) : /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(Btn, { quiet: true, disabled: busy, run: () => confirm(true), children: "\u53D6\u6D88\u4EFB\u52A1" })
+        !stop && !job.pendingWrite && ["failed", "interrupted"].includes(phase) && /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(Btn, { primary: true, disabled: busy, run: () => post("retry"), children: "\u91CD\u65B0\u8C03\u7528\u6A21\u578B" }),
+        stop ? /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)(import_jsx_runtime7.Fragment, { children: [
+          /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("small", { children: draft ? "\u53D6\u6D88\u540E\u4E22\u5F03\u9884\u89C8" : "\u505C\u6B62\u672C\u6B21\u4EFB\u52A1" }),
+          /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(Btn, { disabled: busy, run: () => post("cancel"), children: "\u786E\u8BA4\u53D6\u6D88" }),
+          /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(Btn, { quiet: true, run: () => confirm(false), children: "\u4FDD\u7559\u4EFB\u52A1" })
+        ] }) : /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(Btn, { quiet: true, disabled: busy, run: () => confirm(true), children: "\u53D6\u6D88\u4EFB\u52A1" })
       ] })
     ] })
   ] });
 }
 
 // src/task-pane.jsx
-var import_jsx_runtime7 = require("react/jsx-runtime");
-var import_react8 = require("react");
+var import_jsx_runtime8 = require("react/jsx-runtime");
+var import_react9 = require("react");
 var tabs = [
   { value: "new", label: "\u65B0\u4EFB\u52A1" },
   { value: "history", label: "\u4EFB\u52A1\u8BB0\u5F55" },
@@ -2341,26 +4282,26 @@ function TaskPane({
 }) {
   const { tab } = useTabInfo();
   const visible = tab.visible;
-  const area = (0, import_react7.useRef)(), ref = (0, import_react7.useRef)(0), loaded = (0, import_react7.useRef)(0), pending = (0, import_react7.useRef)(false);
-  const [data, put] = (0, import_react7.useState)(null);
-  const [error, alert] = (0, import_react7.useState)("");
-  const [busy, wait] = (0, import_react7.useState)(false);
-  const [screen, set] = (0, import_react7.useState)({ view: "new" });
-  const [rows, list] = (0, import_react7.useState)(null);
-  const [refresh, reset] = (0, import_react7.useState)(0);
-  const [job, select] = (0, import_react7.useState)(null);
-  const received = (0, import_react7.useRef)(null);
-  const id2 = (0, import_react7.useId)();
-  const watch = (0, import_react7.useCallback)((fn) => ctx.slots.subscribe("main", fn), [ctx]);
-  const addons = (0, import_react7.useSyncExternalStore)(
+  const area = (0, import_react8.useRef)(), ref = (0, import_react8.useRef)(0), loaded = (0, import_react8.useRef)(0), pending = (0, import_react8.useRef)(false);
+  const [data, put] = (0, import_react8.useState)(null);
+  const [error, alert] = (0, import_react8.useState)("");
+  const [busy, wait] = (0, import_react8.useState)(false);
+  const [screen, set] = (0, import_react8.useState)({ view: "new" });
+  const [rows, list] = (0, import_react8.useState)(null);
+  const [refresh, reset] = (0, import_react8.useState)(0);
+  const [job, select] = (0, import_react8.useState)(null);
+  const received = (0, import_react8.useRef)(null);
+  const id2 = (0, import_react8.useId)();
+  const watch = (0, import_react8.useCallback)((fn) => ctx.slots.subscribe("main", fn), [ctx]);
+  const addons = (0, import_react8.useSyncExternalStore)(
     watch,
     () => ctx.slots.entries("main").map((e) => e.options.key).join(",")
   ).split(",");
-  const call = (0, import_react7.useCallback)(
+  const call = (0, import_react8.useCallback)(
     (action, p, signal) => api2(action, { ...p, sessionId }, signal),
     [sessionId, api2]
   );
-  const reload = (0, import_react7.useCallback)(async () => {
+  const reload = (0, import_react8.useCallback)(async () => {
     const key = ++loaded.current;
     const value = await call("context");
     if (key === loaded.current) put({ ...value, nonce: key });
@@ -2390,7 +4331,7 @@ function TaskPane({
       pending.current = false;
     }
   };
-  const update = (0, import_react7.useCallback)(
+  const update = (0, import_react8.useCallback)(
     async (jobId, command) => {
       const key = ref.current;
       if (jobId) {
@@ -2409,7 +4350,7 @@ function TaskPane({
     },
     [call]
   );
-  (0, import_react7.useEffect)(() => {
+  (0, import_react8.useEffect)(() => {
     if (!visible) return;
     let live = true;
     reload().catch((e) => {
@@ -2419,7 +4360,7 @@ function TaskPane({
       live = false;
     };
   }, [visible, reload, request]);
-  (0, import_react7.useEffect)(() => {
+  (0, import_react8.useEffect)(() => {
     if (!request) return;
     const key = ref.current;
     let live = true;
@@ -2453,7 +4394,7 @@ function TaskPane({
       live = false;
     };
   }, [request, call]);
-  (0, import_react7.useEffect)(() => {
+  (0, import_react8.useEffect)(() => {
     if (!visible || screen.view !== "history") return;
     const key = ref.current;
     const abort = new AbortController();
@@ -2492,9 +4433,9 @@ function TaskPane({
     };
   }, [visible, screen, call, refresh]);
   const props = { data, busy, call, jump, perform, manage, onNew, showJob, local };
-  return /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "wb-tasks", ref: area, children: [
-    /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("header", { children: [
-      /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
+  return /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("div", { className: "wb-tasks", ref: area, children: [
+    /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("header", { children: [
+      /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(
         import_dsh_client_ui_primitives3.SegmentedControl,
         {
           id: id2,
@@ -2505,7 +4446,7 @@ function TaskPane({
           onChange: (view) => navigate({ view })
         }
       ),
-      /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
+      /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(
         Btn,
         {
           quiet: true,
@@ -2518,7 +4459,7 @@ function TaskPane({
         }
       )
     ] }),
-    /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)(
+    /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)(
       "div",
       {
         className: "wb-content",
@@ -2526,9 +4467,9 @@ function TaskPane({
         id: id2 + "-" + screen.view + "-panel",
         "aria-labelledby": id2 + "-" + screen.view,
         children: [
-          /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(ErrorText, { children: error }),
-          data?.issues?.map((e, i) => /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(ErrorText, { children: e }, i)),
-          !data ? !error && /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("p", { children: "\u6B63\u5728\u8BFB\u53D6\u9879\u76EE\u2026" }) : screen.view === "manage" ? /* @__PURE__ */ (0, import_react8.createElement)(
+          /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(ErrorText, { children: error }),
+          data?.issues?.map((e, i) => /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(ErrorText, { children: e }, i)),
+          !data ? !error && /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("p", { children: "\u6B63\u5728\u8BFB\u53D6\u9879\u76EE\u2026" }) : screen.view === "manage" ? /* @__PURE__ */ (0, import_react9.createElement)(
             Manage,
             {
               ...props,
@@ -2548,7 +4489,7 @@ function TaskPane({
                 area.current?.scrollTo(0, 0);
               }
             }
-          ) : screen.view === "history" ? screen.jobId ? /* @__PURE__ */ (0, import_react8.createElement)(
+          ) : screen.view === "history" ? screen.jobId ? /* @__PURE__ */ (0, import_react9.createElement)(
             Detail,
             {
               ...props,
@@ -2558,7 +4499,7 @@ function TaskPane({
               back: () => navigate({ view: "history" }),
               update
             }
-          ) : /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(History, { ...props, rows }) : /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
+          ) : /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(History, { ...props, rows }) : /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(
             NewTask,
             {
               ...props,
@@ -2574,7 +4515,7 @@ function TaskPane({
 }
 
 // src/panes.jsx
-var import_jsx_runtime8 = require("react/jsx-runtime");
+var import_jsx_runtime9 = require("react/jsx-runtime");
 var tabId = (key) => "bot-" + key;
 var scoped = (name2) => "wtt.bot." + name2;
 var scopeTree = (children) => Object.fromEntries(Object.entries(children).map(([key, spec]) => [scoped(key), spec]));
@@ -2584,8 +4525,8 @@ var workbenchSlots = {
 };
 function useScopedProps(props) {
   const wrap = (fn) => fn && ((name2, ...args) => fn(scoped(name2), ...args));
-  const renderSlot = (0, import_react9.useMemo)(() => wrap(props.renderSlot), [props.renderSlot]);
-  const renderSlotChain = (0, import_react9.useMemo)(() => wrap(props.renderSlotChain), [props.renderSlotChain]);
+  const renderSlot = (0, import_react10.useMemo)(() => wrap(props.renderSlot), [props.renderSlot]);
+  const renderSlotChain = (0, import_react10.useMemo)(() => wrap(props.renderSlotChain), [props.renderSlotChain]);
   return { ...props, renderSlot, renderSlotChain };
 }
 function mirrorWorkbench(slots) {
@@ -2616,7 +4557,7 @@ function mirrorWorkbench(slots) {
             },
             function Child(props) {
               const mapped = useScopedProps(props);
-              return /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(Component, { ...mapped });
+              return /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(Component, { ...mapped });
             }
           )
         );
@@ -2637,12 +4578,12 @@ function mirrorWorkbench(slots) {
   return clear;
 }
 function usePanels(ctx) {
-  const listen = (0, import_react9.useCallback)((fn) => ctx.slots.subscribe("main", fn), [ctx]);
+  const listen = (0, import_react10.useCallback)((fn) => ctx.slots.subscribe("main", fn), [ctx]);
   const read = () => ctx.slots.entries("main").map((e) => e.options.key).join(",");
-  return (0, import_react9.useSyncExternalStore)(listen, read).split(",");
+  return (0, import_react10.useSyncExternalStore)(listen, read).split(",");
 }
 function Related({ request, panel, api: api2, sessionId, jump }) {
-  const [error, fail] = import_react9.default.useState("");
+  const [error, fail] = import_react10.default.useState("");
   const fromExam = panel === "wtt-course-exam";
   async function follow() {
     try {
@@ -2662,14 +4603,14 @@ function Related({ request, panel, api: api2, sessionId, jump }) {
       fail(e.message);
     }
   }
-  return /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("div", { className: "wb-related", children: [
-    /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("span", { children: [
+  return /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { className: "wb-related", children: [
+    /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("span", { children: [
       request.title,
       " \xB7 V",
       request.number
     ] }),
-    /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(import_dsh_client_ui_primitives4.Button, { type: "button", size: "sm", variant: "ghost", onClick: follow, children: fromExam ? "\u56DE\u5230\u91C7\u7528\u7A3F" : "\u6253\u5F00\u5BF9\u5E94\u8BD5\u5377" }),
-    error && /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("span", { role: "alert", children: error })
+    /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(import_dsh_client_ui_primitives4.Button, { type: "button", size: "sm", variant: "ghost", onClick: follow, children: fromExam ? "\u56DE\u5230\u91C7\u7528\u7A3F" : "\u6253\u5F00\u5BF9\u5E94\u8BD5\u5377" }),
+    error && /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("span", { role: "alert", children: error })
   ] });
 }
 function registerPanes(ctx, api2, chat) {
@@ -2707,28 +4648,28 @@ function registerPanes(ctx, api2, chat) {
             ...workbench ? { children: scopeTree(workbenchSlots) } : {}
           },
           function Pane(props) {
-            const watch = (0, import_react9.useCallback)((fn) => slots.subscribe("main", fn), []);
-            const entry = (0, import_react9.useSyncExternalStore)(
+            const watch = (0, import_react10.useCallback)((fn) => slots.subscribe("main", fn), []);
+            const entry = (0, import_react10.useSyncExternalStore)(
               watch,
               () => slots.entries("main").find((e) => e.options.key === key)
             );
-            const injected = (0, import_react9.useMemo)(() => entry?.inject?.() || {}, [entry]);
+            const injected = (0, import_react10.useMemo)(() => entry?.inject?.() || {}, [entry]);
             const mapped = useScopedProps(props);
             const session = props.sessionId;
-            const local = (0, import_react9.useMemo)(() => {
+            const local = (0, import_react10.useMemo)(() => {
               if (!drafts.has(session)) drafts.set(session, { forms: /* @__PURE__ */ new Map(), profiles: /* @__PURE__ */ new Map() });
               return drafts.get(session);
             }, [session]);
             const handle = session + "|" + key;
-            const request = (0, import_react9.useSyncExternalStore)(subscribe, () => requests.get(handle));
-            import_react9.default.useEffect(
+            const request = (0, import_react10.useSyncExternalStore)(subscribe, () => requests.get(handle));
+            import_react10.default.useEffect(
               () => () => {
                 if (request && requests.get(handle) === request) requests.delete(handle);
               },
               [request, handle]
             );
-            const jump = (0, import_react9.useCallback)((name2, target) => open(session, name2, target), [session]);
-            return /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("div", { className: "wtt-bot-pane", "data-panel": key, children: key === taskPanel ? /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(
+            const jump = (0, import_react10.useCallback)((name2, target) => open(session, name2, target), [session]);
+            return /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("div", { className: "wtt-bot-pane", "data-panel": key, children: key === taskPanel ? /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(
               TaskPane,
               {
                 ...props,
@@ -2740,8 +4681,8 @@ function registerPanes(ctx, api2, chat) {
                 local
               },
               session
-            ) : entry ? /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("div", { className: "wb-surface", children: [
-              request?.examJobId && /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(
+            ) : entry ? /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { className: "wb-surface", children: [
+              request?.examJobId && /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(
                 Related,
                 {
                   sessionId: session,
@@ -2752,8 +4693,8 @@ function registerPanes(ctx, api2, chat) {
                 },
                 request.ticket
               ),
-              /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("div", { className: "wb-original", children: /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(entry.component, { ...mapped, ...injected, botTarget: request }) })
-            ] }) : /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("p", { children: [
+              /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("div", { className: "wb-original", children: /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(entry.component, { ...mapped, ...injected, botTarget: request }) })
+            ] }) : /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("p", { children: [
               "\u8BF7\u542F\u7528 WTT ",
               label2,
               "\u63D2\u4EF6"
@@ -2767,9 +4708,632 @@ function registerPanes(ctx, api2, chat) {
   return open;
 }
 
-// src/team-view.jsx
-var import_react11 = __toESM(require("react"), 1);
+// src/channels-view.jsx
+var import_react12 = __toESM(require("react"), 1);
 var import_dsh_client_ui_primitives6 = require("@deepseek-ai/dsh-client-ui-primitives");
+
+// src/receiver-settings.jsx
+var import_react11 = __toESM(require("react"), 1);
+var import_dsh_client_ui_primitives5 = require("@deepseek-ai/dsh-client-ui-primitives");
+var import_jsx_runtime10 = require("react/jsx-runtime");
+var keyOf = (item) => item ? item.kind + "/" + item.id : "";
+var nameOf = (item) => item.kind === "group" ? "\u7FA4\u804A \xB7 " + item.name : item.kind === "dm" ? "\u673A\u5668\u4EBA \xB7 " + item.name : item.name;
+function ReceiverSettings({
+  api: api2,
+  sessionId,
+  routeVersion,
+  visit,
+  updated,
+  refresh,
+  locked: locked2,
+  projects,
+  saved,
+  onSaved
+}) {
+  const [state, set] = (0, import_react11.useState)(null);
+  const [error, fail] = (0, import_react11.useState)("");
+  const [saving, lock] = (0, import_react11.useState)(false);
+  const [pick, choose2] = (0, import_react11.useState)("");
+  const [course, assign] = (0, import_react11.useState)("");
+  const [move, change] = (0, import_react11.useState)(null);
+  const done = onSaved;
+  const [version, retry] = (0, import_react11.useState)(0);
+  const active = (0, import_react11.useRef)(null);
+  function fill(result) {
+    set(result);
+    choose2(keyOf(result.selected));
+    assign(result.course?.id || "");
+    change(null);
+  }
+  (0, import_react11.useEffect)(() => {
+    const abort = active.current = new AbortController();
+    fail("");
+    api2("channel.info", { sessionId }, abort.signal).then((result) => {
+      if (!abort.signal.aborted) fill(result);
+    }).catch((e) => {
+      if (!abort.signal.aborted) fail(e.message);
+    });
+    return () => abort.abort();
+  }, [api2, sessionId, version]);
+  const item = state?.options.find((o) => keyOf(o) === pick);
+  const selectedCourse = state?.courses.find((c) => c.id === course);
+  const isChief = item?.kind === "chief";
+  const position = state?.position;
+  const projectId = move?.projectId || position?.projectId;
+  const { value: boards, error: readError } = useLoad(
+    isChief && projectId && [projectId, version].join("/"),
+    () => api2("canvases", { sessionId, projectId })
+  );
+  const boardId = move ? move.canvasId || (boards?.length === 1 ? boards[0].id : "") : position?.canvasId;
+  const moving = isChief && !!move && (projectId !== position?.projectId || boardId !== position?.canvasId);
+  const changed = !!item && (keyOf(state.selected) !== pick || isChief && course !== (state.course?.id || "") || moving);
+  function location(projectId2, canvasId) {
+    done(false);
+    fail("");
+    change({ projectId: projectId2, canvasId });
+  }
+  const busy = locked2 || saving;
+  const mismatch = isChief && (state?.moved || course && selectedCourse?.epoch !== state.course?.epoch && course === state.course?.id);
+  async function save() {
+    if (busy || !item || !changed && !mismatch) return;
+    lock(true);
+    fail("");
+    done(false);
+    const signal = active.current.signal;
+    try {
+      if (state.version !== routeVersion) throw Error("\u8FDE\u63A5\u5DF2\u53D8\u5316\uFF0C\u8BF7\u5237\u65B0");
+      const result = await api2(
+        "channel.save",
+        {
+          sessionId,
+          confirmed: true,
+          version: state.version,
+          kind: item.kind,
+          id: item.id,
+          revision: item.revision,
+          ...isChief ? {
+            projectId: position?.projectId,
+            canvasId: position?.canvasId,
+            ...moving ? { move: { projectId, canvasId: boardId } } : {},
+            bindingRevision: state.bindingRevision,
+            course: selectedCourse || null
+          } : {}
+        },
+        signal
+      );
+      if (!signal.aborted) {
+        fill(result);
+        done(result.version);
+        updated();
+        refresh();
+      }
+    } catch (e) {
+      if (!signal.aborted) fail(e.message);
+    } finally {
+      if (!signal.aborted) lock(false);
+    }
+  }
+  if (!state)
+    return error ? /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { role: "alert", children: [
+      error,
+      " ",
+      /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(import_dsh_client_ui_primitives5.Button, { size: "sm", onClick: () => retry((v) => v + 1), children: "\u91CD\u8BD5" })
+    ] }) : /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("small", { role: "status", children: "\u6B63\u5728\u8BFB\u53D6\u63A5\u5F85\u8BBE\u7F6E\u2026" });
+  const choice = (o) => /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("option", { value: keyOf(o), children: nameOf(o) }, keyOf(o));
+  const bots = state.options.filter((o) => o.kind === "dm");
+  const groups = state.options.filter((o) => o.kind === "group");
+  return /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "wt-receiver", children: [
+    /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("label", { children: [
+      "\u63A5\u5F85\u5BF9\u8C61",
+      /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)(
+        "select",
+        {
+          "aria-label": "\u63A5\u5F85\u5BF9\u8C61",
+          disabled: busy,
+          value: pick,
+          onChange: (e) => {
+            choose2(e.target.value);
+            done(false);
+            fail("");
+          },
+          children: [
+            !state.selected && /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("option", { value: "", disabled: true, children: state.elsewhere ? "\u5DF2\u5728\u5176\u4ED6\u5DE5\u4F5C\u533A\u8BBE\u7F6E" : "\u539F\u63A5\u5F85\u5BF9\u8C61\u4E0D\u53EF\u7528" }),
+            state.options.filter((o) => o.kind === "workbench" || o.kind === "chief").map(choice),
+            !!bots.length && /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("optgroup", { label: "\u673A\u5668\u4EBA", children: bots.map(choice) }),
+            !!groups.length && /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("optgroup", { label: "\u7FA4\u804A", children: groups.map(choice) })
+          ]
+        }
+      )
+    ] }),
+    isChief && /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)(import_jsx_runtime10.Fragment, { children: [
+      /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "wt-channel-pair", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("label", { children: [
+          "\u5DE5\u4F5C\u9879\u76EE",
+          /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)(
+            "select",
+            {
+              "aria-label": "\u5DE5\u4F5C\u9879\u76EE",
+              value: projectId || "",
+              disabled: busy,
+              onChange: (e) => location(e.target.value, ""),
+              children: [
+                !projectId && /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("option", { value: "", disabled: true, children: "\u9009\u62E9\u9879\u76EE" }),
+                projects.map((p) => /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("option", { value: p.id, children: projectLabel(projects, p) }, p.id))
+              ]
+            }
+          )
+        ] }),
+        /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("label", { children: [
+          "\u5DE5\u4F5C\u753B\u5E03",
+          /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)(
+            "select",
+            {
+              "aria-label": "\u5DE5\u4F5C\u753B\u5E03",
+              value: boardId || "",
+              disabled: busy || !boards?.length,
+              onChange: (e) => location(projectId, e.target.value),
+              children: [
+                !boardId && /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("option", { disabled: true, value: "", children: !projectId ? "\u8BF7\u5148\u9009\u9879\u76EE" : readError ? "\u8BFB\u53D6\u5931\u8D25" : boards?.length ? "\u9009\u62E9\u753B\u5E03" : boards ? "\u6682\u65E0\u753B\u5E03" : "\u6B63\u5728\u8BFB\u53D6\u2026" }),
+                boards?.map((c) => /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("option", { value: c.id, children: c.title }, c.id))
+              ]
+            }
+          )
+        ] })
+      ] }),
+      readError && /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("div", { role: "alert", children: readError }),
+      boards?.length === 0 && /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("small", { children: "\u9879\u76EE\u6682\u65E0\u753B\u5E03\uFF0C\u53EF\u5148\u7528\u603B\u52A9\u624B\u5BF9\u8BDD\uFF0C\u521B\u5EFA\u753B\u5E03\u540E\u518D\u5B89\u6392\u521B\u4F5C\u3002" }),
+      /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("label", { children: [
+        "\u51FA\u9898\u76EE\u6807",
+        /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)(
+          "select",
+          {
+            "aria-label": "\u51FA\u9898\u76EE\u6807",
+            disabled: busy || !!state.courseError,
+            value: course,
+            onChange: (e) => {
+              assign(e.target.value);
+              done(false);
+              fail("");
+            },
+            children: [
+              /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("option", { value: "", children: "\u6682\u4E0D\u8FDE\u63A5\u9898\u5E93\u9879\u76EE" }),
+              course && !selectedCourse && /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("option", { value: course, disabled: true, children: "\u539F\u9879\u76EE\u4E0D\u53EF\u7528" }),
+              state.courses.map((c) => /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("option", { value: c.id, children: c.name }, c.id))
+            ]
+          }
+        )
+      ] }),
+      state.courseError && /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("div", { role: "alert", children: state.courseError }),
+      /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("small", { children: "\u5C0F\u74E6\u53EF\u8C03\u5EA6\u521B\u4F5C\u3001\u884C\u60C5\u3001\u8D44\u6599\u548C\u9898\u5E93\u3002\u5199\u5165\u524D\u5728\u5FAE\u4FE1\u6216\u684C\u9762\u786E\u8BA4\u3002" }),
+      mismatch && /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("small", { role: "alert", children: "\u76EE\u6807\u5DF2\u53D8\u5316\uFF0C\u8BF7\u6838\u5BF9\u540E\u91CD\u65B0\u4FDD\u5B58\u3002" })
+    ] }),
+    item?.kind === "workbench" && /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)(import_jsx_runtime10.Fragment, { children: [
+      /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("small", { children: "\u5728\u5FAE\u4FE1\u53D1\u9001\u300C\u83DC\u5355\u300D\u5207\u6362\u9879\u76EE\u6216\u753B\u5E03\u3002" }),
+      position && /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "wt-channel-location", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("small", { children: "\u5FAE\u4FE1\u5DE5\u4F5C\u4F4D\u7F6E" }),
+        /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("span", { children: [
+          position.projectName,
+          " / ",
+          position.canvasTitle || "\u6682\u65E0\u753B\u5E03"
+        ] })
+      ] }),
+      saved === state.version && /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("small", { role: "status", children: "\u5DF2\u6062\u590D\u5DE5\u4F5C\u53F0\u63A5\u5F85" })
+    ] }),
+    (item?.kind === "dm" || item?.kind === "group") && /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("small", { children: [
+      item.kind === "group" ? "\u7FA4\u4E3B\u5148\u63A5\u8BDD\uFF0C\u53EF @ \u6210\u5458\u6216\u8981\u6C42\u56E2\u961F\u534F\u4F5C\u3002" : "\u8FD9\u4F4D\u673A\u5668\u4EBA\u5C06\u5904\u7406\u540E\u7EED\u5FAE\u4FE1\u79C1\u804A\u3002",
+      "\u4E13\u5C5E\u8D44\u6599\u548C\u8BB0\u5FC6\u4EC5\u5728\u684C\u9762\u67E5\u770B\u3002"
+    ] }),
+    state.elsewhere && /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("div", { role: "alert", children: "\u4FDD\u5B58\u540E\u5C06\u66FF\u6362\u5176\u4ED6\u5DE5\u4F5C\u533A\u7684\u63A5\u5F85\u8BBE\u7F6E\u3002" }),
+    error && /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("div", { role: "alert", children: error }),
+    changed || mismatch ? /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "wt-channel-commit", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("small", { children: [
+        "\u540E\u7EED\u6D88\u606F\u8FDB\u5165\u300C",
+        item?.kind === "chief" ? "\u5C0F\u74E6 \xB7 \u5FAE\u4FE1" : item?.name,
+        "\u300D\uFF0C\u666E\u901A\u56DE\u590D\u53D1\u56DE\u672C\u4EBA\u5FAE\u4FE1\u3002"
+      ] }),
+      /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(
+        import_dsh_client_ui_primitives5.Button,
+        {
+          variant: "primary",
+          disabled: busy || !item || !!(isChief && course && !selectedCourse) || moving && !boards?.some((c) => c.id === boardId),
+          onClick: save,
+          children: saving ? "\u6B63\u5728\u4FDD\u5B58\u2026" : "\u4FDD\u5B58\u63A5\u5F85"
+        }
+      )
+    ] }) : state.sessionId && /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "wt-channel-visit", children: [
+      saved === state.version && /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("small", { role: "status", children: "\u5DF2\u4FDD\u5B58" }),
+      /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(
+        import_dsh_client_ui_primitives5.Button,
+        {
+          size: "sm",
+          variant: "outline",
+          disabled: busy,
+          onClick: () => visit(state.sessionId).catch((e) => fail(e.message)),
+          children: "\u6253\u5F00\u63A5\u5F85\u4F1A\u8BDD"
+        }
+      )
+    ] })
+  ] });
+}
+
+// src/channels-view.jsx
+var import_jsx_runtime11 = require("react/jsx-runtime");
+function ProjectOptions({ projects }) {
+  return projects.map((p) => /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("option", { value: p.id, children: projectLabel(projects, p) }, p.id));
+}
+function Start({ api: api2, sessionId, state, busy, change }) {
+  const [chosen, pick] = (0, import_react12.useState)("");
+  const [list, set] = (0, import_react12.useState)(null);
+  const [canvas, select] = (0, import_react12.useState)("");
+  const [error, fail] = (0, import_react12.useState)("");
+  const [attempt, reload] = (0, import_react12.useState)(0);
+  const projectId = pickProject(state.projects, chosen, state.parentProjectId);
+  (0, import_react12.useEffect)(() => {
+    if (!projectId) return;
+    const ctl = new AbortController();
+    set(null);
+    fail("");
+    api2("canvases", { sessionId, projectId }, ctl.signal).then((rows) => {
+      if (!ctl.signal.aborted) {
+        const preferred = rows.find((c) => c.id === state.target?.canvasId);
+        select(preferred?.id || rows[0]?.id || "");
+        set({ projectId, rows });
+      }
+    }).catch((e) => {
+      if (!ctl.signal.aborted) fail(e.message);
+    });
+    return () => ctl.abort();
+  }, [projectId, sessionId, api2, attempt, state.target?.canvasId]);
+  const boards = list?.projectId === projectId ? list.rows : null;
+  const expired = state.phase === "expired";
+  return /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)(import_jsx_runtime11.Fragment, { children: [
+    /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "wt-channel-pair", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("label", { children: [
+        "\u8D77\u59CB\u9879\u76EE",
+        /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)(
+          "select",
+          {
+            "aria-label": "\u8D77\u59CB\u9879\u76EE",
+            value: projectId,
+            disabled: busy || !state.projects.length,
+            onChange: (e) => pick(e.target.value),
+            children: [
+              !projectId && /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("option", { value: "", disabled: true, children: "\u8BF7\u9009\u62E9\u9879\u76EE" }),
+              /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(ProjectOptions, { projects: state.projects })
+            ]
+          }
+        )
+      ] }),
+      /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("label", { children: [
+        "\u8D77\u59CB\u753B\u5E03",
+        /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(
+          "select",
+          {
+            "aria-label": "\u8D77\u59CB\u753B\u5E03",
+            value: canvas,
+            disabled: busy || !boards?.length,
+            onChange: (e) => select(e.target.value),
+            children: boards?.length ? boards.map((c) => /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("option", { value: c.id, children: c.title }, c.id)) : /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("option", { value: "", children: !projectId ? "\u8BF7\u5148\u9009\u9879\u76EE" : boards ? "\u6682\u65E0\u753B\u5E03" : error ? "\u8BFB\u53D6\u5931\u8D25" : "\u6B63\u5728\u8BFB\u53D6\u2026" })
+          }
+        )
+      ] })
+    ] }),
+    !state.projects.length && /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("div", { role: "alert", children: "\u8BF7\u5148\u5728\u521B\u4F5C\u5DE5\u4F5C\u53F0\u767B\u8BB0\u9879\u76EE\u3002" }),
+    error && /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { role: "alert", children: [
+      error,
+      " ",
+      /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(import_dsh_client_ui_primitives6.Button, { size: "sm", onClick: () => reload((n) => n + 1), children: "\u91CD\u8BD5" })
+    ] }),
+    /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("small", { children: expired ? "\u540C\u4E00\u8D26\u53F7\u7EED\u8FDE\u4F1A\u6CBF\u7528\u539F\u6709\u63A5\u5F85\u8BBE\u7F6E\u3002" : "\u9ED8\u8BA4\u7531\u5DE5\u4F5C\u53F0\u5C0F\u74E6\u63A5\u5F85\u3002\u626B\u7801\u540E\u53EF\u5207\u6362\u5230\u603B\u52A9\u624B\u3001\u673A\u5668\u4EBA\u6216\u7FA4\u804A\u3002" }),
+    /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(
+      import_dsh_client_ui_primitives6.Button,
+      {
+        variant: "primary",
+        className: "wt-channel-connect",
+        disabled: busy || !projectId || !boards,
+        onClick: () => change(expired ? "pair" : "connect", { projectId, canvasId: canvas || void 0 }),
+        children: busy ? "\u6B63\u5728\u83B7\u53D6\u4E8C\u7EF4\u7801\u2026" : expired ? "\u91CD\u65B0\u626B\u7801" : "\u8FDE\u63A5\u5FAE\u4FE1"
+      }
+    )
+  ] });
+}
+function Pair({ state, busy, change }) {
+  const [pin, input] = (0, import_react12.useState)("");
+  const qr = (0, import_react12.useMemo)(() => {
+    if (state.phase !== "scan" || !state.qr) return null;
+    try {
+      const code = require_qrcode()(0, "M");
+      code.addData(state.qr);
+      code.make();
+      return code.createDataURL(5, 20);
+    } catch {
+      return null;
+    }
+  }, [state.phase, state.qr]);
+  const focus = (0, import_react12.useRef)(null);
+  (0, import_react12.useEffect)(() => {
+    if (state.phase === "pin") focus.current?.focus();
+  }, [state.phase]);
+  return /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)(import_jsx_runtime11.Fragment, { children: [
+    state.phase === "scan" && (qr ? /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "wt-qr", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("img", { src: qr, alt: "\u5FAE\u4FE1\u626B\u7801\u7ED1\u5B9A\u4E8C\u7EF4\u7801" }),
+      /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("span", { children: "\u7528\u672C\u4EBA\u5FAE\u4FE1\u626B\u4E00\u626B" })
+    ] }) : /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("div", { role: "alert", children: "\u4E8C\u7EF4\u7801\u65E0\u6CD5\u663E\u793A\uFF0C\u8BF7\u53D6\u6D88\u672C\u6B21\u626B\u7801\u540E\u91CD\u8BD5\u3002" })),
+    state.phase === "scanned" && /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("small", { children: "\u8BF7\u5728\u5FAE\u4FE1\u4E2D\u786E\u8BA4\u8FDE\u63A5\uFF0C\u5B8C\u6210\u540E\u4F1A\u81EA\u52A8\u66F4\u65B0\u3002" }),
+    state.phase === "pin" && /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)(
+      "form",
+      {
+        className: "wt-pin",
+        onSubmit: (e) => {
+          e.preventDefault();
+          if (!pin || busy) return;
+          change("pin", { pin, pairingId: state.pairingId });
+          input("");
+        },
+        children: [
+          /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("label", { children: [
+            "\u624B\u673A\u5FAE\u4FE1\u6821\u9A8C\u7801",
+            /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(
+              import_dsh_client_ui_primitives6.Input,
+              {
+                ref: focus,
+                type: "password",
+                inputMode: "numeric",
+                autoComplete: "one-time-code",
+                maxLength: 10,
+                value: pin,
+                disabled: busy,
+                onChange: (e) => input(e.target.value.replace(/\D/g, ""))
+              }
+            )
+          ] }),
+          /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(import_dsh_client_ui_primitives6.Button, { type: "submit", variant: "primary", disabled: busy || !pin, children: "\u63D0\u4EA4\u6821\u9A8C\u7801" })
+        ]
+      }
+    ),
+    state.pairingId && /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(
+      import_dsh_client_ui_primitives6.Button,
+      {
+        disabled: busy,
+        variant: "outline",
+        onClick: () => change("cancel", { pairingId: state.pairingId }),
+        children: "\u53D6\u6D88\u626B\u7801"
+      }
+    )
+  ] });
+}
+function Settings2({ state, busy, change, confirm }) {
+  const [folder, choose2] = (0, import_react12.useState)("");
+  (0, import_react12.useEffect)(() => choose2(""), [state.parentProjectId]);
+  const id2 = folder || state.parentProjectId;
+  const project = state.projects.find((p) => p.id === id2);
+  return /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("details", { className: "wt-channel-settings", children: [
+    /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("summary", { children: "\u8FDE\u63A5\u8BBE\u7F6E" }),
+    /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "wt-receiver", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("label", { children: [
+        "\u5FAE\u4FE1\u65B0\u5EFA\u9879\u76EE\u7684\u5B58\u653E\u76EE\u5F55",
+        /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(
+          "select",
+          {
+            "aria-label": "\u5FAE\u4FE1\u65B0\u5EFA\u9879\u76EE\u7684\u5B58\u653E\u76EE\u5F55",
+            value: id2,
+            disabled: busy,
+            onChange: (e) => choose2(e.target.value),
+            children: /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(ProjectOptions, { projects: state.projects })
+          }
+        )
+      ] }),
+      project && /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("small", { className: "wt-channel-path", children: project.path }),
+      /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "wt-row", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(import_dsh_client_ui_primitives6.Button, { size: "sm", className: "wt-channel-danger", disabled: busy, onClick: confirm, children: "\u65AD\u5F00\u5FAE\u4FE1" }),
+        project && id2 !== state.parentProjectId && /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(
+          import_dsh_client_ui_primitives6.Button,
+          {
+            size: "sm",
+            variant: "outline",
+            disabled: busy,
+            onClick: () => change("parent", { parentProjectId: id2 }),
+            children: "\u4FDD\u5B58\u76EE\u5F55"
+          }
+        )
+      ] })
+    ] })
+  ] });
+}
+function ChannelDialog({ api: api2, sessionId, enabled, close, updated, visit }) {
+  const [state, set] = (0, import_react12.useState)(null);
+  const [error, fail] = (0, import_react12.useState)("");
+  const [busy, lock] = (0, import_react12.useState)(false);
+  const [saved, onSaved] = (0, import_react12.useState)(false);
+  const [revision, bump] = (0, import_react12.useState)(0);
+  const [confirm, ask] = (0, import_react12.useState)(null);
+  const op = (0, import_react12.useRef)(null);
+  const request = (0, import_react12.useCallback)(
+    async (action = "status", input = {}) => {
+      if (!enabled || op.current?.writing) return;
+      const writing = action !== "status";
+      op.current?.ctl.abort();
+      const ctl = new AbortController();
+      op.current = { writing, ctl };
+      if (writing) lock(true);
+      try {
+        const next = await wechat(
+          action,
+          input,
+          AbortSignal.any([ctl.signal, AbortSignal.timeout(18e3)])
+        );
+        if (ctl.signal.aborted) return;
+        set(next);
+        fail("");
+        if (writing) updated();
+      } catch (e) {
+        if (!ctl.signal.aborted)
+          fail(
+            e.name === "TimeoutError" ? "\u8FDE\u63A5\u8D85\u65F6\uFF0C\u8BF7\u5237\u65B0\u72B6\u6001\u540E\u518D\u8BD5\u3002" : e.message === "Failed to fetch" ? "\u65E0\u6CD5\u8FDE\u63A5\u5DE5\u4F5C\u53F0\uFF0C\u8BF7\u5237\u65B0\u91CD\u8BD5\u3002" : e.message
+          );
+      } finally {
+        if (!ctl.signal.aborted) {
+          op.current = null;
+          lock(false);
+        }
+      }
+    },
+    [enabled, updated]
+  );
+  const latest = (0, import_react12.useRef)(request);
+  latest.current = request;
+  (0, import_react12.useEffect)(() => {
+    if (enabled) latest.current();
+    else {
+      set(null);
+      fail("");
+      lock(false);
+    }
+    return () => {
+      op.current?.ctl.abort();
+      op.current = null;
+    };
+  }, [enabled]);
+  const phase = state?.phase;
+  const pairing = isPairing(phase);
+  (0, import_react12.useEffect)(() => {
+    if (!enabled || !state || busy || error) return;
+    const check = () => {
+      if (!document.hidden && !op.current) latest.current();
+    };
+    const timer = setInterval(check, pairing || phase === "connecting" ? 1250 : 4e3);
+    document.addEventListener("visibilitychange", check);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", check);
+    };
+  }, [enabled, pairing, phase, busy, error, !!state]);
+  const change = (key, input) => request(key, { ...input, routeVersion: state?.routeVersion });
+  const [label2, dot] = !enabled ? ["\u9700\u542F\u7528\u5DE5\u4F5C\u53F0", "idle"] : error ? ["\u72B6\u6001\u5F85\u6838\u5BF9", "error"] : states[phase] || ["\u6B63\u5728\u8BFB\u53D6", "ongoing"];
+  const isBound = state?.bound && !pairing;
+  const usable = isBound && phase !== "expired";
+  const position = state?.target;
+  const refresh = () => request();
+  const message = error || state?.error || state?.targetError;
+  if (isBound && confirm && confirm === (state.routeVersion || "legacy") && !error)
+    return /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(
+      import_dsh_client_ui_primitives6.Modal,
+      {
+        open: true,
+        title: "\u65AD\u5F00\u5FAE\u4FE1\uFF1F",
+        tone: "warning",
+        className: "wt-modal",
+        closeLabel: "\u53D6\u6D88\u65AD\u5F00",
+        onClose: () => ask(null),
+        description: "WTT Bot \u548C\u521B\u4F5C\u5DE5\u4F5C\u53F0\u5C06\u540C\u65F6\u505C\u6B62\u6536\u53D1\u5FAE\u4FE1\u6D88\u606F\u3002\u91CD\u65B0\u8FDE\u63A5\u9700\u8981\u626B\u7801\u3002",
+        footer: /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)(import_jsx_runtime11.Fragment, { children: [
+          /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(import_dsh_client_ui_primitives6.Button, { variant: "outline", "data-modal-autofocus": "", onClick: () => ask(null), children: "\u53D6\u6D88" }),
+          /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(
+            import_dsh_client_ui_primitives6.Button,
+            {
+              variant: "primary",
+              disabled: busy,
+              onClick: () => {
+                ask(null);
+                change("disconnect");
+              },
+              children: "\u786E\u8BA4\u65AD\u5F00"
+            }
+          )
+        ] })
+      }
+    );
+  return /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(
+    import_dsh_client_ui_primitives6.Modal,
+    {
+      open: true,
+      title: "\u7B2C\u4E09\u65B9\u8FDE\u63A5",
+      closeLabel: "\u5173\u95ED",
+      className: "wt-modal wt-channels",
+      onClose: close,
+      children: /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "wt-form", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "wt-channel-title", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("span", { className: "wt-channel-icon", children: /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(import_dsh_client_ui_primitives6.IconLinkOutlineRegular, { size: 21 }) }),
+          /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { children: [
+            /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("strong", { children: "\u5FAE\u4FE1" }),
+            /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("small", { children: "\u672C\u4EBA\u6587\u5B57\u79C1\u804A \xB7 \u9700\u4FDD\u6301 DSH \u8FD0\u884C" })
+          ] }),
+          /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("span", { className: "wt-channel-phase", role: "status", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(import_dsh_client_ui_primitives6.StateDot, { state: dot }),
+            label2
+          ] }),
+          enabled && /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(
+            import_dsh_client_ui_primitives6.Button,
+            {
+              "aria-label": "\u5237\u65B0\u5FAE\u4FE1\u72B6\u6001",
+              title: "\u5237\u65B0\u5FAE\u4FE1\u72B6\u6001",
+              size: "sm",
+              disabled: busy,
+              onClick: () => {
+                bump((n) => n + 1);
+                refresh();
+              },
+              children: /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(import_dsh_client_ui_primitives6.IconRefreshOutlineRegular, { size: 16 })
+            }
+          )
+        ] }),
+        !enabled ? /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("p", { children: unavailable }) : /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)(import_jsx_runtime11.Fragment, { children: [
+          message && /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { role: "alert", children: [
+            message,
+            error && /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(import_dsh_client_ui_primitives6.Button, { size: "sm", onClick: refresh, children: "\u91CD\u8BD5" })
+          ] }),
+          state && !error && /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)(import_jsx_runtime11.Fragment, { children: [
+            (phase === "unbound" || phase === "expired") && /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(Start, { ...{ api: api2, sessionId, state, busy, change } }),
+            pairing && /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(Pair, { ...{ state, busy, change } }, state.pairingId),
+            usable && (state.routeVersion ? /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(
+              ReceiverSettings,
+              {
+                ...{
+                  projects: state.projects,
+                  saved,
+                  onSaved,
+                  api: api2,
+                  sessionId,
+                  visit,
+                  updated,
+                  refresh,
+                  routeVersion: state.routeVersion,
+                  locked: busy
+                }
+              },
+              JSON.stringify([
+                state.routeVersion,
+                position?.projectId,
+                position?.canvasId,
+                revision
+              ])
+            ) : /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("small", { children: "\u5F53\u524D\u7531\u5DE5\u4F5C\u53F0\u5C0F\u74E6\u63A5\u5F85\u3002\u66F4\u65B0 WTT \u521B\u4F5C\u5DE5\u4F5C\u53F0\u81F3 0.69.0 \u540E\u53EF\u9009\u62E9\u673A\u5668\u4EBA\u6216\u7FA4\u804A\u3002" })),
+            position && (pairing || usable && !state.routeVersion) && /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "wt-channel-location", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("small", { children: pairing ? "\u8D77\u59CB\u4F4D\u7F6E" : "\u5FAE\u4FE1\u5DE5\u4F5C\u4F4D\u7F6E" }),
+              /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("span", { children: [
+                position.projectName,
+                " / ",
+                position.canvasTitle || "\u6682\u65E0\u753B\u5E03"
+              ] })
+            ] }),
+            isBound && /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(
+              Settings2,
+              {
+                ...{ state, busy, change },
+                confirm: () => ask(state.routeVersion || "legacy")
+              },
+              "settings-" + state.routeVersion
+            )
+          ] })
+        ] })
+      ] })
+    }
+  );
+}
+
+// src/team-view.jsx
+var import_react14 = __toESM(require("react"), 1);
+var import_dsh_client_ui_primitives8 = require("@deepseek-ai/dsh-client-ui-primitives");
 
 // src/team-routing.mjs
 var chief = {
@@ -2840,8 +5404,8 @@ function planTurn(room, roster, text, collaborate) {
   if (together && !owner || !selected.length || selected.includes(void 0))
     throw Error("\u8BF7\u68C0\u67E5\u7FA4\u4E3B\u548C\u6210\u5458\u8BBE\u7F6E");
   const participants = together ? [owner, ...selected] : selected;
-  const unavailable = participants.find((b) => !b.enabled);
-  if (unavailable) throw Error(unavailable.name + "\u5DF2\u505C\u7528\uFF0C\u8BF7\u5148\u8C03\u6574\u6210\u5458\u6216\u91CD\u65B0\u542F\u7528");
+  const unavailable2 = participants.find((b) => !b.enabled);
+  if (unavailable2) throw Error(unavailable2.name + "\u5DF2\u505C\u7528\uFF0C\u8BF7\u5148\u8C03\u6574\u6210\u5458\u6216\u91CD\u65B0\u542F\u7528");
   return {
     owner,
     selected,
@@ -2865,9 +5429,9 @@ function validateGroup(group, roster) {
 }
 
 // src/team-chat.jsx
-var import_react10 = __toESM(require("react"), 1);
-var import_dsh_client_ui_primitives5 = require("@deepseek-ai/dsh-client-ui-primitives");
-var import_jsx_runtime9 = require("react/jsx-runtime");
+var import_react13 = __toESM(require("react"), 1);
+var import_dsh_client_ui_primitives7 = require("@deepseek-ai/dsh-client-ui-primitives");
+var import_jsx_runtime12 = require("react/jsx-runtime");
 var labels = { code: { copyLabel: "\u590D\u5236\u4EE3\u7801", copiedLabel: "\u5DF2\u590D\u5236" }, footnotes: "\u6CE8\u91CA" };
 var stages = { plan: "\u5206\u5DE5", contribute: "\u534F\u4F5C", summary: "\u6C47\u603B" };
 var tasks = {
@@ -2903,20 +5467,20 @@ function taskInput(bot, text = "") {
     ...bot.tasks?.includes(command?.kind) ? command : {}
   };
 }
-function usePosts(call, sessionId, reload, roster) {
-  const [list, update] = (0, import_react10.useState)(null);
-  const [active, setActive] = (0, import_react10.useState)(null);
-  const [error, fail] = (0, import_react10.useState)("");
-  const [more, show] = (0, import_react10.useState)(false);
-  const loadedEarlier = (0, import_react10.useRef)(false);
-  const [version, refresh] = (0, import_react10.useState)(0);
-  const [previous, loading] = (0, import_react10.useState)(false);
-  const scroll = (0, import_react10.useRef)(null), pinned = (0, import_react10.useRef)(true), anchor = (0, import_react10.useRef)(null);
-  const [away, setAway] = (0, import_react10.useState)(false);
-  const revision = (0, import_react10.useRef)(null);
-  const request = (0, import_react10.useRef)(0);
+function usePosts(call, sessionId, reload, roster, last) {
+  const [list, update] = (0, import_react13.useState)(null);
+  const [active, setActive] = (0, import_react13.useState)(null);
+  const [error, fail] = (0, import_react13.useState)("");
+  const [more, show] = (0, import_react13.useState)(false);
+  const loadedEarlier = (0, import_react13.useRef)(false);
+  const [version, refresh] = (0, import_react13.useState)(0);
+  const [previous, loading] = (0, import_react13.useState)(false);
+  const scroll = (0, import_react13.useRef)(null), pinned = (0, import_react13.useRef)(true), anchor = (0, import_react13.useRef)(null);
+  const [away, setAway] = (0, import_react13.useState)(false);
+  const revision = (0, import_react13.useRef)(null);
+  const request = (0, import_react13.useRef)(0);
   const sync = () => refresh((v) => v + 1);
-  (0, import_react10.useEffect)(() => {
+  (0, import_react13.useEffect)(() => {
     let timer, first, turn, serial;
     const abort = new AbortController();
     const ticket = ++request.current;
@@ -2955,10 +5519,10 @@ function usePosts(call, sessionId, reload, roster) {
       clearTimeout(timer);
       window.removeEventListener("focus", focus);
     };
-  }, [call, version, reload, sessionId]);
+  }, [call, version, reload, sessionId, last]);
   const restricted = list?.filter((r) => r.protected && r.status === "done").map((r) => r.seq).join(",");
   const profileKey = roster.map((p) => p.id + ":" + p.revision).join(",");
-  (0, import_react10.useEffect)(() => {
+  (0, import_react13.useEffect)(() => {
     if (!restricted) return;
     const ids = restricted.split(",").map(Number);
     let timer;
@@ -2999,14 +5563,14 @@ function usePosts(call, sessionId, reload, roster) {
     pinned.current = true;
     setAway(false);
   }
-  (0, import_react10.useLayoutEffect)(() => {
+  (0, import_react13.useLayoutEffect)(() => {
     if (!scroll.current) return;
     if (anchor.current) {
       scroll.current.scrollTop = scroll.current.scrollHeight - anchor.current.height + anchor.current.top;
       anchor.current = null;
     } else if (pinned.current) bottom();
   }, [list]);
-  (0, import_react10.useLayoutEffect)(() => {
+  (0, import_react13.useLayoutEffect)(() => {
     if (!scroll.current) return;
     const observer = new ResizeObserver(() => {
       if (pinned.current) bottom();
@@ -3033,12 +5597,15 @@ function usePosts(call, sessionId, reload, roster) {
   }
   return { list, active, error, more, older, previous, sync, scroll, bottom, readPosition, away };
 }
-var Post = import_react10.default.memo(function Post2({ row, bot, quote, actions, group, canRetry }) {
-  const [copied, set] = (0, import_react10.useState)("");
+var Post = import_react13.default.memo(function Post2({ row, bot, quote, actions, group, canRetry }) {
+  const [copied, set] = (0, import_react13.useState)("");
   const mine = row.stage === "user";
   const busy = row.status === "running";
   const ok = row.status === "done";
-  const time = new Date(row.created).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" });
+  const time = new Date(row.created).toLocaleTimeString("zh-CN", {
+    hour: "2-digit",
+    minute: "2-digit"
+  });
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(row.text);
@@ -3048,7 +5615,7 @@ var Post = import_react10.default.memo(function Post2({ row, bot, quote, actions
     }
     setTimeout(() => set(""), 2e3);
   };
-  return /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)(
+  return /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)(
     "article",
     {
       className: "wt-post",
@@ -3056,21 +5623,22 @@ var Post = import_react10.default.memo(function Post2({ row, bot, quote, actions
       "data-status": row.status,
       "data-stage": row.stage,
       children: [
-        !mine && /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(Face, { bot: bot || { id: row.bot }, size: 30 }),
-        /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { className: "wt-copy", children: [
-          /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { className: "wt-byline", children: [
-            !mine && (group && bot?.enabled ? /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("button", { title: "@" + bot.name, type: "button", onClick: () => actions.current.tag(bot), children: row.name }) : /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("strong", { children: row.name })),
-            stages[row.stage] && /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("small", { children: stages[row.stage] }),
-            row.protected && /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("small", { children: "\u4EC5\u4F60\u53EF\u89C1" }),
-            /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("time", { dateTime: new Date(row.created).toISOString(), title: row.model, children: time })
+        !mine && /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(Face, { bot: bot || { id: row.bot }, size: 30 }),
+        /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { className: "wt-copy", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { className: "wt-byline", children: [
+            !mine && (group && bot?.enabled ? /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("button", { title: "@" + bot.name, type: "button", onClick: () => actions.current.tag(bot), children: row.name }) : /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("strong", { children: row.name })),
+            mine && row.name === "\u6211 \xB7 \u5FAE\u4FE1" && /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("small", { children: "\u6765\u81EA\u5FAE\u4FE1" }),
+            stages[row.stage] && /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("small", { children: stages[row.stage] }),
+            row.protected && /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("small", { children: "\u4EC5\u4F60\u53EF\u89C1" }),
+            /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("time", { dateTime: new Date(row.created).toISOString(), title: row.model, children: time })
           ] }),
-          quote && /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("blockquote", { children: [
+          quote && /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("blockquote", { children: [
             quote.name,
             " \xB7 ",
             summary(quote.text || "\u4E0D\u53EF\u7528")
           ] }),
-          row.text && (mine ? /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("div", { className: "wt-bubble", dir: "auto", children: row.text }) : /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(
-            import_dsh_client_ui_primitives5.MarkdownText,
+          row.text && (mine ? /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("div", { className: "wt-bubble", dir: "auto", children: row.text }) : /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(
+            import_dsh_client_ui_primitives7.MarkdownText,
             {
               labels,
               text: row.text.replace(/!\[/g, "["),
@@ -3078,27 +5646,29 @@ var Post = import_react10.default.memo(function Post2({ row, bot, quote, actions
               omitHtml: true
             }
           )),
-          busy && /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("span", { role: "status", className: "wt-typing", children: row.text ? "\u6B63\u5728\u8F93\u5165\u2026" : "\u6B63\u5728\u601D\u8003\u2026" }),
-          row.needsSource && /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("small", { children: "\u672C\u8F6E\u672A\u67E5\u8D44\u6599\uFF0C\u53EF\u5728\u300C\u68C0\u7D22\u8D44\u6599\u300D\u4E2D\u9009\u62E9\u539F\u6587\u3002" }),
-          row.error && /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("div", { role: "alert", children: row.error }),
-          row.status === "cancelled" && /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("span", { children: "\u5DF2\u505C\u6B62" }),
-          /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { className: "wt-actions", children: [
-            ok && /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)(import_dsh_client_ui_primitives5.Button, { size: "sm", "aria-label": "\u590D\u5236\u6D88\u606F", title: "\u590D\u5236\u6D88\u606F", onClick: copy, children: [
-              /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(import_dsh_client_ui_primitives5.IconCopyOutlineRegular, { size: 15 }),
+          busy && /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("span", { role: "status", className: "wt-typing", children: row.text ? "\u6B63\u5728\u8F93\u5165\u2026" : "\u6B63\u5728\u601D\u8003\u2026" }),
+          row.needsSource && /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("small", { children: "\u672C\u8F6E\u672A\u67E5\u8D44\u6599\uFF0C\u53EF\u5728\u300C\u68C0\u7D22\u8D44\u6599\u300D\u4E2D\u9009\u62E9\u539F\u6587\u3002" }),
+          row.error && /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("div", { role: "alert", children: row.error }),
+          row.status === "cancelled" && /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("span", { children: "\u5DF2\u505C\u6B62" }),
+          /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { className: "wt-actions", children: [
+            ok && /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)(import_dsh_client_ui_primitives7.Button, { size: "sm", "aria-label": "\u590D\u5236\u6D88\u606F", title: "\u590D\u5236\u6D88\u606F", onClick: copy, children: [
+              /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(import_dsh_client_ui_primitives7.IconCopyOutlineRegular, { size: 15 }),
               copied
             ] }),
-            ok && !row.protected && /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(
-              import_dsh_client_ui_primitives5.Button,
+            ok && row.jobId && /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(import_dsh_client_ui_primitives7.Button, { size: "sm", onClick: () => actions.current.job(row.jobId), children: "\u67E5\u770B\u4EFB\u52A1" }),
+            ok && row.query && !mine && /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(import_dsh_client_ui_primitives7.Button, { size: "sm", onClick: () => actions.current.sources(row), children: "\u67E5\u770B\u6765\u6E90" }),
+            ok && !row.protected && !row.notice && /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(
+              import_dsh_client_ui_primitives7.Button,
               {
                 size: "sm",
                 title: "\u5F15\u7528\u56DE\u590D",
                 "aria-label": "\u5F15\u7528\u56DE\u590D",
                 onClick: () => actions.current.reply(row),
-                children: /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(import_dsh_client_ui_primitives5.IconQuoteOutlineRegular, { size: 15 })
+                children: /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(import_dsh_client_ui_primitives7.IconQuoteOutlineRegular, { size: 15 })
               }
             ),
-            ok && !mine && !row.protected && taskLabel(bot) && bot.enabled && /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(import_dsh_client_ui_primitives5.Button, { size: "sm", onClick: () => actions.current.task(bot, row), children: taskLabel(bot) }),
-            canRetry && /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(import_dsh_client_ui_primitives5.Button, { size: "sm", variant: "outline", onClick: () => actions.current.retry(row), children: "\u91CD\u65B0\u63D0\u95EE" })
+            ok && !mine && !row.protected && taskLabel(bot) && bot.enabled && /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(import_dsh_client_ui_primitives7.Button, { size: "sm", onClick: () => actions.current.task(bot, row), children: taskLabel(bot) }),
+            canRetry && /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(import_dsh_client_ui_primitives7.Button, { size: "sm", variant: "outline", onClick: () => actions.current.retry(row), children: "\u91CD\u65B0\u63D0\u95EE" })
           ] })
         ] })
       ]
@@ -3118,56 +5688,64 @@ function Chat({
   Tools,
   manage,
   trigger,
+  channels,
   edit
 }) {
   const session = room.session;
   const initial = drafts.get(session);
-  const [text, input] = (0, import_react10.useState)(initial?.text || "");
-  const [quote, reply] = (0, import_react10.useState)(initial?.quote || null);
-  const [together, mode] = (0, import_react10.useState)(initial?.together);
-  const [cursor, move] = (0, import_react10.useState)(-1);
-  const [index, choose2] = (0, import_react10.useState)(0);
-  const [error, fail] = (0, import_react10.useState)("");
-  const [busy, lock] = (0, import_react10.useState)(false);
-  const [pending, mark] = (0, import_react10.useState)(null);
-  const box = (0, import_react10.useRef)(null), request = (0, import_react10.useRef)(null), alive = (0, import_react10.useRef)(true);
-  const posts = usePosts(call, session, reload, data.roster);
+  const [text, input] = (0, import_react13.useState)(initial?.text || "");
+  const [quote, reply] = (0, import_react13.useState)(initial?.quote || null);
+  const [together, mode] = (0, import_react13.useState)(initial?.together);
+  const [cursor, move] = (0, import_react13.useState)(-1);
+  const [index, choose2] = (0, import_react13.useState)(0);
+  const [error, fail] = (0, import_react13.useState)("");
+  const [busy, lock] = (0, import_react13.useState)(false);
+  const [pending, mark] = (0, import_react13.useState)(null);
+  const box = (0, import_react13.useRef)(null), request = (0, import_react13.useRef)(null), alive = (0, import_react13.useRef)(true);
+  const posts = usePosts(
+    call,
+    session,
+    reload,
+    data.roster,
+    data.receiver === session ? room.last : null
+  );
+  const mobile = !group && owner?.id === chief.id;
   const { list, active } = posts;
-  const name2 = group ? room.title : owner?.name || room.title;
-  const menu = (0, import_react10.useId)();
+  const name2 = group || mobile ? room.title : owner?.name || room.title;
+  const menu = (0, import_react13.useId)();
   const match = group && cursor >= 0 && /(?:^|[^a-zA-Z0-9._%+\-\\])[@＠]([^@＠\s，。！？、,:：]{0,36})$/u.exec(text.slice(0, cursor));
   const choices = match ? members.filter((b) => b.enabled && b.name.toLowerCase().includes(match[1].toLowerCase())) : [];
   const selected = choices[index] || choices[0];
-  const positions = (0, import_react10.useMemo)(() => new Map(list?.map((m) => [m.seq, m])), [list]);
-  const plan = (0, import_react10.useMemo)(() => {
+  const positions = (0, import_react13.useMemo)(() => new Map(list?.map((m) => [m.seq, m])), [list]);
+  const plan = (0, import_react13.useMemo)(() => {
     try {
       return planTurn(room, data.roster, text, together);
     } catch (e) {
       return { error: e.message };
     }
   }, [text, together, room, data.roster]);
-  (0, import_react10.useLayoutEffect)(() => {
+  (0, import_react13.useLayoutEffect)(() => {
     const el = box.current;
     if (!el) return;
     el.style.height = "auto";
     el.style.height = Math.min(el.scrollHeight, 165) + "px";
   }, [text]);
-  (0, import_react10.useEffect)(() => {
+  (0, import_react13.useEffect)(() => {
     alive.current = true;
     box.current?.focus({ preventScroll: true });
     return () => {
       alive.current = false;
     };
   }, []);
-  (0, import_react10.useEffect)(() => {
+  (0, import_react13.useEffect)(() => {
     if (text || quote || together) drafts.set(session, { text, quote, together });
     else drafts.delete(session);
   }, [session, text, quote, together, drafts]);
-  (0, import_react10.useEffect)(() => {
+  (0, import_react13.useEffect)(() => {
     if (!pending || !list) return;
     if (list.some((row) => row.turn === pending.turn)) mark(null);
   }, [pending, list]);
-  (0, import_react10.useEffect)(() => {
+  (0, import_react13.useEffect)(() => {
     if (selected) document.getElementById(menu + selected.id)?.scrollIntoView({ block: "nearest" });
   }, [menu, selected]);
   function fill(value, pos = value.length, complete = true) {
@@ -3286,9 +5864,11 @@ function Chat({
       send();
     }
   }
-  const actions = (0, import_react10.useRef)(null);
-  (0, import_react10.useLayoutEffect)(() => {
+  const actions = (0, import_react13.useRef)(null);
+  (0, import_react13.useLayoutEffect)(() => {
     actions.current = {
+      job: (jobId) => open(taskPanel, { view: "history", jobId }),
+      sources: (row) => open(taskPanel, { view: "new", kind: "reader", goal: row.query }),
       tag,
       task,
       retry,
@@ -3298,8 +5878,8 @@ function Chat({
       }
     };
   });
-  const transcript = (0, import_react10.useMemo)(
-    () => list?.map((row) => /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(
+  const transcript = (0, import_react13.useMemo)(
+    () => list?.map((row) => /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(
       Post,
       {
         row,
@@ -3317,49 +5897,49 @@ function Chat({
   const canSend = !!list && !busy && !pending && !!text.trim() && !plan.error && text.length <= 6e3;
   const sample = group ? members.some((b) => b.kind === "lesson") ? "\u7EC4\u7EC7\u5927\u5BB6\u8BBE\u8BA1\u4E00\u95E8 AI \u4F01\u4E1A\u57F9\u8BAD\u8BFE\u7A0B" : "\u8BF7\u5927\u5BB6\u5206\u522B\u4ECB\u7ECD\u81EA\u5DF1\u80FD\u5E2E\u6211\u5B8C\u6210\u4EC0\u4E48" : prompts[owner?.kind];
   const shortcut = group ? "\u56E2\u961F\u534F\u4F5C" : taskLabel(owner);
-  return /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("section", { className: "wt-chat", "aria-label": name2 + (group ? "\u7FA4\u804A" : "\u79C1\u804A"), children: [
-    /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("header", { className: "wt-top", children: [
-      /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { className: "wt-row", children: [
+  return /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("section", { className: "wt-chat", "aria-label": name2 + (group ? "\u7FA4\u804A" : "\u79C1\u804A"), children: [
+    /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("header", { className: "wt-top", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { className: "wt-row", children: [
         trigger,
-        /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(Face, { bot: group ? null : owner, size: 30 }),
-        /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("h2", { title: name2, children: name2 }),
-        group && /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("small", { children: [
+        /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(Face, { bot: group ? null : owner, size: 30 }),
+        /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("h2", { title: name2, children: name2 }),
+        group && /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("small", { children: [
           members.length,
           " \u4F4D\u6210\u5458"
         ] }),
-        /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)(
-          import_dsh_client_ui_primitives5.Button,
+        /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)(
+          import_dsh_client_ui_primitives7.Button,
           {
             className: "wt-setting",
             size: "sm",
-            title: group ? "\u7FA4\u8BBE\u7F6E" : "\u673A\u5668\u4EBA\u8BBE\u7F6E",
-            "aria-label": group ? "\u7FA4\u8BBE\u7F6E" : "\u673A\u5668\u4EBA\u8BBE\u7F6E",
-            onClick: () => group ? edit() : manage(owner?.id),
+            title: mobile ? "\u7B2C\u4E09\u65B9\u8FDE\u63A5" : group ? "\u7FA4\u8BBE\u7F6E" : "\u673A\u5668\u4EBA\u8BBE\u7F6E",
+            "aria-label": mobile ? "\u7B2C\u4E09\u65B9\u8FDE\u63A5" : group ? "\u7FA4\u8BBE\u7F6E" : "\u673A\u5668\u4EBA\u8BBE\u7F6E",
+            onClick: () => mobile ? channels() : group ? edit() : manage(owner?.id),
             children: [
-              /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(import_dsh_client_ui_primitives5.IconSettingsOutlineRegular, { size: 16 }),
-              /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("span", { children: group ? "\u7FA4\u8BBE\u7F6E" : "\u673A\u5668\u4EBA\u8BBE\u7F6E" })
+              /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(import_dsh_client_ui_primitives7.IconSettingsOutlineRegular, { size: 16 }),
+              /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("span", { children: mobile ? "\u7B2C\u4E09\u65B9\u8FDE\u63A5" : group ? "\u7FA4\u8BBE\u7F6E" : "\u673A\u5668\u4EBA\u8BBE\u7F6E" })
             ]
           }
         )
       ] }),
-      group && /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("div", { className: "wt-members", role: "group", "aria-label": "\u7FA4\u6210\u5458", children: members.map((bot) => /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)(
-        import_dsh_client_ui_primitives5.Button,
+      group && /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("div", { className: "wt-members", role: "group", "aria-label": "\u7FA4\u6210\u5458", children: members.map((bot) => /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)(
+        import_dsh_client_ui_primitives7.Button,
         {
           size: "sm",
           disabled: !bot.enabled,
           title: "@" + bot.name,
           onClick: () => tag(bot),
           children: [
-            /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(Face, { bot, size: 20 }),
-            /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("span", { children: bot.name }),
-            bot.id === room.owner && /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("small", { children: "\u7FA4\u4E3B" }),
-            !bot.enabled && /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("small", { children: "\u5DF2\u505C\u7528" })
+            /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(Face, { bot, size: 20 }),
+            /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("span", { children: bot.name }),
+            bot.id === room.owner && /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("small", { children: "\u7FA4\u4E3B" }),
+            !bot.enabled && /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("small", { children: "\u5DF2\u505C\u7528" })
           ]
         },
         bot.id
       )) })
     ] }),
-    /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(
+    /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(
       "div",
       {
         className: "wt-flow",
@@ -3369,14 +5949,14 @@ function Chat({
         tabIndex: 0,
         role: "region",
         "aria-label": "\u804A\u5929\u8BB0\u5F55",
-        children: /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { className: "wt-width", children: [
-          posts.more && /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(import_dsh_client_ui_primitives5.Button, { className: "wt-older", size: "sm", disabled: posts.previous, onClick: posts.older, children: "\u52A0\u8F7D\u66F4\u65E9\u6D88\u606F" }),
-          !list && !posts.error && /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("p", { role: "status", children: "\u6B63\u5728\u6253\u5F00\u5BF9\u8BDD\u2026" }),
-          list && !list.length && !pending && /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { className: "wt-empty", children: [
-            /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(Face, { bot: group ? null : owner, size: 48 }),
-            /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("h3", { children: name2 }),
-            /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("p", { children: group ? "\u7FA4\u4E3B" + owner?.name + "\u5148\u63A5\u8BDD\u3002\u8F93\u5165 @ \u6307\u5B9A\u6210\u5458\uFF0C\u6216\u8BA9\u56E2\u961F\u4E00\u8D77\u8BA8\u8BBA\u3002" : owner?.mission }),
-            sample && /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)(
+        children: /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { className: "wt-width", children: [
+          posts.more && /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(import_dsh_client_ui_primitives7.Button, { className: "wt-older", size: "sm", disabled: posts.previous, onClick: posts.older, children: "\u52A0\u8F7D\u66F4\u65E9\u6D88\u606F" }),
+          !list && !posts.error && /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("p", { role: "status", children: "\u6B63\u5728\u6253\u5F00\u5BF9\u8BDD\u2026" }),
+          list && !list.length && !pending && /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { className: "wt-empty", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(Face, { bot: group ? null : owner, size: 48 }),
+            /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("h3", { children: name2 }),
+            /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("p", { children: group ? "\u7FA4\u4E3B" + owner?.name + "\u5148\u63A5\u8BDD\u3002\u8F93\u5165 @ \u6307\u5B9A\u6210\u5458\uFF0C\u6216\u8BA9\u56E2\u961F\u4E00\u8D77\u8BA8\u8BBA\u3002" : owner?.mission }),
+            sample && /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)(
               "button",
               {
                 type: "button",
@@ -3385,31 +5965,31 @@ function Chat({
                 onClick: () => fill(sample),
                 children: [
                   sample,
-                  /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(Glyph, { name: "next" })
+                  /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(Glyph, { name: "next" })
                 ]
               }
             )
           ] }),
           transcript,
-          pending && !list?.some((r) => r.turn === pending.turn) && /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("div", { className: "wt-bubble wt-sending", children: pending.text })
+          pending && !list?.some((r) => r.turn === pending.turn) && /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("div", { className: "wt-bubble wt-sending", children: pending.text })
         ] })
       }
     ),
-    /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { className: "wt-foot", children: [
-      posts.away && !selected && /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)(import_dsh_client_ui_primitives5.Button, { className: "wt-bottom", size: "sm", variant: "outline", onClick: posts.bottom, children: [
-        /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(import_dsh_client_ui_primitives5.IconChevronDownOutlineRegular, { size: 16 }),
+    /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { className: "wt-foot", children: [
+      posts.away && !selected && /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)(import_dsh_client_ui_primitives7.Button, { className: "wt-bottom", size: "sm", variant: "outline", onClick: posts.bottom, children: [
+        /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(import_dsh_client_ui_primitives7.IconChevronDownOutlineRegular, { size: 16 }),
         "\u56DE\u5230\u6700\u65B0"
       ] }),
-      /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { className: "wt-width", children: [
-        posts.error && /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { role: "alert", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { className: "wt-width", children: [
+        posts.error && /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { role: "alert", children: [
           posts.error,
-          /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(import_dsh_client_ui_primitives5.Button, { size: "sm", onClick: posts.sync, children: "\u91CD\u8FDE" })
+          /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(import_dsh_client_ui_primitives7.Button, { size: "sm", onClick: posts.sync, children: "\u91CD\u8FDE" })
         ] }),
-        error && /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { role: "alert", children: [
+        error && /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { role: "alert", children: [
           error,
-          /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(import_dsh_client_ui_primitives5.Button, { size: "sm", onClick: () => fail(""), children: "\u5173\u95ED" })
+          /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(import_dsh_client_ui_primitives7.Button, { size: "sm", onClick: () => fail(""), children: "\u5173\u95ED" })
         ] }),
-        selected && /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("div", { role: "listbox", id: menu, "aria-label": "\u70B9\u540D\u6210\u5458", className: "wt-menu", children: choices.map((bot) => /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)(
+        selected && /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("div", { role: "listbox", id: menu, "aria-label": "\u70B9\u540D\u6210\u5458", className: "wt-menu", children: choices.map((bot) => /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)(
           "button",
           {
             type: "button",
@@ -3420,24 +6000,24 @@ function Chat({
             onMouseDown: (e) => e.preventDefault(),
             onClick: () => tag(bot),
             children: [
-              /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(Face, { bot, size: 24 }),
+              /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(Face, { bot, size: 24 }),
               bot.name,
-              room.owner === bot.id && /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("small", { children: "\u7FA4\u4E3B" })
+              room.owner === bot.id && /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("small", { children: "\u7FA4\u4E3B" })
             ]
           },
           bot.id
         )) }),
-        /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(Tools, { sessionId: session, team: true, currentBot: group ? null : owner?.id }),
-        /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { className: "wt-box", children: [
-          quote && /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { className: "wt-reply", children: [
-            /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("span", { children: [
+        /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(Tools, { sessionId: session, team: true, currentBot: group || mobile ? null : owner?.id }),
+        /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { className: "wt-box", children: [
+          quote && /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { className: "wt-reply", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("span", { children: [
               quote.name,
               " \xB7 ",
               summary(quote.text)
             ] }),
-            /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(import_dsh_client_ui_primitives5.Button, { size: "sm", "aria-label": "\u53D6\u6D88\u5F15\u7528", onClick: () => reply(null), children: /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(import_dsh_client_ui_primitives5.IconCloseOutlineRegular, { size: 14 }) })
+            /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(import_dsh_client_ui_primitives7.Button, { size: "sm", "aria-label": "\u53D6\u6D88\u5F15\u7528", onClick: () => reply(null), children: /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(import_dsh_client_ui_primitives7.IconCloseOutlineRegular, { size: 14 }) })
           ] }),
-          /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(
+          /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(
             "textarea",
             {
               ref: box,
@@ -3461,10 +6041,10 @@ function Chat({
               onKeyDown: keydown
             }
           ),
-          /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { className: "wt-sendrow", children: [
-            group ? /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)(import_jsx_runtime9.Fragment, { children: [
-              /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(
-                import_dsh_client_ui_primitives5.Button,
+          /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { className: "wt-sendrow", children: [
+            group ? /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)(import_jsx_runtime12.Fragment, { children: [
+              /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(
+                import_dsh_client_ui_primitives7.Button,
                 {
                   size: "sm",
                   "aria-label": "\u70B9\u540D\u6210\u5458",
@@ -3474,21 +6054,21 @@ function Chat({
                   children: "@ \u6210\u5458"
                 }
               ),
-              /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)(
-                import_dsh_client_ui_primitives5.Button,
+              /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)(
+                import_dsh_client_ui_primitives7.Button,
                 {
                   size: "sm",
                   "aria-pressed": !!(plan.together ?? together),
                   className: "wt-round",
                   onClick: () => mode(!(plan.together ?? together)),
                   children: [
-                    /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(import_dsh_client_ui_primitives5.IconUsersOutlineRegular, { size: 16 }),
+                    /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(import_dsh_client_ui_primitives7.IconUsersOutlineRegular, { size: 16 }),
                     shortcut
                   ]
                 }
               )
-            ] }) : /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(
-              import_dsh_client_ui_primitives5.Button,
+            ] }) : /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(
+              import_dsh_client_ui_primitives7.Button,
               {
                 size: "sm",
                 disabled: !owner?.enabled,
@@ -3496,12 +6076,12 @@ function Chat({
                 children: shortcut || "\u914D\u7F6E\u80FD\u529B"
               }
             ),
-            /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("small", { className: plan.error && !selected ? "wt-warn" : "", title: hint, children: [
+            /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("small", { className: plan.error && !selected ? "wt-warn" : "", title: hint, children: [
               text.length > 5600 ? text.length + " / 6000 \xB7 " : "",
               hint
             ] }),
-            active ? /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(import_dsh_client_ui_primitives5.Button, { "aria-label": "\u505C\u6B62\u56DE\u590D", title: "\u505C\u6B62\u56DE\u590D", className: "wt-send", onClick: stop, children: /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(import_dsh_client_ui_primitives5.IconStopFillRegular, { size: 17 }) }) : /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(
-              import_dsh_client_ui_primitives5.Button,
+            active ? /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(import_dsh_client_ui_primitives7.Button, { "aria-label": "\u505C\u6B62\u56DE\u590D", title: "\u505C\u6B62\u56DE\u590D", className: "wt-send", onClick: stop, children: /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(import_dsh_client_ui_primitives7.IconStopFillRegular, { size: 17 }) }) : /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(
+              import_dsh_client_ui_primitives7.Button,
               {
                 variant: "primary",
                 "aria-label": "\u53D1\u9001",
@@ -3509,7 +6089,7 @@ function Chat({
                 disabled: !canSend,
                 className: "wt-send",
                 onClick: send,
-                children: /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(import_dsh_client_ui_primitives5.IconSendOutlineRegular, { size: 18 })
+                children: /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(import_dsh_client_ui_primitives7.IconSendOutlineRegular, { size: 18 })
               }
             )
           ] })
@@ -3520,15 +6100,15 @@ function Chat({
 }
 
 // src/team-view.jsx
-var import_jsx_runtime10 = require("react/jsx-runtime");
-var import_react12 = require("react");
+var import_jsx_runtime13 = require("react/jsx-runtime");
+var import_react15 = require("react");
 function GroupForm({ initial, roster, submit, close }) {
-  const [revision] = (0, import_react11.useState)(initial?.revision);
-  const [title, name2] = (0, import_react11.useState)(initial?.title || "");
-  const [members, set] = (0, import_react11.useState)(initial?.members || [chief.id]);
-  const [owner, lead] = (0, import_react11.useState)(initial?.owner || chief.id);
-  const [error, fail] = (0, import_react11.useState)("");
-  const [busy, lock] = (0, import_react11.useState)(false);
+  const [revision] = (0, import_react14.useState)(initial?.revision);
+  const [title, name2] = (0, import_react14.useState)(initial?.title || "");
+  const [members, set] = (0, import_react14.useState)(initial?.members || [chief.id]);
+  const [owner, lead] = (0, import_react14.useState)(initial?.owner || chief.id);
+  const [error, fail] = (0, import_react14.useState)("");
+  const [busy, lock] = (0, import_react14.useState)(false);
   const bots = roster.filter((b) => b.enabled || members.includes(b.id));
   function pick(id2) {
     const next = members.includes(id2) ? members.filter((v) => v !== id2) : [...members, id2];
@@ -3546,23 +6126,23 @@ function GroupForm({ initial, roster, submit, close }) {
       lock(false);
     }
   }
-  return /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(
-    import_dsh_client_ui_primitives6.Modal,
+  return /* @__PURE__ */ (0, import_jsx_runtime13.jsx)(
+    import_dsh_client_ui_primitives8.Modal,
     {
       open: true,
       title: initial ? "\u7FA4\u8BBE\u7F6E" : "\u65B0\u5EFA\u7FA4\u804A",
       closeLabel: "\u5173\u95ED",
       className: "wt-modal",
       onClose: () => !busy && close(),
-      footer: /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)(import_jsx_runtime10.Fragment, { children: [
-        /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(import_dsh_client_ui_primitives6.Button, { variant: "outline", disabled: busy, onClick: close, children: "\u53D6\u6D88" }),
-        /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(import_dsh_client_ui_primitives6.Button, { variant: "primary", disabled: busy, onClick: save, children: initial ? "\u4FDD\u5B58\u66F4\u6539" : "\u521B\u5EFA\u7FA4\u804A" })
+      footer: /* @__PURE__ */ (0, import_jsx_runtime13.jsxs)(import_jsx_runtime13.Fragment, { children: [
+        /* @__PURE__ */ (0, import_jsx_runtime13.jsx)(import_dsh_client_ui_primitives8.Button, { variant: "outline", disabled: busy, onClick: close, children: "\u53D6\u6D88" }),
+        /* @__PURE__ */ (0, import_jsx_runtime13.jsx)(import_dsh_client_ui_primitives8.Button, { variant: "primary", disabled: busy, onClick: save, children: initial ? "\u4FDD\u5B58\u66F4\u6539" : "\u521B\u5EFA\u7FA4\u804A" })
       ] }),
-      children: /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "wt-form", children: [
-        /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("label", { children: [
+      children: /* @__PURE__ */ (0, import_jsx_runtime13.jsxs)("div", { className: "wt-form", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime13.jsxs)("label", { children: [
           "\u7FA4\u540D",
-          /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(
-            import_dsh_client_ui_primitives6.Input,
+          /* @__PURE__ */ (0, import_jsx_runtime13.jsx)(
+            import_dsh_client_ui_primitives8.Input,
             {
               "aria-label": "\u7FA4\u540D",
               "data-modal-autofocus": "",
@@ -3574,15 +6154,15 @@ function GroupForm({ initial, roster, submit, close }) {
             }
           )
         ] }),
-        /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "wt-row", children: [
-          /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("span", { children: [
+        /* @__PURE__ */ (0, import_jsx_runtime13.jsxs)("div", { className: "wt-row", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime13.jsxs)("span", { children: [
             "\u6210\u5458 \xB7 ",
             members.length,
             " / ",
             limit
           ] }),
-          !initial && ["lesson", "exam"].every((k) => bots.some((b) => b.id === k && b.enabled)) && /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(
-            import_dsh_client_ui_primitives6.Button,
+          !initial && ["lesson", "exam"].every((k) => bots.some((b) => b.id === k && b.enabled)) && /* @__PURE__ */ (0, import_jsx_runtime13.jsx)(
+            import_dsh_client_ui_primitives8.Button,
             {
               size: "sm",
               disabled: busy,
@@ -3596,10 +6176,10 @@ function GroupForm({ initial, roster, submit, close }) {
             }
           )
         ] }),
-        /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("div", { className: "wt-picks", role: "group", "aria-label": "\u9009\u62E9\u7FA4\u6210\u5458", children: bots.map((b) => {
+        /* @__PURE__ */ (0, import_jsx_runtime13.jsx)("div", { className: "wt-picks", role: "group", "aria-label": "\u9009\u62E9\u7FA4\u6210\u5458", children: bots.map((b) => {
           const checked = members.includes(b.id);
-          return /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("label", { children: [
-            /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(
+          return /* @__PURE__ */ (0, import_jsx_runtime13.jsxs)("label", { children: [
+            /* @__PURE__ */ (0, import_jsx_runtime13.jsx)(
               "input",
               {
                 type: "checkbox",
@@ -3608,38 +6188,50 @@ function GroupForm({ initial, roster, submit, close }) {
                 onChange: () => pick(b.id)
               }
             ),
-            /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(Face, { bot: b, size: 24 }),
-            /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { children: b.name }),
-            !b.enabled && /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("small", { children: "\u5DF2\u505C\u7528" })
+            /* @__PURE__ */ (0, import_jsx_runtime13.jsx)(Face, { bot: b, size: 24 }),
+            /* @__PURE__ */ (0, import_jsx_runtime13.jsx)("span", { children: b.name }),
+            !b.enabled && /* @__PURE__ */ (0, import_jsx_runtime13.jsx)("small", { children: "\u5DF2\u505C\u7528" })
           ] }, b.id);
         }) }),
-        /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("label", { children: [
+        /* @__PURE__ */ (0, import_jsx_runtime13.jsxs)("label", { children: [
           "\u7FA4\u4E3B",
-          /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(
+          /* @__PURE__ */ (0, import_jsx_runtime13.jsx)(
             "select",
             {
               "aria-label": "\u7FA4\u4E3B",
               value: owner,
               disabled: !members.length || busy,
               onChange: (e) => lead(e.target.value),
-              children: members.map((id2) => bots.find((b) => b.id === id2)).filter(Boolean).map((b) => /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("option", { value: b.id, disabled: !b.enabled, children: b.name }, b.id))
+              children: members.map((id2) => bots.find((b) => b.id === id2)).filter(Boolean).map((b) => /* @__PURE__ */ (0, import_jsx_runtime13.jsx)("option", { value: b.id, disabled: !b.enabled, children: b.name }, b.id))
             }
           )
         ] }),
-        /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("small", { children: "\u672A\u70B9\u540D\u65F6\u7531\u7FA4\u4E3B\u56DE\u590D\u3002\u6210\u5458\u80FD\u770B\u5230\u672C\u7FA4\u7684\u666E\u901A\u53D1\u8A00\u3002" }),
-        error && /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("div", { role: "alert", children: error })
+        /* @__PURE__ */ (0, import_jsx_runtime13.jsx)("small", { children: "\u672A\u70B9\u540D\u65F6\u7531\u7FA4\u4E3B\u56DE\u590D\u3002\u6210\u5458\u80FD\u770B\u5230\u672C\u7FA4\u7684\u666E\u901A\u53D1\u8A00\u3002" }),
+        error && /* @__PURE__ */ (0, import_jsx_runtime13.jsx)("div", { role: "alert", children: error })
       ] })
     }
   );
 }
-function Directory({ data, current, pick, close, manage, create, addBot, disabled, read }) {
-  const [term, search] = (0, import_react11.useState)("");
+function Directory({
+  data,
+  current,
+  pick,
+  close,
+  manage,
+  create,
+  addBot,
+  disabled,
+  read,
+  channels
+}) {
+  const mobile = data.rooms.find((r) => r.type === "dm" && r.owner === chief.id);
+  const [term, search] = (0, import_react14.useState)("");
   const groups = data.rooms.filter((r) => r.type === "group");
   const matches = (name2) => name2.toLowerCase().includes(term.trim().toLowerCase());
   function row(bot, room, label2, active = false) {
     const last = room?.last || 0;
     const unread = room && !active && last > 0 && last > (read.get(room.session) ?? last);
-    return /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)(
+    return /* @__PURE__ */ (0, import_jsx_runtime13.jsxs)(
       "button",
       {
         type: "button",
@@ -3651,9 +6243,9 @@ function Directory({ data, current, pick, close, manage, create, addBot, disable
         onClick: () => pick(bot, room),
         title: bot?.name || room.title,
         children: [
-          /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(Face, { bot }),
-          /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { children: bot?.name || room.title }),
-          room?.running ? /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("small", { children: "\u56DE\u590D\u4E2D" }) : unread ? /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("small", { children: "\u65B0\u6D88\u606F" }) : label2 && /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("small", { children: label2 })
+          /* @__PURE__ */ (0, import_jsx_runtime13.jsx)(Face, { bot }),
+          /* @__PURE__ */ (0, import_jsx_runtime13.jsx)("span", { children: bot?.name || room.title }),
+          room?.running ? /* @__PURE__ */ (0, import_jsx_runtime13.jsx)("small", { children: "\u56DE\u590D\u4E2D" }) : unread ? /* @__PURE__ */ (0, import_jsx_runtime13.jsx)("small", { children: "\u65B0\u6D88\u606F" }) : label2 && /* @__PURE__ */ (0, import_jsx_runtime13.jsx)("small", { children: label2 })
         ]
       },
       bot?.id || room.session
@@ -3662,14 +6254,14 @@ function Directory({ data, current, pick, close, manage, create, addBot, disable
   const visible = data.roster.slice(1).filter(
     (b) => (b.enabled || data.rooms.some((r) => r.type === "dm" && r.owner === b.id)) && matches(b.name)
   );
-  return /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)(import_jsx_runtime10.Fragment, { children: [
-    /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "wt-head", children: [
-      /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("strong", { children: "\u6211\u7684\u56E2\u961F" }),
-      /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(import_dsh_client_ui_primitives6.Button, { size: "sm", "aria-label": "\u6536\u8D77\u56E2\u961F", title: "\u6536\u8D77\u56E2\u961F", onClick: close, children: /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(import_dsh_client_ui_primitives6.IconPanelLeftOutlineRegular, { size: 17 }) })
+  return /* @__PURE__ */ (0, import_jsx_runtime13.jsxs)(import_jsx_runtime13.Fragment, { children: [
+    /* @__PURE__ */ (0, import_jsx_runtime13.jsxs)("div", { className: "wt-head", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime13.jsx)("strong", { children: "\u6211\u7684\u56E2\u961F" }),
+      /* @__PURE__ */ (0, import_jsx_runtime13.jsx)(import_dsh_client_ui_primitives8.Button, { size: "sm", "aria-label": "\u6536\u8D77\u56E2\u961F", title: "\u6536\u8D77\u56E2\u961F", onClick: close, children: /* @__PURE__ */ (0, import_jsx_runtime13.jsx)(import_dsh_client_ui_primitives8.IconPanelLeftOutlineRegular, { size: 17 }) })
     ] }),
-    /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "wt-directory", children: [
-      (data.roster.length + groups.length > 9 || term) && /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(
-        import_dsh_client_ui_primitives6.Input,
+    /* @__PURE__ */ (0, import_jsx_runtime13.jsxs)("div", { className: "wt-directory", children: [
+      (data.roster.length + groups.length > 9 || term) && /* @__PURE__ */ (0, import_jsx_runtime13.jsx)(
+        import_dsh_client_ui_primitives8.Input,
         {
           "aria-label": "\u641C\u7D22\u56E2\u961F",
           placeholder: "\u641C\u7D22\u7FA4\u804A\u6216\u673A\u5668\u4EBA",
@@ -3678,19 +6270,25 @@ function Directory({ data, current, pick, close, manage, create, addBot, disable
         }
       ),
       matches(chief.name) && row(chief, null, "\u603B\u52A9\u624B", !current),
-      /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "wt-section", children: [
-        /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("h3", { children: "\u7FA4\u804A" }),
-        !!groups.length && /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(import_dsh_client_ui_primitives6.Button, { size: "sm", "aria-label": "\u65B0\u5EFA\u7FA4\u804A", title: "\u65B0\u5EFA\u7FA4\u804A", onClick: create, children: /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(Glyph, { name: "add" }) })
+      mobile && matches("\u5C0F\u74E6 \xB7 \u5FAE\u4FE1") && row(
+        { ...chief, id: "wx-chief", name: "\u5C0F\u74E6 \xB7 \u5FAE\u4FE1" },
+        mobile,
+        data.receiver === mobile.session ? "\u63A5\u5F85\u4E2D" : "",
+        current?.session === mobile.session
+      ),
+      /* @__PURE__ */ (0, import_jsx_runtime13.jsxs)("div", { className: "wt-section", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime13.jsx)("h3", { children: "\u7FA4\u804A" }),
+        !!groups.length && /* @__PURE__ */ (0, import_jsx_runtime13.jsx)(import_dsh_client_ui_primitives8.Button, { size: "sm", "aria-label": "\u65B0\u5EFA\u7FA4\u804A", title: "\u65B0\u5EFA\u7FA4\u804A", onClick: create, children: /* @__PURE__ */ (0, import_jsx_runtime13.jsx)(Glyph, { name: "add" }) })
       ] }),
       groups.filter((r) => matches(r.title)).map((r) => row(null, r, r.members.length + " \u4F4D", current?.session === r.session)),
-      !groups.length && /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("button", { type: "button", className: "wt-create", onClick: create, children: [
-        /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(Glyph, { name: "add" }),
+      !groups.length && /* @__PURE__ */ (0, import_jsx_runtime13.jsxs)("button", { type: "button", className: "wt-create", onClick: create, children: [
+        /* @__PURE__ */ (0, import_jsx_runtime13.jsx)(Glyph, { name: "add" }),
         "\u65B0\u5EFA\u7FA4\u804A"
       ] }),
-      /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "wt-section", children: [
-        /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("h3", { children: "\u79C1\u804A" }),
-        /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)(import_dsh_client_ui_primitives6.Button, { size: "sm", variant: "ghost", className: "wt-add-bot", onClick: addBot, children: [
-          /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(Glyph, { name: "add", size: 14 }),
+      /* @__PURE__ */ (0, import_jsx_runtime13.jsxs)("div", { className: "wt-section", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime13.jsx)("h3", { children: "\u79C1\u804A" }),
+        /* @__PURE__ */ (0, import_jsx_runtime13.jsxs)(import_dsh_client_ui_primitives8.Button, { size: "sm", variant: "ghost", className: "wt-add-bot", onClick: addBot, children: [
+          /* @__PURE__ */ (0, import_jsx_runtime13.jsx)(Glyph, { name: "add", size: 14 }),
           "\u65B0\u5EFA\u673A\u5668\u4EBA"
         ] })
       ] }),
@@ -3703,12 +6301,9 @@ function Directory({ data, current, pick, close, manage, create, addBot, disable
           current?.type === "dm" && current.owner === b.id
         );
       }),
-      !visible.length && /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("p", { children: term ? "\u6CA1\u6709\u5339\u914D\u7684\u673A\u5668\u4EBA" : "\u6682\u65E0\u53EF\u7528\u673A\u5668\u4EBA" })
+      !visible.length && /* @__PURE__ */ (0, import_jsx_runtime13.jsx)("p", { children: term ? "\u6CA1\u6709\u5339\u914D\u7684\u673A\u5668\u4EBA" : "\u6682\u65E0\u53EF\u7528\u673A\u5668\u4EBA" })
     ] }),
-    /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("button", { type: "button", className: "wt-manage", onClick: manage, children: [
-      /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(import_dsh_client_ui_primitives6.IconSettingsOutlineRegular, { size: 17 }),
-      "\u7BA1\u7406\u673A\u5668\u4EBA"
-    ] })
+    /* @__PURE__ */ (0, import_jsx_runtime13.jsx)(Management, { ...{ manage, channels } })
   ] });
 }
 function Team({
@@ -3721,29 +6316,30 @@ function Team({
   navigate,
   drafts,
   Tools,
+  Channels,
   read,
   directory
 }) {
-  const [data, set] = (0, import_react11.useState)(() => directory.get(sessionId) || null);
-  const [error, fail] = (0, import_react11.useState)("");
-  const [modal, show] = (0, import_react11.useState)(null);
-  const [busy, lock] = (0, import_react11.useState)(false);
-  const [fold, collapse] = (0, import_react11.useState)(() => {
+  const [data, set] = (0, import_react14.useState)(() => directory.get(sessionId) || null);
+  const [error, fail] = (0, import_react14.useState)("");
+  const [modal, show] = (0, import_react14.useState)(null);
+  const [busy, lock] = (0, import_react14.useState)(false);
+  const [fold, collapse] = (0, import_react14.useState)(() => {
     try {
       return localStorage.getItem("wtt-bot.fold") === "1";
     } catch {
       return false;
     }
   });
-  const [narrow, compact] = (0, import_react11.useState)(false);
-  const area = (0, import_react11.useRef)(null);
-  const count = (0, import_react11.useRef)(0);
-  const active = (0, import_react11.useRef)(false);
-  const call = (0, import_react11.useCallback)(
+  const [narrow, compact] = (0, import_react14.useState)(false);
+  const area = (0, import_react14.useRef)(null);
+  const count = (0, import_react14.useRef)(0);
+  const active = (0, import_react14.useRef)(false);
+  const call = (0, import_react14.useCallback)(
     (action, p, signal) => api2("team." + action, { sessionId, ...p }, signal),
     [api2, sessionId]
   );
-  const reload = (0, import_react11.useCallback)(async () => {
+  const reload = (0, import_react14.useCallback)(async () => {
     const mine = ++count.current;
     try {
       const result = await call("list");
@@ -3754,11 +6350,11 @@ function Team({
       if (active.current && mine === count.current) fail(e.message);
     }
   }, [call]);
-  (0, import_react11.useEffect)(() => {
+  (0, import_react14.useEffect)(() => {
     for (const r of data?.rooms || [])
       if (r.session === sessionId || !read.has(r.session)) read.set(r.session, r.last || 0);
   }, [data, sessionId, read]);
-  (0, import_react11.useEffect)(() => {
+  (0, import_react14.useEffect)(() => {
     active.current = true;
     rememberWorkspace(workspace, sessionId);
     if (!directory.delete(sessionId)) reload();
@@ -3770,9 +6366,10 @@ function Team({
       window.removeEventListener("focus", reload);
     };
   }, [reload, onChange, directory, sessionId, workspace]);
-  (0, import_react11.useEffect)(() => {
+  (0, import_react14.useLayoutEffect)(() => {
     const small = window.matchMedia("(max-width: 960px)");
     const measure = () => compact(small.matches || area.current.clientWidth < 770);
+    measure();
     const observer = new ResizeObserver(measure);
     observer.observe(area.current);
     small.addEventListener("change", measure);
@@ -3785,11 +6382,33 @@ function Team({
   const members = room ? membersFor(room, data.roster) : [];
   const owner = members.find((b) => b.id === room?.owner);
   const group = room?.type === "group";
-  (0, import_react11.useEffect)(() => {
+  (0, import_react14.useEffect)(() => {
     if (!data?.rooms.some((r) => r.running && r.session !== sessionId)) return;
     const timer = setTimeout(reload, 1800);
     return () => clearTimeout(timer);
   }, [data, sessionId, reload]);
+  (0, import_react14.useEffect)(() => {
+    if (!data?.receiver) return;
+    const abort = new AbortController();
+    let timer;
+    async function poll() {
+      if (!document.hidden) {
+        try {
+          const { last, session } = await call("activity", {}, abort.signal);
+          const item = data.rooms.find((r) => r.session === data.receiver);
+          if (!abort.signal.aborted && (session !== data.receiver || item?.last !== last || item?.running))
+            await reload();
+        } catch {
+        }
+      }
+      if (!abort.signal.aborted) timer = setTimeout(poll, 2600);
+    }
+    timer = setTimeout(poll, 2600);
+    return () => {
+      abort.abort();
+      clearTimeout(timer);
+    };
+  }, [data, call, reload]);
   function toggle2(value) {
     collapse(value);
     try {
@@ -3834,7 +6453,7 @@ function Team({
       show(null);
     } else await activate(result);
   }
-  const dir = data && /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(
+  const dir = data && /* @__PURE__ */ (0, import_jsx_runtime13.jsx)(
     Directory,
     {
       ...{ data, read, current: room, pick: select, disabled: busy },
@@ -3844,30 +6463,31 @@ function Team({
         show(null);
         open(taskPanel, { view: "manage", create: {} });
       },
+      channels: () => show("channels"),
       manage: () => manage()
     }
   );
   const sidebar = !narrow && !fold && data;
-  const trigger = /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)(
-    import_dsh_client_ui_primitives6.Button,
+  const trigger = /* @__PURE__ */ (0, import_jsx_runtime13.jsxs)(
+    import_dsh_client_ui_primitives8.Button,
     {
       size: "sm",
       "aria-label": "\u5C55\u5F00\u56E2\u961F",
       title: "\u5C55\u5F00\u56E2\u961F",
       onClick: () => narrow ? show("directory") : toggle2(false),
       children: [
-        /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(import_dsh_client_ui_primitives6.IconPanelLeftOutlineRegular, { size: 17 }),
+        /* @__PURE__ */ (0, import_jsx_runtime13.jsx)(import_dsh_client_ui_primitives8.IconPanelLeftOutlineRegular, { size: 17 }),
         "\u56E2\u961F"
       ]
     }
   );
-  return /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { ref: area, className: "wt-layout", "data-channel": room?.type || "native", children: [
-    sidebar && /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("nav", { "aria-label": "\u56E2\u961F\u4F1A\u8BDD", className: "wt-sidebar", children: dir }),
-    /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "wt-main", children: [
-      error && /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { role: "alert", className: "wt-error", children: [
+  return /* @__PURE__ */ (0, import_jsx_runtime13.jsxs)("div", { ref: area, className: "wt-layout", "data-channel": room?.type || "native", children: [
+    sidebar && /* @__PURE__ */ (0, import_jsx_runtime13.jsx)("nav", { "aria-label": "\u56E2\u961F\u4F1A\u8BDD", className: "wt-sidebar", children: dir }),
+    /* @__PURE__ */ (0, import_jsx_runtime13.jsxs)("div", { className: "wt-main", children: [
+      error && /* @__PURE__ */ (0, import_jsx_runtime13.jsxs)("div", { role: "alert", className: "wt-error", children: [
         error,
-        /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(
-          import_dsh_client_ui_primitives6.Button,
+        /* @__PURE__ */ (0, import_jsx_runtime13.jsx)(
+          import_dsh_client_ui_primitives8.Button,
           {
             size: "sm",
             onClick: () => {
@@ -3878,7 +6498,7 @@ function Team({
           }
         )
       ] }),
-      !data ? /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { role: "status", className: "wt-loading", children: "\u6B63\u5728\u6253\u5F00\u4F1A\u8BDD\u2026" }) : room ? /* @__PURE__ */ (0, import_react12.createElement)(
+      !data ? /* @__PURE__ */ (0, import_jsx_runtime13.jsx)("span", { role: "status", className: "wt-loading", children: "\u6B63\u5728\u6253\u5F00\u4F1A\u8BDD\u2026" }) : room ? /* @__PURE__ */ (0, import_react15.createElement)(
         Chat,
         {
           ...{
@@ -3893,18 +6513,30 @@ function Team({
             drafts,
             Tools,
             manage,
+            channels: () => show("channels"),
             trigger: sidebar ? null : trigger,
             edit: () => show("edit")
           },
           key: sessionId
         }
-      ) : /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)(import_jsx_runtime10.Fragment, { children: [
-        !sidebar && data && /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("div", { className: "wt-opener", children: trigger }),
+      ) : /* @__PURE__ */ (0, import_jsx_runtime13.jsxs)(import_jsx_runtime13.Fragment, { children: [
+        !sidebar && data && /* @__PURE__ */ (0, import_jsx_runtime13.jsx)("div", { className: "wt-opener", children: trigger }),
         children
       ] })
     ] }),
-    modal === "directory" && /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(import_dsh_client_ui_primitives6.Modal, { open: true, headless: true, title: "\u56E2\u961F\u4F1A\u8BDD", className: "wt-modal wt-drawer", onClose: () => show(null), children: /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("nav", { "aria-label": "\u56E2\u961F\u4F1A\u8BDD", className: "wt-sidebar", children: dir }) }),
-    (modal === "edit" || modal === "create") && /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(
+    modal === "directory" && /* @__PURE__ */ (0, import_jsx_runtime13.jsx)(
+      import_dsh_client_ui_primitives8.Modal,
+      {
+        open: true,
+        headless: true,
+        title: "\u56E2\u961F\u4F1A\u8BDD",
+        className: "wt-modal wt-drawer",
+        onClose: () => show(null),
+        children: /* @__PURE__ */ (0, import_jsx_runtime13.jsx)("nav", { "aria-label": "\u56E2\u961F\u4F1A\u8BDD", className: "wt-sidebar", children: dir })
+      }
+    ),
+    modal === "channels" && /* @__PURE__ */ (0, import_jsx_runtime13.jsx)(Channels, { sessionId, close: () => show(null) }),
+    (modal === "edit" || modal === "create") && /* @__PURE__ */ (0, import_jsx_runtime13.jsx)(
       GroupForm,
       {
         initial: modal === "edit" ? room : null,
@@ -3916,10 +6548,10 @@ function Team({
   ] });
 }
 function TeamFrame(props) {
-  const ref = (0, import_react11.useRef)(null);
-  const [scope, set] = (0, import_react11.useState)();
+  const ref = (0, import_react14.useRef)(null);
+  const [scope, set] = (0, import_react14.useState)();
   const { known, verify, children } = props;
-  (0, import_react11.useLayoutEffect)(() => {
+  (0, import_react14.useLayoutEffect)(() => {
     const element = ref.current.closest("[data-conversation-content]");
     if (!element || element.dataset.conversationVariant !== "main") {
       set(null);
@@ -3944,14 +6576,14 @@ function TeamFrame(props) {
       observer.disconnect();
     };
   }, [known, verify]);
-  return /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)(import_jsx_runtime10.Fragment, { children: [
-    /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { hidden: true, ref }),
-    scope === void 0 ? null : scope ? /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(Team, { ...props, ...scope }, scope.sessionId) : children
+  return /* @__PURE__ */ (0, import_jsx_runtime13.jsxs)(import_jsx_runtime13.Fragment, { children: [
+    /* @__PURE__ */ (0, import_jsx_runtime13.jsx)("span", { hidden: true, ref }),
+    scope === void 0 ? null : scope ? /* @__PURE__ */ (0, import_jsx_runtime13.jsx)(Team, { ...props, ...scope }, scope.sessionId) : children
   ] });
 }
 
 // src/client.jsx
-var import_jsx_runtime11 = require("react/jsx-runtime");
+var import_jsx_runtime14 = require("react/jsx-runtime");
 var name = "wtt-bot-client";
 var inject = [
   "slots",
@@ -3976,14 +6608,14 @@ async function api(action, data, signal) {
   return value;
 }
 function Brand() {
-  return /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("img", { src: wattter_agent_default, alt: "", style: { width: 18, height: 18, flex: "none" } });
+  return /* @__PURE__ */ (0, import_jsx_runtime14.jsx)("img", { src: wattter_agent_default, alt: "", style: { width: 18, height: 18, flex: "none" } });
 }
 function Choices({ ctx, onOpen }) {
   const available = usePanels(ctx);
   return panels.map(([key, short, title]) => {
     const enabled = available.includes(key);
-    return /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)(
-      import_dsh_client_ui_primitives7.Button,
+    return /* @__PURE__ */ (0, import_jsx_runtime14.jsxs)(
+      import_dsh_client_ui_primitives9.Button,
       {
         size: "sm",
         variant: "ghost",
@@ -3994,8 +6626,8 @@ function Choices({ ctx, onOpen }) {
         "aria-label": enabled ? title : title + "\u672A\u542F\u7528",
         onClick: () => onOpen(key),
         children: [
-          /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(Glyph, { name: key }),
-          /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("span", { children: short })
+          /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(Glyph, { name: key }),
+          /* @__PURE__ */ (0, import_jsx_runtime14.jsx)("span", { children: short })
         ]
       },
       key
@@ -4052,14 +6684,34 @@ function apply(ctx) {
     rememberWorkspace(workspace, sessionId);
   }
   function Home() {
-    return /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(Entry, { api, activate });
+    return /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(Entry, { api, activate });
+  }
+  function Channels({ sessionId, close }) {
+    const enabled = usePanels(ctx).includes("wtt-creation-workbench");
+    const updated = () => {
+      for (const refresh of refreshTeam) refresh();
+    };
+    return /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(
+      ChannelDialog,
+      {
+        ...{ enabled, api, sessionId, close, updated },
+        visit: async (target) => {
+          await activate({ workspace: known.get(sessionId), sessionId: target });
+          close();
+        }
+      }
+    );
   }
   function Dock({ sessionId, team, currentBot }) {
-    const [verified, setVerified] = (0, import_react13.useState)(null);
-    const [error, setError] = (0, import_react13.useState)("");
-    const [progress, setProgress] = (0, import_react13.useState)(null);
+    const [channelSession, channel] = (0, import_react16.useState)(null);
+    (0, import_react16.useEffect)(() => {
+      channel(null);
+    }, [sessionId]);
+    const [verified, setVerified] = (0, import_react16.useState)(null);
+    const [error, setError] = (0, import_react16.useState)("");
+    const [progress, setProgress] = (0, import_react16.useState)(null);
     const mine = sessionId && (known.has(sessionId) || verified === sessionId);
-    (0, import_react13.useEffect)(() => {
+    (0, import_react16.useEffect)(() => {
       setError("");
       if (!sessionId || mine) return;
       let live = true;
@@ -4073,7 +6725,7 @@ function apply(ctx) {
         live = false;
       };
     }, [sessionId, mine]);
-    (0, import_react13.useEffect)(() => {
+    (0, import_react16.useEffect)(() => {
       if (!mine) return;
       let live = true, serial = 0, timer;
       async function sync() {
@@ -4111,20 +6763,27 @@ function apply(ctx) {
         setError(e.message);
       }
     }
-    (0, import_react13.useEffect)(() => {
+    (0, import_react16.useEffect)(() => {
       if (!mine || team) return;
       const source = ctx.sessions.binding(sessionId)?.eventSource;
       if (source) return watchCommands(source, open);
     }, [mine, sessionId, team]);
     if (!mine) return null;
-    return /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "wtt-bot-dock", role: "group", "aria-label": "WTT Bot", children: [
-      !team && /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)(import_jsx_runtime11.Fragment, { children: [
-        /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(BotMenu, { ...{ api, activate, workspace: known.get(sessionId), open, notify: setError } }),
-        /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("span", { className: "wb-vline", "aria-hidden": "true" })
+    return /* @__PURE__ */ (0, import_jsx_runtime14.jsxs)("div", { className: "wtt-bot-dock", role: "group", "aria-label": "WTT Bot", children: [
+      !team && /* @__PURE__ */ (0, import_jsx_runtime14.jsxs)(import_jsx_runtime14.Fragment, { children: [
+        /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(
+          BotMenu,
+          {
+            ...{ api, activate, workspace: known.get(sessionId), open, notify: setError },
+            channels: () => channel(sessionId)
+          }
+        ),
+        channelSession === sessionId && /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(Channels, { sessionId, close: () => channel(null) }),
+        /* @__PURE__ */ (0, import_jsx_runtime14.jsx)("span", { className: "wb-vline", "aria-hidden": "true" })
       ] }),
-      /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "wb-tools", children: [
-        /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)(
-          import_dsh_client_ui_primitives7.Button,
+      /* @__PURE__ */ (0, import_jsx_runtime14.jsxs)("div", { className: "wb-tools", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime14.jsxs)(
+          import_dsh_client_ui_primitives9.Button,
           {
             size: "sm",
             variant: "ghost",
@@ -4133,15 +6792,15 @@ function apply(ctx) {
             title: "\u5C0F\u74E6\u4EFB\u52A1",
             onClick: () => open(taskPanel, currentBot ? { view: "new", botId: currentBot } : void 0),
             children: [
-              /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(Glyph, { name: taskPanel }),
-              /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("span", { children: "\u4EFB\u52A1" })
+              /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(Glyph, { name: taskPanel }),
+              /* @__PURE__ */ (0, import_jsx_runtime14.jsx)("span", { children: "\u4EFB\u52A1" })
             ]
           }
         ),
-        /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(Choices, { ctx, onOpen: open })
+        /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(Choices, { ctx, onOpen: open })
       ] }),
-      progress?.sessionId === sessionId && progress.label && /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(
-        import_dsh_client_ui_primitives7.Button,
+      progress?.sessionId === sessionId && progress.label && /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(
+        import_dsh_client_ui_primitives9.Button,
         {
           size: "sm",
           variant: "outline",
@@ -4150,14 +6809,15 @@ function apply(ctx) {
           children: progress.label
         }
       ),
-      error && /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("span", { role: "alert", children: error })
+      error && /* @__PURE__ */ (0, import_jsx_runtime14.jsx)("span", { role: "alert", children: error })
     ] });
   }
   function Frame({ children }) {
-    return /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(
+    return /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(
       TeamFrame,
       {
         ...{ api, known, verify, activate, navigate, onChange, drafts, read, directory },
+        Channels,
         Tools: Dock,
         children
       }
@@ -4180,7 +6840,7 @@ function apply(ctx) {
       Brand
     )
   );
-  const ChatTools = import_react13.default.memo(Dock, (old, next) => old.sessionId === next.sessionId);
+  const ChatTools = import_react16.default.memo(Dock, (old, next) => old.sessionId === next.sessionId);
   ctx.slots.inject(
     "conversation.input.dock",
     () => ctx.slots.register(
@@ -4193,5 +6853,24 @@ function apply(ctx) {
     )
   );
 }
+/*!
+ * QR Code Generator for JavaScript
+ * Copyright (c) 2009 Kazuhiko Arase
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ * The above copyright notice and this permission notice shall be included in all
+ * copies or substantial portions of the Software.
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ * SOFTWARE.
+ */
 
-const plugin=module.exports;return {...plugin,apply(ctx){ctx.effect(()=>{const node=document.createElement('style');node.textContent="/* 仅在小瓦会话内显示入口，不改工作区、模型菜单或原插件的布局。 */\n.wtt-bot-home {\n  height: 100%;\n  padding: 24px;\n  display: grid;\n  place-items: center;\n  overflow: auto;\n  color: var(--dsw-alias-label-primary, inherit);\n}\n.wtt-bot-home > div {\n  display: flex;\n  flex-direction: column;\n  width: min(100%, 460px);\n  gap: 16px;\n  align-items: stretch;\n}\n.wtt-bot-home > span,\n.wtt-bot-home p {\n  color: var(--dsw-alias-label-secondary, inherit);\n  font-size: 14px;\n}\n.wtt-bot-home img {\n  align-self: center;\n}\n.wtt-bot-home h1 {\n  font-size: 24px;\n  line-height: 1.35;\n  font-weight: 580;\n  margin: 0 0 10px;\n  text-align: center;\n  text-wrap: balance;\n}\n.wtt-bot-home [role='alert'] {\n  color: var(--dsw-alias-state-error-primary, #bf3737);\n}\n.wb-spaces {\n  display: flex;\n  flex-direction: column;\n  gap: 4px;\n  overflow: auto;\n  max-height: min(51vh, 475px);\n  padding: 4px;\n}\n.wb-spaces button {\n  display: flex;\n  align-items: center;\n  gap: 14px;\n  width: 100%;\n  padding: 14px;\n  border: 0;\n  border-radius: 12px;\n  cursor: pointer;\n  text-align: left;\n  min-width: 0;\n  background: transparent;\n  font: inherit;\n  font-size: 15px;\n  color: inherit;\n}\n.wb-spaces button span {\n  flex: 1;\n  min-width: 0;\n  overflow-wrap: anywhere;\n}\n.wb-spaces button svg:last-child {\n  opacity: 0.5;\n}\n.wb-spaces button:hover,\n.wb-spaces button:focus-visible {\n  background: color-mix(in srgb, currentColor 6%, transparent);\n}\n.wtt-bot-dock {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  flex-wrap: wrap;\n  padding: 4px 0 8px;\n  container: wb-dock / inline-size;\n  width: 100%;\n  min-width: 0;\n  font-size: 14px;\n  color: var(--dsw-alias-label-primary, inherit);\n}\n.wtt-bot-dock .wb-vline {\n  height: 16px;\n  width: 1px;\n  background: var(--dsw-alias-border-l2, #d6dbe2);\n}\n.wtt-bot-dock .wb-tools {\n  display: flex;\n  align-items: center;\n  gap: 3px;\n  flex-wrap: wrap;\n}\n.wtt-bot-dock .wb-tools button,\n.wtt-bot-dock .wb-trigger {\n  display: inline-flex;\n  align-items: center;\n  height: 34px;\n  gap: 6px;\n  padding-inline: 9px;\n  font-size: 14px;\n}\n.wtt-bot-dock .wb-tools svg {\n  flex: none;\n  color: var(--dsw-alias-label-secondary, inherit);\n}\n.wtt-bot-dock .wb-trigger img {\n  height: 18px;\n  width: 18px;\n  flex: none;\n}\n.wtt-bot-dock strong {\n  font-weight: 570;\n}\n.wtt-bot-dock .wb-progress {\n  margin-left: auto;\n  border-radius: 16px;\n}\n.wtt-bot-dock [role='alert'] {\n  width: 100%;\n  color: var(--dsw-alias-state-error-primary, #c34540);\n  overflow-wrap: anywhere;\n}\n@container wb-dock (max-width:522px) {\n  .wtt-bot-dock .wb-tools button {\n    padding-inline: 7px;\n  }\n  .wtt-bot-dock .wb-tools svg {\n    display: none;\n  }\n  .wtt-bot-dock .wb-tools {\n    gap: 0;\n  }\n}\n@container wb-dock (max-width:369px) {\n  .wtt-bot-dock .wb-tools button {\n    padding-inline: 5px;\n    font-size: 13px;\n  }\n  .wtt-bot-dock .wb-trigger {\n    padding-inline: 4px;\n  }\n  .wtt-bot-dock .wb-vline {\n    display: none;\n  }\n}\n@container wb-dock (max-width:306px) {\n  .wtt-bot-dock .wb-tools svg {\n    display: block;\n  }\n  .wtt-bot-dock .wb-tools span {\n    display: none;\n  }\n  .wtt-bot-dock .wb-tools button {\n    width: 31px;\n  }\n}\n.wtt-bot-pane {\n  height: 100%;\n  width: 100%;\n  min-width: 0;\n  overflow: auto;\n  position: relative;\n}\n.wtt-bot-pane > p {\n  padding: 24px;\n}\n\n.wb-tasks {\n  --wb-muted: var(--dsw-alias-label-secondary, #707784);\n  --wb-ink: var(--dsw-alias-label-primary, CanvasText);\n  --wb-line: var(--dsw-alias-border-l2, #d6dbe2);\n  --wb-base: var(--dsw-alias-bg-base, Canvas);\n  --wb-surface: var(--dsw-alias-bg-layer-1, Canvas);\n  --wb-link: color-mix(\n    in srgb,\n    var(--dsw-alias-link, #3675e8) 76%,\n    var(--dsw-alias-label-primary, CanvasText)\n  );\n  --wb-danger: color-mix(in srgb, var(--dsw-alias-state-error-primary, #c34540) 62%, var(--wb-ink));\n  position: relative;\n  height: 100%;\n  overflow: auto;\n  scrollbar-gutter: stable;\n  background: var(--wb-base);\n  color: var(--wb-ink);\n  font-size: 14px;\n  line-height: 1.55;\n  overflow-wrap: anywhere;\n  container: wb-area / inline-size;\n}\n.wb-tasks :is(header, .wb-row, .wb-actions, .wb-foot) {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  flex-wrap: wrap;\n}\n.wb-tasks :is(header, .wb-row) {\n  justify-content: space-between;\n}\n.wb-tasks header,\n.wb-tasks .wb-foot {\n  position: sticky;\n  z-index: 3;\n  background: var(--wb-base);\n}\n.wb-tasks header {\n  top: 0;\n  padding: 12px 18px;\n  border-bottom: 1px solid var(--wb-line);\n}\n.wb-tasks .wb-foot {\n  bottom: 0;\n  padding: 12px 0;\n  border-top: 1px solid var(--wb-line);\n}\n.wb-tasks :is(.wb-content, .wb-block, .wb-stack, .wb-result, .wb-history, .wb-field, .wb-summary) {\n  min-width: 0;\n  display: flex;\n  flex-direction: column;\n  gap: 10px;\n  align-items: stretch;\n}\n.wb-tasks .wb-content {\n  max-width: 720px;\n  margin: 0 auto;\n  gap: 16px;\n  padding: 16px 20px;\n}\n.wb-tasks .wb-block + .wb-block {\n  padding-top: 14px;\n  border-top: 1px solid var(--wb-line);\n}\n.wb-tasks h3,\n.wb-tasks p {\n  margin: 0;\n}\n.wb-tasks h3 {\n  font-weight: 600;\n  font-size: 16px;\n  line-height: 1.5;\n}\n.wb-tasks strong {\n  font-weight: 550;\n}\n.wb-tasks small,\n.wb-tasks .wb-field > span:first-child {\n  font-size: 13px;\n  color: var(--wb-muted);\n}\n.wb-tasks :is(.wb-field, .wb-summary, .wb-history) {\n  gap: 5px;\n}\n.wb-tasks .wb-grow,\n.wb-tasks .wb-row > span:first-child {\n  flex: 1;\n  min-width: 0;\n}\n.wb-tasks select,\n.wb-tasks textarea {\n  box-sizing: border-box;\n  font: inherit;\n  min-width: 0;\n  width: 100%;\n  border: 1px solid var(--wb-line);\n  padding: 7px 10px;\n  border-radius: 9px;\n  background: var(--wb-surface);\n  color: inherit;\n  text-overflow: ellipsis;\n}\n.wb-tasks select:disabled {\n  color: var(--wb-muted);\n}\n.wb-tasks textarea {\n  resize: vertical;\n  min-height: 62px;\n}\n.wb-tasks .wb-error {\n  background: color-mix(in srgb, var(--wb-danger) 7%, var(--wb-base));\n  color: var(--wb-danger);\n  padding: 9px 12px;\n  border-radius: 9px;\n}\n.wb-tasks .wb-content > .wb-error:first-child {\n  position: sticky;\n  top: 60px;\n  z-index: 4;\n}\n.wb-tasks .wb-paper,\n.wb-tasks .wb-result {\n  background: var(--wb-surface);\n  color: inherit;\n  padding: 14px;\n  border-radius: 12px;\n  border: 1px solid var(--wb-line);\n}\n.wb-tasks .wb-result[hidden] {\n  display: none;\n}\n.wb-tasks .wb-paper {\n  white-space: pre-wrap;\n  line-height: 1.75;\n  max-height: 48vh;\n  overflow: auto;\n}\n.wb-tasks .wb-result ul {\n  padding-left: 20px;\n  list-style: disc;\n  margin: 0;\n}\n.wb-tasks blockquote {\n  margin: 0;\n  padding: 0 0 0 12px;\n  color: var(--wb-muted);\n  font-size: 13px;\n  border-left: 2px solid var(--wb-line);\n}\n.wb-tasks blockquote small {\n  display: block;\n}\n.wb-tasks .wb-link {\n  font: inherit;\n  font-size: 13px;\n  text-align: left;\n  border: 0;\n  background: none;\n  padding: 0;\n  cursor: pointer;\n  color: var(--wb-link);\n}\n.wb-tasks summary {\n  cursor: pointer;\n  color: var(--wb-muted);\n}\n.wb-tasks [data-state] {\n  font-size: 13px;\n  flex: none;\n  color: var(--wb-muted);\n}\n.wb-tasks :is([data-state='review'], [data-state='completed']) {\n  color: var(--wb-link);\n}\n.wb-tasks :is([data-state='failed'], [data-state='interrupted']) {\n  color: var(--wb-danger);\n}\n@container wb-area (min-width: 460px) {\n  .wb-tasks .wb-field:has(select),\n  .wb-tasks .wb-field:has(input[type='number']) {\n    display: grid;\n    grid-template-columns: minmax(102px, 0.48fr) minmax(0, 1fr);\n    gap: 12px;\n    align-items: center;\n  }\n}\n@container wb-area (max-width: 359px) {\n  .wb-tasks header,\n  .wb-tasks .wb-content {\n    padding-inline: 10px;\n  }\n  .wb-tasks .wb-row {\n    gap: 5px;\n  }\n  .wb-tasks .wb-result {\n    padding: 10px;\n  }\n}\n\n.wb-surface {\n  height: 100%;\n  display: flex;\n  flex-direction: column;\n}\n.wb-original {\n  position: relative;\n  min-height: 0;\n  flex: 1;\n  overflow: auto;\n}\n.wb-related {\n  display: flex;\n  align-items: center;\n  gap: 10px;\n  padding: 5px 12px;\n  font-size: 13px;\n  color: var(--dsw-alias-label-secondary, #737780);\n  border-bottom: 1px solid var(--dsw-alias-border-l2, #ddd);\n}\n.wb-related > span:first-child {\n  flex: 1;\n  min-width: 0;\n  text-overflow: ellipsis;\n  overflow: hidden;\n  white-space: nowrap;\n}\n.wb-related > span[role='alert'] {\n  color: var(--dsw-alias-state-error-primary, #c34540);\n}\n\n.wb-tasks .wb-launch,\n.wb-tasks .wb-records {\n  display: flex;\n  flex-direction: column;\n}\n.wb-tasks .wb-launch button,\n.wb-tasks button.wb-history {\n  color: inherit;\n  font: inherit;\n  cursor: pointer;\n  border: 0;\n  text-align: left;\n  background: transparent;\n  padding: 14px 10px;\n  border-radius: 10px;\n}\n.wb-tasks .wb-launch button {\n  display: flex;\n  align-items: center;\n  gap: 14px;\n}\n.wb-tasks .wb-launch button > span:nth-child(2) {\n  min-width: 0;\n  flex: 1;\n  display: grid;\n  gap: 3px;\n}\n.wb-tasks .wb-launch small {\n  white-space: nowrap;\n  overflow: hidden;\n  text-overflow: ellipsis;\n}\n.wb-tasks .wb-launch button > svg {\n  color: var(--wb-muted);\n}\n.wb-tasks .wb-icon {\n  display: grid;\n  place-items: center;\n  height: 38px;\n  width: 38px;\n  border-radius: 12px;\n  background: color-mix(in srgb, var(--wb-link) 8%, var(--wb-base));\n  color: var(--wb-link);\n}\n.wb-tasks .wb-launch strong {\n  font-size: 15px;\n}\n.wb-tasks .wb-records .wb-history + .wb-history {\n  position: relative;\n}\n.wb-tasks .wb-records .wb-history + .wb-history:before {\n  content: '';\n  position: absolute;\n  inset: 0 10px auto;\n  border-top: 1px solid var(--wb-line);\n}\n.wb-tasks :is(.wb-launch button, .wb-history):is(:hover, :focus-visible) {\n  background: color-mix(in srgb, currentColor 4%, transparent);\n}\n.wb-tasks .wb-right {\n  margin-left: auto;\n}\n.wb-tasks .wb-meta {\n  color: var(--wb-muted);\n}\n.wb-tasks [data-state] {\n  font-size: 12px;\n  font-weight: 540;\n  display: inline-flex;\n  align-items: center;\n  gap: 5px;\n}\n.wb-tasks [data-state]::before {\n  content: '';\n  display: inline-block;\n  width: 6px;\n  height: 6px;\n  border-radius: 50%;\n  background: currentColor;\n}\n.wb-tasks [data-state='completed'] {\n  color: var(--wb-muted);\n}\n.wb-tasks [data-state='review'] {\n  color: var(--wb-link);\n}\n.wb-tasks .wb-info > div {\n  padding: 8px 0 0;\n}\n.wb-tasks .wb-info summary,\n.wb-tasks .wb-result summary,\n.wb-tasks .wb-link {\n  min-height: 28px;\n  line-height: 1.6;\n}\n.wb-tasks .wb-info summary {\n  font-size: 13px;\n}\n.wb-tasks .wb-working {\n  display: flex;\n  align-items: center;\n  gap: 12px;\n}\n.wb-tasks progress {\n  accent-color: var(--wb-link);\n  height: 6px;\n  max-width: 32%;\n}\n.wb-tasks :is(input, textarea, select, button, summary) {\n  scroll-margin-block: 96px;\n}\n.wb-tasks .wb-foot {\n  gap: 10px;\n}\n.wb-tasks .wb-foot button {\n  min-height: 34px;\n}\n.wb-tasks .wb-content > .wb-block > h3,\n.wb-tasks .wb-content > .wb-block:first-child .wb-row h3 {\n  font-size: 17px;\n}\n.wb-tasks .wb-result[data-page] {\n  padding: 18px;\n  gap: 12px;\n}\n.wb-tasks .wb-result[data-page] h3 {\n  font-size: 17px;\n}\n.wb-tasks .wb-result[data-page] small:first-child {\n  font-variant-numeric: tabular-nums;\n}\n.wb-tasks\n  :is(\n    .wb-content,\n    .wb-block,\n    .wb-row,\n    .wb-actions,\n    .wb-field,\n    .wb-stack,\n    .wb-summary,\n    .wb-foot,\n    .wb-result\n  )\n  > * {\n  min-width: 0;\n  max-width: 100%;\n}\n.wb-tasks :is(.wb-history strong, .wb-link) {\n  overflow-wrap: anywhere;\n}\n.wb-tasks .wb-history strong {\n  display: -webkit-box;\n  -webkit-line-clamp: 2;\n  -webkit-box-orient: vertical;\n  overflow: hidden;\n}\n.wb-tasks .wb-link {\n  white-space: normal;\n}\n.wb-tasks .wb-row [role='switch'] {\n  flex-shrink: 0;\n}\n:is(.wb-tasks, .wtt-bot-home, .wtt-bot-dock)\n  :is(button, select, input, textarea, summary):focus-visible {\n  outline: 2px solid var(--dsw-alias-link, #3675e8);\n  outline-offset: 2px;\n}\n@container wb-area (max-width:380px) {\n  .wb-tasks .wb-result[data-page] {\n    padding: 12px;\n  }\n  .wb-tasks .wb-launch button {\n    padding-inline: 4px;\n  }\n  .wb-tasks .wb-foot small {\n    order: 3;\n    width: 100%;\n  }\n  .wb-tasks .wb-foot button {\n    min-height: 36px;\n  }\n}\n@media (prefers-reduced-motion: reduce) {\n  .wb-tasks *,\n  .wtt-bot-dock * {\n    animation-duration: 0.01ms !important;\n    transition-duration: 0.01ms !important;\n    scroll-behavior: auto !important;\n  }\n}\n\n.wb-tasks :is(input, textarea)::placeholder,\n.wb-tasks .wb-model-picker button span {\n  color: var(--wb-muted);\n  opacity: 1;\n}\n\n/* 机器人列表和个人设置沿用任务区与宿主主题。 */\n.wb-tasks {\n  --wt-base: var(--wb-base);\n  --wt-ink: var(--dsw-alias-label-primary, CanvasText);\n  --wb-soft: color-mix(in srgb, var(--wt-ink) 5%, var(--wb-base));\n  --wb-note: color-mix(in srgb, var(--wt-ink) 70%, var(--wb-base));\n}\n.wb-roster {\n  display: flex;\n  flex-direction: column;\n  min-width: 0;\n  gap: 4px;\n}\n.wb-roster > .wb-row {\n  margin-bottom: 12px;\n}\n.wb-roster h4 {\n  font: inherit;\n  font-size: 13px;\n  font-weight: 500;\n  margin: 16px 0 5px;\n  color: var(--wb-note);\n}\n.wb-person-line,\n.wb-person-open,\n.wb-identity,\n.wb-avatar,\n.wb-template-grid button {\n  display: flex;\n  align-items: center;\n  min-width: 0;\n  gap: 8px;\n}\n.wb-person-line {\n  border-radius: 12px;\n  gap: 2px;\n  padding-right: 4px;\n}\n.wb-person-open,\n.wb-avatar,\n.wb-avatars button,\n.wb-template-grid button {\n  border: 0;\n  border-radius: 10px;\n  text-align: left;\n  padding: 8px;\n  background: transparent;\n  color: inherit;\n  cursor: pointer;\n  font: inherit;\n}\n.wb-person-open {\n  flex: 1;\n  gap: 12px;\n  min-height: 60px;\n}\n.wb-person-open > span:nth-child(2) {\n  min-width: 0;\n  flex: 1;\n}\n.wb-person-open strong,\n.wb-tasks .wb-ellip {\n  display: block;\n  white-space: nowrap;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  color: inherit;\n}\n.wb-tasks .wb-ellip {\n  color: var(--wb-note);\n  margin-top: 2px;\n}\n.wb-person-line:hover,\n.wb-roster > .wb-person-open:hover,\n.wb-avatar:hover,\n.wb-avatars button:hover,\n.wb-template-grid button:hover {\n  background: var(--wb-soft);\n}\n.wb-avatar {\n  gap: 5px;\n  padding: 4px;\n  align-self: flex-end;\n}\n.wb-avatars button {\n  padding: 4px;\n}\n.wb-identity .wb-field {\n  min-width: 0;\n  flex: 1;\n}\n.wb-profile-title {\n  min-height: 32px;\n}\n.wb-profile-title button {\n  padding-inline: 5px;\n}\n.wb-profile-title h3 {\n  flex: 1;\n  text-align: center;\n}\n.wb-back {\n  display: inline-flex;\n  transform: rotate(180deg);\n}\n.wb-template-grid,\n.wb-permissions {\n  display: grid;\n  grid-template-columns: repeat(2, minmax(0, 1fr));\n  gap: 8px;\n}\n.wb-template-grid button {\n  border: 1px solid var(--wb-line);\n  padding: 9px 10px;\n  line-height: 1.35;\n  min-height: 46px;\n  gap: 8px;\n}\n.wb-template-grid button[aria-pressed='true'],\n.wb-avatars button[aria-pressed='true'] {\n  border-color: var(--wb-link);\n  background: color-mix(in srgb, var(--wb-link) 8%, var(--wb-base));\n  box-shadow: inset 0 0 0 1px var(--wb-link);\n  font-weight: 550;\n}\n.wb-mission-label {\n  font-size: 13px;\n  color: var(--wb-note);\n}\n.wb-permissions {\n  column-gap: 30px;\n  row-gap: 6px;\n}\n.wb-permissions .wb-row {\n  min-height: 34px;\n  flex-wrap: nowrap;\n}\n.wb-tasks .wb-foot [role='alert'] {\n  font-size: 13px;\n  max-width: 100%;\n  color: var(--wb-danger);\n}\n.wb-status summary {\n  padding-block: 8px;\n}\n.wb-status .wb-row {\n  padding: 4px 0;\n}\n@container wb-area (min-width:540px) {\n  .wb-template-grid {\n    grid-template-columns: repeat(3, minmax(0, 1fr));\n  }\n}\n@container wb-area (max-width:467px) {\n  .wb-permissions {\n    grid-template-columns: 1fr;\n  }\n  .wb-profile-title h3 {\n    order: -1;\n    flex-basis: 100%;\n    text-align: left;\n  }\n}\n@container wb-area (max-width:330px) {\n  .wb-template-grid button {\n    padding-inline: 6px;\n    gap: 4px;\n    font-size: 13px;\n  }\n  .wb-person-open {\n    gap: 6px;\n    padding-inline: 2px;\n  }\n}\n\n/* 仅由处在主会话的 WTT Bot 挂载，复用宿主字号、前景色和主题。 */\n.wt-layout,\n.wt-modal {\n  --wt-ink: var(--dsw-alias-label-primary, CanvasText);\n  --wt-base: var(--dsw-alias-bg-base, Canvas);\n  --wt-secondary: color-mix(in srgb, var(--wt-ink) 69%, var(--wt-base));\n  --wt-rule: color-mix(in srgb, var(--wt-ink) 11%, var(--wt-base));\n  --wt-light: color-mix(in srgb, var(--wt-ink) 4%, var(--wt-base));\n  --wt-hover: color-mix(in srgb, var(--wt-ink) 7%, var(--wt-base));\n  --wt-blue: color-mix(in srgb, var(--dsw-alias-link, #366fea) 68%, var(--wt-ink));\n  --wt-tint: color-mix(in srgb, #3f7cfe 11%, var(--wt-base));\n  --wt-error: color-mix(in srgb, var(--dsw-alias-state-error-primary, #cf4435) 72%, var(--wt-ink));\n  color: var(--wt-ink);\n  font-size: 14px;\n  line-height: 1.55;\n  overflow-wrap: anywhere;\n}\n.wt-layout {\n  display: flex;\n  flex: 1;\n  min-width: 0;\n  min-height: 0;\n}\n.wt-layout :is(.wt-sidebar, .wt-main, .wt-post, .wt-foot, .wt-box, .wt-width, .wt-top),\n.wt-modal .wt-sidebar {\n  box-sizing: border-box;\n}\n.wt-layout :is(button, textarea, input, select):focus-visible,\n.wt-modal :is(button, input, select):focus-visible {\n  outline: 2px solid var(--wt-blue);\n  outline-offset: 2px;\n}\n.wt-layout :is(.wt-sidebar, .wt-chat) small,\n.wt-modal small {\n  color: var(--wt-secondary);\n  font-size: 12px;\n  font-weight: 400;\n}\n.wt-layout [role='alert'],\n.wt-modal [role='alert'] {\n  font-size: 13px;\n  color: var(--wt-error);\n  padding: 5px 0;\n}\n.wt-main > .wt-error {\n  padding: 4px 16px;\n}\n.wt-layout .wt-main {\n  flex: 1;\n  min-width: 0;\n  min-height: 0;\n  display: flex;\n  flex-direction: column;\n  position: relative;\n}\n.wt-sidebar {\n  display: flex;\n  flex-direction: column;\n  flex: none;\n  min-height: 0;\n  width: clamp(196px, 15vw, 248px);\n  border-right: 1px solid var(--wt-rule);\n  padding: 10px 12px;\n  gap: 8px;\n}\n.wt-layout .wt-head,\n.wt-modal .wt-head,\n.wt-section,\n.wt-row,\n.wt-person,\n.wt-create,\n.wt-manage,\n.wt-members,\n.wt-byline,\n.wt-reply,\n.wt-sendrow,\n.wt-picks label,\n.wt-example,\n.wt-actions {\n  display: flex;\n  align-items: center;\n  min-width: 0;\n  gap: 9px;\n}\n.wt-head,\n.wt-section,\n.wt-form .wt-row {\n  justify-content: space-between;\n}\n.wt-head {\n  height: 36px;\n  padding-inline: 9px 1px;\n  flex: none;\n}\n.wt-head strong {\n  font-weight: 600;\n  font-size: 15px;\n}\n.wt-directory {\n  display: flex;\n  flex-direction: column;\n  min-height: 0;\n  gap: 3px;\n  overflow-y: auto;\n  overscroll-behavior: contain;\n  padding: 4px;\n  flex: 1;\n}\n.wt-section {\n  margin-top: 14px;\n  padding-inline: 8px 0;\n  height: 28px;\n  flex: none;\n}\n.wt-section h3,\n.wt-directory p {\n  font-weight: 500;\n  font-size: 13px;\n  margin: 0;\n  color: var(--wt-secondary);\n}\n.wt-person,\n.wt-create,\n.wt-manage,\n.wt-example,\n.wt-byline button,\n.wt-menu button {\n  box-sizing: border-box;\n  flex: none;\n  background: transparent;\n  color: inherit;\n  border: 0;\n  cursor: pointer;\n  border-radius: 10px;\n  font: inherit;\n  text-align: left;\n  line-height: 1.5;\n  padding: 8px 9px;\n}\n.wt-person,\n.wt-create,\n.wt-manage {\n  min-height: 44px;\n  width: 100%;\n}\n.wt-person > span:nth-child(2),\n.wt-members button > span:nth-child(2),\n.wt-top h2,\n.wt-reply > span {\n  min-width: 0;\n  white-space: nowrap;\n  text-overflow: ellipsis;\n  overflow: hidden;\n}\n.wt-person small,\n.wt-top .wt-setting {\n  margin-left: auto;\n  flex: none;\n}\n.wt-create,\n.wt-manage {\n  padding-left: 14px;\n  color: var(--wt-secondary);\n}\n.wt-create {\n  background: var(--wt-light);\n  color: var(--wt-ink);\n}\n.wt-person:hover,\n.wt-create:hover,\n.wt-manage:hover,\n.wt-example:not(:disabled):hover,\n.wt-menu button:hover {\n  background: var(--wt-hover);\n}\n.wt-person[aria-current] {\n  background: var(--wt-tint);\n  font-weight: 550;\n}\n.wt-logo,\n.wt-face {\n  flex: none;\n  object-fit: contain;\n}\n.wt-face {\n  --wt-hue: #4079db;\n  display: inline-grid;\n  place-items: center;\n  border-radius: 35%;\n  background: color-mix(in srgb, var(--wt-hue) 13%, var(--wt-base));\n  color: color-mix(in srgb, var(--wt-hue) 74%, var(--wt-ink));\n}\n.wt-face[data-kind='lesson'] {\n  --wt-hue: #825add;\n}\n.wt-face[data-kind='exam'] {\n  --wt-hue: #138c73;\n}\n.wt-face[data-kind='writer'] {\n  --wt-hue: #356fd7;\n}\n.wt-face[data-kind='analyst'] {\n  --wt-hue: #bd6c28;\n}\n.wt-face[data-kind='reader'] {\n  --wt-hue: #048798;\n}\n.wt-opener {\n  display: flex;\n  padding: 3px 14px 5px;\n}\n.wt-modal.wt-drawer {\n  width: min(310px, 95vw);\n  height: min(660px, 85vh);\n}\n.wt-drawer .wt-sidebar {\n  width: 100%;\n  height: 100%;\n  border: 0;\n}\n.wt-modal {\n  max-width: calc(100vw - 34px);\n}\n.wt-modal .wt-form {\n  display: grid;\n  gap: 14px;\n  padding: 4px 4px 6px;\n  margin: 0 -4px;\n  max-height: calc(100dvh - 185px);\n  overflow-y: auto;\n}\n.wt-form > label {\n  display: grid;\n  gap: 7px;\n}\n.wt-form select {\n  font: inherit;\n  border-radius: 10px;\n  color: inherit;\n  min-height: 35px;\n  padding-inline: 9px;\n  background: var(--wt-base);\n  border: 1px solid var(--wt-rule);\n  width: 100%;\n}\n.wt-picks {\n  overflow-y: auto;\n  max-height: min(35vh, 242px);\n  border: 1px solid var(--wt-rule);\n  padding: 5px;\n  border-radius: 12px;\n}\n.wt-picks label {\n  cursor: pointer;\n  padding: 6px 7px;\n  border-radius: 7px;\n}\n.wt-picks label:hover {\n  background: var(--wt-light);\n}\n.wt-picks input {\n  accent-color: var(--wt-blue);\n  width: 16px;\n  height: 16px;\n  flex: none;\n  margin: 0 2px;\n}\n.wt-chat {\n  display: flex;\n  flex-direction: column;\n  min-height: 0;\n  height: 100%;\n  min-width: 0;\n  container: wt-chat/inline-size;\n  background: var(--wt-base);\n}\n.wt-top {\n  padding: 7px 24px 10px;\n  border-bottom: 1px solid var(--wt-rule);\n  flex: none;\n}\n.wt-top h2 {\n  font-size: 16px;\n  font-weight: 600;\n  margin: 0;\n}\n.wt-top .wt-row > small {\n  white-space: nowrap;\n}\n.wt-members {\n  flex-wrap: wrap;\n  gap: 4px 5px;\n  margin-top: 8px;\n  max-height: 90px;\n  overflow-y: auto;\n  padding: 3px;\n}\n.wt-members button {\n  background: var(--wt-light);\n  border-radius: 30px;\n  max-width: 100%;\n}\n.wt-members button small {\n  color: var(--wt-blue) !important;\n  font-weight: 500 !important;\n}\n.wt-flow {\n  flex: 1;\n  min-height: 0;\n  overflow-y: auto;\n  scrollbar-gutter: stable;\n  overscroll-behavior: contain;\n  padding: 15px 0 6px;\n  display: flex;\n  flex-direction: column;\n}\n.wt-flow:focus-visible {\n  outline: 1px solid var(--wt-blue);\n  outline-offset: -2px;\n}\n.wt-width {\n  width: min(100% - 48px, 806px);\n  margin-inline: auto;\n}\n.wt-flow .wt-width {\n  flex: none;\n}\n.wt-flow[data-away='false'] {\n  overflow-anchor: none;\n}\n.wt-flow .wt-width:has(.wt-empty) {\n  margin-block: auto;\n}\n.wt-empty {\n  display: flex;\n  flex-direction: column;\n  align-items: center;\n  text-align: center;\n  gap: 11px;\n  padding-block: 20px;\n}\n.wt-empty h3 {\n  font-size: 22px;\n  font-weight: 580;\n  margin: 0;\n}\n.wt-empty p {\n  margin: 0;\n  color: var(--wt-secondary);\n  max-width: 440px;\n  text-wrap: balance;\n  white-space: pre-wrap;\n}\n.wt-example {\n  border: 1px solid var(--wt-rule);\n  margin-top: 10px;\n  border-radius: 18px;\n  padding-inline: 14px;\n  font-size: 13px;\n  color: var(--wt-secondary);\n}\n.wt-example svg {\n  flex: none;\n}\n.wt-example:disabled {\n  cursor: default;\n}\n.wt-post {\n  display: flex;\n  align-items: flex-start;\n  gap: 12px;\n  padding: 9px 0 12px;\n}\n.wt-post[data-from='me'] {\n  justify-content: flex-end;\n}\n.wt-post[data-from='me'] .wt-copy {\n  display: flex;\n  align-items: flex-end;\n  flex-direction: column;\n  max-width: 86%;\n}\n.wt-post .wt-copy {\n  flex: 1;\n  min-width: 0;\n}\n.wt-copy [data-markdown-variant] {\n  min-width: 0;\n  overflow-x: auto;\n  white-space: normal;\n  line-height: 1.7;\n}\n.wt-byline {\n  font-size: 14px;\n  min-height: 26px;\n  margin-bottom: 4px;\n}\n.wt-byline button,\n.wt-byline strong {\n  font-weight: 550;\n  padding: 0;\n}\n.wt-byline button:hover {\n  color: var(--wt-blue);\n}\n.wt-byline time {\n  font-size: 12px;\n  color: var(--wt-secondary);\n}\n.wt-byline small:first-of-type {\n  color: var(--wt-blue);\n  background: var(--wt-tint);\n  border-radius: 6px;\n  padding: 1px 6px;\n}\n.wt-bubble {\n  max-width: 100%;\n  background: var(--wt-tint);\n  border-radius: 15px 4px 15px 15px;\n  padding: 10px 16px;\n  white-space: pre-wrap;\n  line-height: 1.65;\n  font-size: 15px;\n}\n.wt-sending {\n  margin-left: auto;\n  width: fit-content;\n  opacity: 0.72;\n}\n.wt-typing {\n  font-size: 13px;\n  color: var(--wt-secondary);\n}\n.wt-actions {\n  gap: 1px;\n  flex-wrap: wrap;\n  margin-top: 4px;\n}\n.wt-actions button {\n  font-size: 12px;\n  color: var(--wt-secondary);\n}\n.wt-actions button:has(svg) {\n  padding-inline: 6px;\n}\n.wt-actions button:hover {\n  color: var(--wt-ink);\n}\n.wt-reply,\n.wt-copy blockquote {\n  margin: 0 0 5px;\n  padding: 4px 10px;\n  border-left: 2px solid var(--wt-blue);\n  background: var(--wt-light);\n  font-size: 13px;\n  color: var(--wt-secondary);\n  max-width: 100%;\n}\n.wt-reply {\n  justify-content: space-between;\n}\n.wt-older {\n  display: flex;\n  margin: auto;\n}\n.wt-foot {\n  flex: none;\n  position: relative;\n  padding: 6px 0 22px;\n  background: var(--wt-base);\n}\n.wt-foot .wt-bottom {\n  position: absolute;\n  bottom: 100%;\n  left: 50%;\n  transform: translateX(-50%);\n  background: var(--wt-base);\n  box-shadow: 0 3px 10px #0001;\n}\n.wt-box {\n  position: relative;\n  border: 1px solid var(--wt-rule);\n  border-radius: 20px;\n  background: var(--wt-base);\n  padding: 12px;\n  box-shadow: 0 2px 15px #00000009;\n}\n.wt-box:focus-within {\n  border-color: color-mix(in srgb, var(--wt-blue) 48%, var(--wt-rule));\n}\n.wt-box textarea {\n  display: block;\n  width: 100%;\n  box-sizing: border-box;\n  padding: 4px 5px;\n  min-height: 58px;\n  max-height: 25vh;\n  resize: none;\n  outline: none !important;\n  border: 0;\n  color: inherit;\n  background: none;\n  font: inherit;\n  line-height: 1.65;\n  font-size: 15px;\n}\n.wt-box textarea::placeholder {\n  color: var(--wt-secondary);\n}\n.wt-sendrow {\n  gap: 6px;\n  flex-wrap: wrap;\n  margin-top: 5px;\n}\n.wt-sendrow small {\n  margin-left: auto;\n  white-space: normal;\n  max-width: 65%;\n  text-align: right;\n}\n.wt-sendrow button.wt-round[aria-pressed='true'] {\n  background: var(--wt-tint);\n  color: var(--wt-blue);\n}\n.wt-sendrow .wt-warn {\n  color: var(--wt-error) !important;\n}\n.wt-sendrow .wt-send {\n  border-radius: 50%;\n  padding: 0;\n  width: 34px;\n  height: 34px;\n  flex: none;\n  margin-left: 5px;\n}\n.wt-foot > .wt-width {\n  position: relative;\n}\n.wt-menu {\n  position: absolute;\n  bottom: calc(100% + 8px);\n  left: 0;\n  z-index: 5;\n  border-radius: 14px;\n  max-height: min(36vh, 286px);\n  overflow-y: auto;\n  overscroll-behavior: contain;\n  padding: 6px;\n  box-shadow: 0 6px 26px #0002;\n  background: var(--wt-base);\n  border: 1px solid var(--wt-rule);\n  width: min(252px, 95%);\n}\n.wt-menu button {\n  display: flex;\n  align-items: center;\n  width: 100%;\n  gap: 10px;\n  min-height: 39px;\n}\n.wt-menu button[aria-selected='true'] {\n  background: var(--wt-tint);\n}\n@container wt-chat (max-width:540px) {\n  .wt-top {\n    padding: 6px 10px;\n  }\n  .wt-row {\n    gap: 6px;\n  }\n  .wt-top .wt-row > small,\n  .wt-setting span,\n  .wt-top > .wt-row > :is(.wt-face, .wt-logo) {\n    display: none;\n  }\n  .wt-width {\n    width: calc(100% - 24px);\n  }\n  .wt-sendrow {\n    gap: 2px;\n  }\n  .wt-box {\n    padding: 8px;\n  }\n  .wt-foot {\n    padding-bottom: 10px;\n  }\n  .wt-sendrow button:not(.wt-send) {\n    padding-inline: 6px;\n  }\n  .wt-post {\n    gap: 8px;\n  }\n  .wt-flow {\n    padding: 6px 0;\n  }\n  .wt-post .wt-face,\n  .wt-post .wt-logo {\n    width: 24px !important;\n    height: 24px !important;\n  }\n  .wt-members {\n    max-height: 72px;\n  }\n  .wt-sendrow small {\n    flex: 1;\n    min-width: 70px;\n  }\n}\n\n/* 仅在团队对话里收起宿主空轨迹切换行。保留原生窗口控件和右栏入口。 */\n[data-phase]:has([data-conversation-variant='main'] .wt-chat) > [data-slot] > header[data-window-drag] {\n  min-height: 0;\n  padding-bottom: 8px;\n}\n[data-phase]:has([data-conversation-variant='main'] .wt-chat)\n  > [data-slot]\n  > header[data-window-drag]\n  div:has(> [data-conversation-tabs]) {\n  display: none;\n}\n.wt-loading {\n  margin: auto;\n  color: var(--wt-secondary);\n}\n.wt-post:nth-last-child(n + 11) .wt-copy {\n  content-visibility: auto;\n  contain-intrinsic-block-size: auto 92px;\n}\n\n.wt-section .wt-add-bot {\n  gap: 3px;\n  font-size: 13px;\n  color: var(--wt-blue);\n  padding-inline: 5px;\n}\n.wt-face[data-kind='custom'] {\n  --wt-hue: #7155c7;\n}\n.wt-face[data-kind='initial'] {\n  --wt-hue: #bf4275;\n}\n.wt-face[data-kind='initial'] b {\n  font-weight: 600;\n  line-height: 1;\n}\n";document.head.append(node);return ()=>node.remove()});return plugin.apply(ctx)}}}});
+const plugin=module.exports;return {...plugin,apply(ctx){ctx.effect(()=>{const node=document.createElement('style');node.textContent="/* 仅在小瓦会话内显示入口，不改工作区、模型菜单或原插件的布局。 */\n.wtt-bot-home {\n  height: 100%;\n  padding: 24px;\n  display: grid;\n  place-items: center;\n  overflow: auto;\n  color: var(--dsw-alias-label-primary, inherit);\n}\n.wtt-bot-home > div {\n  display: flex;\n  flex-direction: column;\n  width: min(100%, 460px);\n  gap: 16px;\n  align-items: stretch;\n}\n.wtt-bot-home > span,\n.wtt-bot-home p {\n  color: var(--dsw-alias-label-secondary, inherit);\n  font-size: 14px;\n}\n.wtt-bot-home img {\n  align-self: center;\n}\n.wtt-bot-home h1 {\n  font-size: 24px;\n  line-height: 1.35;\n  font-weight: 580;\n  margin: 0 0 10px;\n  text-align: center;\n  text-wrap: balance;\n}\n.wtt-bot-home [role='alert'] {\n  color: var(--dsw-alias-state-error-primary, #bf3737);\n}\n.wb-spaces {\n  display: flex;\n  flex-direction: column;\n  gap: 4px;\n  overflow: auto;\n  max-height: min(51vh, 475px);\n  padding: 4px;\n}\n.wb-spaces button {\n  display: flex;\n  align-items: center;\n  gap: 14px;\n  width: 100%;\n  padding: 14px;\n  border: 0;\n  border-radius: 12px;\n  cursor: pointer;\n  text-align: left;\n  min-width: 0;\n  background: transparent;\n  font: inherit;\n  font-size: 15px;\n  color: inherit;\n}\n.wb-spaces button span {\n  flex: 1;\n  min-width: 0;\n  overflow-wrap: anywhere;\n}\n.wb-spaces button svg:last-child {\n  opacity: 0.5;\n}\n.wb-spaces button:hover,\n.wb-spaces button:focus-visible {\n  background: color-mix(in srgb, currentColor 6%, transparent);\n}\n.wtt-bot-dock {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  flex-wrap: wrap;\n  padding: 4px 0 8px;\n  container: wb-dock / inline-size;\n  width: 100%;\n  min-width: 0;\n  font-size: 14px;\n  color: var(--dsw-alias-label-primary, inherit);\n}\n.wtt-bot-dock .wb-vline {\n  height: 16px;\n  width: 1px;\n  background: var(--dsw-alias-border-l2, #d6dbe2);\n}\n.wtt-bot-dock .wb-tools {\n  display: flex;\n  align-items: center;\n  gap: 3px;\n  flex-wrap: wrap;\n}\n.wtt-bot-dock .wb-tools button,\n.wtt-bot-dock .wb-trigger {\n  display: inline-flex;\n  align-items: center;\n  height: 34px;\n  gap: 6px;\n  padding-inline: 9px;\n  font-size: 14px;\n}\n.wtt-bot-dock .wb-tools svg {\n  flex: none;\n  color: var(--dsw-alias-label-secondary, inherit);\n}\n.wtt-bot-dock .wb-trigger img {\n  height: 18px;\n  width: 18px;\n  flex: none;\n}\n.wtt-bot-dock strong {\n  font-weight: 570;\n}\n.wtt-bot-dock .wb-progress {\n  margin-left: auto;\n  border-radius: 16px;\n}\n.wtt-bot-dock [role='alert'] {\n  width: 100%;\n  color: var(--dsw-alias-state-error-primary, #c34540);\n  overflow-wrap: anywhere;\n}\n@container wb-dock (max-width:522px) {\n  .wtt-bot-dock .wb-tools button {\n    padding-inline: 7px;\n  }\n  .wtt-bot-dock .wb-tools svg {\n    display: none;\n  }\n  .wtt-bot-dock .wb-tools {\n    gap: 0;\n  }\n}\n@container wb-dock (max-width:369px) {\n  .wtt-bot-dock .wb-tools button {\n    padding-inline: 5px;\n    font-size: 13px;\n  }\n  .wtt-bot-dock .wb-trigger {\n    padding-inline: 4px;\n  }\n  .wtt-bot-dock .wb-vline {\n    display: none;\n  }\n}\n@container wb-dock (max-width:306px) {\n  .wtt-bot-dock .wb-tools svg {\n    display: block;\n  }\n  .wtt-bot-dock .wb-tools span {\n    display: none;\n  }\n  .wtt-bot-dock .wb-tools button {\n    width: 31px;\n  }\n}\n.wtt-bot-pane {\n  height: 100%;\n  width: 100%;\n  min-width: 0;\n  overflow: auto;\n  position: relative;\n}\n.wtt-bot-pane > p {\n  padding: 24px;\n}\n\n.wb-tasks {\n  --wb-muted: var(--dsw-alias-label-secondary, #707784);\n  --wb-ink: var(--dsw-alias-label-primary, CanvasText);\n  --wb-line: var(--dsw-alias-border-l2, #d6dbe2);\n  --wb-base: var(--dsw-alias-bg-base, Canvas);\n  --wb-surface: var(--dsw-alias-bg-layer-1, Canvas);\n  --wb-link: color-mix(\n    in srgb,\n    var(--dsw-alias-link, #3675e8) 76%,\n    var(--dsw-alias-label-primary, CanvasText)\n  );\n  --wb-danger: color-mix(in srgb, var(--dsw-alias-state-error-primary, #c34540) 62%, var(--wb-ink));\n  position: relative;\n  height: 100%;\n  overflow: auto;\n  scrollbar-gutter: stable;\n  background: var(--wb-base);\n  color: var(--wb-ink);\n  font-size: 14px;\n  line-height: 1.55;\n  overflow-wrap: anywhere;\n  container: wb-area / inline-size;\n}\n.wb-tasks :is(header, .wb-row, .wb-actions, .wb-foot) {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  flex-wrap: wrap;\n}\n.wb-tasks :is(header, .wb-row) {\n  justify-content: space-between;\n}\n.wb-tasks header,\n.wb-tasks .wb-foot {\n  position: sticky;\n  z-index: 3;\n  background: var(--wb-base);\n}\n.wb-tasks header {\n  top: 0;\n  padding: 12px 18px;\n  border-bottom: 1px solid var(--wb-line);\n}\n.wb-tasks .wb-foot {\n  bottom: 0;\n  padding: 12px 0;\n  border-top: 1px solid var(--wb-line);\n}\n.wb-tasks :is(.wb-content, .wb-block, .wb-stack, .wb-result, .wb-history, .wb-field, .wb-summary) {\n  min-width: 0;\n  display: flex;\n  flex-direction: column;\n  gap: 10px;\n  align-items: stretch;\n}\n.wb-tasks .wb-content {\n  max-width: 720px;\n  margin: 0 auto;\n  gap: 16px;\n  padding: 16px 20px;\n}\n.wb-tasks .wb-block + .wb-block {\n  padding-top: 14px;\n  border-top: 1px solid var(--wb-line);\n}\n.wb-tasks h3,\n.wb-tasks p {\n  margin: 0;\n}\n.wb-tasks h3 {\n  font-weight: 600;\n  font-size: 16px;\n  line-height: 1.5;\n}\n.wb-tasks strong {\n  font-weight: 550;\n}\n.wb-tasks small,\n.wb-tasks .wb-field > span:first-child {\n  font-size: 13px;\n  color: var(--wb-muted);\n}\n.wb-tasks :is(.wb-field, .wb-summary, .wb-history) {\n  gap: 5px;\n}\n.wb-tasks .wb-grow,\n.wb-tasks .wb-row > span:first-child {\n  flex: 1;\n  min-width: 0;\n}\n.wb-tasks select,\n.wb-tasks textarea {\n  box-sizing: border-box;\n  font: inherit;\n  min-width: 0;\n  width: 100%;\n  border: 1px solid var(--wb-line);\n  padding: 7px 10px;\n  border-radius: 9px;\n  background: var(--wb-surface);\n  color: inherit;\n  text-overflow: ellipsis;\n}\n.wb-tasks select:disabled {\n  color: var(--wb-muted);\n}\n.wb-tasks textarea {\n  resize: vertical;\n  min-height: 62px;\n}\n.wb-tasks .wb-error {\n  background: color-mix(in srgb, var(--wb-danger) 7%, var(--wb-base));\n  color: var(--wb-danger);\n  padding: 9px 12px;\n  border-radius: 9px;\n}\n.wb-tasks .wb-content > .wb-error:first-child {\n  position: sticky;\n  top: 60px;\n  z-index: 4;\n}\n.wb-tasks .wb-paper,\n.wb-tasks .wb-result {\n  background: var(--wb-surface);\n  color: inherit;\n  padding: 14px;\n  border-radius: 12px;\n  border: 1px solid var(--wb-line);\n}\n.wb-tasks .wb-result[hidden] {\n  display: none;\n}\n.wb-tasks .wb-paper {\n  white-space: pre-wrap;\n  line-height: 1.75;\n  max-height: 48vh;\n  overflow: auto;\n}\n.wb-tasks .wb-result ul {\n  padding-left: 20px;\n  list-style: disc;\n  margin: 0;\n}\n.wb-tasks blockquote {\n  margin: 0;\n  padding: 0 0 0 12px;\n  color: var(--wb-muted);\n  font-size: 13px;\n  border-left: 2px solid var(--wb-line);\n}\n.wb-tasks blockquote small {\n  display: block;\n}\n.wb-tasks .wb-link {\n  font: inherit;\n  font-size: 13px;\n  text-align: left;\n  border: 0;\n  background: none;\n  padding: 0;\n  cursor: pointer;\n  color: var(--wb-link);\n}\n.wb-tasks summary {\n  cursor: pointer;\n  color: var(--wb-muted);\n}\n.wb-tasks [data-state] {\n  font-size: 13px;\n  flex: none;\n  color: var(--wb-muted);\n}\n.wb-tasks :is([data-state='review'], [data-state='completed']) {\n  color: var(--wb-link);\n}\n.wb-tasks :is([data-state='failed'], [data-state='interrupted']) {\n  color: var(--wb-danger);\n}\n@container wb-area (min-width: 460px) {\n  .wb-tasks .wb-field:has(select),\n  .wb-tasks .wb-field:has(input[type='number']) {\n    display: grid;\n    grid-template-columns: minmax(102px, 0.48fr) minmax(0, 1fr);\n    gap: 12px;\n    align-items: center;\n  }\n}\n@container wb-area (max-width: 359px) {\n  .wb-tasks header,\n  .wb-tasks .wb-content {\n    padding-inline: 10px;\n  }\n  .wb-tasks .wb-row {\n    gap: 5px;\n  }\n  .wb-tasks .wb-result {\n    padding: 10px;\n  }\n}\n\n.wb-surface {\n  height: 100%;\n  display: flex;\n  flex-direction: column;\n}\n.wb-original {\n  position: relative;\n  min-height: 0;\n  flex: 1;\n  overflow: auto;\n}\n.wb-related {\n  display: flex;\n  align-items: center;\n  gap: 10px;\n  padding: 5px 12px;\n  font-size: 13px;\n  color: var(--dsw-alias-label-secondary, #737780);\n  border-bottom: 1px solid var(--dsw-alias-border-l2, #ddd);\n}\n.wb-related > span:first-child {\n  flex: 1;\n  min-width: 0;\n  text-overflow: ellipsis;\n  overflow: hidden;\n  white-space: nowrap;\n}\n.wb-related > span[role='alert'] {\n  color: var(--dsw-alias-state-error-primary, #c34540);\n}\n\n.wb-tasks .wb-launch,\n.wb-tasks .wb-records {\n  display: flex;\n  flex-direction: column;\n}\n.wb-tasks .wb-launch button,\n.wb-tasks button.wb-history {\n  color: inherit;\n  font: inherit;\n  cursor: pointer;\n  border: 0;\n  text-align: left;\n  background: transparent;\n  padding: 14px 10px;\n  border-radius: 10px;\n}\n.wb-tasks .wb-launch button {\n  display: flex;\n  align-items: center;\n  gap: 14px;\n}\n.wb-tasks .wb-launch button > span:nth-child(2) {\n  min-width: 0;\n  flex: 1;\n  display: grid;\n  gap: 3px;\n}\n.wb-tasks .wb-launch small {\n  white-space: nowrap;\n  overflow: hidden;\n  text-overflow: ellipsis;\n}\n.wb-tasks .wb-launch button > svg {\n  color: var(--wb-muted);\n}\n.wb-tasks .wb-icon {\n  display: grid;\n  place-items: center;\n  height: 38px;\n  width: 38px;\n  border-radius: 12px;\n  background: color-mix(in srgb, var(--wb-link) 8%, var(--wb-base));\n  color: var(--wb-link);\n}\n.wb-tasks .wb-launch strong {\n  font-size: 15px;\n}\n.wb-tasks .wb-records .wb-history + .wb-history {\n  position: relative;\n}\n.wb-tasks .wb-records .wb-history + .wb-history:before {\n  content: '';\n  position: absolute;\n  inset: 0 10px auto;\n  border-top: 1px solid var(--wb-line);\n}\n.wb-tasks :is(.wb-launch button, .wb-history):is(:hover, :focus-visible) {\n  background: color-mix(in srgb, currentColor 4%, transparent);\n}\n.wb-tasks .wb-right {\n  margin-left: auto;\n}\n.wb-tasks .wb-meta {\n  color: var(--wb-muted);\n}\n.wb-tasks [data-state] {\n  font-size: 12px;\n  font-weight: 540;\n  display: inline-flex;\n  align-items: center;\n  gap: 5px;\n}\n.wb-tasks [data-state]::before {\n  content: '';\n  display: inline-block;\n  width: 6px;\n  height: 6px;\n  border-radius: 50%;\n  background: currentColor;\n}\n.wb-tasks [data-state='completed'] {\n  color: var(--wb-muted);\n}\n.wb-tasks [data-state='review'] {\n  color: var(--wb-link);\n}\n.wb-tasks .wb-info > div {\n  padding: 8px 0 0;\n}\n.wb-tasks .wb-info summary,\n.wb-tasks .wb-result summary,\n.wb-tasks .wb-link {\n  min-height: 28px;\n  line-height: 1.6;\n}\n.wb-tasks .wb-info summary {\n  font-size: 13px;\n}\n.wb-tasks .wb-working {\n  display: flex;\n  align-items: center;\n  gap: 12px;\n}\n.wb-tasks progress {\n  accent-color: var(--wb-link);\n  height: 6px;\n  max-width: 32%;\n}\n.wb-tasks :is(input, textarea, select, button, summary) {\n  scroll-margin-block: 96px;\n}\n.wb-tasks .wb-foot {\n  gap: 10px;\n}\n.wb-tasks .wb-foot button {\n  min-height: 34px;\n}\n.wb-tasks .wb-content > .wb-block > h3,\n.wb-tasks .wb-content > .wb-block:first-child .wb-row h3 {\n  font-size: 17px;\n}\n.wb-tasks .wb-result[data-page] {\n  padding: 18px;\n  gap: 12px;\n}\n.wb-tasks .wb-result[data-page] h3 {\n  font-size: 17px;\n}\n.wb-tasks .wb-result[data-page] small:first-child {\n  font-variant-numeric: tabular-nums;\n}\n.wb-tasks\n  :is(\n    .wb-content,\n    .wb-block,\n    .wb-row,\n    .wb-actions,\n    .wb-field,\n    .wb-stack,\n    .wb-summary,\n    .wb-foot,\n    .wb-result\n  )\n  > * {\n  min-width: 0;\n  max-width: 100%;\n}\n.wb-tasks :is(.wb-history strong, .wb-link) {\n  overflow-wrap: anywhere;\n}\n.wb-tasks .wb-history strong {\n  display: -webkit-box;\n  -webkit-line-clamp: 2;\n  -webkit-box-orient: vertical;\n  overflow: hidden;\n}\n.wb-tasks .wb-link {\n  white-space: normal;\n}\n.wb-tasks .wb-row [role='switch'] {\n  flex-shrink: 0;\n}\n:is(.wb-tasks, .wtt-bot-home, .wtt-bot-dock)\n  :is(button, select, input, textarea, summary):focus-visible {\n  outline: 2px solid var(--dsw-alias-link, #3675e8);\n  outline-offset: 2px;\n}\n@container wb-area (max-width:380px) {\n  .wb-tasks .wb-result[data-page] {\n    padding: 12px;\n  }\n  .wb-tasks .wb-launch button {\n    padding-inline: 4px;\n  }\n  .wb-tasks .wb-foot small {\n    order: 3;\n    width: 100%;\n  }\n  .wb-tasks .wb-foot button {\n    min-height: 36px;\n  }\n}\n@media (prefers-reduced-motion: reduce) {\n  .wb-tasks *,\n  .wtt-bot-dock * {\n    animation-duration: 0.01ms !important;\n    transition-duration: 0.01ms !important;\n    scroll-behavior: auto !important;\n  }\n}\n\n.wb-tasks :is(input, textarea)::placeholder,\n.wb-tasks .wb-model-picker button span {\n  color: var(--wb-muted);\n  opacity: 1;\n}\n\n/* 机器人列表和个人设置沿用任务区与宿主主题。 */\n.wb-tasks {\n  --wt-base: var(--wb-base);\n  --wt-ink: var(--dsw-alias-label-primary, CanvasText);\n  --wb-soft: color-mix(in srgb, var(--wt-ink) 5%, var(--wb-base));\n  --wb-note: color-mix(in srgb, var(--wt-ink) 70%, var(--wb-base));\n}\n.wb-roster {\n  display: flex;\n  flex-direction: column;\n  min-width: 0;\n  gap: 4px;\n}\n.wb-roster > .wb-row {\n  margin-bottom: 12px;\n}\n.wb-roster h4 {\n  font: inherit;\n  font-size: 13px;\n  font-weight: 500;\n  margin: 16px 0 5px;\n  color: var(--wb-note);\n}\n.wb-person-line,\n.wb-person-open,\n.wb-identity,\n.wb-avatar,\n.wb-template-grid button {\n  display: flex;\n  align-items: center;\n  min-width: 0;\n  gap: 8px;\n}\n.wb-person-line {\n  border-radius: 12px;\n  gap: 2px;\n  padding-right: 4px;\n}\n.wb-person-open,\n.wb-avatar,\n.wb-avatars button,\n.wb-template-grid button {\n  border: 0;\n  border-radius: 10px;\n  text-align: left;\n  padding: 8px;\n  background: transparent;\n  color: inherit;\n  cursor: pointer;\n  font: inherit;\n}\n.wb-person-open {\n  flex: 1;\n  gap: 12px;\n  min-height: 60px;\n}\n.wb-person-open > span:nth-child(2) {\n  min-width: 0;\n  flex: 1;\n}\n.wb-person-open strong,\n.wb-tasks .wb-ellip {\n  display: block;\n  white-space: nowrap;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  color: inherit;\n}\n.wb-tasks .wb-ellip {\n  color: var(--wb-note);\n  margin-top: 2px;\n}\n.wb-person-line:hover,\n.wb-roster > .wb-person-open:hover,\n.wb-avatar:hover,\n.wb-avatars button:hover,\n.wb-template-grid button:hover {\n  background: var(--wb-soft);\n}\n.wb-avatar {\n  gap: 5px;\n  padding: 4px;\n  align-self: flex-end;\n}\n.wb-avatars button {\n  padding: 4px;\n}\n.wb-identity .wb-field {\n  min-width: 0;\n  flex: 1;\n}\n.wb-profile-title {\n  min-height: 32px;\n}\n.wb-profile-title button {\n  padding-inline: 5px;\n}\n.wb-profile-title h3 {\n  flex: 1;\n  text-align: center;\n}\n.wb-back {\n  display: inline-flex;\n  transform: rotate(180deg);\n}\n.wb-template-grid,\n.wb-permissions {\n  display: grid;\n  grid-template-columns: repeat(2, minmax(0, 1fr));\n  gap: 8px;\n}\n.wb-template-grid button {\n  border: 1px solid var(--wb-line);\n  padding: 9px 10px;\n  line-height: 1.35;\n  min-height: 46px;\n  gap: 8px;\n}\n.wb-template-grid button[aria-pressed='true'],\n.wb-avatars button[aria-pressed='true'] {\n  border-color: var(--wb-link);\n  background: color-mix(in srgb, var(--wb-link) 8%, var(--wb-base));\n  box-shadow: inset 0 0 0 1px var(--wb-link);\n  font-weight: 550;\n}\n.wb-mission-label {\n  font-size: 13px;\n  color: var(--wb-note);\n}\n.wb-permissions {\n  column-gap: 30px;\n  row-gap: 6px;\n}\n.wb-permissions .wb-row {\n  min-height: 34px;\n  flex-wrap: nowrap;\n}\n.wb-tasks .wb-foot [role='alert'] {\n  font-size: 13px;\n  max-width: 100%;\n  color: var(--wb-danger);\n}\n.wb-status summary {\n  padding-block: 8px;\n}\n.wb-status .wb-row {\n  padding: 4px 0;\n}\n@container wb-area (min-width:540px) {\n  .wb-template-grid {\n    grid-template-columns: repeat(3, minmax(0, 1fr));\n  }\n}\n@container wb-area (max-width:467px) {\n  .wb-permissions {\n    grid-template-columns: 1fr;\n  }\n  .wb-profile-title h3 {\n    order: -1;\n    flex-basis: 100%;\n    text-align: left;\n  }\n}\n@container wb-area (max-width:330px) {\n  .wb-template-grid button {\n    padding-inline: 6px;\n    gap: 4px;\n    font-size: 13px;\n  }\n  .wb-person-open {\n    gap: 6px;\n    padding-inline: 2px;\n  }\n}\n\n/* 仅由处在主会话的 WTT Bot 挂载，复用宿主字号、前景色和主题。 */\n.wt-layout,\n.wt-modal {\n  --wt-ink: var(--dsw-alias-label-primary, CanvasText);\n  --wt-base: var(--dsw-alias-bg-base, Canvas);\n  --wt-secondary: color-mix(in srgb, var(--wt-ink) 69%, var(--wt-base));\n  --wt-rule: color-mix(in srgb, var(--wt-ink) 11%, var(--wt-base));\n  --wt-light: color-mix(in srgb, var(--wt-ink) 4%, var(--wt-base));\n  --wt-hover: color-mix(in srgb, var(--wt-ink) 7%, var(--wt-base));\n  --wt-blue: color-mix(in srgb, var(--dsw-alias-link, #366fea) 68%, var(--wt-ink));\n  --wt-tint: color-mix(in srgb, #3f7cfe 11%, var(--wt-base));\n  --wt-error: color-mix(in srgb, var(--dsw-alias-state-error-primary, #cf4435) 72%, var(--wt-ink));\n  color: var(--wt-ink);\n  font-size: 14px;\n  line-height: 1.55;\n  overflow-wrap: anywhere;\n}\n.wt-layout {\n  display: flex;\n  flex: 1;\n  min-width: 0;\n  min-height: 0;\n}\n.wt-layout :is(.wt-sidebar, .wt-main, .wt-post, .wt-foot, .wt-box, .wt-width, .wt-top),\n.wt-modal .wt-sidebar {\n  box-sizing: border-box;\n}\n.wt-layout :is(button, textarea, input, select):focus-visible,\n.wt-modal :is(button, input, select):focus-visible {\n  outline: 2px solid var(--wt-blue);\n  outline-offset: 2px;\n}\n.wt-layout :is(.wt-sidebar, .wt-chat) small,\n.wt-modal small {\n  color: var(--wt-secondary);\n  font-size: 12px;\n  font-weight: 400;\n}\n.wt-layout [role='alert'],\n.wt-modal [role='alert'] {\n  font-size: 13px;\n  color: var(--wt-error);\n  padding: 5px 0;\n}\n.wt-main > .wt-error {\n  padding: 4px 16px;\n}\n.wt-layout .wt-main {\n  flex: 1;\n  min-width: 0;\n  min-height: 0;\n  display: flex;\n  flex-direction: column;\n  position: relative;\n}\n.wt-sidebar {\n  display: flex;\n  flex-direction: column;\n  flex: none;\n  min-height: 0;\n  width: clamp(196px, 15vw, 248px);\n  border-right: 1px solid var(--wt-rule);\n  padding: 10px 12px;\n  gap: 8px;\n}\n.wt-layout .wt-head,\n.wt-modal .wt-head,\n.wt-section,\n.wt-row,\n.wt-person,\n.wt-create,\n.wt-manage,\n.wt-members,\n.wt-byline,\n.wt-reply,\n.wt-sendrow,\n.wt-picks label,\n.wt-example,\n.wt-actions {\n  display: flex;\n  align-items: center;\n  min-width: 0;\n  gap: 9px;\n}\n.wt-head,\n.wt-section,\n.wt-form .wt-row {\n  justify-content: space-between;\n}\n.wt-head {\n  height: 36px;\n  padding-inline: 9px 1px;\n  flex: none;\n}\n.wt-head strong {\n  font-weight: 600;\n  font-size: 15px;\n}\n.wt-directory {\n  display: flex;\n  flex-direction: column;\n  min-height: 0;\n  gap: 3px;\n  overflow-y: auto;\n  overscroll-behavior: contain;\n  padding: 4px;\n  flex: 1;\n}\n.wt-section {\n  margin-top: 14px;\n  padding-inline: 8px 0;\n  height: 28px;\n  flex: none;\n}\n.wt-section h3,\n.wt-directory p {\n  font-weight: 500;\n  font-size: 13px;\n  margin: 0;\n  color: var(--wt-secondary);\n}\n.wt-person,\n.wt-create,\n.wt-manage,\n.wt-example,\n.wt-byline button,\n.wt-menu button {\n  box-sizing: border-box;\n  flex: none;\n  background: transparent;\n  color: inherit;\n  border: 0;\n  cursor: pointer;\n  border-radius: 10px;\n  font: inherit;\n  text-align: left;\n  line-height: 1.5;\n  padding: 8px 9px;\n}\n.wt-person,\n.wt-create,\n.wt-manage {\n  min-height: 44px;\n  width: 100%;\n}\n.wt-person > span:nth-child(2),\n.wt-members button > span:nth-child(2),\n.wt-top h2,\n.wt-reply > span {\n  min-width: 0;\n  white-space: nowrap;\n  text-overflow: ellipsis;\n  overflow: hidden;\n}\n.wt-person small,\n.wt-top .wt-setting {\n  margin-left: auto;\n  flex: none;\n}\n.wt-create,\n.wt-manage {\n  padding-left: 14px;\n  color: var(--wt-secondary);\n}\n.wt-create {\n  background: var(--wt-light);\n  color: var(--wt-ink);\n}\n.wt-person:hover,\n.wt-create:hover,\n.wt-manage:hover,\n.wt-example:not(:disabled):hover,\n.wt-menu button:hover {\n  background: var(--wt-hover);\n}\n.wt-person[aria-current] {\n  background: var(--wt-tint);\n  font-weight: 550;\n}\n.wt-logo,\n.wt-face {\n  flex: none;\n  object-fit: contain;\n}\n.wt-face {\n  --wt-hue: #4079db;\n  display: inline-grid;\n  place-items: center;\n  border-radius: 35%;\n  background: color-mix(in srgb, var(--wt-hue) 13%, var(--wt-base));\n  color: color-mix(in srgb, var(--wt-hue) 74%, var(--wt-ink));\n}\n.wt-face[data-kind='lesson'] {\n  --wt-hue: #825add;\n}\n.wt-face[data-kind='exam'] {\n  --wt-hue: #138c73;\n}\n.wt-face[data-kind='writer'] {\n  --wt-hue: #356fd7;\n}\n.wt-face[data-kind='analyst'] {\n  --wt-hue: #bd6c28;\n}\n.wt-face[data-kind='reader'] {\n  --wt-hue: #048798;\n}\n.wt-opener {\n  display: flex;\n  padding: 3px 14px 5px;\n}\n.wt-modal.wt-drawer {\n  width: min(310px, 95vw);\n  height: min(660px, 85vh);\n}\n.wt-drawer .wt-sidebar {\n  width: 100%;\n  height: 100%;\n  border: 0;\n}\n.wt-modal {\n  max-width: calc(100vw - 34px);\n}\n.wt-modal .wt-form {\n  display: grid;\n  gap: 14px;\n  padding: 4px 4px 6px;\n  margin: 0 -4px;\n  max-height: calc(100dvh - 185px);\n  overflow-y: auto;\n}\n.wt-form > label {\n  display: grid;\n  gap: 7px;\n}\n.wt-form select {\n  font: inherit;\n  border-radius: 10px;\n  color: inherit;\n  min-height: 35px;\n  padding-inline: 9px;\n  background: var(--wt-base);\n  border: 1px solid var(--wt-rule);\n  width: 100%;\n}\n.wt-picks {\n  overflow-y: auto;\n  max-height: min(35vh, 242px);\n  border: 1px solid var(--wt-rule);\n  padding: 5px;\n  border-radius: 12px;\n}\n.wt-picks label {\n  cursor: pointer;\n  padding: 6px 7px;\n  border-radius: 7px;\n}\n.wt-picks label:hover {\n  background: var(--wt-light);\n}\n.wt-picks input {\n  accent-color: var(--wt-blue);\n  width: 16px;\n  height: 16px;\n  flex: none;\n  margin: 0 2px;\n}\n.wt-chat {\n  display: flex;\n  flex-direction: column;\n  min-height: 0;\n  height: 100%;\n  min-width: 0;\n  container: wt-chat/inline-size;\n  background: var(--wt-base);\n}\n.wt-top {\n  padding: 7px 24px 10px;\n  border-bottom: 1px solid var(--wt-rule);\n  flex: none;\n}\n.wt-top h2 {\n  font-size: 16px;\n  font-weight: 600;\n  margin: 0;\n}\n.wt-top .wt-row > small {\n  white-space: nowrap;\n}\n.wt-members {\n  flex-wrap: wrap;\n  gap: 4px 5px;\n  margin-top: 8px;\n  max-height: 90px;\n  overflow-y: auto;\n  padding: 3px;\n}\n.wt-members button {\n  background: var(--wt-light);\n  border-radius: 30px;\n  max-width: 100%;\n}\n.wt-members button small {\n  color: var(--wt-blue) !important;\n  font-weight: 500 !important;\n}\n.wt-flow {\n  flex: 1;\n  min-height: 0;\n  overflow-y: auto;\n  scrollbar-gutter: stable;\n  overscroll-behavior: contain;\n  padding: 15px 0 6px;\n  display: flex;\n  flex-direction: column;\n}\n.wt-flow:focus-visible {\n  outline: 1px solid var(--wt-blue);\n  outline-offset: -2px;\n}\n.wt-width {\n  width: min(100% - 48px, 806px);\n  margin-inline: auto;\n}\n.wt-flow .wt-width {\n  flex: none;\n}\n.wt-flow[data-away='false'] {\n  overflow-anchor: none;\n}\n.wt-flow .wt-width:has(.wt-empty) {\n  margin-block: auto;\n}\n.wt-empty {\n  display: flex;\n  flex-direction: column;\n  align-items: center;\n  text-align: center;\n  gap: 11px;\n  padding-block: 20px;\n}\n.wt-empty h3 {\n  font-size: 22px;\n  font-weight: 580;\n  margin: 0;\n}\n.wt-empty p {\n  margin: 0;\n  color: var(--wt-secondary);\n  max-width: 440px;\n  text-wrap: balance;\n  white-space: pre-wrap;\n}\n.wt-example {\n  border: 1px solid var(--wt-rule);\n  margin-top: 10px;\n  border-radius: 18px;\n  padding-inline: 14px;\n  font-size: 13px;\n  color: var(--wt-secondary);\n}\n.wt-example svg {\n  flex: none;\n}\n.wt-example:disabled {\n  cursor: default;\n}\n.wt-post {\n  display: flex;\n  align-items: flex-start;\n  gap: 12px;\n  padding: 9px 0 12px;\n}\n.wt-post[data-from='me'] {\n  justify-content: flex-end;\n}\n.wt-post[data-from='me'] .wt-copy {\n  display: flex;\n  align-items: flex-end;\n  flex-direction: column;\n  max-width: 86%;\n}\n.wt-post .wt-copy {\n  flex: 1;\n  min-width: 0;\n}\n.wt-copy [data-markdown-variant] {\n  min-width: 0;\n  overflow-x: auto;\n  white-space: normal;\n  line-height: 1.7;\n}\n.wt-byline {\n  font-size: 14px;\n  min-height: 26px;\n  margin-bottom: 4px;\n}\n.wt-byline button,\n.wt-byline strong {\n  font-weight: 550;\n  padding: 0;\n}\n.wt-byline button:hover {\n  color: var(--wt-blue);\n}\n.wt-byline time {\n  font-size: 12px;\n  color: var(--wt-secondary);\n}\n.wt-byline small:first-of-type {\n  color: var(--wt-blue);\n  background: var(--wt-tint);\n  border-radius: 6px;\n  padding: 1px 6px;\n}\n.wt-bubble {\n  max-width: 100%;\n  background: var(--wt-tint);\n  border-radius: 15px 4px 15px 15px;\n  padding: 10px 16px;\n  white-space: pre-wrap;\n  line-height: 1.65;\n  font-size: 15px;\n}\n.wt-sending {\n  margin-left: auto;\n  width: fit-content;\n  opacity: 0.72;\n}\n.wt-typing {\n  font-size: 13px;\n  color: var(--wt-secondary);\n}\n.wt-actions {\n  gap: 1px;\n  flex-wrap: wrap;\n  margin-top: 4px;\n}\n.wt-actions button {\n  font-size: 12px;\n  color: var(--wt-secondary);\n}\n.wt-actions button:has(svg) {\n  padding-inline: 6px;\n}\n.wt-actions button:hover {\n  color: var(--wt-ink);\n}\n.wt-reply,\n.wt-copy blockquote {\n  margin: 0 0 5px;\n  padding: 4px 10px;\n  border-left: 2px solid var(--wt-blue);\n  background: var(--wt-light);\n  font-size: 13px;\n  color: var(--wt-secondary);\n  max-width: 100%;\n}\n.wt-reply {\n  justify-content: space-between;\n}\n.wt-older {\n  display: flex;\n  margin: auto;\n}\n.wt-foot {\n  flex: none;\n  position: relative;\n  padding: 6px 0 22px;\n  background: var(--wt-base);\n}\n.wt-foot .wt-bottom {\n  position: absolute;\n  bottom: 100%;\n  left: 50%;\n  transform: translateX(-50%);\n  background: var(--wt-base);\n  box-shadow: 0 3px 10px #0001;\n}\n.wt-box {\n  position: relative;\n  border: 1px solid var(--wt-rule);\n  border-radius: 20px;\n  background: var(--wt-base);\n  padding: 12px;\n  box-shadow: 0 2px 15px #00000009;\n}\n.wt-box:focus-within {\n  border-color: color-mix(in srgb, var(--wt-blue) 48%, var(--wt-rule));\n}\n.wt-box textarea {\n  display: block;\n  width: 100%;\n  box-sizing: border-box;\n  padding: 4px 5px;\n  min-height: 58px;\n  max-height: 25vh;\n  resize: none;\n  outline: none !important;\n  border: 0;\n  color: inherit;\n  background: none;\n  font: inherit;\n  line-height: 1.65;\n  font-size: 15px;\n}\n.wt-box textarea::placeholder {\n  color: var(--wt-secondary);\n}\n.wt-sendrow {\n  gap: 6px;\n  flex-wrap: wrap;\n  margin-top: 5px;\n}\n.wt-sendrow small {\n  margin-left: auto;\n  white-space: normal;\n  max-width: 65%;\n  text-align: right;\n}\n.wt-sendrow button.wt-round[aria-pressed='true'] {\n  background: var(--wt-tint);\n  color: var(--wt-blue);\n}\n.wt-sendrow .wt-warn {\n  color: var(--wt-error) !important;\n}\n.wt-sendrow .wt-send {\n  border-radius: 50%;\n  padding: 0;\n  width: 34px;\n  height: 34px;\n  flex: none;\n  margin-left: 5px;\n}\n.wt-foot > .wt-width {\n  position: relative;\n}\n.wt-menu {\n  position: absolute;\n  bottom: calc(100% + 8px);\n  left: 0;\n  z-index: 5;\n  border-radius: 14px;\n  max-height: min(36vh, 286px);\n  overflow-y: auto;\n  overscroll-behavior: contain;\n  padding: 6px;\n  box-shadow: 0 6px 26px #0002;\n  background: var(--wt-base);\n  border: 1px solid var(--wt-rule);\n  width: min(252px, 95%);\n}\n.wt-menu button {\n  display: flex;\n  align-items: center;\n  width: 100%;\n  gap: 10px;\n  min-height: 39px;\n}\n.wt-menu button[aria-selected='true'] {\n  background: var(--wt-tint);\n}\n@container wt-chat (max-width:540px) {\n  .wt-top {\n    padding: 6px 10px;\n  }\n  .wt-row {\n    gap: 6px;\n  }\n  .wt-top .wt-row > small,\n  .wt-setting span,\n  .wt-top > .wt-row > :is(.wt-face, .wt-logo) {\n    display: none;\n  }\n  .wt-width {\n    width: calc(100% - 24px);\n  }\n  .wt-sendrow {\n    gap: 2px;\n  }\n  .wt-box {\n    padding: 8px;\n  }\n  .wt-foot {\n    padding-bottom: 10px;\n  }\n  .wt-sendrow button:not(.wt-send) {\n    padding-inline: 6px;\n  }\n  .wt-post {\n    gap: 8px;\n  }\n  .wt-flow {\n    padding: 6px 0;\n  }\n  .wt-post .wt-face,\n  .wt-post .wt-logo {\n    width: 24px !important;\n    height: 24px !important;\n  }\n  .wt-members {\n    max-height: 72px;\n  }\n  .wt-sendrow small {\n    flex: 1;\n    min-width: 70px;\n  }\n}\n\n/* 仅在团队对话里收起宿主空轨迹切换行。保留原生窗口控件和右栏入口。 */\n[data-phase]:has([data-conversation-variant='main'] .wt-chat)\n  > [data-slot]\n  > header[data-window-drag] {\n  min-height: 0;\n  padding-bottom: 8px;\n}\n[data-phase]:has([data-conversation-variant='main'] .wt-chat)\n  > [data-slot]\n  > header[data-window-drag]\n  div:has(> [data-conversation-tabs]) {\n  display: none;\n}\n.wt-loading {\n  margin: auto;\n  color: var(--wt-secondary);\n}\n.wt-post:nth-last-child(n + 11) .wt-copy {\n  content-visibility: auto;\n  contain-intrinsic-block-size: auto 92px;\n}\n\n.wt-section .wt-add-bot {\n  gap: 3px;\n  font-size: 13px;\n  color: var(--wt-blue);\n  padding-inline: 5px;\n}\n.wt-face[data-kind='custom'] {\n  --wt-hue: #7155c7;\n}\n.wt-face[data-kind='initial'] {\n  --wt-hue: #bf4275;\n}\n.wt-face[data-kind='initial'] b {\n  font-weight: 600;\n  line-height: 1;\n}\n\n/* 管理与第三方连接。菜单、弹窗与状态点由 DSH 提供。 */\n.wt-manage > svg:last-child {\n  margin-left: auto;\n  transform: rotate(180deg);\n}\n.wt-manage[aria-expanded='true'] {\n  background: var(--wt-hover);\n  color: var(--wt-ink);\n}\n.wt-modal.wt-channels {\n  width: min(478px, 100%);\n  max-height: 100%;\n}\n.wt-channels .wt-form {\n  max-height: calc(100dvh - 190px);\n  min-width: 0;\n  grid-template-columns: minmax(0, 1fr);\n  gap: 16px;\n  overscroll-behavior: contain;\n  scrollbar-width: thin;\n}\n.wt-channels\n  :is(\n    .wt-receiver,\n    .wt-channel-title,\n    .wt-channel-commit,\n    .wt-channel-visit,\n    .wt-channel-phase,\n    .wt-pin,\n    .wt-channel-location\n  ) {\n  display: flex;\n  min-width: 0;\n  align-items: center;\n  gap: 10px;\n}\n.wt-channels .wt-channel-title {\n  padding-block: 5px 16px;\n  border-bottom: 1px solid var(--wt-rule);\n}\n.wt-channel-title strong {\n  font-size: 16px;\n  font-weight: 600;\n}\n.wt-channel-title small {\n  display: block;\n  line-height: 1.55;\n}\n.wt-channels .wt-channel-title > div {\n  flex: 1;\n}\n.wt-channel-title .wt-channel-icon {\n  flex: none;\n  height: 38px;\n  width: 38px;\n  border-radius: 12px;\n  display: grid;\n  place-items: center;\n  color: color-mix(in srgb, #12a658 68%, var(--wt-ink));\n  background: color-mix(in srgb, #16b862 12%, var(--wt-base));\n}\n.wt-channel-title .wt-channel-phase {\n  font-size: 13px;\n  gap: 6px;\n  max-width: 36%;\n}\n.wt-channels .wt-channel-pair {\n  display: grid;\n  grid-template-columns: repeat(2, minmax(0, 1fr));\n  gap: 12px;\n}\n.wt-channels .wt-receiver,\n.wt-channels .wt-channel-location {\n  flex-direction: column;\n  align-items: stretch;\n}\n.wt-channels label {\n  display: grid;\n  min-width: 0;\n  grid-template-columns: minmax(0, 1fr);\n  gap: 7px;\n  font-weight: 500;\n}\n.wt-channels select {\n  min-width: 0;\n  max-width: 100%;\n  font-weight: 400;\n  text-overflow: ellipsis;\n}\n.wt-channels .wt-channel-location {\n  background: var(--wt-light);\n  padding: 10px 13px;\n  border-radius: 10px;\n  gap: 4px;\n}\n.wt-channels .wt-channel-visit {\n  justify-content: flex-end;\n}\n.wt-channels .wt-channel-commit {\n  justify-content: space-between;\n}\n.wt-channels .wt-channel-commit button {\n  flex: none;\n}\n.wt-channels .wt-channel-commit small {\n  color: var(--wt-ink);\n}\n.wt-channels .wt-pin {\n  align-items: end;\n}\n.wt-pin label {\n  flex: 1;\n}\n.wt-channel-settings summary {\n  list-style-position: inside;\n  font-size: 13px;\n  cursor: pointer;\n  color: var(--wt-secondary);\n  padding-block: 3px;\n}\n.wt-channel-settings[open] summary {\n  margin-bottom: 10px;\n}\n.wt-channel-settings .wt-channel-path {\n  user-select: text;\n  overflow-wrap: anywhere;\n}\n.wt-channel-settings button.wt-channel-danger {\n  color: var(--wt-error);\n}\n.wt-channel-settings summary:focus-visible {\n  outline: 2px solid var(--wt-blue);\n  outline-offset: 2px;\n}\n.wt-channels .wt-qr {\n  display: grid;\n  justify-items: center;\n  gap: 8px;\n}\n.wt-channels .wt-qr img {\n  max-width: 100%;\n  width: min(210px, 44vh);\n  height: auto;\n  background: white;\n  border-radius: 12px;\n  image-rendering: pixelated;\n}\n@media (max-width: 475px) {\n  .wt-channels .wt-channel-pair {\n    grid-template-columns: minmax(0, 1fr);\n  }\n  .wt-channel-title .wt-channel-icon {\n    display: none;\n  }\n  .wt-channels .wt-channel-title {\n    gap: 6px;\n  }\n  .wt-channels .wt-channel-commit {\n    align-items: stretch;\n    flex-direction: column;\n  }\n}\n";document.head.append(node);return ()=>node.remove()});return plugin.apply(ctx)}}}});

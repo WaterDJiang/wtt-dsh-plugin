@@ -642,7 +642,7 @@ function WorkbenchPage({ project, active, botTarget, onChooseProject, onOpenProj
       }
       if (botVisit.current !== botTarget.ticket) return
       setView('canvas')
-      setBotAsset(botTarget.cardId ? botTarget : null)
+      setBotAsset(botTarget.cardId || typeof botTarget.assistantDraft === 'string' ? botTarget : null)
     })().catch(cause => setError(messageOf(cause)))
   }, [active, workspace, botTarget, project.id])
 

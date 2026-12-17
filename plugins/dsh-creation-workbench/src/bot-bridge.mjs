@@ -134,7 +134,7 @@ export function canvasProvider(projects) {
     id: 'wtt-creation-workbench',
     version: manifest.version,
     api: 1,
-    view: ['projectId', 'canvasId', 'nodeId', 'versionId'],
+    view: ['projectId', 'canvasId', 'nodeId', 'versionId', 'assistantDraft'],
     settings: { templates, editable: true },
     actions: {
       catalog: { access: 'read', args: ['projectId', 'canvasId'], returns: 'projects, canvases, cards' },

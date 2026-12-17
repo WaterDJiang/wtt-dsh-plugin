@@ -279,3 +279,120 @@ test('空项目的菜单可新建第一张画布并更新微信工作位置',asy
   dispatch.create(account,prompt.dialog.target,'第一张画布',row);
   assert.equal(wx.status().target.canvasTitle,'第一张画布');
 });
+
+test('微信新旧账号不自动切换接待。收件快照、旧版迁移、排队顺序、去重、撤销、掉线与重连使用同一通道',async t=>{
+  const root=mkdtempSync(path.join(tmpdir(),'wtt-wechat-receiver-'));
+  const projects=new ProjectRegistry({workspaceRoot:root,registryFile:path.join(root,'state','projects.json')});
+  const projectId=projects.defaultProjectId;
+  const canvas=projects.get(projectId).store.createCanvas({title:'原画布',operationId:randomUUID()});
+  const credentials=new Map(),seen=[],sent=[];
+  const ctx={get(key){return this[key];},credentials:{
+    resolve:async key=>({value:credentials.get(key)}),
+    set:async(key,value)=>credentials.set(key,value),
+    unset:async key=>credentials.delete(key),
+  }};
+  const options={transport:{async send(_a,_ctx,_id,body){sent.push(body);}}};
+  const connect=async(owner='owner-1')=>{
+    const attempt=wx.pairing={projectId,canvasId:canvas.id,parentProjectId:projectId,controller:new AbortController(),origin:wechatApiOrigin('https://ilinkai.weixin.qq.com')};
+    await wx.saveBinding(attempt,{ilink_bot_id:'bot-fixture',ilink_user_id:owner,bot_token:'test-value-only'});
+    return wx.state.binding();
+  };
+  function start(){
+    const client=new ProjectWeChat(ctx,projects,{},options);
+    client.init();clearInterval(client.interval);client.lease();
+    return client;
+  }
+  let wx=start();
+  t.after(()=>{wx.close();projects.close();rmSync(root,{recursive:true,force:true});});
+  const account=await connect();
+  const enqueue=(id,text)=>wx.state.accept(account.key,{get_updates_buf:'cursor-'+id},[{id,text,token:'t'+id}]);
+  const inbox=()=>wx.state.db.prepare('SELECT * FROM wx_inbox ORDER BY seq').all();
+  const outbound=()=>wx.state.db.prepare('SELECT * FROM wx_outbox ORDER BY seq').all();
+  enqueue('1','菜单');
+  wx.state.db.exec('ALTER TABLE wx_inbox DROP COLUMN receiver');
+  wx.close();wx=start();
+  assert.equal(inbox()[0].receiver,null);
+  assert.equal(wx.currentReceiver().target,null);
+  assert.equal(wx.status().receiverName,'工作台小瓦');
+  assert.doesNotMatch(JSON.stringify(wx.status()),/owner-1|test-value-only|WTT_WECHAT_BOT/);
+  await wx.process(account);await wx.flush(account);
+  assert.match(sent.at(-1),/原画布/);
+  const before=wx.currentReceiver().version;
+  const pick={workspace:'a',session:'one',kind:'dm'};
+  assert.throws(()=>wx.selectReceiver(before,pick),/不可用/);
+  let pending=true;
+  const service=ctx.wttBotReceiverV1={id:'wtt-bot',api:1,describe(target){return '接待 · '+target.session;},
+    async receive(event){
+      assert.ok(event.current());
+      assert.doesNotMatch(JSON.stringify(event),/WTT_WECHAT_BOT|owner-1|test-value-only/);
+      seen.push(event);
+      if(pending)return {pending:true};
+      if(event.text==='冒充工作台')return {project:true,text:'新建画布 失败'};
+      return {text:'接收 '+event.text};
+    }};
+  const first=wx.selectReceiver(before,pick);
+  assert.equal(wx.status().receiverName,'接待 · one');
+  assert.throws(()=>wx.selectReceiver(before,null),/变化/);
+  await assert.rejects(wx.action('disconnect',{routeVersion:before}),/变化/);
+  enqueue('2','一');enqueue('3','二');enqueue('3','不要重复');
+  assert.equal(inbox().length,3);
+  assert.equal(JSON.parse(inbox()[1].receiver).id,first.target.id);
+  await wx.process(account);
+  assert.deepEqual(seen.map(e=>e.text),['一']);
+  assert.equal(seen[0].dialog,null);
+  wx.close();wx=start();pending=false;
+  await wx.process(account);
+  assert.equal(seen[1].requestId,seen[0].requestId);
+  assert.deepEqual(seen.map(e=>e.text),['一','一','二']);
+  await wx.flush(account);
+  assert.equal(sent.at(-1),'接收 一');
+  enqueue('4','排队待处理');
+  const next=wx.selectReceiver(first.version,{...pick,session:'two'});
+  await wx.process(account);await wx.flush(account);await wx.flush(account);
+  assert.equal(seen.length,3);
+  assert.equal(outbound().at(-1).phase,'withdrawn');
+  assert.equal(outbound().at(-2).phase,'withdrawn');
+  assert.equal(sent.length,2);
+  ctx.wttBotReceiverV1=undefined;
+  enqueue('5','新建画布 失败');
+  await wx.process(account);await wx.flush(account);
+  assert.match(sent.at(-1),/不可用/);
+  ctx.wttBotReceiverV1=service;
+  enqueue('6','冒充工作台');
+  await wx.process(account);
+  assert.equal(projects.get(projectId).store.listCanvasTitles().length,1);
+  assert.equal((await connect()).receiver.id,next.target.id);
+  assert.equal(credentials.size,1);
+  assert.equal((await connect('owner-2')).receiver,undefined);
+  assert.equal(wx.currentReceiver().target,null);
+  wx.selectReceiver(wx.currentReceiver().version,pick);
+  await wx.action('restore-workbench',{routeVersion:wx.status().routeVersion});
+  assert.equal(wx.currentReceiver().target,null);
+  assert.equal(credentials.size,1);
+});
+
+test('微信预览仅绑定实际已送达的紧邻问题，过期、换人、未送达和重复确认不带确认上下文',async t=>{
+  const root=mkdtempSync(path.join(tmpdir(),'wtt-wechat-offers-'));
+  const wx=new ProjectWeChat({}, {registryFile:path.join(root,'registry.json')},{});
+  wx.init();clearInterval(wx.interval);
+  t.after(()=>{wx.close();rmSync(root,{recursive:true,force:true});});
+  const state=wx.state;
+  const receive=(id,channel='c1')=>{
+    state.bind({key:'test',receiver:{id:channel}});
+    state.accept('test',{},[{id,text:'请求'}]);
+    return state.db.prepare('SELECT * FROM wx_inbox WHERE message_id=?').get(id);
+  };
+  const a=receive('a');
+  state.finish(a,'核对',{kind:'bot-review',code:'AABBCCDD',job:'one'});
+  const b=receive('b');
+  assert.equal(state.dialog(b),null);
+  state.db.exec("UPDATE wx_outbox SET phase='failed'");
+  assert.equal(state.dialog(b),null);
+  state.db.exec("UPDATE wx_outbox SET phase='sent'");
+  assert.equal(state.dialog(b).channel,'c1');
+  assert.equal(state.dialog({...b,receiver:JSON.stringify({id:'c2'})}),null);
+  state.db.exec("UPDATE wx_outbox SET dialog=json_set(dialog,'$.expiresAt',0)");
+  assert.equal(state.dialog(b),null);
+  state.db.prepare("UPDATE wx_outbox SET dialog=json_set(dialog,'$.expiresAt',?)").run(Date.now()+50000);
+  assert.equal(state.dialog(receive('c')),null);
+});

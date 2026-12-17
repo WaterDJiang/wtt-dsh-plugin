@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react'
+import { WorkbenchTask } from './workbench-task.jsx'
 import { Glyph, Face } from './entry.jsx'
 import {
   effective,
@@ -47,7 +48,9 @@ function Stock({ bot, call, initial, stock, select, jump, options, patch, quick,
     const term = query.trim().toLowerCase()
     const matches = results.symbols.filter(
       (r) =>
-        r.name === term || r.symbol.toLowerCase() === term || r.symbol.replace(/^[a-z]+/i, '') === term,
+        r.name === term ||
+        r.symbol.toLowerCase() === term ||
+        r.symbol.replace(/^[a-z]+/i, '') === term,
     )
     if (term && matches.length === 1)
       select({ symbol: matches[0].symbol, databaseId: results.databaseId })
@@ -387,7 +390,8 @@ function Form({
     newOperation(null)
     showJob(row.id)
   }
-  if (absent.length) return <ErrorText>{absent.join('、')} 未提供所需能力，请先启用或更新</ErrorText>
+  if (absent.length)
+    return <ErrorText>{absent.join('、')} 未提供所需能力，请先启用或更新</ErrorText>
   if (analyst)
     return bot.rights.includes('quote') ? (
       <Stock
@@ -495,7 +499,13 @@ function Form({
                     const c = cards.find((x) => x.nodeId === nodeId)
                     resetSource(
                       c
-                        ? { projectId, canvasId, nodeId, cardId: c.cardId, versionId: c.headVersionId }
+                        ? {
+                            projectId,
+                            canvasId,
+                            nodeId,
+                            cardId: c.cardId,
+                            versionId: c.headVersionId,
+                          }
                         : null,
                     )
                   }}
@@ -668,7 +678,8 @@ export function NewTask(props) {
   // 同一次对话代填时，切换任务后保留对各个草稿的修改。
   const [token] = useState(() => Symbol())
   const active = data.profiles.filter(
-    (p) => p.enabled && taskKinds(p).length && (!initial.parent || taskKinds(p).includes(initial.kind)),
+    (p) =>
+      p.enabled && taskKinds(p).length && (!initial.parent || taskKinds(p).includes(initial.kind)),
   )
   const [id, select] = useState(
     () =>
@@ -682,6 +693,7 @@ export function NewTask(props) {
   const choices = taskKinds(bot)
   const [action, changeAction] = useState(initial.kind)
   const kind = choices.includes(action) ? action : choices[0]
+  if (initial.workbench) return <WorkbenchTask {...props} />
   if (!id && !initial.kind)
     return (
       <Block
@@ -742,6 +754,24 @@ export function NewTask(props) {
               </button>
             )
           })}
+          {data.capabilities.some(
+            (c) => c.key === 'canvas' && c.view?.includes('assistantDraft'),
+          ) && (
+            <button type="button" onClick={() => props.onNew({ workbench: true })}>
+              <span className="wb-icon">
+                <Glyph name="wtt-creation-workbench" size={19} />
+              </span>
+              <span>
+                <strong>交给工作台</strong>
+                <small>
+                  {props.local.workbench?.goal
+                    ? '草稿 · ' + props.local.workbench.goal
+                    : '海报、视频和项目任务'}
+                </small>
+              </span>
+              <Glyph name="next" />
+            </button>
+          )}
         </div>
         {!active.length && <p>请先启用一个机器人</p>}
       </Block>

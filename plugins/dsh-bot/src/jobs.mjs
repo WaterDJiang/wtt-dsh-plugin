@@ -15,8 +15,20 @@ const errorText = (e) =>
     ? '模型或插件响应超时，请检查连接后重试'
     : String(e?.message || '任务执行失败，请核对原插件').slice(0, 360)
 function summary(job) {
-  const { id, kind, botId, botName, revision, phase, step, created, updated, attempt, parentId, error } =
-    job
+  const {
+    id,
+    kind,
+    botId,
+    botName,
+    revision,
+    phase,
+    step,
+    created,
+    updated,
+    attempt,
+    parentId,
+    error,
+  } = job
   return {
     id,
     kind,
@@ -45,6 +57,7 @@ export function jobs(ctx, db, sessions, services, settings) {
   )
   const rules = policy(ctx, sessions, services, settings)
   const running = new Map()
+  const onSettled = new Map()
   let closed = false
   // 只等待正在执行的任务，完成或离开页面立即释放。重新读取时再次确认会话归属。
   const listeners = new Map()
@@ -152,7 +165,12 @@ export function jobs(ctx, db, sessions, services, settings) {
     .prepare("SELECT data FROM bot_job WHERE phase IN ('publishing','generating')")
     .all()) {
     const job = JSON.parse(data)
-    mark(job, 'interrupted', '等待恢复', job.draft ? '交付结果待核对' : '生成中断，重试将再次调用模型')
+    mark(
+      job,
+      'interrupted',
+      '等待恢复',
+      job.draft ? '交付结果待核对' : '生成中断，重试将再次调用模型',
+    )
   }
   function launch(job) {
     const abort = new AbortController()
@@ -189,7 +207,12 @@ export function jobs(ctx, db, sessions, services, settings) {
           mark(original, 'failed', original.draft ? '写入未完成' : '未生成可用预览', errorText(e))
         }
       } finally {
-        if (running.get(job.id) === abort) running.delete(job.id)
+        if (running.get(job.id) === abort) {
+          running.delete(job.id)
+          const wake = onSettled.get(job.id)
+          onSettled.delete(job.id)
+          wake?.()
+        }
       }
     }
     void execute()
@@ -243,10 +266,11 @@ export function jobs(ctx, db, sessions, services, settings) {
       market: job.market,
       blocked,
       headVersionId,
+      ...(job.privateContext ? { privateContext: true } : {}),
       ...(blocked ? { pointers } : { draft, evidence, receipt, query, preview: job.preview }),
     }
   }
-  async function run(data, workspace, signal) {
+  async function run(data, workspace, signal, channel) {
     const { action, id, sessionId, revision } = data
     if (action === 'jobs') {
       const interrupted = db
@@ -275,6 +299,10 @@ export function jobs(ctx, db, sessions, services, settings) {
       )
       if (exists()) return summary(find(id, sessionId, workspace))
       if (closed) throw Error('服务已关闭')
+      if (channel) {
+        job.channel = channel
+        rules.check(job, signal)
+      }
       save(job, true)
       return launch(job)
     }
@@ -307,7 +335,11 @@ export function jobs(ctx, db, sessions, services, settings) {
       mark(job, 'generating', '检查输入')
       return launch(job)
     }
-    if (action === 'approve' && job.draft && ['review', 'interrupted', 'failed'].includes(job.phase)) {
+    if (
+      action === 'approve' &&
+      job.draft &&
+      ['review', 'interrupted', 'failed'].includes(job.phase)
+    ) {
       rules.check(job, signal)
       const head = rules.currentHead(job)
       if (job.source && head !== job.source.versionId && head !== data.acceptedHead)
@@ -347,6 +379,10 @@ export function jobs(ctx, db, sessions, services, settings) {
     for (const id of listeners.keys()) changed(id)
     for (const abort of running.values()) abort.abort()
     running.clear()
+    onSettled.clear()
   }
-  return { run, report, close }
+  function notifyWhenReady(id, wake) {
+    if (wake && running.has(id)) onSettled.set(id, wake)
+  }
+  return { run, report, close, notifyWhenReady }
 }

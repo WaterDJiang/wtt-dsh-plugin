@@ -16,7 +16,9 @@ export function route(text) {
     .replace(/^(小瓦[，, ]*)?(请)?(帮我|给我)?/, '')
     .replace(/[。！! ]+$/, '')
   if (/^(做|制作|生成|创建)(一份|一个)?(课件|PPT)$/i.test(command)) return panels[0][0]
-  const request = command.match(/^(?:打开|展开|切换到|切到|进入|查看|看看|看一下|看)(?:右侧的?)?(.+)$/)
+  const request = command.match(
+    /^(?:打开|展开|切换到|切到|进入|查看|看看|看一下|看)(?:右侧的?)?(.+)$/,
+  )
   if (request) return panels[routes.findIndex((re) => re.test(request[1]))]?.[0]
 }
 
@@ -32,7 +34,10 @@ export function watchCommands(source, open) {
       last = event.seq
       const { content } = event.data
       if (content.length !== 1 || content[0].type !== 'text') continue
-      const task = profileCommand(content[0].text) || taskCommand(content[0].text)
+      const task =
+        profileCommand(content[0].text) ||
+        workbenchCommand(content[0].text) ||
+        taskCommand(content[0].text)
       if (task) {
         open(taskPanel, task)
         continue
@@ -75,7 +80,8 @@ export function profileCommand(text) {
   )
     return
   const match = goal.match(/^(?:创建|新建|新增|添加|建)\s*(?:一?[个位名])?\s*(.*)$/u)
-  if (!match || !match[1] || /^(?:不要|不需要|别|取消|能否|如何|怎么|可以吗)/u.test(match[1])) return
+  if (!match || !match[1] || /^(?:不要|不需要|别|取消|能否|如何|怎么|可以吗)/u.test(match[1]))
+    return
   const raw = match[1]
   const parts = raw.split(/[，,；;。]/u)
   let title = parts.shift().trim()
@@ -113,12 +119,32 @@ export function profileCommand(text) {
     return
   if (
     !explicit &&
-    /(?:文章|报告|方案|指南|大纲|教程|名单|岗位|课程介绍|表格|脚本|故事|课件|PPT|培训)的/u.test(title)
+    /(?:文章|报告|方案|指南|大纲|教程|名单|岗位|课程介绍|表格|脚本|故事|课件|PPT|培训)的/u.test(
+      title,
+    )
   )
     return
   if (title.length > 36 || /[@＠，,。；;：:、\p{Cc}]/u.test(title) || mission.length > 1200) return
   if (!title && !explicit) return
   return { view: 'manage', create: { name: title, mission: mission || suggestedMission(title) } }
+}
+
+// 保留媒体制作和项目操作的原生工具。问句、否定和多步指令不自动展开。
+export function workbenchCommand(text) {
+  if (typeof text !== 'string' || text.length > 2000 || /[\r\n]/.test(text)) return
+  const phrase = text
+    .trim()
+    .replace(/^(?:小瓦[，, ]*)?(?:请)?(?:帮我|给我)?/, '')
+    .replace(/[。！! ]+$/, '')
+  if (/[？?]$|[，,](?:再|同时|然后)(?:打开|进入|切换|帮我)/.test(phrase)) return
+  const direct = phrase.match(/^(?:交给|让|用)(?:创作)?工作台[，,：:\s]*(.*)$/)
+  if (direct) return { view: 'new', workbench: true, goal: direct[1] }
+  if (
+    /^(?:做|画|创作|制作|生成|设计|剪辑|拍摄|绘制|画出|剪一段).*(图片|插画|配图|海报|视频|短片|宣传片|音频|动画|封面|信息图|长图)(?:$|[，,：: ].*)/.test(
+      phrase,
+    )
+  )
+    return { view: 'new', workbench: true, goal: phrase }
 }
 
 // 对话只能填入任务草稿，不能启动模型、修改选择或确认写入。
@@ -154,7 +180,7 @@ export function taskCommand(text) {
     return { view: 'new', kind: 'lesson', goal, ...(n ? { pageCount: Number(n[1]) } : {}) }
   }
   if (
-    /^(写|起草|撰写|创作|编写|改写|润色|生成|制作|根据|基于).*(文章|稿子|文案|讲稿|脚本|报告|一篇|周报|提纲|大纲|方案|邮件|故事|内容|随笔|小说|策划书|演讲稿)/.test(
+    /^(写|起草|撰写|创作|编写|改写|润色|生成|制作|根据|基于).*(文章|稿子|文案|讲稿|脚本|报告|一篇|周报|提纲|大纲|方案|邮件|故事|内容|随笔|小说|策划书|演讲稿|通知稿|通知书)/.test(
       goal,
     )
   )
@@ -165,7 +191,12 @@ export function taskCommand(text) {
     /^(?:查看|看看|打开|看一下|看|查)(?:股票|行情)?\s*((?:(?:sh|sz|bj|hk)?\d{5,6})(?:的?行情)?|[\u4e00-\u9fa5]{2,10}的行情)$/i,
   )
   if (explicit)
-    return { view: 'new', kind: 'analyst', goal: explicit[1].replace(/的?行情$/, ''), period: 'daily' }
+    return {
+      view: 'new',
+      kind: 'analyst',
+      goal: explicit[1].replace(/的?行情$/, ''),
+      period: 'daily',
+    }
   const symbol = goal.match(
     /^(?:查看|看看|打开|看一下|看|查)(?:我的)?(?:自选股|股票|行情)?\s*([a-zA-Z.]{0,5}\d{5,6}[.a-zA-Z]*|[\u4e00-\u9fa5]{0,10}?)(?:[，, ]*(?:切到|切换到|切|的)?)?(日线|周线)$/,
   )

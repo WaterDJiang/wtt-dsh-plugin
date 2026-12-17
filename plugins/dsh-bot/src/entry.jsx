@@ -4,6 +4,8 @@ import {
   Menu,
   Input,
   IconUsersOutlineRegular as Users,
+  IconLinkOutlineRegular as Link,
+  IconSettingsOutlineRegular as Settings,
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import logo from './assets/wattter-agent.png'
 import { taskPanel } from './routes.mjs'
@@ -156,7 +158,45 @@ export function Entry({ api, activate }) {
   )
 }
 
-export function BotMenu({ api, activate, workspace, open, notify }) {
+const management = [
+  { id: 'manage', label: '机器人管理', icon: <Glyph name="bots" /> },
+  { id: 'channels', label: '第三方连接', icon: <Link size={16} /> },
+]
+
+export function Management({ manage, channels }) {
+  const [open, toggle] = useState(false)
+  return (
+    <Menu
+      open={open}
+      autoFocus
+      portal
+      side="top"
+      onClose={() => toggle(false)}
+      anchor={
+        <button
+          type="button"
+          className="wt-manage"
+          aria-label="管理"
+          aria-haspopup="menu"
+          aria-expanded={open}
+          onClick={() => toggle((v) => !v)}
+        >
+          <Settings size={17} />
+          管理
+          <Glyph name="down" size={13} />
+        </button>
+      }
+      items={management}
+      onSelect={(key) => {
+        toggle(false)
+        if (key === 'manage') manage()
+        else if (key === 'channels') channels()
+      }}
+    />
+  )
+}
+
+export function BotMenu({ api, activate, workspace, open, notify, channels }) {
   const [visible, show] = useState(false)
   const [busy, lock] = useState(false)
   const [items, set] = useState()
@@ -169,6 +209,8 @@ export function BotMenu({ api, activate, workspace, open, notify }) {
   }
   async function select(key) {
     show(false)
+    if (key === 'channels') return channels()
+    if (key === 'workbench') return open(taskPanel, { view: 'new', workbench: true })
     if (key === 'create') return open(taskPanel, { view: 'manage', create: {} })
     if (key === 'history' || key === 'manage') return open(taskPanel, { view: key })
     if (busy) return
@@ -188,9 +230,10 @@ export function BotMenu({ api, activate, workspace, open, notify }) {
   }
   const actions = [
     { id: 'new', label: '新对话', icon: <Glyph name="add" /> },
+    { id: 'workbench', label: '交给工作台', icon: <Glyph name="wtt-creation-workbench" /> },
     { id: 'history', label: '任务记录', icon: <Glyph name="history" /> },
     { id: 'create', label: '新建机器人', icon: <Glyph name="add" /> },
-    { id: 'manage', label: '管理机器人', icon: <Glyph name="bots" /> },
+    { id: 'manage-menu', label: '管理', icon: <Settings size={16} />, submenu: management },
   ]
   if (items?.length > 1)
     actions.push({
@@ -253,7 +296,9 @@ export function Face({ bot, size = 29 }) {
       aria-hidden="true"
     >
       {bot && glyph === 'initial' ? (
-        <b style={{ fontSize: Math.round(size * 0.52) }}>{Array.from(bot.name?.trim() || '名')[0]}</b>
+        <b style={{ fontSize: Math.round(size * 0.52) }}>
+          {Array.from(bot.name?.trim() || '名')[0]}
+        </b>
       ) : bot ? (
         <Glyph name={glyphs[glyph] || 'bots'} size={Math.round(size * 0.57)} />
       ) : (

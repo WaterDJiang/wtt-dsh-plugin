@@ -3428,6 +3428,14 @@ function CanvasContent({ botAsset, onBotVisit, fileRecycleSignal, fileOrganizati
       setNotice('请先结束当前编辑，再从小瓦定位成果。')
       return
     }
+    if (typeof botAsset.assistantDraft === 'string') {
+      if (botAsset.assistantDraft.length > 2000 || !assistantChat.current) {
+        setNotice('暂时无法带入工作台，请核对任务长度和画布状态。')
+        return
+      }
+      assistantChat.current(botAsset.assistantDraft)
+      return
+    }
     // 业务任务可在标签关闭时完成。先刷新版本目录，再复用工作台自己的定位逻辑。
     void (async () => {
       const updated = await loadBoard({ preserveViewport:true, requireStableLayout:true })

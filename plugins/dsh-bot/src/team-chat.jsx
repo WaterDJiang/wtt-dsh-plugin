@@ -55,7 +55,7 @@ function taskInput(bot, text = '') {
   }
 }
 
-function usePosts(call, sessionId, reload, roster) {
+function usePosts(call, sessionId, reload, roster, last) {
   const [list, update] = useState(null)
   const [active, setActive] = useState(null)
   const [error, fail] = useState('')
@@ -109,7 +109,7 @@ function usePosts(call, sessionId, reload, roster) {
       clearTimeout(timer)
       window.removeEventListener('focus', focus)
     }
-  }, [call, version, reload, sessionId])
+  }, [call, version, reload, sessionId, last])
   // 只复核已经显示的专属回复。旧页也随权限变化隐藏，不周期性重传整页正文。
   const restricted = list
     ?.filter((r) => r.protected && r.status === 'done')
@@ -198,7 +198,10 @@ const Post = React.memo(function Post({ row, bot, quote, actions, group, canRetr
   const mine = row.stage === 'user'
   const busy = row.status === 'running'
   const ok = row.status === 'done'
-  const time = new Date(row.created).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
+  const time = new Date(row.created).toLocaleTimeString('zh-CN', {
+    hour: '2-digit',
+    minute: '2-digit',
+  })
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(row.text)
@@ -226,6 +229,7 @@ const Post = React.memo(function Post({ row, bot, quote, actions, group, canRetr
             ) : (
               <strong>{row.name}</strong>
             ))}
+          {mine && row.name === '我 · 微信' && <small>来自微信</small>}
           {stages[row.stage] && <small>{stages[row.stage]}</small>}
           {row.protected && <small>仅你可见</small>}
           <time dateTime={new Date(row.created).toISOString()} title={row.model}>
@@ -265,7 +269,17 @@ const Post = React.memo(function Post({ row, bot, quote, actions, group, canRetr
               {copied}
             </Button>
           )}
-          {ok && !row.protected && (
+          {ok && row.jobId && (
+            <Button size="sm" onClick={() => actions.current.job(row.jobId)}>
+              查看任务
+            </Button>
+          )}
+          {ok && row.query && !mine && (
+            <Button size="sm" onClick={() => actions.current.sources(row)}>
+              查看来源
+            </Button>
+          )}
+          {ok && !row.protected && !row.notice && (
             <Button
               size="sm"
               title="引用回复"
@@ -304,6 +318,7 @@ export function Chat({
   Tools,
   manage,
   trigger,
+  channels,
   edit,
 }) {
   const session = room.session
@@ -319,9 +334,16 @@ export function Chat({
   const box = useRef(null),
     request = useRef(null),
     alive = useRef(true)
-  const posts = usePosts(call, session, reload, data.roster)
+  const posts = usePosts(
+    call,
+    session,
+    reload,
+    data.roster,
+    data.receiver === session ? room.last : null,
+  )
+  const mobile = !group && owner?.id === chief.id
   const { list, active } = posts
-  const name = group ? room.title : owner?.name || room.title
+  const name = group || mobile ? room.title : owner?.name || room.title
   const menu = useId()
   const match =
     group &&
@@ -469,7 +491,11 @@ export function Chat({
   }
   function keydown(e) {
     if (e.nativeEvent.isComposing || e.keyCode === 229) return
-    if (selected && ['ArrowDown', 'ArrowUp', 'Enter', 'Tab', 'Escape'].includes(e.key) && !e.shiftKey) {
+    if (
+      selected &&
+      ['ArrowDown', 'ArrowUp', 'Enter', 'Tab', 'Escape'].includes(e.key) &&
+      !e.shiftKey
+    ) {
       e.preventDefault()
       e.stopPropagation()
       if (e.key === 'Escape') move(-1)
@@ -485,6 +511,8 @@ export function Chat({
   const actions = useRef(null)
   useLayoutEffect(() => {
     actions.current = {
+      job: (jobId) => open(taskPanel, { view: 'history', jobId }),
+      sources: (row) => open(taskPanel, { view: 'new', kind: 'reader', goal: row.query }),
       tag,
       task,
       retry,
@@ -537,12 +565,12 @@ export function Chat({
           <Button
             className="wt-setting"
             size="sm"
-            title={group ? '群设置' : '机器人设置'}
-            aria-label={group ? '群设置' : '机器人设置'}
-            onClick={() => (group ? edit() : manage(owner?.id))}
+            title={mobile ? '第三方连接' : group ? '群设置' : '机器人设置'}
+            aria-label={mobile ? '第三方连接' : group ? '群设置' : '机器人设置'}
+            onClick={() => (mobile ? channels() : group ? edit() : manage(owner?.id))}
           >
             <Settings size={16} />
-            <span>{group ? '群设置' : '机器人设置'}</span>
+            <span>{mobile ? '第三方连接' : group ? '群设置' : '机器人设置'}</span>
           </Button>
         </div>
         {group && (
@@ -652,7 +680,7 @@ export function Chat({
               ))}
             </div>
           )}
-          <Tools sessionId={session} team currentBot={group ? null : owner?.id} />
+          <Tools sessionId={session} team currentBot={group || mobile ? null : owner?.id} />
           <div className="wt-box">
             {quote && (
               <div className="wt-reply">

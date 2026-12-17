@@ -1,3 +1,4 @@
+import { channels } from './channels.mjs'
 import { team } from './team.mjs'
 import { models } from './generation.mjs'
 import { jobs } from './jobs.mjs'
@@ -9,10 +10,13 @@ export function controller(ctx, db, sessions) {
   const settings = preferences(db, services)
   const tasks = jobs(ctx, db, sessions, services, settings)
   const chats = team(ctx, db, sessions, services, settings, tasks)
+  const channel = channels(ctx, db, sessions, services, settings, tasks, chats)
   async function run(p, signal) {
     const { sessionId, action } = p
     const workspace = sessions.workspace(sessionId)
     if (!workspace) throw Error('请在当前工作区的小瓦专属会话中操作')
+    if (action === 'channel.info' || action === 'channel.save')
+      return channel.manage(p, workspace, signal)
     if (action?.startsWith('team.')) return chats.run(p, workspace, signal)
     const getProfile = () => settings.profile(workspace, p.botId, p.botRevision)
     const kb = () => services.get('knowledge')
@@ -30,7 +34,8 @@ export function controller(ctx, db, sessions) {
         const profile = getProfile()
         allowed(profile, 'source')
         const binding = settings.binding(sessionId)
-        if (!binding.source || binding.revision !== p.bindingRevision) throw Error('请先确认原稿和版本')
+        if (!binding.source || binding.revision !== p.bindingRevision)
+          throw Error('请先确认原稿和版本')
         const { source, text } = await services.get('canvas', 'read').read(binding.source, signal)
         return { source, text: text.slice(0, 10000), truncated: text.length > 10000 }
       }
@@ -38,7 +43,10 @@ export function controller(ctx, db, sessions) {
         const bot = getProfile()
         allowed(bot, 'library')
         if (!bot.libraries.some((l) => l.id === p.lib)) throw Error('未绑定这个资料库')
-        const result = await kb().preview({ workspace, lib: p.lib, path: p.path, hash: p.hash }, signal)
+        const result = await kb().preview(
+          { workspace, lib: p.lib, path: p.path, hash: p.hash },
+          signal,
+        )
         getProfile()
         return result
       }
@@ -121,6 +129,7 @@ export function controller(ctx, db, sessions) {
     services,
     settings,
     report: tasks.report,
+    receiver: channel.bridge,
     close() {
       chats.close()
       tasks.close()
