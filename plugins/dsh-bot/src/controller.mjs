@@ -1,3 +1,4 @@
+import { team } from './team.mjs'
 import { models } from './generation.mjs'
 import { jobs } from './jobs.mjs'
 import { directory, preferences, retrieve } from './catalog.mjs'
@@ -7,10 +8,12 @@ export function controller(ctx, db, sessions) {
   const services = directory(ctx)
   const settings = preferences(db, services)
   const tasks = jobs(ctx, db, sessions, services, settings)
+  const chats = team(ctx, db, sessions, services, settings, tasks)
   async function run(p, signal) {
     const { sessionId, action } = p
     const workspace = sessions.workspace(sessionId)
     if (!workspace) throw Error('请在当前工作区的小瓦专属会话中操作')
+    if (action?.startsWith('team.')) return chats.run(p, workspace, signal)
     const getProfile = () => settings.profile(workspace, p.botId, p.botRevision)
     const kb = () => services.get('knowledge')
     if (['start', 'jobs', 'approve', 'cancel', 'retry', 'job'].includes(action))
@@ -78,7 +81,9 @@ export function controller(ctx, db, sessions) {
           )
             throw Error('请从宿主可用模型中选择')
         }
-        return settings.save(workspace, p.profile, signal)
+        const saved = await settings.save(workspace, p.profile, signal)
+        await chats.syncTitle(workspace, saved)
+        return saved
       }
       case 'botMemories':
         return kb().memories({ workspace, scope: 'bot', botId: getProfile().id }, signal)
@@ -106,5 +111,14 @@ export function controller(ctx, db, sessions) {
         throw Error('无法识别此操作')
     }
   }
-  return { run, services, settings, report: tasks.report, close: tasks.close }
+  return {
+    run,
+    services,
+    settings,
+    report: tasks.report,
+    close() {
+      chats.close()
+      tasks.close()
+    },
+  }
 }

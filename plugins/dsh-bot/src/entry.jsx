@@ -1,5 +1,10 @@
-import React, { useEffect, useState } from 'react'
-import { Button, Menu, Input } from '@deepseek-ai/dsh-client-ui-primitives'
+import React, { useLayoutEffect, useState } from 'react'
+import {
+  Button,
+  Menu,
+  Input,
+  IconUsersOutlineRegular as Users,
+} from '@deepseek-ai/dsh-client-ui-primitives'
 import logo from './assets/wattter-agent.png'
 import { taskPanel } from './routes.mjs'
 
@@ -42,9 +47,10 @@ export function lastWorkspace() {
     return ''
   }
 }
-export function rememberWorkspace(id) {
+export function rememberWorkspace(id, sessionId) {
   try {
     localStorage.setItem(storageKey, id)
+    if (sessionId) localStorage.setItem('wtt-bot.recent.' + id, sessionId)
   } catch {
     /* 私密窗口只保留本次会话 */
   }
@@ -68,7 +74,13 @@ export function Entry({ api, activate }) {
     notify('')
     lock(true)
     try {
-      const result = await api(action, { workspace }, signal)
+      let recent
+      if (action === 'entry' && workspace) {
+        try {
+          recent = localStorage.getItem('wtt-bot.recent.' + workspace)
+        } catch {}
+      }
+      const result = await api(action, { workspace, recent }, signal)
       if (signal?.aborted) return
       if (result.sessionId) await activate(result)
       else set(result.items)
@@ -78,7 +90,7 @@ export function Entry({ api, activate }) {
       if (!signal?.aborted) lock(false)
     }
   }
-  useEffect(() => {
+  useLayoutEffect(() => {
     const abort = new AbortController()
     run('entry', lastWorkspace(), abort.signal)
     return () => abort.abort()
@@ -217,5 +229,31 @@ export function BotMenu({ api, activate, workspace, open, notify }) {
       items={actions}
       onSelect={select}
     />
+  )
+}
+
+const glyphs = {
+  lesson: 'slides',
+  exam: 'wtt-course-exam',
+  writer: 'wtt-creation-workbench',
+  reader: 'wtt-knowledge',
+  analyst: 'wtt-wanalysis',
+}
+export function Face({ bot, size = 29 }) {
+  if (bot?.id === 'xiaowa')
+    return <img className="wt-logo" src={logo} width={size} height={size} alt="" />
+  return (
+    <span
+      className="wt-face"
+      data-kind={bot?.kind}
+      style={{ width: size, height: size }}
+      aria-hidden="true"
+    >
+      {bot ? (
+        <Glyph name={glyphs[bot.kind] || 'bots'} size={Math.round(size * 0.57)} />
+      ) : (
+        <Users size={Math.round(size * 0.61)} />
+      )}
+    </span>
   )
 }

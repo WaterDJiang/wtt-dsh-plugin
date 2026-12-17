@@ -1,0 +1,629 @@
+/* 仅由处在主会话的 WTT Bot 挂载，复用宿主字号、前景色和主题。 */
+.wt-layout,
+.wt-modal {
+  --wt-ink: var(--dsw-alias-label-primary, CanvasText);
+  --wt-base: var(--dsw-alias-bg-base, Canvas);
+  --wt-secondary: color-mix(in srgb, var(--wt-ink) 69%, var(--wt-base));
+  --wt-rule: color-mix(in srgb, var(--wt-ink) 11%, var(--wt-base));
+  --wt-light: color-mix(in srgb, var(--wt-ink) 4%, var(--wt-base));
+  --wt-hover: color-mix(in srgb, var(--wt-ink) 7%, var(--wt-base));
+  --wt-blue: color-mix(in srgb, var(--dsw-alias-link, #366fea) 68%, var(--wt-ink));
+  --wt-tint: color-mix(in srgb, #3f7cfe 11%, var(--wt-base));
+  --wt-error: color-mix(in srgb, var(--dsw-alias-state-error-primary, #cf4435) 72%, var(--wt-ink));
+  color: var(--wt-ink);
+  font-size: 14px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.wt-layout {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+.wt-layout :is(.wt-sidebar, .wt-main, .wt-post, .wt-foot, .wt-box, .wt-width, .wt-top),
+.wt-modal .wt-sidebar {
+  box-sizing: border-box;
+}
+.wt-layout :is(button, textarea, input, select):focus-visible,
+.wt-modal :is(button, input, select):focus-visible {
+  outline: 2px solid var(--wt-blue);
+  outline-offset: 2px;
+}
+.wt-layout :is(.wt-sidebar, .wt-chat) small,
+.wt-modal small {
+  color: var(--wt-secondary);
+  font-size: 12px;
+  font-weight: 400;
+}
+.wt-layout [role='alert'],
+.wt-modal [role='alert'] {
+  font-size: 13px;
+  color: var(--wt-error);
+  padding: 5px 0;
+}
+.wt-main > .wt-error {
+  padding: 4px 16px;
+}
+.wt-layout .wt-main {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+}
+.wt-sidebar {
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  min-height: 0;
+  width: clamp(196px, 15vw, 248px);
+  border-right: 1px solid var(--wt-rule);
+  padding: 10px 12px;
+  gap: 8px;
+}
+.wt-layout .wt-head,
+.wt-modal .wt-head,
+.wt-section,
+.wt-row,
+.wt-person,
+.wt-create,
+.wt-manage,
+.wt-members,
+.wt-byline,
+.wt-reply,
+.wt-sendrow,
+.wt-picks label,
+.wt-example,
+.wt-actions {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 9px;
+}
+.wt-head,
+.wt-section,
+.wt-form .wt-row {
+  justify-content: space-between;
+}
+.wt-head {
+  height: 36px;
+  padding-inline: 9px 1px;
+  flex: none;
+}
+.wt-head strong {
+  font-weight: 600;
+  font-size: 15px;
+}
+.wt-directory {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  gap: 3px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 4px;
+  flex: 1;
+}
+.wt-section {
+  margin-top: 14px;
+  padding-inline: 8px 0;
+  height: 28px;
+  flex: none;
+}
+.wt-section h3,
+.wt-directory p {
+  font-weight: 500;
+  font-size: 13px;
+  margin: 0;
+  color: var(--wt-secondary);
+}
+.wt-person,
+.wt-create,
+.wt-manage,
+.wt-example,
+.wt-byline button,
+.wt-menu button {
+  box-sizing: border-box;
+  flex: none;
+  background: transparent;
+  color: inherit;
+  border: 0;
+  cursor: pointer;
+  border-radius: 10px;
+  font: inherit;
+  text-align: left;
+  line-height: 1.5;
+  padding: 8px 9px;
+}
+.wt-person,
+.wt-create,
+.wt-manage {
+  min-height: 44px;
+  width: 100%;
+}
+.wt-person > span:nth-child(2),
+.wt-members button > span:nth-child(2),
+.wt-top h2,
+.wt-reply > span {
+  min-width: 0;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.wt-person small,
+.wt-top .wt-setting {
+  margin-left: auto;
+  flex: none;
+}
+.wt-create,
+.wt-manage {
+  padding-left: 14px;
+  color: var(--wt-secondary);
+}
+.wt-create {
+  background: var(--wt-light);
+  color: var(--wt-ink);
+}
+.wt-person:hover,
+.wt-create:hover,
+.wt-manage:hover,
+.wt-example:not(:disabled):hover,
+.wt-menu button:hover {
+  background: var(--wt-hover);
+}
+.wt-person[aria-current] {
+  background: var(--wt-tint);
+  font-weight: 550;
+}
+.wt-logo,
+.wt-face {
+  flex: none;
+  object-fit: contain;
+}
+.wt-face {
+  --wt-hue: #4079db;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 35%;
+  background: color-mix(in srgb, var(--wt-hue) 13%, var(--wt-base));
+  color: color-mix(in srgb, var(--wt-hue) 74%, var(--wt-ink));
+}
+.wt-face[data-kind='lesson'] {
+  --wt-hue: #825add;
+}
+.wt-face[data-kind='exam'] {
+  --wt-hue: #138c73;
+}
+.wt-face[data-kind='writer'] {
+  --wt-hue: #356fd7;
+}
+.wt-face[data-kind='analyst'] {
+  --wt-hue: #bd6c28;
+}
+.wt-face[data-kind='reader'] {
+  --wt-hue: #048798;
+}
+.wt-opener {
+  display: flex;
+  padding: 3px 14px 5px;
+}
+.wt-modal.wt-drawer {
+  width: min(310px, 95vw);
+  height: min(660px, 85vh);
+}
+.wt-drawer .wt-sidebar {
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+.wt-modal {
+  max-width: calc(100vw - 34px);
+}
+.wt-modal .wt-form {
+  display: grid;
+  gap: 14px;
+  padding: 4px 4px 6px;
+  margin: 0 -4px;
+  max-height: calc(100dvh - 185px);
+  overflow-y: auto;
+}
+.wt-form > label {
+  display: grid;
+  gap: 7px;
+}
+.wt-form select {
+  font: inherit;
+  border-radius: 10px;
+  color: inherit;
+  min-height: 35px;
+  padding-inline: 9px;
+  background: var(--wt-base);
+  border: 1px solid var(--wt-rule);
+  width: 100%;
+}
+.wt-picks {
+  overflow-y: auto;
+  max-height: min(35vh, 242px);
+  border: 1px solid var(--wt-rule);
+  padding: 5px;
+  border-radius: 12px;
+}
+.wt-picks label {
+  cursor: pointer;
+  padding: 6px 7px;
+  border-radius: 7px;
+}
+.wt-picks label:hover {
+  background: var(--wt-light);
+}
+.wt-picks input {
+  accent-color: var(--wt-blue);
+  width: 16px;
+  height: 16px;
+  flex: none;
+  margin: 0 2px;
+}
+.wt-chat {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  height: 100%;
+  min-width: 0;
+  container: wt-chat/inline-size;
+  background: var(--wt-base);
+}
+.wt-top {
+  padding: 7px 24px 10px;
+  border-bottom: 1px solid var(--wt-rule);
+  flex: none;
+}
+.wt-top h2 {
+  font-size: 16px;
+  font-weight: 600;
+  margin: 0;
+}
+.wt-top .wt-row > small {
+  white-space: nowrap;
+}
+.wt-members {
+  flex-wrap: wrap;
+  gap: 4px 5px;
+  margin-top: 8px;
+  max-height: 90px;
+  overflow-y: auto;
+  padding: 3px;
+}
+.wt-members button {
+  background: var(--wt-light);
+  border-radius: 30px;
+  max-width: 100%;
+}
+.wt-members button small {
+  color: var(--wt-blue) !important;
+  font-weight: 500 !important;
+}
+.wt-flow {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  overscroll-behavior: contain;
+  padding: 15px 0 6px;
+  display: flex;
+  flex-direction: column;
+}
+.wt-flow:focus-visible {
+  outline: 1px solid var(--wt-blue);
+  outline-offset: -2px;
+}
+.wt-width {
+  width: min(100% - 48px, 806px);
+  margin-inline: auto;
+}
+.wt-flow .wt-width {
+  flex: none;
+}
+.wt-flow[data-away='false'] {
+  overflow-anchor: none;
+}
+.wt-flow .wt-width:has(.wt-empty) {
+  margin-block: auto;
+}
+.wt-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 11px;
+  padding-block: 20px;
+}
+.wt-empty h3 {
+  font-size: 22px;
+  font-weight: 580;
+  margin: 0;
+}
+.wt-empty p {
+  margin: 0;
+  color: var(--wt-secondary);
+  max-width: 440px;
+  text-wrap: balance;
+  white-space: pre-wrap;
+}
+.wt-example {
+  border: 1px solid var(--wt-rule);
+  margin-top: 10px;
+  border-radius: 18px;
+  padding-inline: 14px;
+  font-size: 13px;
+  color: var(--wt-secondary);
+}
+.wt-example svg {
+  flex: none;
+}
+.wt-example:disabled {
+  cursor: default;
+}
+.wt-post {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 9px 0 12px;
+}
+.wt-post[data-from='me'] {
+  justify-content: flex-end;
+}
+.wt-post[data-from='me'] .wt-copy {
+  display: flex;
+  align-items: flex-end;
+  flex-direction: column;
+  max-width: 86%;
+}
+.wt-post .wt-copy {
+  flex: 1;
+  min-width: 0;
+}
+.wt-copy [data-markdown-variant] {
+  min-width: 0;
+  overflow-x: auto;
+  white-space: normal;
+  line-height: 1.7;
+}
+.wt-byline {
+  font-size: 14px;
+  min-height: 26px;
+  margin-bottom: 4px;
+}
+.wt-byline button,
+.wt-byline strong {
+  font-weight: 550;
+  padding: 0;
+}
+.wt-byline button:hover {
+  color: var(--wt-blue);
+}
+.wt-byline time {
+  font-size: 12px;
+  color: var(--wt-secondary);
+}
+.wt-byline small:first-of-type {
+  color: var(--wt-blue);
+  background: var(--wt-tint);
+  border-radius: 6px;
+  padding: 1px 6px;
+}
+.wt-bubble {
+  max-width: 100%;
+  background: var(--wt-tint);
+  border-radius: 15px 4px 15px 15px;
+  padding: 10px 16px;
+  white-space: pre-wrap;
+  line-height: 1.65;
+  font-size: 15px;
+}
+.wt-sending {
+  margin-left: auto;
+  width: fit-content;
+  opacity: 0.72;
+}
+.wt-typing {
+  font-size: 13px;
+  color: var(--wt-secondary);
+}
+.wt-actions {
+  gap: 1px;
+  flex-wrap: wrap;
+  margin-top: 4px;
+}
+.wt-actions button {
+  font-size: 12px;
+  color: var(--wt-secondary);
+}
+.wt-actions button:has(svg) {
+  padding-inline: 6px;
+}
+.wt-actions button:hover {
+  color: var(--wt-ink);
+}
+.wt-reply,
+.wt-copy blockquote {
+  margin: 0 0 5px;
+  padding: 4px 10px;
+  border-left: 2px solid var(--wt-blue);
+  background: var(--wt-light);
+  font-size: 13px;
+  color: var(--wt-secondary);
+  max-width: 100%;
+}
+.wt-reply {
+  justify-content: space-between;
+}
+.wt-older {
+  display: flex;
+  margin: auto;
+}
+.wt-foot {
+  flex: none;
+  position: relative;
+  padding: 6px 0 22px;
+  background: var(--wt-base);
+}
+.wt-foot .wt-bottom {
+  position: absolute;
+  bottom: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--wt-base);
+  box-shadow: 0 3px 10px #0001;
+}
+.wt-box {
+  position: relative;
+  border: 1px solid var(--wt-rule);
+  border-radius: 20px;
+  background: var(--wt-base);
+  padding: 12px;
+  box-shadow: 0 2px 15px #00000009;
+}
+.wt-box:focus-within {
+  border-color: color-mix(in srgb, var(--wt-blue) 48%, var(--wt-rule));
+}
+.wt-box textarea {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 4px 5px;
+  min-height: 58px;
+  max-height: 25vh;
+  resize: none;
+  outline: none !important;
+  border: 0;
+  color: inherit;
+  background: none;
+  font: inherit;
+  line-height: 1.65;
+  font-size: 15px;
+}
+.wt-box textarea::placeholder {
+  color: var(--wt-secondary);
+}
+.wt-sendrow {
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 5px;
+}
+.wt-sendrow small {
+  margin-left: auto;
+  white-space: normal;
+  max-width: 65%;
+  text-align: right;
+}
+.wt-sendrow button.wt-round[aria-pressed='true'] {
+  background: var(--wt-tint);
+  color: var(--wt-blue);
+}
+.wt-sendrow .wt-warn {
+  color: var(--wt-error) !important;
+}
+.wt-sendrow .wt-send {
+  border-radius: 50%;
+  padding: 0;
+  width: 34px;
+  height: 34px;
+  flex: none;
+  margin-left: 5px;
+}
+.wt-foot > .wt-width {
+  position: relative;
+}
+.wt-menu {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 0;
+  z-index: 5;
+  border-radius: 14px;
+  max-height: min(36vh, 286px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 6px;
+  box-shadow: 0 6px 26px #0002;
+  background: var(--wt-base);
+  border: 1px solid var(--wt-rule);
+  width: min(252px, 95%);
+}
+.wt-menu button {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  gap: 10px;
+  min-height: 39px;
+}
+.wt-menu button[aria-selected='true'] {
+  background: var(--wt-tint);
+}
+@container wt-chat (max-width:540px) {
+  .wt-top {
+    padding: 6px 10px;
+  }
+  .wt-row {
+    gap: 6px;
+  }
+  .wt-top .wt-row > small,
+  .wt-setting span,
+  .wt-top > .wt-row > :is(.wt-face, .wt-logo) {
+    display: none;
+  }
+  .wt-width {
+    width: calc(100% - 24px);
+  }
+  .wt-sendrow {
+    gap: 2px;
+  }
+  .wt-box {
+    padding: 8px;
+  }
+  .wt-foot {
+    padding-bottom: 10px;
+  }
+  .wt-sendrow button:not(.wt-send) {
+    padding-inline: 6px;
+  }
+  .wt-post {
+    gap: 8px;
+  }
+  .wt-flow {
+    padding: 6px 0;
+  }
+  .wt-post .wt-face,
+  .wt-post .wt-logo {
+    width: 24px !important;
+    height: 24px !important;
+  }
+  .wt-members {
+    max-height: 72px;
+  }
+  .wt-sendrow small {
+    flex: 1;
+    min-width: 70px;
+  }
+}
+
+/* 仅在团队对话里收起宿主空轨迹切换行。保留原生窗口控件和右栏入口。 */
+[data-phase]:has([data-conversation-variant='main'] .wt-chat) > [data-slot] > header[data-window-drag] {
+  min-height: 0;
+  padding-bottom: 8px;
+}
+[data-phase]:has([data-conversation-variant='main'] .wt-chat)
+  > [data-slot]
+  > header[data-window-drag]
+  div:has(> [data-conversation-tabs]) {
+  display: none;
+}
+.wt-loading {
+  margin: auto;
+  color: var(--wt-secondary);
+}
+.wt-post:nth-last-child(n + 11) .wt-copy {
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 92px;
+}

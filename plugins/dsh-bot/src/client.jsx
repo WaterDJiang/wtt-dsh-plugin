@@ -3,6 +3,7 @@ import { Button } from '@deepseek-ai/dsh-client-ui-primitives'
 import { Entry, BotMenu, Glyph, rememberWorkspace } from './entry.jsx'
 import logo from './assets/wattter-agent.png'
 import { registerPanes, usePanels } from './panes.jsx'
+import { TeamFrame } from './team-view.jsx'
 import { panels, taskPanel, watchCommands } from './routes.mjs'
 
 export const name = 'wtt-bot-client'
@@ -59,8 +60,16 @@ function Choices({ ctx, onOpen }) {
 
 export function apply(ctx) {
   const watchers = new Map()
+  const refreshTeam = new Set()
+  const drafts = new Map()
+  const read = new Map()
+  const onChange = (listener) => {
+    refreshTeam.add(listener)
+    return () => refreshTeam.delete(listener)
+  }
   const navigate = registerPanes(ctx, async (action, data, signal) => {
     const result = await api(action, data, signal)
+    if (action === 'saveProfile') for (const refresh of refreshTeam) refresh()
     if (
       ['approve', 'start', 'retry', 'cancel'].includes(action) ||
       (action === 'job' && data.wait && !['generating', 'publishing'].includes(result.phase))
@@ -69,16 +78,38 @@ export function apply(ctx) {
     return result
   })
   const known = new Map()
-  async function activate({ sessionId, workspace }) {
+  const directory = new Map()
+  const pending = new Map()
+  function verify(sessionId) {
+    if (known.has(sessionId)) return Promise.resolve(known.get(sessionId))
+    if (!pending.has(sessionId))
+      pending.set(
+        sessionId,
+        api('owns', { sessionId })
+          .then(({ owned, workspace, directory: initial }) => {
+            if (owned) {
+              known.set(sessionId, workspace)
+              if (initial) directory.set(sessionId, initial)
+            }
+            return owned ? workspace : null
+          })
+          .finally(() => pending.delete(sessionId)),
+      )
+    return pending.get(sessionId)
+  }
+  async function activate({ sessionId, workspace, directory: initial }) {
+    if (initial) directory.set(sessionId, initial)
+    else directory.delete(sessionId)
+    if (!ctx.sessions.list.getSnapshot().byId[sessionId]) await ctx.sessions.refresh()
     known.set(sessionId, workspace)
     await ctx.uiWorkspace.openSession(sessionId)
-    rememberWorkspace(workspace)
+    rememberWorkspace(workspace, sessionId)
   }
   function Home() {
     return <Entry api={api} activate={activate} />
   }
 
-  function Dock({ sessionId }) {
+  function Dock({ sessionId, team, currentBot }) {
     const [verified, setVerified] = useState(null)
     const [error, setError] = useState('')
     const [progress, setProgress] = useState(null)
@@ -87,9 +118,9 @@ export function apply(ctx) {
       setError('')
       if (!sessionId || mine) return
       let live = true
-      api('owns', { sessionId })
-        .then(({ owned, workspace }) => {
-          if (live && owned) {
+      verify(sessionId)
+        .then((workspace) => {
+          if (live && workspace) {
             known.set(sessionId, workspace)
             setVerified(sessionId)
           }
@@ -150,15 +181,19 @@ export function apply(ctx) {
       }
     }
     useEffect(() => {
-      if (!mine) return
+      if (!mine || team) return
       const source = ctx.sessions.binding(sessionId)?.eventSource
       if (source) return watchCommands(source, open)
-    }, [mine, sessionId])
+    }, [mine, sessionId, team])
     if (!mine) return null
     return (
       <div className="wtt-bot-dock" role="group" aria-label="WTT Bot">
-        <BotMenu {...{ api, activate, workspace: known.get(sessionId), open, notify: setError }} />
-        <span className="wb-vline" aria-hidden="true" />
+        {!team && (
+          <>
+            <BotMenu {...{ api, activate, workspace: known.get(sessionId), open, notify: setError }} />
+            <span className="wb-vline" aria-hidden="true" />
+          </>
+        )}
         <div className="wb-tools">
           <Button
             size="sm"
@@ -166,7 +201,7 @@ export function apply(ctx) {
             data-view={taskPanel}
             aria-label="小瓦任务"
             title="小瓦任务"
-            onClick={() => open(taskPanel)}
+            onClick={() => open(taskPanel, currentBot ? { view: 'new', botId: currentBot } : undefined)}
           >
             <Glyph name={taskPanel} />
             <span>任务</span>
@@ -188,6 +223,19 @@ export function apply(ctx) {
     )
   }
 
+  function Frame({ children }) {
+    return (
+      <TeamFrame
+        {...{ api, known, verify, activate, navigate, onChange, drafts, read, directory }}
+        Tools={Dock}
+      >
+        {children}
+      </TeamFrame>
+    )
+  }
+  ctx.slots.inject('conversation.hero.frame', () =>
+    ctx.slots.register({ name: 'conversation.hero.frame', id, order: -50 }, Frame),
+  )
   ctx.slots.inject('main', () => ctx.slots.register({ name: 'main', key: id }, Home))
   ctx.slots.inject('sidebar.panellist', () =>
     ctx.slots.register(

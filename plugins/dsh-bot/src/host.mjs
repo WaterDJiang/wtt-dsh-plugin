@@ -1,3 +1,4 @@
+import { initRooms } from './team.mjs'
 import { controller } from './controller.mjs'
 import { randomUUID } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
@@ -36,6 +37,7 @@ export async function identify({ agent, step, signal }, next, owns, report = () 
 
 export function registry(ctx, db) {
   db.exec('CREATE TABLE IF NOT EXISTS bot_session (id TEXT PRIMARY KEY, workspace TEXT NOT NULL)')
+  initRooms(db)
   const matches = db.prepare('SELECT workspace FROM bot_session WHERE id = ?')
   function workspace(id) {
     if (typeof id !== 'string' || !id || ctx.workspaceRegistry.archivedSessionIds.includes(id))
@@ -46,10 +48,42 @@ export function registry(ctx, db) {
       : null
   }
   const owns = (id) => !!workspace(id)
-  const history = db.prepare('SELECT id FROM bot_session WHERE workspace = ? ORDER BY rowid DESC')
+  const isTeam = db.prepare('SELECT 1 FROM bot_room WHERE session=?')
+  const native = (id) => owns(id) && !isTeam.get(id)
+  const history = db.prepare(
+    'SELECT id FROM bot_session WHERE workspace = ? AND NOT EXISTS(SELECT 1 FROM bot_room WHERE session=id) ORDER BY rowid DESC',
+  )
   const save = db.prepare('INSERT INTO bot_session (id, workspace) VALUES (?, ?)')
   const creating = new Map()
   const workspaces = ctx.workspaceRegistry
+  async function create(key) {
+    const { sessionId } = await ctx.sessionController.create({ workspaceId: key })
+    save.run(sessionId, key)
+    return sessionId
+  }
+  // DSH 会把没有 turn/start 的会话交给「新会话」复用。用官方创建接口记录建群或发起私聊这个
+  // 零模型步骤的已完成操作。只在新建的专属会话中记录标题，不向 DSH 的通用记录复制群消息。
+  async function createRoom(key, title, signal) {
+    const workspace = workspaces.get(key)
+    if (!workspace) throw Error('工作区不可用，请重新选择')
+    const agents = ctx.get?.('agents')
+    if (!agents?.create || !workspace.attachSession) throw Error('宿主不支持独立团队会话，请升级 DSH')
+    const sessionId = randomUUID(),
+      time = Date.now()
+    const seed = [
+      { type: 'turn/start', data: { turn: 1 } },
+      {
+        type: 'session/title',
+        data: { title: 'WTT · ' + title, messageSeqs: [], source: { kind: 'user' } },
+      },
+      { type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } },
+    ].map((e, seq) => ({ ...e, seq, time }))
+    const handle = await agents.create({ sessionId, meta: { cwd: workspace.path }, seed, signal })
+    await handle.dispose()
+    await workspace.attachSession(sessionId)
+    save.run(sessionId, key)
+    return sessionId
+  }
   async function open(key, fresh, signal) {
     const workspace = workspaces.get(key)
     if (!workspace) throw Error('工作区不可用，请重新选择')
@@ -70,15 +104,15 @@ export function registry(ctx, db) {
       if (last) return last.id
     }
     signal.throwIfAborted()
-    const { sessionId } = await ctx.sessionController.create({ workspaceId: key })
-    save.run(sessionId, key)
-    return sessionId
+    return create(key)
   }
   const lookup = workspace
   return {
     owns,
+    native,
+    createRoom,
     workspace,
-    async run({ action, workspace = '', sessionId }, signal) {
+    async run({ action, workspace = '', sessionId, recent }, signal) {
       if (action === 'owns' && typeof sessionId === 'string') {
         const key = lookup(sessionId)
         return { owned: !!key, workspace: key }
@@ -115,6 +149,8 @@ export function registry(ctx, db) {
       }
       if (!['entry', 'init', 'open', 'new'].includes(action) || typeof workspace !== 'string')
         throw Error('无效操作')
+      if (action === 'entry' && recent && lookup(recent) === workspace && isTeam.get(recent))
+        return { sessionId: recent, workspace }
       if (!creating.has(workspace)) {
         creating.set(
           workspace,
@@ -137,7 +173,7 @@ export function apply(ctx) {
     hub.close()
     db.close()
   })
-  ctx.on('agent/pre-step', (event, next) => identify(event, next, sessions.owns, hub.report))
+  ctx.on('agent/pre-step', (event, next) => identify(event, next, sessions.native, hub.report))
   ctx.effect(() =>
     ctx.connection.fetch.register({
       path: '/api/wtt-bot',
@@ -154,6 +190,12 @@ export function apply(ctx) {
             ? sessions
             : hub
           const result = await actor.run(input, req.signal)
+          // 进入会话时一并返回本工作区名单。避免挂载主区域后再发一次阻塞首屏的请求。
+          if (actor === sessions || input.action === 'team.create' || input.action === 'team.direct') {
+            const sessionId = result.sessionId || (result.owned ? input.sessionId : null)
+            if (sessionId)
+              result.directory = await hub.run({ action: 'team.list', sessionId }, req.signal)
+          }
           return Response.json(result, { headers: { 'cache-control': 'no-store' } })
         } catch (error) {
           return Response.json({ error: error.message }, { status: 400 })

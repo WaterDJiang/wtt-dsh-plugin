@@ -19,7 +19,9 @@ const panel = await build({
   loader: { '.png': 'dataurl' },
   external: ['react', 'react/jsx-runtime', '@deepseek-ai/dsh-client-ui-primitives'],
 })
-const css = await readFile('src/panel.css', 'utf8')
+const css = (
+  await Promise.all(['panel', 'team'].map((file) => readFile('src/' + file + '.css', 'utf8')))
+).join('\n')
 await writeFile(
   'dist/client.js',
   `window.__ModuleLoader__.load({id:${JSON.stringify(manifest.name)},factory:(require)=>{const module={exports:{}};const exports=module.exports;

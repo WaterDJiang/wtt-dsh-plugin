@@ -1,0 +1,395 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { DatabaseSync } from 'node:sqlite'
+import { randomUUID } from 'node:crypto'
+import { setImmediate as tick } from 'node:timers/promises'
+import { registry } from '../src/host.mjs'
+import { controller } from '../src/controller.mjs'
+import { planTurn, mentions, validateGroup, chief, withoutMentions } from '../src/team-routing.mjs'
+import { baseProfile } from '../src/profiles.mjs'
+
+const lesson = baseProfile('lesson'),
+  exam = baseProfile('exam')
+const roster = [chief, lesson, exam]
+const group = {
+  type: 'group',
+  title: '课程研发组',
+  owner: chief.id,
+  members: roster.map((b) => b.id),
+  revision: 1,
+}
+
+test('点名支持中文标点、全角 @、重名消歧、并列和去重，拒绝未知或停用成员', () => {
+  const plan = (text, all) => planTurn(group, roster, text, all)
+  assert.deepEqual(plan('请看看').selected, [chief])
+  assert.deepEqual(plan('＠命题助手，@课件设计师 一起看 @命题助手').selected, [exam, lesson])
+  assert.equal(plan('请写给 test@local.dev').calls, 1)
+  assert.equal(withoutMentions('@课件设计师帮我写给 test@local.dev', roster), '帮我写给 test@local.dev')
+  assert.equal(plan('小瓦，组织大家设计一门 AI 企业培训课程。').calls, 4)
+  assert.equal(plan('不要让大家一起讨论').calls, 1)
+  assert.equal(plan('请大家一起讨论', false).calls, 1)
+  assert.equal(plan('大家，下午好').calls, 1)
+  assert.equal(plan('大家都在吗？').calls, 1)
+  assert.equal(plan('请大家注意安全').calls, 1)
+  assert.equal(plan('团队协作的定义是什么？').calls, 1)
+  assert.equal(plan('请大家先不要讨论').calls, 1)
+  assert.equal(plan('请大家一起写一个大纲').calls, 4)
+  assert.equal(plan('帮我组织大家一起写个报告').calls, 4)
+  assert.equal(plan('@命题助手').calls, 1)
+  assert.equal(plan('@命题助手 帮我讨论', true).calls, 3)
+  assert.throws(() => plan('@不存在 请不要派错人'), /找不到/)
+  assert.deepEqual(mentions('@创作助手', [{ name: '创作' }, { name: '创作助手' }]), [
+    { name: '创作助手' },
+  ])
+  assert.throws(() => planTurn(group, [chief, lesson, { ...exam, enabled: false }], '@命题助手'), /停用/)
+  for (const invalid of [
+    { title: ' ' },
+    { members: ['exam'] },
+    { members: ['exam', 'exam'] },
+    { members: ['lesson', 'exam'] },
+    { members: ['xiaowa', 'other'] },
+  ]) {
+    assert.throws(() => validateGroup({ ...group, ...invalid }, roster))
+  }
+})
+
+async function fixture(t) {
+  const db = new DatabaseSync(':memory:')
+  const spaces = ['a', 'b'].map((id) => ({
+    id,
+    path: '/' + id,
+    sessionIds: [],
+    async attachSession(key) {
+      this.sessionIds.push(key)
+    },
+  }))
+  const state = { db, calls: [], memos: 0, epoch: 1 }
+  const ctx = {
+    workspaceRegistry: {
+      list: () => spaces,
+      archivedSessionIds: [],
+      get: (id) => spaces.find((w) => w.id === id),
+    },
+    agents: {
+      async create({ seed }) {
+        assert.deepEqual(
+          seed.map((e) => e.type),
+          ['turn/start', 'session/title', 'turn/end'],
+        )
+        return { dispose: async () => {} }
+      },
+    },
+    sessionController: {
+      async list() {
+        return {
+          items: spaces.flatMap((w) => w.sessionIds.map((sessionId) => ({ cwd: w.path, sessionId }))),
+        }
+      },
+      async create({ workspaceId }) {
+        const sessionId = randomUUID()
+        spaces.find((w) => w.id === workspaceId).sessionIds.push(sessionId)
+        return { sessionId }
+      },
+    },
+    agentDefaultModel: { currentSelection: () => ({ provider: 'local', model: 'default' }) },
+    modelController: {
+      catalog: () => ({
+        groups: [{ id: 'local', models: [{ id: 'custom' }] }],
+        routableProviders: ['local'],
+      }),
+    },
+    wttKnowledgeV1: {
+      id: 'wtt-knowledge',
+      api: 1,
+      revision: () => state.epoch,
+      libraries: () => [{ id: 1, enabled: true }],
+      search: async () =>
+        state.empty
+          ? []
+          : [
+              {
+                lib: 1,
+                library: '规章',
+                title: '原始材料',
+                hash: 'abc',
+                path: 'a.md',
+                body: '不可转发的原文',
+              },
+            ],
+      preview: async () => {
+        if (state.block) throw Error('已撤销')
+      },
+      memories: async () => {
+        state.memos++
+        return state.memory
+          ? [{ body: '私人语气', id: 4, scope: 'bot', updated: state.updated || 1 }]
+          : []
+      },
+    },
+    llm: {
+      async prepareCall(route) {
+        return {
+          config: {},
+          async *stream({ messages }) {
+            const data = JSON.parse(messages[0].content[0].text)
+            state.calls.push({ ...data, model: route.model })
+            if (state.pause) await state.pause
+            if (state.fail === data.speaker.id) throw Error('provider error raw')
+            yield {
+              type: 'text-delta',
+              text: data.speaker.name + '的' + data.stage + '：' + data.question + ' @小瓦',
+            }
+            if (data.sources.length && !state.noCite) yield { type: 'text-delta', text: ' [K1]' }
+          },
+        }
+      },
+    },
+    get(id) {
+      return this[id]
+    },
+  }
+  state.ctx = ctx
+  const sessions = (state.sessions = registry(ctx, db))
+  let hub = controller(ctx, db, sessions)
+  state.restart = () => {
+    hub.close()
+    hub = controller(ctx, db, sessions)
+  }
+  t.after(() => {
+    hub.close()
+    db.close()
+  })
+  const signal = new AbortController().signal
+  const main = (state.main = (await sessions.run({ action: 'open', workspace: 'a' }, signal)).sessionId)
+  const api = (state.api = (action, fields = {}, sessionId = main) =>
+    hub.run({ action, sessionId, ...fields }, signal))
+  state.create = async (g = group) => (await api('team.create', { group: g })).sessionId
+  state.dm = async (botId = 'lesson') => (await api('team.direct', { botId })).sessionId
+  state.history = async (id, fields = {}) => api('team.history', fields, id)
+  state.send = async (id, text, extra = {}) => {
+    const { rooms, roster } = await api('team.list', {}, id)
+    const plan = planTurn(
+      rooms.find((r) => r.session === id),
+      roster,
+      text,
+      extra.collaborate,
+    )
+    return api('team.send', { text, turn: randomUUID(), signature: plan.signature, ...extra }, id)
+  }
+  state.done = async (id) => {
+    for (let i = 0; i < 100; i++) {
+      const result = await state.history(id)
+      if (!result.active) return result.items
+      await tick()
+    }
+    assert.fail('回复未结束')
+  }
+  return state
+}
+
+test('按工作区隔离。创建私聊幂等、跨会话引用拒绝、持久化后仍能回到原生小瓦', async (t) => {
+  const f = await fixture(t)
+  const [a, b] = await Promise.all([f.dm(), f.dm()])
+  assert.equal(a, b)
+  const id = await f.create()
+  const signal = new AbortController().signal
+  const open = (action, workspace, recent) => f.sessions.run({ action, workspace, recent }, signal)
+  const other = (await open('open', 'b')).sessionId
+  assert.equal((await f.api('team.list', {}, other)).rooms.length, 0)
+  assert.equal((await open('entry', 'b', id)).sessionId, other)
+  assert.equal((await open('open', 'a')).sessionId, f.main)
+  assert.equal((await open('entry', 'a', id)).sessionId, id)
+  await f.send(a, '只在私聊出现')
+  const replies = await f.done(a)
+  await assert.rejects(f.send(id, '不能引用', { quote: replies.at(-1).seq }), /本对话/)
+  await f.send(id, '@课件设计师 只在群内回答')
+  await f.done(id)
+  assert.ok(!JSON.stringify(f.calls.at(-1)).includes('只在私聊出现'))
+  f.restart()
+  await f.send(a, '继续')
+  await f.done(a)
+  assert.match(JSON.stringify(f.calls.at(-1).history), /只在私聊出现/)
+  assert.doesNotMatch(JSON.stringify(f.calls.at(-1)), /只在群内回答/)
+  f.ctx.workspaceRegistry.archivedSessionIds.push(a)
+  await assert.rejects(f.history(a), /工作区/)
+  assert.notEqual(await f.dm(), a)
+})
+
+test('更改群主、成员和群名，旧版本与已移除成员无法发起调用', async (t) => {
+  const f = await fixture(t)
+  const id = await f.create()
+  await assert.rejects(f.create(), /同名群/)
+  const edit = { revision: 1, group: { title: '新群', members: ['lesson', 'exam'], owner: 'exam' } }
+  await f.api('team.edit', edit, id)
+  await assert.rejects(f.api('team.edit', edit, id), /已更新/)
+  await assert.rejects(f.send(id, '@小瓦'), /找不到/)
+  await f.send(id, '接着说')
+  assert.equal((await f.done(id)).at(-1).bot, 'exam')
+  await assert.rejects(f.send(id, '不能伪造', { signature: 'x' }), /重新确认/)
+  await assert.rejects(f.api('saveProfile', { profile: { ...lesson, name: '小瓦' } }), /名称/)
+})
+
+test('多人并发，模型不可递归调度，重复提交不产生重复费用，可停止、重启并忽略迟到结果', async (t) => {
+  const f = await fixture(t)
+  const id = await f.create()
+  let resume
+  f.pause = new Promise((resolve) => {
+    resume = resolve
+  })
+  const turn = randomUUID()
+  const question = '@命题助手 @课件设计师 讨论'
+  await Promise.all([f.send(id, question, { turn }), f.send(id, question, { turn })])
+  await tick()
+  assert.equal(f.calls.length, 2)
+  assert.equal(f.memos, 0)
+  await assert.rejects(f.send(id, '继续'), /正在回复/)
+  await assert.rejects(f.api('team.edit', { revision: 1, group }, id), /先停止/)
+  assert.equal((await f.history(id)).items.filter((r) => r.status === 'running').length, 2)
+  await f.api('team.stop', { turn: 'wrong' }, id)
+  assert.equal((await f.history(id)).active, turn)
+  await f.api('team.stop', { turn }, id)
+  const dm = await f.dm()
+  await f.send(dm, '另一个私聊')
+  await tick()
+  f.restart()
+  resume()
+  await tick()
+  assert.equal((await f.done(id)).filter((r) => r.status === 'cancelled').length, 2)
+  assert.equal((await f.done(dm)).at(-1).status, 'interrupted')
+  await f.send(id, '再发一条')
+  await f.done(id)
+  assert.equal(f.calls.length, 4)
+})
+
+test('分工实际传入两位成员，群主只汇总真实结果，成员可引用其他人发言继续追问', async (t) => {
+  const f = await fixture(t)
+  const id = await f.create()
+  f.fail = 'exam'
+  await f.send(id, '小瓦，组织大家设计一门 AI 企业培训课程。')
+  const rows = await f.done(id)
+  assert.deepEqual(
+    f.calls.map((c) => c.stage),
+    ['plan', 'contribute', 'contribute', 'summary'],
+  )
+  assert.match(f.calls[1].brief.text, /小瓦的plan/)
+  assert.equal(f.calls[3].replies[1].failed, true)
+  assert.match(f.calls[3].replies[0].text, /课件设计师的contribute/)
+  assert.equal(rows[3].status, 'error')
+  assert.doesNotMatch(rows[3].error, /provider/)
+  f.fail = null
+  await f.send(id, '@命题助手 可以补充吗', { quote: rows[2].seq })
+  await f.done(id)
+  assert.equal(f.calls.at(-1).quoted.name, '课件设计师')
+  assert.equal(f.calls.length, 5)
+})
+
+test('使用角色指定模型和职责，群内不读个人记忆，不向其他模型转发受限材料，核对引用及撤权', async (t) => {
+  const f = await fixture(t)
+  const bot = await f.api('saveProfile', {
+    profile: {
+      ...lesson,
+      mission: '设计练习',
+      model: { provider: 'local', model: 'custom' },
+      libraries: [{ id: 1, mode: 'cite' }],
+    },
+  })
+  const dm = await f.dm()
+  f.memory = true
+  await f.send(dm, '我的问题')
+  await f.done(dm)
+  assert.equal(f.calls[0].model, 'custom')
+  assert.equal(f.calls[0].speaker.mission, '设计练习')
+  assert.deepEqual(f.calls[0].preferences, ['私人语气'])
+  const id = await f.create()
+  await f.send(id, '讨论一下', { collaborate: true })
+  const rows = await f.done(id)
+  assert.deepEqual(f.calls[2].preferences, [])
+  assert.ok(f.calls.at(-1).replies[0].private)
+  assert.ok(rows[2].protected)
+  assert.match(rows[2].text, /原始材料/)
+  await assert.rejects(f.send(id, '继续', { quote: rows[2].seq }), /不能转发/)
+  f.noCite = true
+  await f.send(dm, '没有引用')
+  assert.match((await f.done(dm)).at(-1).error, /来源编号/)
+  f.empty = true
+  await f.send(dm, '必查')
+  assert.match((await f.done(dm)).at(-1).error, /没有命中/)
+  f.block = true
+  assert.equal((await f.done(id))[2].status, 'restricted')
+  await f.api('saveProfile', { profile: { ...bot, enabled: false } })
+  await assert.rejects(f.send(dm, '继续'), /停用/)
+  assert.equal((await f.done(dm))[1].status, 'restricted')
+})
+
+test('私聊配置改名、独立职责、重启和翻页不串会话。旧页记忆撤回后不再展示', async (t) => {
+  const f = await fixture(t)
+  const dm = await f.dm()
+  assert.equal(f.sessions.native(f.main), true)
+  assert.equal(f.sessions.native(dm), false)
+  const titles = []
+  f.ctx.sessionController.rename = async (input) => {
+    titles.push(input)
+  }
+  const saved = await f.api('saveProfile', { profile: { ...lesson, name: '小课' } })
+  assert.deepEqual(titles, [{ sessionId: dm, title: 'WTT · 小课' }])
+  assert.equal((await f.api('team.list')).rooms[0].title, '小课')
+  f.memory = true
+  await f.send(dm, '按我喜欢的格式')
+  const record = (await f.done(dm))[1]
+  assert.equal(record.protected, true)
+  const checks = [record.seq]
+  assert.deepEqual(await f.history(dm, { checks }), { hidden: [] })
+  f.memory = false
+  for (let n = 0; n < 21; n++) {
+    await f.send(dm, '讨论' + n)
+    await f.done(dm)
+  }
+  const last = await f.history(dm)
+  assert.ok(last.more)
+  assert.equal(last.items.length, 40)
+  assert.deepEqual(await f.history(dm, { checks }), { hidden: checks })
+  f.restart()
+  const older = await f.history(dm, { before: last.items[0].seq })
+  assert.equal(older.items.length, 4)
+  assert.equal(older.items[1].text, '')
+  assert.equal(older.items[1].status, 'restricted')
+  await assert.rejects(f.history(dm, { checks: [0] }), /编号无效/)
+  const id = await f.create()
+  assert.deepEqual(await f.history(id, { checks }), { hidden: [] })
+  const other = await f.api('saveProfile', {
+    profile: { ...saved, id: '', name: '小练', mission: '只给出练习' },
+  })
+  const next = await f.dm(other.id)
+  await f.send(next, '请出一道')
+  assert.equal((await f.done(next))[1].name, '小练')
+  assert.equal(f.calls.at(-1).speaker.mission, '只给出练习')
+  assert.deepEqual(f.calls.at(-1).history, [])
+})
+
+test('每一位默认成员均可独立私聊，引用不足时明确标记，生成时撤权不返回受保护内容', async (t) => {
+  const f = await fixture(t)
+  for (const id of ['reader', 'lesson', 'exam', 'writer', 'analyst']) {
+    const session = await f.dm(id)
+    await f.send(session, '说说你的职责')
+    const row = (await f.done(session))[1]
+    assert.equal(row.bot, id)
+    assert.equal(row.status, 'done')
+    assert.equal(row.needsSource, id === 'reader')
+    assert.equal(f.calls.at(-1).speaker.id, id)
+    assert.deepEqual(f.calls.at(-1).history, [])
+  }
+  await f.api('saveProfile', { profile: { ...lesson, libraries: [{ id: 1, mode: 'cite' }] } })
+  const dm = await f.dm()
+  let resume
+  f.pause = new Promise((resolve) => {
+    resume = resolve
+  })
+  await f.send(dm, '检索原文')
+  await tick()
+  f.epoch++
+  resume()
+  const row = (await f.done(dm)).at(-1)
+  assert.equal(row.status, 'error')
+  assert.equal(row.text, undefined)
+  assert.match(row.error, /已变化/)
+})

@@ -65,6 +65,8 @@ export function preferences(db, services) {
   }
   async function save(workspace, input, signal) {
     const p = validateProfile(input)
+    if (p.name === '小瓦' || /[@＠\p{Cc}]/u.test(p.name))
+      throw Error('名称不能为小瓦，也不能包含 @ 或控制字符')
     if (p.libraries.length && p.enabled) {
       const libs = await services.get('knowledge').libraries(workspace, signal)
       for (const binding of p.libraries)

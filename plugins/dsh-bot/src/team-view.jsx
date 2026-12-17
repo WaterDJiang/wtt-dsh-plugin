@@ -1,0 +1,485 @@
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import {
+  Button,
+  Input,
+  Modal,
+  IconPanelLeftOutlineRegular as Panel,
+  IconSettingsOutlineRegular as Settings,
+} from '@deepseek-ai/dsh-client-ui-primitives'
+import { Glyph, Face, rememberWorkspace } from './entry.jsx'
+import { chief, limit, membersFor, validateGroup } from './team-routing.mjs'
+import { taskPanel } from './routes.mjs'
+import { Chat } from './team-chat.jsx'
+
+function GroupForm({ initial, roster, submit, close }) {
+  const [revision] = useState(initial?.revision)
+  const [title, name] = useState(initial?.title || '')
+  const [members, set] = useState(initial?.members || [chief.id])
+  const [owner, lead] = useState(initial?.owner || chief.id)
+  const [error, fail] = useState('')
+  const [busy, lock] = useState(false)
+  const bots = roster.filter((b) => b.enabled || members.includes(b.id))
+  function pick(id) {
+    const next = members.includes(id) ? members.filter((v) => v !== id) : [...members, id]
+    if (!next.includes(owner)) lead(next[0] || '')
+    set(next)
+    fail('')
+  }
+  async function save() {
+    if (busy) return
+    lock(true)
+    try {
+      await submit(validateGroup({ title, members, owner }, roster), revision)
+    } catch (e) {
+      fail(e.message)
+      lock(false)
+    }
+  }
+  return (
+    <Modal
+      open
+      title={initial ? '群设置' : '新建群聊'}
+      closeLabel="关闭"
+      className="wt-modal"
+      onClose={() => !busy && close()}
+      footer={
+        <>
+          <Button variant="outline" disabled={busy} onClick={close}>
+            取消
+          </Button>
+          <Button variant="primary" disabled={busy} onClick={save}>
+            {initial ? '保存更改' : '创建群聊'}
+          </Button>
+        </>
+      }
+    >
+      <div className="wt-form">
+        <label>
+          群名
+          <Input
+            aria-label="群名"
+            data-modal-autofocus=""
+            value={title}
+            maxLength={40}
+            disabled={busy}
+            placeholder="例如，课程研发组"
+            onChange={(e) => name(e.target.value)}
+          />
+        </label>
+        <div className="wt-row">
+          <span>
+            成员 · {members.length} / {limit}
+          </span>
+          {!initial && ['lesson', 'exam'].every((k) => bots.some((b) => b.id === k && b.enabled)) && (
+            <Button
+              size="sm"
+              disabled={busy}
+              onClick={() => {
+                name(title || '课程研发组')
+                set([chief.id, 'lesson', 'exam'])
+                lead(chief.id)
+                fail('')
+              }}
+            >
+              预选课程研发组
+            </Button>
+          )}
+        </div>
+        <div className="wt-picks" role="group" aria-label="选择群成员">
+          {bots.map((b) => {
+            const checked = members.includes(b.id)
+            return (
+              <label key={b.id}>
+                <input
+                  type="checkbox"
+                  disabled={busy || (!checked && (!b.enabled || members.length >= limit))}
+                  checked={checked}
+                  onChange={() => pick(b.id)}
+                />
+                <Face bot={b} size={24} />
+                <span>{b.name}</span>
+                {!b.enabled && <small>已停用</small>}
+              </label>
+            )
+          })}
+        </div>
+        <label>
+          群主
+          <select
+            aria-label="群主"
+            value={owner}
+            disabled={!members.length || busy}
+            onChange={(e) => lead(e.target.value)}
+          >
+            {members
+              .map((id) => bots.find((b) => b.id === id))
+              .filter(Boolean)
+              .map((b) => (
+                <option value={b.id} key={b.id} disabled={!b.enabled}>
+                  {b.name}
+                </option>
+              ))}
+          </select>
+        </label>
+        <small>未点名时由群主回复。成员能看到本群的普通发言。</small>
+        {error && <div role="alert">{error}</div>}
+      </div>
+    </Modal>
+  )
+}
+
+function Directory({ data, current, pick, close, manage, create, disabled, read }) {
+  const [term, search] = useState('')
+  const groups = data.rooms.filter((r) => r.type === 'group')
+  const matches = (name) => name.toLowerCase().includes(term.trim().toLowerCase())
+  function row(bot, room, label, active = false) {
+    const last = room?.last || 0
+    const unread = room && !active && last > 0 && last > (read.get(room.session) ?? last)
+    return (
+      <button
+        type="button"
+        key={bot?.id || room.session}
+        data-bot={bot?.id}
+        data-group={room?.type === 'group' ? room.session : undefined}
+        disabled={disabled || (!bot?.enabled && bot && !room)}
+        className="wt-person"
+        aria-current={active ? 'page' : undefined}
+        onClick={() => pick(bot, room)}
+        title={bot?.name || room.title}
+      >
+        <Face bot={bot} />
+        <span>{bot?.name || room.title}</span>
+        {room?.running ? (
+          <small>回复中</small>
+        ) : unread ? (
+          <small>新消息</small>
+        ) : (
+          label && <small>{label}</small>
+        )}
+      </button>
+    )
+  }
+  const visible = data.roster
+    .slice(1)
+    .filter(
+      (b) =>
+        (b.enabled || data.rooms.some((r) => r.type === 'dm' && r.owner === b.id)) && matches(b.name),
+    )
+  return (
+    <>
+      <div className="wt-head">
+        <strong>我的团队</strong>
+        <Button size="sm" aria-label="收起团队" title="收起团队" onClick={close}>
+          <Panel size={17} />
+        </Button>
+      </div>
+      <div className="wt-directory">
+        {(data.roster.length + groups.length > 9 || term) && (
+          <Input
+            aria-label="搜索团队"
+            placeholder="搜索群聊或机器人"
+            value={term}
+            onChange={(e) => search(e.target.value)}
+          />
+        )}
+        {matches(chief.name) && row(chief, null, '总助手', !current)}
+        <div className="wt-section">
+          <h3>群聊</h3>
+          {!!groups.length && (
+            <Button size="sm" aria-label="新建群聊" title="新建群聊" onClick={create}>
+              <Glyph name="add" />
+            </Button>
+          )}
+        </div>
+        {groups
+          .filter((r) => matches(r.title))
+          .map((r) => row(null, r, r.members.length + ' 位', current?.session === r.session))}
+        {!groups.length && (
+          <button type="button" className="wt-create" onClick={create}>
+            <Glyph name="add" />
+            新建群聊
+          </button>
+        )}
+        <div className="wt-section">
+          <h3>私聊</h3>
+        </div>
+        {visible.map((b) => {
+          const room = data.rooms.find((r) => r.type === 'dm' && r.owner === b.id)
+          return row(
+            b,
+            room,
+            !b.enabled ? '已停用' : '',
+            current?.type === 'dm' && current.owner === b.id,
+          )
+        })}
+        {!visible.length && <p>{term ? '没有匹配的机器人' : '暂无可用机器人'}</p>}
+      </div>
+      <button type="button" className="wt-manage" onClick={manage}>
+        <Settings size={17} />
+        管理机器人
+      </button>
+    </>
+  )
+}
+
+function Team({
+  sessionId,
+  workspace,
+  api,
+  activate,
+  onChange,
+  children,
+  navigate,
+  drafts,
+  Tools,
+  read,
+  directory,
+}) {
+  const [data, set] = useState(() => directory.get(sessionId) || null)
+  const [error, fail] = useState('')
+  const [modal, show] = useState(null)
+  const [busy, lock] = useState(false)
+  const [fold, collapse] = useState(() => {
+    try {
+      return localStorage.getItem('wtt-bot.fold') === '1'
+    } catch {
+      return false
+    }
+  })
+  const [narrow, compact] = useState(false)
+  const area = useRef(null)
+  const count = useRef(0)
+  const active = useRef(false)
+  const call = useCallback(
+    (action, p, signal) => api('team.' + action, { sessionId, ...p }, signal),
+    [api, sessionId],
+  )
+  const reload = useCallback(async () => {
+    const mine = ++count.current
+    try {
+      const result = await call('list')
+      if (active.current && mine === count.current) {
+        set(result)
+      }
+    } catch (e) {
+      if (active.current && mine === count.current) fail(e.message)
+    }
+  }, [call])
+  useEffect(() => {
+    for (const r of data?.rooms || [])
+      if (r.session === sessionId || !read.has(r.session)) read.set(r.session, r.last || 0)
+  }, [data, sessionId, read])
+  useEffect(() => {
+    active.current = true
+    rememberWorkspace(workspace, sessionId)
+    if (!directory.delete(sessionId)) reload()
+    const off = onChange(reload)
+    window.addEventListener('focus', reload)
+    return () => {
+      active.current = false
+      off()
+      window.removeEventListener('focus', reload)
+    }
+  }, [reload, onChange, directory, sessionId, workspace])
+  useEffect(() => {
+    const small = window.matchMedia('(max-width: 960px)')
+    const measure = () => compact(small.matches || area.current.clientWidth < 770)
+    const observer = new ResizeObserver(measure)
+    observer.observe(area.current)
+    small.addEventListener('change', measure)
+    return () => {
+      observer.disconnect()
+      small.removeEventListener('change', measure)
+    }
+  }, [])
+  const room = data?.rooms.find((r) => r.session === sessionId)
+  const members = room ? membersFor(room, data.roster) : []
+  const owner = members.find((b) => b.id === room?.owner)
+  const group = room?.type === 'group'
+  useEffect(() => {
+    if (!data?.rooms.some((r) => r.running && r.session !== sessionId)) return
+    const timer = setTimeout(reload, 1800)
+    return () => clearTimeout(timer)
+  }, [data, sessionId, reload])
+  function toggle(value) {
+    collapse(value)
+    try {
+      localStorage.setItem('wtt-bot.fold', value ? '1' : '0')
+    } catch {}
+  }
+  function open(key, target) {
+    try {
+      navigate(sessionId, key, target)
+      fail('')
+    } catch (e) {
+      fail(e.message)
+    }
+  }
+  async function select(bot, target) {
+    if (busy) return
+    show(null)
+    if (target?.session === sessionId || (bot?.id === chief.id && !room)) return
+    fail('')
+    lock(true)
+    try {
+      const result =
+        bot?.id === chief.id
+          ? await api('open', { workspace })
+          : target
+            ? { workspace, sessionId: target.session }
+            : await call('direct', { botId: bot.id })
+      if (active.current) await activate(result)
+    } catch (e) {
+      fail(e.message)
+      reload()
+    } finally {
+      lock(false)
+    }
+  }
+  const manage = (botId) => {
+    show(null)
+    open(taskPanel, { view: 'manage', botId })
+  }
+  async function save(form, revision) {
+    const editing = modal === 'edit'
+    const result = await call(editing ? 'edit' : 'create', { group: form, revision })
+    if (!active.current) return
+    if (editing) {
+      await reload()
+      show(null)
+    } else await activate(result)
+  }
+  const dir = data && (
+    <Directory
+      {...{ data, read, current: room, pick: select, disabled: busy }}
+      close={() => (modal ? show(null) : toggle(true))}
+      create={() => show('create')}
+      manage={() => manage()}
+    />
+  )
+  const sidebar = !narrow && !fold && data
+  const trigger = (
+    <Button
+      size="sm"
+      aria-label="展开团队"
+      title="展开团队"
+      onClick={() => (narrow ? show('directory') : toggle(false))}
+    >
+      <Panel size={17} />
+      团队
+    </Button>
+  )
+  return (
+    <div ref={area} className="wt-layout" data-channel={room?.type || 'native'}>
+      {sidebar && (
+        <nav aria-label="团队会话" className="wt-sidebar">
+          {dir}
+        </nav>
+      )}
+      <div className="wt-main">
+        {error && (
+          <div role="alert" className="wt-error">
+            {error}
+            <Button
+              size="sm"
+              onClick={() => {
+                fail('')
+                reload()
+              }}
+            >
+              重试
+            </Button>
+          </div>
+        )}
+        {!data ? (
+          <span role="status" className="wt-loading">
+            正在打开会话…
+          </span>
+        ) : room ? (
+          <Chat
+            {...{
+              room,
+              data,
+              owner,
+              group,
+              members,
+              call,
+              open,
+              reload,
+              drafts,
+              Tools,
+              manage,
+              trigger: sidebar ? null : trigger,
+              edit: () => show('edit'),
+            }}
+            key={sessionId}
+          />
+        ) : (
+          <>
+            {!sidebar && data && <div className="wt-opener">{trigger}</div>}
+            {children}
+          </>
+        )}
+      </div>
+      {modal === 'directory' && (
+        <Modal open headless title="团队会话" className="wt-modal wt-drawer" onClose={() => show(null)}>
+          <nav aria-label="团队会话" className="wt-sidebar">
+            {dir}
+          </nav>
+        </Modal>
+      )}
+      {(modal === 'edit' || modal === 'create') && (
+        <GroupForm
+          initial={modal === 'edit' ? room : null}
+          roster={data.roster}
+          submit={save}
+          close={() => show(null)}
+        />
+      )}
+    </div>
+  )
+}
+
+// 这个宿主插槽也用于画布内嵌会话。只订阅当前发生位置的公开会话标识，完全保留其他插槽内容。
+export function TeamFrame(props) {
+  const ref = useRef(null)
+  const [scope, set] = useState()
+  const { known, verify, children } = props
+  useLayoutEffect(() => {
+    const element = ref.current.closest('[data-conversation-content]')
+    if (!element || element.dataset.conversationVariant !== 'main') {
+      set(null)
+      return
+    }
+    let ticket = 0
+    const sync = () => {
+      const seq = ++ticket
+      const sessionId = element.dataset.conversationSession
+      const change = (workspace) => {
+        if (seq === ticket) set(workspace ? { sessionId, workspace } : null)
+      }
+      change(known.get(sessionId))
+      if (sessionId && !known.has(sessionId))
+        verify(sessionId)
+          .then(change)
+          .catch(() => change(null))
+    }
+    sync()
+    const observer = new MutationObserver(sync)
+    observer.observe(element, { attributes: true, attributeFilter: ['data-conversation-session'] })
+    return () => {
+      ticket++
+      observer.disconnect()
+    }
+  }, [known, verify])
+  return (
+    <>
+      <span hidden ref={ref} />
+      {scope === undefined ? null : scope ? (
+        <Team key={scope.sessionId} {...props} {...scope} />
+      ) : (
+        children
+      )}
+    </>
+  )
+}
