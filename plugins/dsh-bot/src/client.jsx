@@ -67,16 +67,23 @@ export function apply(ctx) {
     refreshTeam.add(listener)
     return () => refreshTeam.delete(listener)
   }
-  const navigate = registerPanes(ctx, async (action, data, signal) => {
-    const result = await api(action, data, signal)
-    if (action === 'saveProfile') for (const refresh of refreshTeam) refresh()
-    if (
-      ['approve', 'start', 'retry', 'cancel'].includes(action) ||
-      (action === 'job' && data.wait && !['generating', 'publishing'].includes(result.phase))
-    )
-      watchers.get(data.sessionId)?.()
-    return result
-  })
+  const navigate = registerPanes(
+    ctx,
+    async (action, data, signal) => {
+      const result = await api(action, data, signal)
+      if (action === 'saveProfile') for (const refresh of refreshTeam) refresh()
+      if (
+        ['approve', 'start', 'retry', 'cancel'].includes(action) ||
+        (action === 'job' && data.wait && !['generating', 'publishing'].includes(result.phase))
+      )
+        watchers.get(data.sessionId)?.()
+      return result
+    },
+    async (sessionId, botId) => {
+      const target = await api('team.direct', { sessionId, botId })
+      if (ctx.uiSession.adapter.current.getSnapshot().key === sessionId) await activate(target)
+    },
+  )
   const known = new Map()
   const directory = new Map()
   const pending = new Map()

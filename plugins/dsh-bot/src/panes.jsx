@@ -116,7 +116,7 @@ function Related({ request, panel, api, sessionId, jump }) {
   )
 }
 
-export function registerPanes(ctx, api) {
+export function registerPanes(ctx, api, chat) {
   const { slots } = ctx
   let ticket = 0
   const requests = new Map(),
@@ -183,6 +183,7 @@ export function registerPanes(ctx, api) {
                     {...props}
                     ctx={ctx}
                     api={api}
+                    chat={(botId) => chat(session, botId)}
                     jump={jump}
                     request={request}
                     local={local}

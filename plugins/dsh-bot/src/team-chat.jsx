@@ -38,6 +38,10 @@ function summary(text) {
     .trim()
     .slice(0, 130)
 }
+function taskLabel(bot) {
+  if (bot?.kind !== 'custom') return tasks[bot?.kind]
+  return bot.tasks.length > 1 ? '准备任务' : tasks[bot.tasks[0]]
+}
 function taskInput(bot, text = '') {
   if (!bot || bot.id === chief.id) return { view: 'new' }
   const goal = text.replace(/\s+/g, ' ').trim()
@@ -45,9 +49,9 @@ function taskInput(bot, text = '') {
   return {
     view: 'new',
     botId: bot.id,
-    kind: bot.kind,
+    kind: bot.tasks?.[0] || bot.kind,
     ...(goal && goal.length <= 2000 ? { goal } : {}),
-    ...(command?.kind === bot.kind ? command : {}),
+    ...(bot.tasks?.includes(command?.kind) ? command : {}),
   }
 }
 
@@ -156,7 +160,8 @@ function usePosts(call, sessionId, reload, roster) {
   useLayoutEffect(() => {
     if (!scroll.current) return
     if (anchor.current) {
-      scroll.current.scrollTop = scroll.current.scrollHeight - anchor.current.height + anchor.current.top
+      scroll.current.scrollTop =
+        scroll.current.scrollHeight - anchor.current.height + anchor.current.top
       anchor.current = null
     } else if (pinned.current) bottom()
   }, [list])
@@ -270,9 +275,9 @@ const Post = React.memo(function Post({ row, bot, quote, actions, group, canRetr
               <Quote size={15} />
             </Button>
           )}
-          {ok && !mine && !row.protected && tasks[bot?.kind] && bot.enabled && (
+          {ok && !mine && !row.protected && taskLabel(bot) && bot.enabled && (
             <Button size="sm" onClick={() => actions.current.task(bot, row)}>
-              {tasks[bot.kind]}
+              {taskLabel(bot)}
             </Button>
           )}
           {canRetry && (
@@ -384,10 +389,9 @@ export function Chat({
   }
   function task(bot, row) {
     const prior = list.find((m) => m.turn === row.turn && m.stage === 'user')
-    const value =
-      bot.kind === 'analyst' || bot.kind === 'reader'
-        ? prior && withoutMentions(prior.text, members)
-        : row.text
+    const value = ['analyst', 'reader'].includes(bot.tasks?.[0])
+      ? prior && withoutMentions(prior.text, members)
+      : row.text
     prepare(bot, value)
   }
   function retry(row) {
@@ -434,8 +438,13 @@ export function Chat({
       const target = taskCommand(plain)
       const view = route(plain)
       const single = !plan.together && plan.selected.length === 1 && plan.selected[0]
-      if (single && target)
-        open(taskPanel, { ...target, ...(single.kind === target.kind ? { botId: single.id } : {}) })
+      if (single?.kind === 'custom' && target?.kind && !single.tasks.includes(target.kind))
+        fail('该机器人尚未开启这项能力，可在机器人设置中调整')
+      else if (single && target)
+        open(taskPanel, {
+          ...target,
+          ...(single.tasks?.includes(target.kind) ? { botId: single.id } : {}),
+        })
       else if (single && view) open(view)
       box.current?.focus()
     } catch (e) {
@@ -516,7 +525,7 @@ export function Chat({
       ? '组织大家设计一门 AI 企业培训课程'
       : '请大家分别介绍自己能帮我完成什么'
     : prompts[owner?.kind]
-  const shortcut = group ? '团队协作' : tasks[owner?.kind]
+  const shortcut = group ? '团队协作' : taskLabel(owner)
   return (
     <section className="wt-chat" aria-label={name + (group ? '群聊' : '私聊')}>
       <header className="wt-top">
@@ -699,8 +708,12 @@ export function Chat({
                   </Button>
                 </>
               ) : (
-                <Button size="sm" disabled={!owner?.enabled} onClick={() => prepare(owner, text)}>
-                  {shortcut}
+                <Button
+                  size="sm"
+                  disabled={!owner?.enabled}
+                  onClick={() => (shortcut ? prepare(owner, text) : manage(owner?.id))}
+                >
+                  {shortcut || '配置能力'}
                 </Button>
               )}
               <small className={plan.error && !selected ? 'wt-warn' : ''} title={hint}>

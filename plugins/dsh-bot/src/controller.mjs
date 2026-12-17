@@ -16,6 +16,11 @@ export function controller(ctx, db, sessions) {
     if (action?.startsWith('team.')) return chats.run(p, workspace, signal)
     const getProfile = () => settings.profile(workspace, p.botId, p.botRevision)
     const kb = () => services.get('knowledge')
+    const memoryBot = () => {
+      const bot = getProfile()
+      allowed(bot, 'memory')
+      return bot.id
+    }
     if (['start', 'jobs', 'approve', 'cancel', 'retry', 'job'].includes(action))
       return tasks.run(p, workspace, signal)
     switch (action) {
@@ -86,14 +91,14 @@ export function controller(ctx, db, sessions) {
         return saved
       }
       case 'botMemories':
-        return kb().memories({ workspace, scope: 'bot', botId: getProfile().id }, signal)
+        return kb().memories({ workspace, scope: 'bot', botId: memoryBot() }, signal)
       case 'remember':
         return kb().remember(
-          { workspace, botId: getProfile().id, id: p.id, body: p.body, previous: p.previous },
+          { workspace, botId: memoryBot(), id: p.id, body: p.body, previous: p.previous },
           signal,
         )
       case 'forget':
-        return kb().forget({ workspace, botId: getProfile().id, id: p.id }, signal)
+        return kb().forget({ workspace, botId: memoryBot(), id: p.id }, signal)
       case 'lookup': {
         const bot = getProfile()
         allowed(bot, 'library')

@@ -14,6 +14,7 @@ export function TaskPane({
   ctx,
   sessionId,
   api,
+  chat,
   request,
   jump,
   local,
@@ -118,7 +119,8 @@ export function TaskPane({
         .then(async (records) => {
           const row = records.find(
             (j) =>
-              j.kind === 'lesson' && (j.phase === 'completed' || (request.page && j.phase === 'review')),
+              j.kind === 'lesson' &&
+              (j.phase === 'completed' || (request.page && j.phase === 'review')),
           )
           if (!live || key !== ref.current) return
           if (!row) {
@@ -235,7 +237,20 @@ export function TaskPane({
           <Manage
             {...props}
             key={screen.key}
-            {...{ ctx, useMobile, useDocumentPortal, addons, reload, initial: screen.botId }}
+            {...{
+              ctx,
+              useMobile,
+              useDocumentPortal,
+              addons,
+              reload,
+              initial: screen.botId,
+              create: screen.create,
+              chat,
+            }}
+            onMove={() => {
+              alert('')
+              area.current?.scrollTo(0, 0)
+            }}
           />
         ) : screen.view === 'history' ? (
           screen.jobId ? (

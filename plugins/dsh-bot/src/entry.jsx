@@ -169,6 +169,7 @@ export function BotMenu({ api, activate, workspace, open, notify }) {
   }
   async function select(key) {
     show(false)
+    if (key === 'create') return open(taskPanel, { view: 'manage', create: {} })
     if (key === 'history' || key === 'manage') return open(taskPanel, { view: key })
     if (busy) return
     lock(true)
@@ -188,6 +189,7 @@ export function BotMenu({ api, activate, workspace, open, notify }) {
   const actions = [
     { id: 'new', label: '新对话', icon: <Glyph name="add" /> },
     { id: 'history', label: '任务记录', icon: <Glyph name="history" /> },
+    { id: 'create', label: '新建机器人', icon: <Glyph name="add" /> },
     { id: 'manage', label: '管理机器人', icon: <Glyph name="bots" /> },
   ]
   if (items?.length > 1)
@@ -242,15 +244,18 @@ const glyphs = {
 export function Face({ bot, size = 29 }) {
   if (bot?.id === 'xiaowa')
     return <img className="wt-logo" src={logo} width={size} height={size} alt="" />
+  const glyph = bot?.avatar || bot?.kind
   return (
     <span
       className="wt-face"
-      data-kind={bot?.kind}
+      data-kind={glyph}
       style={{ width: size, height: size }}
       aria-hidden="true"
     >
-      {bot ? (
-        <Glyph name={glyphs[bot.kind] || 'bots'} size={Math.round(size * 0.57)} />
+      {bot && glyph === 'initial' ? (
+        <b style={{ fontSize: Math.round(size * 0.52) }}>{Array.from(bot.name?.trim() || '名')[0]}</b>
+      ) : bot ? (
+        <Glyph name={glyphs[glyph] || 'bots'} size={Math.round(size * 0.57)} />
       ) : (
         <Users size={Math.round(size * 0.61)} />
       )}

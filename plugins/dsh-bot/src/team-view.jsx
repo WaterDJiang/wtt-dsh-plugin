@@ -128,7 +128,7 @@ function GroupForm({ initial, roster, submit, close }) {
   )
 }
 
-function Directory({ data, current, pick, close, manage, create, disabled, read }) {
+function Directory({ data, current, pick, close, manage, create, addBot, disabled, read }) {
   const [term, search] = useState('')
   const groups = data.rooms.filter((r) => r.type === 'group')
   const matches = (name) => name.toLowerCase().includes(term.trim().toLowerCase())
@@ -202,6 +202,10 @@ function Directory({ data, current, pick, close, manage, create, disabled, read 
         )}
         <div className="wt-section">
           <h3>私聊</h3>
+          <Button size="sm" variant="ghost" className="wt-add-bot" onClick={addBot}>
+            <Glyph name="add" size={14} />
+            新建机器人
+          </Button>
         </div>
         {visible.map((b) => {
           const room = data.rooms.find((r) => r.type === 'dm' && r.owner === b.id)
@@ -354,6 +358,10 @@ function Team({
       {...{ data, read, current: room, pick: select, disabled: busy }}
       close={() => (modal ? show(null) : toggle(true))}
       create={() => show('create')}
+      addBot={() => {
+        show(null)
+        open(taskPanel, { view: 'manage', create: {} })
+      }}
       manage={() => manage()}
     />
   )

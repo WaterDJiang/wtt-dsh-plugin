@@ -169,7 +169,7 @@
 
 .wb-tasks {
   --wb-muted: var(--dsw-alias-label-secondary, #707784);
-  --wb-ink: var(--dsw-alias-label-primary, inherit);
+  --wb-ink: var(--dsw-alias-label-primary, CanvasText);
   --wb-line: var(--dsw-alias-border-l2, #d6dbe2);
   --wb-base: var(--dsw-alias-bg-base, Canvas);
   --wb-surface: var(--dsw-alias-bg-layer-1, Canvas);
@@ -178,7 +178,7 @@
     var(--dsw-alias-link, #3675e8) 76%,
     var(--dsw-alias-label-primary, CanvasText)
   );
-  --wb-danger: var(--dsw-alias-state-error-primary, #c34540);
+  --wb-danger: color-mix(in srgb, var(--dsw-alias-state-error-primary, #c34540) 62%, var(--wb-ink));
   position: relative;
   height: 100%;
   overflow: auto;
@@ -593,4 +593,179 @@
 .wb-tasks .wb-model-picker button span {
   color: var(--wb-muted);
   opacity: 1;
+}
+
+/* 机器人列表和个人设置沿用任务区与宿主主题。 */
+.wb-tasks {
+  --wt-base: var(--wb-base);
+  --wt-ink: var(--dsw-alias-label-primary, CanvasText);
+  --wb-soft: color-mix(in srgb, var(--wt-ink) 5%, var(--wb-base));
+  --wb-note: color-mix(in srgb, var(--wt-ink) 70%, var(--wb-base));
+}
+.wb-roster {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 4px;
+}
+.wb-roster > .wb-row {
+  margin-bottom: 12px;
+}
+.wb-roster h4 {
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  margin: 16px 0 5px;
+  color: var(--wb-note);
+}
+.wb-person-line,
+.wb-person-open,
+.wb-identity,
+.wb-avatar,
+.wb-template-grid button {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 8px;
+}
+.wb-person-line {
+  border-radius: 12px;
+  gap: 2px;
+  padding-right: 4px;
+}
+.wb-person-open,
+.wb-avatar,
+.wb-avatars button,
+.wb-template-grid button {
+  border: 0;
+  border-radius: 10px;
+  text-align: left;
+  padding: 8px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+}
+.wb-person-open {
+  flex: 1;
+  gap: 12px;
+  min-height: 60px;
+}
+.wb-person-open > span:nth-child(2) {
+  min-width: 0;
+  flex: 1;
+}
+.wb-person-open strong,
+.wb-tasks .wb-ellip {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: inherit;
+}
+.wb-tasks .wb-ellip {
+  color: var(--wb-note);
+  margin-top: 2px;
+}
+.wb-person-line:hover,
+.wb-roster > .wb-person-open:hover,
+.wb-avatar:hover,
+.wb-avatars button:hover,
+.wb-template-grid button:hover {
+  background: var(--wb-soft);
+}
+.wb-avatar {
+  gap: 5px;
+  padding: 4px;
+  align-self: flex-end;
+}
+.wb-avatars button {
+  padding: 4px;
+}
+.wb-identity .wb-field {
+  min-width: 0;
+  flex: 1;
+}
+.wb-profile-title {
+  min-height: 32px;
+}
+.wb-profile-title button {
+  padding-inline: 5px;
+}
+.wb-profile-title h3 {
+  flex: 1;
+  text-align: center;
+}
+.wb-back {
+  display: inline-flex;
+  transform: rotate(180deg);
+}
+.wb-template-grid,
+.wb-permissions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.wb-template-grid button {
+  border: 1px solid var(--wb-line);
+  padding: 9px 10px;
+  line-height: 1.35;
+  min-height: 46px;
+  gap: 8px;
+}
+.wb-template-grid button[aria-pressed='true'],
+.wb-avatars button[aria-pressed='true'] {
+  border-color: var(--wb-link);
+  background: color-mix(in srgb, var(--wb-link) 8%, var(--wb-base));
+  box-shadow: inset 0 0 0 1px var(--wb-link);
+  font-weight: 550;
+}
+.wb-mission-label {
+  font-size: 13px;
+  color: var(--wb-note);
+}
+.wb-permissions {
+  column-gap: 30px;
+  row-gap: 6px;
+}
+.wb-permissions .wb-row {
+  min-height: 34px;
+  flex-wrap: nowrap;
+}
+.wb-tasks .wb-foot [role='alert'] {
+  font-size: 13px;
+  max-width: 100%;
+  color: var(--wb-danger);
+}
+.wb-status summary {
+  padding-block: 8px;
+}
+.wb-status .wb-row {
+  padding: 4px 0;
+}
+@container wb-area (min-width:540px) {
+  .wb-template-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@container wb-area (max-width:467px) {
+  .wb-permissions {
+    grid-template-columns: 1fr;
+  }
+  .wb-profile-title h3 {
+    order: -1;
+    flex-basis: 100%;
+    text-align: left;
+  }
+}
+@container wb-area (max-width:330px) {
+  .wb-template-grid button {
+    padding-inline: 6px;
+    gap: 4px;
+    font-size: 13px;
+  }
+  .wb-person-open {
+    gap: 6px;
+    padding-inline: 2px;
+  }
 }

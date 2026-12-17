@@ -1,6 +1,15 @@
 import React, { useState, useEffect, useRef } from 'react'
-import { Glyph } from './entry.jsx'
-import { effective, templates, memoryScopes, modes } from './profiles.mjs'
+import { Glyph, Face } from './entry.jsx'
+import {
+  effective,
+  templates,
+  memoryScopes,
+  modes,
+  taskKinds,
+  forTask,
+  actionNames,
+  examScope,
+} from './profiles.mjs'
 import {
   Field,
   Input,
@@ -156,7 +165,20 @@ function Libraries({ data, bot, optional, setOptional, query, setQuery, reader }
   )
 }
 
-function Form({ data, call, bot, initial, local, perform, busy, jump, showJob, onBinding, manage }) {
+function Form({
+  data,
+  call,
+  bot,
+  initial,
+  token,
+  local,
+  perform,
+  busy,
+  jump,
+  showJob,
+  onBinding,
+  manage,
+}) {
   const { binding, projects, courses, capabilities } = data
   const { kind } = bot
   const exam = kind === 'exam',
@@ -164,11 +186,12 @@ function Form({ data, call, bot, initial, local, perform, busy, jump, showJob, o
     reader = kind === 'reader',
     analyst = kind === 'analyst'
   const parent = initial.parent
-  const key = bot.id + '@' + bot.revision + '#' + (parent?.id || '')
-  const prior = initial.goal != null ? null : local.forms.get(key)
-  const [goal, setGoal] = useState(initial.goal ?? prior?.goal ?? '')
-  const [count, setCount] = useState(initial.count ?? prior?.count ?? 10)
-  const [pageCount, setPages] = useState(initial.pageCount ?? prior?.pageCount ?? 5)
+  const key = formKey(bot, kind, parent)
+  const cached = local.forms.get(key)
+  const prior = initial.goal != null && cached?.token !== token ? null : cached
+  const [goal, setGoal] = useState(prior?.goal ?? initial.goal ?? '')
+  const [count, setCount] = useState(prior?.count ?? initial.count ?? 10)
+  const [pageCount, setPages] = useState(prior?.pageCount ?? initial.pageCount ?? 5)
   const [query, setQuery] = useState(prior?.query || '')
   const [optional, setOptional] = useState(() => prior?.optional ?? [])
   const [results, lookup] = useState(null)
@@ -198,8 +221,9 @@ function Form({ data, call, bot, initial, local, perform, busy, jump, showJob, o
   const [accepted, accept] = useState(null)
   const [operation, newOperation] = useState(null)
   useEffect(() => {
-    if (goal || query)
+    if (goal || query || initial.goal != null)
       local.forms.set(key, {
+        token,
         goal,
         query,
         count,
@@ -216,6 +240,8 @@ function Form({ data, call, bot, initial, local, perform, busy, jump, showJob, o
     else local.forms.delete(key)
   }, [
     key,
+    token,
+    initial.goal,
     goal,
     query,
     count,
@@ -265,13 +291,14 @@ function Form({ data, call, bot, initial, local, perform, busy, jump, showJob, o
   )
   const needSource = exam || revise || !!source
   const issue =
-    exam && !canRead
+    examScope(bot) ||
+    (exam && !canRead
       ? '未获得读取画布卡片的权限'
       : exam && (!Number.isInteger(count) || count < 1 || count > 16)
         ? '每次可出 1 至 16 题'
         : lesson && (!Number.isInteger(pageCount) || pageCount < 2 || pageCount > 16)
           ? '每份课件可做 2 至 16 页'
-          : ''
+          : '')
   const reason =
     issue ||
     (!goal.trim()
@@ -340,6 +367,7 @@ function Form({ data, call, bot, initial, local, perform, busy, jump, showJob, o
     const row = await call('start', {
       id,
       ...args,
+      kind,
       confirmed: true,
       model,
       goal,
@@ -616,7 +644,9 @@ function Form({ data, call, bot, initial, local, perform, busy, jump, showJob, o
           <small>偏好 · {bot.memory.map((k) => memoryScopes[k]).join('、')}</small>
         )}
         <small>模型 · {modelLabel(model)}</small>
-        {!bot.rights.includes(exam ? 'publish' : 'write') && <ErrorText>机器人未获得交付权限</ErrorText>}
+        {!bot.rights.includes(exam ? 'publish' : 'write') && (
+          <ErrorText>机器人未获得交付权限</ErrorText>
+        )}
         {parent && exam && !bot.rights.includes('receive') && <ErrorText>未允许接收委托</ErrorText>}
       </div>
       <div className="wb-actions wb-foot">
@@ -632,16 +662,26 @@ function Form({ data, call, bot, initial, local, perform, busy, jump, showJob, o
   )
 }
 
+const formKey = (bot, kind, parent) => [bot.id, bot.revision, kind, parent?.id || ''].join('#')
 export function NewTask(props) {
   const { data, initial, manage } = props
-  const active = data.profiles.filter((p) => p.enabled && (!initial.parent || p.kind === initial.kind))
+  // 同一次对话代填时，切换任务后保留对各个草稿的修改。
+  const [token] = useState(() => Symbol())
+  const active = data.profiles.filter(
+    (p) => p.enabled && taskKinds(p).length && (!initial.parent || taskKinds(p).includes(initial.kind)),
+  )
   const [id, select] = useState(
-    () => initial.botId || (initial.kind ? active.find((p) => p.kind === initial.kind)?.id : null),
+    () =>
+      initial.botId ||
+      (initial.kind ? active.find((p) => taskKinds(p).includes(initial.kind))?.id : null),
   )
   useEffect(() => {
     if (id) props.local.botId = id
   }, [id, props.local])
   const bot = choose(active, id)
+  const choices = taskKinds(bot)
+  const [action, changeAction] = useState(initial.kind)
+  const kind = choices.includes(action) ? action : choices[0]
   if (!id && !initial.kind)
     return (
       <Block
@@ -661,22 +701,42 @@ export function NewTask(props) {
               reader: 'wtt-knowledge',
               analyst: 'wtt-wanalysis',
             }[p.kind]
-            const draft = props.local.forms.get(p.id + '@' + p.revision + '#')
-            const action = {
-              writer: '写文章或讲稿',
-              lesson: '制作课件',
-              exam: '从原稿出题',
-              reader: '查找原文',
-              analyst: '查看本机行情',
-            }[p.kind]
+            const draftKind = taskKinds(p).find((k) => {
+              const row = props.local.forms.get(formKey(p, k))
+              return row?.goal || row?.query
+            })
+            const draft = draftKind && props.local.forms.get(formKey(p, draftKind))
+            const action =
+              p.kind === 'custom'
+                ? taskKinds(p)
+                    .map((k) => actionNames[k])
+                    .join(' · ')
+                : {
+                    writer: '写文章或讲稿',
+                    lesson: '制作课件',
+                    exam: '从原稿出题',
+                    reader: '查找原文',
+                    analyst: '查看本机行情',
+                  }[p.kind]
             return (
-              <button type="button" key={p.id} onClick={() => select(p.id)}>
-                <span className="wb-icon">
-                  <Glyph name={icon} size={19} />
-                </span>
+              <button
+                type="button"
+                key={p.id}
+                onClick={() => {
+                  changeAction(draftKind)
+                  select(p.id)
+                }}
+              >
+                {p.kind === 'custom' ? (
+                  <Face bot={p} size={34} />
+                ) : (
+                  <span className="wb-icon">
+                    <Glyph name={icon} size={19} />
+                  </span>
+                )}
                 <span>
                   <strong>{p.name}</strong>
-                  <small>{draft ? '草稿 · ' + draft.goal : action}</small>
+                  <small>{draft ? '草稿 · ' + (draft.goal || draft.query) : action}</small>
                 </span>
                 <Glyph name="next" />
               </button>
@@ -694,14 +754,34 @@ export function NewTask(props) {
           items={active.map((p) => [p.id, p.name])}
           value={bot?.id}
           empty={!bot ? '选择机器人' : ''}
-          on={select}
+          on={(next) => {
+            select(next)
+            changeAction(initial.kind)
+          }}
         />
+        {bot?.kind === 'custom' && (
+          <Select
+            label="任务类型"
+            items={choices.map((k) => [k, actionNames[k]])}
+            value={kind}
+            disabled={!!initial.parent || choices.length === 1}
+            on={changeAction}
+          />
+        )}
       </Block>
       {bot ? (
-        <Form key={bot.id + '-' + bot.revision} {...props} bot={bot} />
+        <Form
+          key={formKey(bot, kind, initial.parent)}
+          {...props}
+          token={token}
+          bot={forTask(bot, kind)}
+        />
       ) : (
         <div className="wb-actions">
-          请启用对应机器人<Btn run={() => manage()}>管理机器人</Btn>
+          {id && choose(data.profiles, id)?.kind === 'custom'
+            ? '此机器人尚未获得任务权限'
+            : '请启用对应机器人'}
+          <Btn run={() => manage(id)}>管理机器人</Btn>
         </div>
       )}
     </>

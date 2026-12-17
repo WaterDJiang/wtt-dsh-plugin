@@ -1,5 +1,16 @@
 import React, { useEffect, useState } from 'react'
-import { baseProfile, rights, roles, templates, modes, memoryScopes, switches } from './profiles.mjs'
+import {
+  baseProfile,
+  avatars,
+  rights,
+  taskKinds,
+  templatesForBots,
+  templates,
+  modes,
+  memoryScopes,
+  switches,
+  validateProfile,
+} from './profiles.mjs'
 import {
   Input,
   Field,
@@ -14,6 +25,8 @@ import {
   ErrorText,
 } from './task-common.jsx'
 import { ModelControl } from './model-control.jsx'
+import { Glyph, Face } from './entry.jsx'
+import { suggestedMission } from './routes.mjs'
 
 function Notes({ bot, call, perform, busy }) {
   const [draft, set] = useState({ body: '' })
@@ -78,47 +91,183 @@ function Notes({ bot, call, perform, busy }) {
     </Block>
   )
 }
-export function Manage({
-  data,
-  call,
-  ctx,
-  local,
-  useMobile,
-  useDocumentPortal,
-  busy,
-  perform,
-  reload,
-  onNew,
-  addons,
-  initial,
-}) {
+function Roster({ data, local, open, create, chat, busy, perform }) {
+  const [query, search] = useState('')
+  const term = query.trim().toLowerCase()
+  const matches = (b) => !term || (b.name + ' ' + b.mission).toLowerCase().includes(term)
+  const list = data.profiles.filter(matches)
+  const drafts = [...local.profiles].filter(([id, b]) => id.startsWith('+') && matches(b))
+  const rows = (enabled) =>
+    list
+      .filter((b) => b.enabled === enabled)
+      .map((b) => {
+        const changed = local.profiles.has(b.id)
+        return (
+          <div className="wb-person-line" key={b.id}>
+            <button
+              type="button"
+              className="wb-person-open"
+              onClick={() => open(b)}
+              aria-label={'设置' + b.name}
+            >
+              <Face bot={b} size={36} />
+              <span>
+                <strong>{b.name}</strong>
+                {changed && <small> · 未保存</small>}
+                <small className="wb-ellip">{b.mission}</small>
+              </span>
+            </button>
+            {enabled && (
+              <Btn
+                quiet
+                disabled={busy}
+                aria-label={'私聊' + b.name}
+                run={() => perform(() => chat(b.id))}
+              >
+                私聊
+              </Btn>
+            )}
+            <Btn quiet run={() => open(b)} aria-label={'编辑' + b.name}>
+              {enabled ? '编辑' : '查看设置'}
+            </Btn>
+          </div>
+        )
+      })
+  const active = rows(true),
+    paused = rows(false)
+  return (
+    <div className="wb-roster">
+      <div className="wb-row">
+        <h3>管理机器人</h3>
+        <Btn primary run={() => create()}>
+          <Glyph name="add" />
+          新建机器人
+        </Btn>
+      </div>
+      <Input
+        aria-label="搜索机器人"
+        placeholder="搜索名称或职责"
+        value={query}
+        onChange={(e) => search(e.target.value)}
+      />
+      {drafts.length > 0 && (
+        <>
+          <h4>未创建</h4>
+          {drafts.map(([key, b]) => (
+            <button type="button" className="wb-person-open" key={key} onClick={() => open(b, key)}>
+              <Face bot={b} size={32} />
+              <span>
+                <strong>{b.name || '未命名'}</strong>
+                <small className="wb-ellip">继续编辑</small>
+              </span>
+              <Glyph name="next" />
+            </button>
+          ))}
+        </>
+      )}
+      {active.length > 0 && (
+        <>
+          <h4>已启用 · {active.length}</h4>
+          {active}
+        </>
+      )}
+      {paused.length > 0 && (
+        <>
+          <h4>已停用 · {paused.length}</h4>
+          {paused}
+        </>
+      )}
+      {!active.length && !paused.length && !drafts.length && <p>没有找到匹配的机器人</p>}
+    </div>
+  )
+}
+
+const newKey = () => '+' + crypto.randomUUID()
+const blank = (seed = {}) => ({
+  ...baseProfile('custom'),
+  name: seed.name || '',
+  mission: seed.mission || '',
+})
+export function Manage(props) {
+  const {
+    data,
+    call,
+    ctx,
+    local,
+    useMobile,
+    useDocumentPortal,
+    busy,
+    perform,
+    reload,
+    onNew,
+    addons,
+    initial,
+    create,
+    chat,
+    onMove,
+  } = props
   const { profiles, libraries, capabilities } = data
-  const restore = (p) => local.profiles.get(p.id || '+' + p.kind) ?? p
-  const [bot, set] = useState(() => {
-    const id = initial || local.managing
-    return restore(profiles.find((p) => p.id === id) || local.profiles.get(id) || profiles[0])
-  })
-  const [saved, setSaved] = useState(false)
+  const [key, choose] = useState(() => (create ? newKey() : initial))
+  const [bot, set] = useState(() =>
+    create ? blank(create) : local.profiles.get(initial) || profiles.find((b) => b.id === initial),
+  )
+  const [saved, setSaved] = useState('')
+  const [picking, pick] = useState(false)
+  const [changed, dirty] = useState(() =>
+    initial ? local.profiles.has(initial) : !!create?.name || !!create?.mission,
+  )
+  const [templatesCache] = useState(() => new Map())
   useEffect(() => {
-    if (!bot.id || local.profiles.has(bot.id)) return
+    if (changed && bot) local.profiles.set(key, bot)
+  }, [key, bot, changed, local])
+  useEffect(() => {
+    if (!bot?.id || changed) return
     const current = profiles.find((x) => x.id === bot.id)
     if (current && current.revision > bot.revision) set(current)
-  }, [profiles, bot, local])
-  const patch = (changes) => {
-    const next = { ...bot, ...changes }
-    local.profiles.set(bot.id || '+' + bot.kind, next)
-    setSaved(false)
-    set(next)
+  }, [profiles, bot, changed])
+  function show(next, id = next?.id, edit = false) {
+    onMove()
+    pick(false)
+    templatesCache.clear()
+    setSaved('')
+    choose(id)
+    dirty(edit || local.profiles.has(id))
+    set(local.profiles.get(id) || next)
   }
-  const supports = (k) => rights[k][1].includes(bot.kind)
+  const start = (seed) => show(seed || blank(), newKey(), !!seed)
+  if (!bot) return <Roster {...{ data, local, busy, perform, chat }} create={start} open={show} />
+  function patch(changes) {
+    dirty(true)
+    setSaved('')
+    set({ ...bot, ...changes })
+  }
+  function applyTemplate(kind) {
+    if (kind === bot.kind) return
+    templatesCache.set(bot.kind, bot)
+    const next = templatesCache.get(kind) || baseProfile(kind, null)
+    const mission = bot.mission !== templatesForBots[bot.kind][1] ? bot.mission : next.mission
+    const avatar = bot.avatar === bot.kind ? kind : bot.avatar
+    patch({
+      ...next,
+      name: bot.name,
+      mission: mission || next.mission,
+      avatar,
+      model: bot.model,
+      enabled: bot.enabled,
+    })
+    pick(false)
+  }
+  const custom = bot.kind === 'custom'
+  const actions = taskKinds(bot)
+  const lesson = actions.includes('lesson')
+  const writer = actions.includes('writer')
+  const exam = actions.includes('exam')
   const enabled = (k) => bot.rights.includes(k)
-  const select = (value) => {
-    setSaved(false)
-    local.managing = value
-    if (value.startsWith('+')) {
-      const p = baseProfile(value.slice(1), null)
-      set(restore({ ...p, name: '' }))
-    } else set(restore(profiles.find((p) => p.id === value)))
+  function flip(k) {
+    let updated = toggle(bot.rights, k)
+    if (custom && !updated.includes('writeDeck')) updated = updated.filter((a) => a !== 'delegate')
+    if (custom && !updated.includes('publish')) updated = updated.filter((a) => a !== 'receive')
+    patch({ rights: updated })
   }
   function setMode(id, mode) {
     const others = bot.libraries.filter((row) => row.id !== id)
@@ -130,68 +279,180 @@ export function Manage({
   const save = () =>
     perform(async () => {
       const next = await call('saveProfile', { profile: bot })
-      local.profiles.delete(bot.id || '+' + bot.kind)
-      local.managing = next.id
-      set(next)
-      setSaved(true)
+      local.profiles.delete(key)
+      show(next)
+      setSaved(bot.id ? '已保存' : '已创建')
       await reload()
     })
+  function undo() {
+    local.profiles.delete(key)
+    show(profiles.find((p) => p.id === bot.id))
+  }
+  function copy() {
+    start({
+      ...bot,
+      id: null,
+      revision: 0,
+      enabled: true,
+      name: bot.name.slice(0, 31) + ' 副本',
+      libraries: [],
+      memory: [],
+      rights: bot.rights.filter((k) => k !== 'memory' && k !== 'library'),
+    })
+  }
+  const duplicate = profiles.some((b) => b.id !== bot.id && b.name === bot.name.trim())
+  let error = duplicate ? '已有同名机器人，请换一个名称' : ''
+  if (!error && (bot.name.trim() === '小瓦' || /[@＠\p{Cc}]/u.test(bot.name)))
+    error = '名称不能使用小瓦、@ 或控制字符'
+  if (!error && bot.name.trim() && bot.mission.trim()) {
+    try {
+      validateProfile(bot)
+    } catch (e) {
+      error = e.message
+    }
+  }
+  const permissions = custom
+    ? [
+        'writeText',
+        'writeDeck',
+        'source',
+        'publish',
+        'quote',
+        'library',
+        'memory',
+        ...(lesson ? ['delegate'] : []),
+        ...(exam ? ['receive'] : []),
+      ]
+    : Object.keys(rights).filter((k) => rights[k][1].includes(bot.kind))
   return (
     <>
-      <Block title="管理机器人">
-        <Select
-          label="选择或新建"
-          value={bot.id || '+' + bot.kind}
-          on={select}
-          items={[
-            ...profiles.map((p) => [p.id, p.name + (p.enabled ? '' : ' · 已停用')]),
-            ...Object.entries(roles).map(([id, [name]]) => ['+' + id, '＋ 新建' + name]),
-          ]}
-        />
-        <Field label="名称">
-          <Input value={bot.name} maxLength={36} onChange={(e) => patch({ name: e.target.value })} />
-        </Field>
-        <Toggle label="启用机器人" value={bot.enabled} on={(enabled) => patch({ enabled })} />
-        {['writer', 'lesson', 'exam'].includes(bot.kind) && (
-          <>
-            <Field label="职责">
-              <textarea
-                rows={3}
-                maxLength={1200}
-                value={bot.mission}
-                onChange={(e) => patch({ mission: e.target.value })}
-              />
-            </Field>
-            <div className="wb-row">
-              <span>生成模型</span>
-              <ModelControl
-                ctx={ctx}
-                useMobile={useMobile}
-                useDocumentPortal={useDocumentPortal}
-                selection={bot.model}
-                defaultModel={data.defaultModel?.model}
-                load={() => call('models')}
-                choose={(model) => patch({ model })}
-              />
-            </div>
-          </>
+      <div className="wb-row wb-profile-title">
+        <Btn quiet disabled={busy} run={() => show(null)}>
+          <span className="wb-back">
+            <Glyph name="next" />
+          </span>
+          机器人列表
+        </Btn>
+        <h3>{bot.id ? '机器人设置' : '新建机器人'}</h3>
+        {bot.id ? (
+          <Btn quiet disabled={busy} run={copy}>
+            复制为新机器人
+          </Btn>
+        ) : (
+          <Btn quiet disabled={busy} run={undo}>
+            取消
+          </Btn>
         )}
+      </div>
+      {!bot.id && (
+        <div className="wb-template-grid" role="group" aria-label="创建方式">
+          {Object.entries(templatesForBots).map(([kind, [title]]) => (
+            <button
+              key={kind}
+              type="button"
+              aria-pressed={kind === bot.kind}
+              disabled={busy}
+              onClick={() => applyTemplate(kind)}
+            >
+              <Face bot={{ kind }} size={25} />
+              <span>{title}</span>
+            </button>
+          ))}
+        </div>
+      )}
+      <Block>
+        <div className="wb-identity">
+          <button
+            type="button"
+            className="wb-avatar"
+            aria-label="选择头像"
+            title="选择头像"
+            aria-expanded={picking}
+            onClick={() => pick(!picking)}
+          >
+            <Face bot={bot} size={44} />
+            <Glyph name="down" size={13} />
+          </button>
+          <Field label="名称">
+            <Input
+              aria-label="名称"
+              value={bot.name}
+              placeholder="例如，课程评审员"
+              maxLength={36}
+              onChange={(e) => patch({ name: e.target.value })}
+            />
+          </Field>
+        </div>
+        {picking && (
+          <div className="wb-actions wb-avatars" role="group" aria-label="可选头像">
+            {Object.entries(avatars).map(([avatar, title]) => (
+              <button
+                key={avatar}
+                type="button"
+                aria-label={title}
+                title={title}
+                aria-pressed={(bot.avatar || bot.kind) === avatar}
+                onClick={() => {
+                  patch({ avatar })
+                  pick(false)
+                }}
+              >
+                <Face bot={{ ...bot, avatar }} size={32} />
+              </button>
+            ))}
+          </div>
+        )}
+        <div className="wb-row">
+          <label className="wb-mission-label" htmlFor={'mission-' + key}>
+            职责
+          </label>
+          {!bot.mission.trim() && bot.name.trim() && (
+            <Btn quiet run={() => patch({ mission: suggestedMission(bot.name.trim()) })}>
+              按名称起草
+            </Btn>
+          )}
+        </div>
+        <textarea
+          id={'mission-' + key}
+          aria-label="职责"
+          rows={3}
+          placeholder="希望它怎么协助你？可以写下分工、工作方式和输出要求。"
+          maxLength={1200}
+          value={bot.mission}
+          onChange={(e) => patch({ mission: e.target.value })}
+        />
+        <div className="wb-row">
+          <span>生成模型</span>
+          <ModelControl
+            ctx={ctx}
+            useMobile={useMobile}
+            useDocumentPortal={useDocumentPortal}
+            selection={bot.model}
+            defaultModel={data.defaultModel?.model}
+            load={() => call('models')}
+            choose={(model) => patch({ model })}
+          />
+        </div>
+        <Toggle label="启用机器人" value={bot.enabled} on={(enabled) => patch({ enabled })} />
       </Block>
-      <Block title="能力权限">
-        {Object.entries(rights)
-          .filter(([key]) => supports(key))
-          .map(([key, [name]]) => (
+      <Block title="能力权限" action={custom && !bot.rights.length ? <small>仅对话</small> : null}>
+        <div className="wb-permissions">
+          {permissions.map((k) => (
             <Toggle
-              key={key}
-              label={name}
-              value={enabled(key)}
-              on={() => patch({ rights: toggle(bot.rights, key) })}
+              key={k}
+              label={custom && k === 'publish' ? '从原稿出题' : rights[k][0]}
+              value={enabled(k)}
+              on={() => flip(k)}
             />
           ))}
+        </div>
+        {custom && (lesson || writer || exam) && (
+          <small>写入画布或题库前会先显示预览，等待你确认。</small>
+        )}
       </Block>
-      {bot.kind !== 'reader' && (
+      {(lesson || writer || exam || enabled('quote')) && (
         <Block title="任务设置">
-          {bot.kind === 'lesson' && (
+          {lesson && (
             <>
               <Select
                 label="课件模板"
@@ -213,7 +474,7 @@ export function Manage({
               />
             </>
           )}
-          {['lesson', 'writer'].includes(bot.kind) && (
+          {(lesson || writer) && (
             <Select
               label="标明出处"
               value={bot.cite}
@@ -221,7 +482,7 @@ export function Manage({
               items={Object.entries(switches)}
             />
           )}
-          {bot.kind === 'exam' && (
+          {exam && (
             <Select
               label="仅出单选题"
               value={bot.singleOnly}
@@ -274,31 +535,48 @@ export function Manage({
         </Block>
       )}
       <div className="wb-actions wb-foot">
-        <Btn primary disabled={busy || !bot.name.trim()} run={save}>
-          {bot.id ? '保存配置' : '创建机器人'}
-        </Btn>
-        {saved && <span role="status">已保存</span>}
-        {local.profiles.has(bot.id || '+' + bot.kind) && (
-          <Btn
-            quiet
-            run={() => {
-              local.profiles.delete(bot.id || '+' + bot.kind)
-              select(bot.id || '+' + bot.kind)
-            }}
-          >
+        {(!bot.id || changed) && (
+          <Btn primary disabled={busy || !bot.name.trim() || !bot.mission.trim() || !!error} run={save}>
+            {bot.id ? '保存配置' : '创建机器人'}
+          </Btn>
+        )}
+        {bot.id && changed && (
+          <Btn quiet disabled={busy} run={undo}>
             撤销修改
           </Btn>
         )}
-        {bot.id && bot.enabled && (
-          <Btn disabled={busy} run={() => onNew({ botId: bot.id })}>
-            新建任务
-          </Btn>
+        {bot.id && !changed && bot.enabled && (
+          <>
+            <Btn primary disabled={busy} run={() => perform(() => chat(bot.id))}>
+              开始私聊
+            </Btn>
+            {!!actions.length && (
+              <Btn disabled={busy} run={() => onNew({ botId: bot.id })}>
+                新建任务
+              </Btn>
+            )}
+          </>
         )}
+        {saved && <span role="status">{saved}</span>}
+        {error ? (
+          <span role="alert">{error}</span>
+        ) : !bot.name.trim() ? (
+          <small>填写名称和职责</small>
+        ) : !bot.mission.trim() ? (
+          <small>请填写职责</small>
+        ) : changed && !bot.enabled ? (
+          <small>停用后保留已有对话和设置</small>
+        ) : null}
       </div>
-      {bot.id && enabled('memory') && capabilities.some((c) => c.key === 'knowledge' && c.version) && (
-        <Notes key={bot.id} {...{ bot, call, perform, busy }} />
-      )}
-      <Block title="插件状态">
+      {bot.id &&
+        bot.enabled &&
+        !changed &&
+        enabled('memory') &&
+        capabilities.some((c) => c.key === 'knowledge' && c.version) && (
+          <Notes key={bot.id} {...{ bot, call, perform, busy }} />
+        )}
+      <details className="wb-status">
+        <summary>插件状态</summary>
         {capabilities.map((c) => (
           <div key={c.id} className="wb-row">
             <span>{c.name}</span>
@@ -311,7 +589,7 @@ export function Manage({
             </small>
           </div>
         ))}
-      </Block>
+      </details>
     </>
   )
 }

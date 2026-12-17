@@ -1,10 +1,13 @@
 import { chief, membersFor, planTurn, validateGroup } from './team-routing.mjs'
 import { respond, verifySources } from './team-model.mjs'
+import { taskKinds } from './profiles.mjs'
 
-const info = ({ id, name, kind, mission, enabled, model, revision, libraries }) => ({
+const info = ({ id, name, kind, mission, enabled, model, revision, libraries, avatar, rights }) => ({
   id,
   name,
   kind,
+  avatar,
+  tasks: taskKinds({ kind, rights }),
   mission,
   enabled,
   model: model?.model,

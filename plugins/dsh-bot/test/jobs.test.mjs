@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { DatabaseSync } from 'node:sqlite'
 import { randomUUID } from 'node:crypto'
+import { baseProfile } from '../src/profiles.mjs'
 import { controller } from '../src/controller.mjs'
 import { validateDraft } from '../src/generation.mjs'
 
@@ -402,4 +403,63 @@ test('慢交付返回进行中，回读时已撤权不得展示内容', async (t
   assert.equal(blocked.draft, undefined)
   assert.match(blocked.blocked, /撤权/)
   assert.equal(s.count, 1)
+})
+
+test('同一机器人可按授权分别制作文章和课件，切换不改身份，撤权后不得确认旧稿', async (t) => {
+  const s = await fixture(t)
+  const profile = await s.api('saveProfile', {
+    profile: {
+      ...baseProfile('custom'),
+      name: '课程评审员',
+      mission: '审阅目标和内容',
+      rights: ['writeText', 'writeDeck'],
+    },
+  })
+  const ref = { botId: profile.id, botRevision: profile.revision }
+  await assert.rejects(s.start({ ...ref, kind: 'exam', rights: ['publish'] }), /未获准/)
+  await assert.rejects(s.start({ ...ref, kind: 'custom' }), /未获准/)
+  for (const action of ['botMemories', 'lookup', 'quote', 'read'])
+    await assert.rejects(s.api(action, ref), /未获准/)
+  const a = await s.until(await s.start({ ...ref, kind: 'writer' }))
+  const b = await s.until(await s.start({ ...ref, kind: 'lesson' }))
+  assert.deepEqual([a.kind, b.kind], ['writer', 'lesson'])
+  assert.equal(a.botId, b.botId)
+  assert.equal(s.count, 0)
+  assert.ok(s.calls.every((c) => !c.preferences.length))
+  await s.approve(a)
+  await s.until(a, 'completed')
+  assert.equal(s.count, 1)
+  const next = await s.api('saveProfile', { profile: { ...profile, rights: ['writeText'] } })
+  await assert.rejects(s.approve(b), /配置已改变|配置已更新/)
+  await assert.rejects(s.start({ ...ref, botRevision: next.revision, kind: 'lesson' }), /未获准/)
+  assert.equal(s.count, 1)
+})
+
+test('只读和命题权限隔离，强制资料和原稿范围相冲突时停止，不能夹带行情或库', async (t) => {
+  const s = await fixture(t)
+  const parent = await s.until(await s.start())
+  await s.approve(parent)
+  await s.until(parent, 'completed')
+  const p = await s.api('saveProfile', {
+    profile: {
+      ...baseProfile('custom'),
+      name: '练习审核员',
+      mission: '出题',
+      rights: ['source', 'publish', 'receive', 'library', 'quote'],
+      libraries: [{ id: 1, mode: 'search' }],
+    },
+  })
+  const args = { botId: p.id, botRevision: p.revision, kind: 'exam', parentId: parent.id }
+  await assert.rejects(s.start({ ...args, optional: [1] }), /画布原稿/)
+  await assert.rejects(s.start({ ...args, useStock: true }), /画布原稿/)
+  await assert.rejects(s.start(args), /只使用选定/)
+  await assert.rejects(s.start({ ...args, kind: 'writer' }), /未获准/)
+  assert.equal(s.calls.length, 1)
+  const next = await s.api('saveProfile', {
+    profile: { ...p, libraries: [{ id: 1, mode: 'optional' }] },
+  })
+  const q = await s.until(await s.start({ ...args, botRevision: next.revision }))
+  assert.equal(q.draft.questions.length, 10)
+  assert.equal(s.calls[1].document.text, '已采用的第三版')
+  assert.doesNotMatch(JSON.stringify(s.calls[1]), /偏好|开会前/)
 })

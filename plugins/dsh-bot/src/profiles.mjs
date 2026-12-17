@@ -9,15 +9,28 @@ export const roles = {
   analyst: ['看盘助手', '只读本机已归档行情，按选定证券和周期展示数据。'],
   reader: ['资料助手', '仅从已绑定的资料库检索并列出可核验的原文。'],
 }
+export const templatesForBots = { custom: ['空白创建', ''], ...roles }
+export const avatars = {
+  custom: '机器人',
+  initial: '名字首字',
+  lesson: '讲台',
+  exam: '试题',
+  writer: '文笔',
+  analyst: '图表',
+  reader: '书本',
+}
+
 export const rights = {
-  source: ['读取指定画布卡片', ['lesson', 'writer', 'exam']],
-  library: ['检索绑定资料库', ['lesson', 'writer', 'reader']],
-  memory: ['读取获准的偏好', ['lesson', 'writer']],
+  source: ['读取指定画布卡片', ['lesson', 'writer', 'exam', 'custom']],
+  library: ['检索绑定资料库', ['lesson', 'writer', 'reader', 'custom']],
+  memory: ['读取获准的偏好', ['lesson', 'writer', 'custom']],
   write: ['确认后写入画布', ['lesson', 'writer']],
-  delegate: ['委托命题助手', ['lesson']],
-  receive: ['接收课件委托', ['exam']],
-  publish: ['确认后入题库', ['exam']],
-  quote: ['读取指定行情', ['analyst', 'lesson', 'writer']],
+  delegate: ['委托命题助手', ['lesson', 'custom']],
+  receive: ['接收课件委托', ['exam', 'custom']],
+  publish: ['确认后入题库', ['exam', 'custom']],
+  quote: ['读取指定行情', ['analyst', 'lesson', 'writer', 'custom']],
+  writeText: ['创作文本', ['custom']],
+  writeDeck: ['制作课件', ['custom']],
 }
 export const modes = { optional: '可引用', search: '必须检索', cite: '必须引用' }
 export const switches = {
@@ -29,21 +42,28 @@ export const switches = {
 }
 export const memoryScopes = { personal: '个人记忆', project: '项目记忆', bot: '本机器人记忆' }
 
-export function baseProfile(kind, id = kind) {
-  if (!Object.hasOwn(roles, kind)) throw Error('请选择可用的机器人类型')
-  const [name, mission] = roles[kind]
+// 空白机器人不进入默认名单，也不从内置模板继承任何操作权限。
+export function baseProfile(kind, id = kind === 'custom' ? null : kind) {
+  if (!Object.hasOwn(templatesForBots, kind)) throw Error('请选择可用的机器人类型')
+  const [name, mission] = templatesForBots[kind]
   return {
     id,
     kind,
-    name,
+    name: kind === 'custom' ? '' : name,
     mission,
+    avatar: kind,
     enabled: true,
     revision: 0,
     model: null,
     libraries: [],
-    rights: Object.entries(rights)
-      .filter(([key, [, types]]) => types.includes(kind) && (key !== 'quote' || kind === 'analyst'))
-      .map(([key]) => key),
+    rights:
+      kind === 'custom'
+        ? []
+        : Object.entries(rights)
+            .filter(
+              ([key, [, types]]) => types.includes(kind) && (key !== 'quote' || kind === 'analyst'),
+            )
+            .map(([key]) => key),
     memory: ['bot'],
     template: templates[0].id,
     fixedTemplate: true,
@@ -67,8 +87,23 @@ export function validateProfile(p) {
     if (!Object.hasOwn(switches, p[key])) throw Error('选项模式无效')
   if (!templates.some((t) => t.id === p.template) || !['daily', 'weekly'].includes(p.period))
     throw Error('模板版本或行情周期不可用')
-  if (!Array.isArray(p.rights) || p.rights.some((k) => !rights[k]?.[1]?.includes(p.kind)))
+  if (p.avatar !== undefined && (typeof p.avatar !== 'string' || !Object.hasOwn(avatars, p.avatar)))
+    throw Error('请选择可用的头像')
+  if (
+    !Array.isArray(p.rights) ||
+    p.rights.some(
+      (k) => typeof k !== 'string' || !Object.hasOwn(rights, k) || !rights[k][1].includes(p.kind),
+    )
+  )
     throw Error('存在超出职责范围的权限')
+  if (p.kind === 'custom') {
+    if (p.rights.includes('publish') && !p.rights.includes('source'))
+      throw Error('命题需要读取指定画布卡片')
+    if (p.rights.includes('delegate') && !p.rights.includes('writeDeck'))
+      throw Error('委托命题需要制作课件权限')
+    if (p.rights.includes('receive') && !p.rights.includes('publish'))
+      throw Error('接收课件委托需要命题权限')
+  }
   if (!Array.isArray(p.memory) || p.memory.some((k) => !Object.hasOwn(memoryScopes, k)))
     throw Error('记忆范围无效')
   if (
@@ -88,19 +123,57 @@ export function validateProfile(p) {
     throw Error('资料库要求引用，不能强制关闭引用')
   if (
     p.model &&
-    ![p.model.provider, p.model.model].every((x) => typeof x === 'string' && x.trim() && x.length <= 200)
+    ![p.model.provider, p.model.model].every(
+      (x) => typeof x === 'string' && x.trim() && x.length <= 200,
+    )
   )
     throw Error('所选模型无效')
   const profile = Object.fromEntries(Object.keys(baseline).map((k) => [k, p[k]]))
   return {
     ...profile,
     name: p.name.trim(),
+    avatar: p.avatar ?? baseline.avatar,
     mission: p.mission.trim(),
     libraries,
     rights: [...new Set(p.rights)],
     memory: [...new Set(p.memory)],
     model: p.model ? { provider: p.model.provider, model: p.model.model } : null,
   }
+}
+
+// 存储身份和职责不随任务改变。服务端根据同一个已保存的授权表重新解析每一次请求。
+const capabilities = {
+  writer: 'writeText',
+  lesson: 'writeDeck',
+  exam: 'publish',
+  analyst: 'quote',
+  reader: 'library',
+}
+export const actionNames = {
+  writer: '创作文本',
+  lesson: '制作课件',
+  exam: '从原稿出题',
+  analyst: '查看行情',
+  reader: '检索资料',
+}
+
+export function taskKinds(profile) {
+  if (!profile || profile.kind === 'chief') return []
+  if (profile.kind !== 'custom') return [profile.kind]
+  return Object.keys(capabilities).filter((kind) => profile.rights.includes(capabilities[kind]))
+}
+
+export function forTask(profile, kind = profile.kind) {
+  if (!taskKinds(profile).includes(kind)) throw Error('机器人未获准执行此类任务')
+  if (profile.kind !== 'custom') return profile
+  const writes = kind === 'writer' || kind === 'lesson'
+  return { ...profile, kind, rights: writes ? [...profile.rights, 'write'] : profile.rights }
+}
+
+export function examScope(profile) {
+  if (profile.kind === 'exam' && profile.libraries.some((l) => l.mode !== 'optional'))
+    return '命题只使用选定的画布原稿，此机器人还要求检索资料库，请选择独立的命题助手'
+  return ''
 }
 
 export function allowed(profile, key) {

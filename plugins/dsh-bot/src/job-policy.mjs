@@ -1,4 +1,4 @@
-import { allowed, effective } from './profiles.mjs'
+import { allowed, effective, forTask, examScope } from './profiles.mjs'
 import { retrieve } from './catalog.mjs'
 import { compose, evidenceFor, routeFor } from './generation.mjs'
 
@@ -42,7 +42,8 @@ export function policy(ctx, sessions, services, settings) {
     const { workspace, sessionId, botId, botRevision, kind, target, source, course, stock, options } =
       job
     if (sessions.workspace(sessionId) !== workspace) throw Error('原会话已归档或移出工作区')
-    const p = settings.profile(workspace, botId, botRevision)
+    const p = forTask(settings.profile(workspace, botId, botRevision), kind)
+    if (examScope(p)) throw Error(examScope(p))
     allowed(p, kind === 'exam' ? 'publish' : 'write')
     effective(p, options)
     if (source) allowed(p, 'source')
@@ -76,7 +77,7 @@ export function policy(ctx, sessions, services, settings) {
     if (data.confirmed !== true) throw Error('请先确认模型、输入和目标')
     const { sessionId, id, botId, botRevision, bindingRevision } = data
     if (!Number.isSafeInteger(botRevision)) throw Error('缺少机器人配置版本')
-    const profile = settings.profile(workspace, botId, botRevision)
+    const profile = forTask(settings.profile(workspace, botId, botRevision), data.kind)
     const { kind } = profile
     if (!['writer', 'exam', 'lesson'].includes(kind)) throw Error('请使用对应的只读查询')
     const options = effective(profile, data.options)
@@ -85,6 +86,8 @@ export function policy(ctx, sessions, services, settings) {
     const { canvas: target } = binding
     if (!target) throw Error('请先选择创作项目和画布')
     const question = kind === 'exam'
+    if (question && (data.useStock || data.optional?.length))
+      throw Error('命题仅支持读取选定的画布原稿')
     if (question && !binding.course) throw Error('请选择要写入的考试项目')
     if (
       parent &&
@@ -173,7 +176,8 @@ export function policy(ctx, sessions, services, settings) {
         .cards(target)
         .find((c) => c.nodeId === source.nodeId && c.cardId === source.cardId)
       if (!current) throw Error('找不到所选原稿')
-      if (revise && current.headVersionId !== source.versionId) throw Error('已有新版本，请核对后再追加')
+      if (revise && current.headVersionId !== source.versionId)
+        throw Error('已有新版本，请核对后再追加')
       if (current.headVersionId !== source.versionId && current.headVersionId !== data.acceptedHead)
         throw Error('已有新版本，请明确确认继续使用 V' + source.number)
       job.seenHead = current.headVersionId

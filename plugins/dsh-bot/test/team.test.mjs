@@ -393,3 +393,47 @@ test('每一位默认成员均可独立私聊，引用不足时明确标记，�
   assert.equal(row.text, undefined)
   assert.match(row.error, /已变化/)
 })
+
+
+test('空白机器人能私聊和担任群主，修改身份保留记录，重复、冒名、停用和过时设置受限', async (t) => {
+  const f = await fixture(t)
+  const make = (profile) => f.api('saveProfile', { profile })
+  const base = {
+    ...baseProfile('custom'),
+    name: '课程评审员',
+    mission: '审阅教学目标',
+    avatar: 'initial',
+  }
+  const bot = await make(base)
+  await assert.rejects(make(base), /同名/)
+  await assert.rejects(make({ ...base, name: '小瓦' }), /名称/)
+  await assert.rejects(make({ ...base, name: '＠课程' }), /名称/)
+  const roster = (await f.api('team.list')).roster
+  const b = roster.find((v) => v.id === bot.id)
+  assert.equal(b.avatar, 'initial')
+  assert.deepEqual(b.tasks, [])
+  const room = await f.dm(bot.id)
+  await f.send(room, '评一下课程')
+  await f.done(room)
+  assert.equal(f.calls.at(-1).speaker.mission, base.mission)
+  assert.equal(f.memos, 0)
+  const g = await f.create({ ...group, owner: bot.id, members: [chief.id, bot.id] })
+  await f.send(g, '我想讨论')
+  await f.done(g)
+  assert.deepEqual(
+    f.calls.map((v) => v.speaker.id),
+    [bot.id, bot.id],
+  )
+  const paused = await make({ ...bot, enabled: false })
+  assert.equal(await f.dm(bot.id), room)
+  assert.match(JSON.stringify(await f.history(room)), /评一下课程/)
+  await assert.rejects(f.send(room, '停用后不再接话'), /停用|不可用/)
+  await assert.rejects(f.send(g, '群主已停用'), /停用|不可用/)
+  assert.equal(f.calls.length, 2)
+  await assert.rejects(make(bot), /配置已改变/)
+  const on = await make({ ...paused, enabled: true, name: '评审组长', rights: ['writeDeck'] })
+  f.restart()
+  assert.equal(await f.dm(on.id), room)
+  assert.match(JSON.stringify(await f.history(room)), /评一下课程/)
+  assert.deepEqual((await f.api('team.list')).roster.find((v) => v.id === bot.id).tasks, ['lesson'])
+})

@@ -260,15 +260,27 @@ var roles = {
   analyst: ["\u770B\u76D8\u52A9\u624B", "\u53EA\u8BFB\u672C\u673A\u5DF2\u5F52\u6863\u884C\u60C5\uFF0C\u6309\u9009\u5B9A\u8BC1\u5238\u548C\u5468\u671F\u5C55\u793A\u6570\u636E\u3002"],
   reader: ["\u8D44\u6599\u52A9\u624B", "\u4EC5\u4ECE\u5DF2\u7ED1\u5B9A\u7684\u8D44\u6599\u5E93\u68C0\u7D22\u5E76\u5217\u51FA\u53EF\u6838\u9A8C\u7684\u539F\u6587\u3002"]
 };
+var templatesForBots = { custom: ["\u7A7A\u767D\u521B\u5EFA", ""], ...roles };
+var avatars = {
+  custom: "\u673A\u5668\u4EBA",
+  initial: "\u540D\u5B57\u9996\u5B57",
+  lesson: "\u8BB2\u53F0",
+  exam: "\u8BD5\u9898",
+  writer: "\u6587\u7B14",
+  analyst: "\u56FE\u8868",
+  reader: "\u4E66\u672C"
+};
 var rights = {
-  source: ["\u8BFB\u53D6\u6307\u5B9A\u753B\u5E03\u5361\u7247", ["lesson", "writer", "exam"]],
-  library: ["\u68C0\u7D22\u7ED1\u5B9A\u8D44\u6599\u5E93", ["lesson", "writer", "reader"]],
-  memory: ["\u8BFB\u53D6\u83B7\u51C6\u7684\u504F\u597D", ["lesson", "writer"]],
+  source: ["\u8BFB\u53D6\u6307\u5B9A\u753B\u5E03\u5361\u7247", ["lesson", "writer", "exam", "custom"]],
+  library: ["\u68C0\u7D22\u7ED1\u5B9A\u8D44\u6599\u5E93", ["lesson", "writer", "reader", "custom"]],
+  memory: ["\u8BFB\u53D6\u83B7\u51C6\u7684\u504F\u597D", ["lesson", "writer", "custom"]],
   write: ["\u786E\u8BA4\u540E\u5199\u5165\u753B\u5E03", ["lesson", "writer"]],
-  delegate: ["\u59D4\u6258\u547D\u9898\u52A9\u624B", ["lesson"]],
-  receive: ["\u63A5\u6536\u8BFE\u4EF6\u59D4\u6258", ["exam"]],
-  publish: ["\u786E\u8BA4\u540E\u5165\u9898\u5E93", ["exam"]],
-  quote: ["\u8BFB\u53D6\u6307\u5B9A\u884C\u60C5", ["analyst", "lesson", "writer"]]
+  delegate: ["\u59D4\u6258\u547D\u9898\u52A9\u624B", ["lesson", "custom"]],
+  receive: ["\u63A5\u6536\u8BFE\u4EF6\u59D4\u6258", ["exam", "custom"]],
+  publish: ["\u786E\u8BA4\u540E\u5165\u9898\u5E93", ["exam", "custom"]],
+  quote: ["\u8BFB\u53D6\u6307\u5B9A\u884C\u60C5", ["analyst", "lesson", "writer", "custom"]],
+  writeText: ["\u521B\u4F5C\u6587\u672C", ["custom"]],
+  writeDeck: ["\u5236\u4F5C\u8BFE\u4EF6", ["custom"]]
 };
 var modes = { optional: "\u53EF\u5F15\u7528", search: "\u5FC5\u987B\u68C0\u7D22", cite: "\u5FC5\u987B\u5F15\u7528" };
 var switches = {
@@ -279,19 +291,22 @@ var switches = {
   forbid: "\u5F3A\u5236\u5173\u95ED"
 };
 var memoryScopes = { personal: "\u4E2A\u4EBA\u8BB0\u5FC6", project: "\u9879\u76EE\u8BB0\u5FC6", bot: "\u672C\u673A\u5668\u4EBA\u8BB0\u5FC6" };
-function baseProfile(kind, id = kind) {
-  if (!Object.hasOwn(roles, kind)) throw Error("\u8BF7\u9009\u62E9\u53EF\u7528\u7684\u673A\u5668\u4EBA\u7C7B\u578B");
-  const [name2, mission] = roles[kind];
+function baseProfile(kind, id = kind === "custom" ? null : kind) {
+  if (!Object.hasOwn(templatesForBots, kind)) throw Error("\u8BF7\u9009\u62E9\u53EF\u7528\u7684\u673A\u5668\u4EBA\u7C7B\u578B");
+  const [name2, mission] = templatesForBots[kind];
   return {
     id,
     kind,
-    name: name2,
+    name: kind === "custom" ? "" : name2,
     mission,
+    avatar: kind,
     enabled: true,
     revision: 0,
     model: null,
     libraries: [],
-    rights: Object.entries(rights).filter(([key, [, types]]) => types.includes(kind) && (key !== "quote" || kind === "analyst")).map(([key]) => key),
+    rights: kind === "custom" ? [] : Object.entries(rights).filter(
+      ([key, [, types]]) => types.includes(kind) && (key !== "quote" || kind === "analyst")
+    ).map(([key]) => key),
     memory: ["bot"],
     template: templates[0].id,
     fixedTemplate: true,
@@ -314,8 +329,20 @@ function validateProfile(p) {
     if (!Object.hasOwn(switches, p[key])) throw Error("\u9009\u9879\u6A21\u5F0F\u65E0\u6548");
   if (!templates.some((t) => t.id === p.template) || !["daily", "weekly"].includes(p.period))
     throw Error("\u6A21\u677F\u7248\u672C\u6216\u884C\u60C5\u5468\u671F\u4E0D\u53EF\u7528");
-  if (!Array.isArray(p.rights) || p.rights.some((k) => !rights[k]?.[1]?.includes(p.kind)))
+  if (p.avatar !== void 0 && (typeof p.avatar !== "string" || !Object.hasOwn(avatars, p.avatar)))
+    throw Error("\u8BF7\u9009\u62E9\u53EF\u7528\u7684\u5934\u50CF");
+  if (!Array.isArray(p.rights) || p.rights.some(
+    (k) => typeof k !== "string" || !Object.hasOwn(rights, k) || !rights[k][1].includes(p.kind)
+  ))
     throw Error("\u5B58\u5728\u8D85\u51FA\u804C\u8D23\u8303\u56F4\u7684\u6743\u9650");
+  if (p.kind === "custom") {
+    if (p.rights.includes("publish") && !p.rights.includes("source"))
+      throw Error("\u547D\u9898\u9700\u8981\u8BFB\u53D6\u6307\u5B9A\u753B\u5E03\u5361\u7247");
+    if (p.rights.includes("delegate") && !p.rights.includes("writeDeck"))
+      throw Error("\u59D4\u6258\u547D\u9898\u9700\u8981\u5236\u4F5C\u8BFE\u4EF6\u6743\u9650");
+    if (p.rights.includes("receive") && !p.rights.includes("publish"))
+      throw Error("\u63A5\u6536\u8BFE\u4EF6\u59D4\u6258\u9700\u8981\u547D\u9898\u6743\u9650");
+  }
   if (!Array.isArray(p.memory) || p.memory.some((k) => !Object.hasOwn(memoryScopes, k)))
     throw Error("\u8BB0\u5FC6\u8303\u56F4\u65E0\u6548");
   if (!Array.isArray(p.libraries) || p.libraries.length > 12 || new Set(p.libraries.map((l) => l.id)).size !== p.libraries.length)
@@ -329,18 +356,44 @@ function validateProfile(p) {
     throw Error("\u672A\u5141\u8BB8\u68C0\u7D22\u8D44\u6599\u5E93\uFF0C\u8BF7\u89E3\u9664\u7ED1\u5B9A\u6216\u5F00\u542F\u6743\u9650");
   if (libraries.some((l) => l.mode === "cite") && p.cite === "forbid")
     throw Error("\u8D44\u6599\u5E93\u8981\u6C42\u5F15\u7528\uFF0C\u4E0D\u80FD\u5F3A\u5236\u5173\u95ED\u5F15\u7528");
-  if (p.model && ![p.model.provider, p.model.model].every((x) => typeof x === "string" && x.trim() && x.length <= 200))
+  if (p.model && ![p.model.provider, p.model.model].every(
+    (x) => typeof x === "string" && x.trim() && x.length <= 200
+  ))
     throw Error("\u6240\u9009\u6A21\u578B\u65E0\u6548");
   const profile = Object.fromEntries(Object.keys(baseline).map((k) => [k, p[k]]));
   return {
     ...profile,
     name: p.name.trim(),
+    avatar: p.avatar ?? baseline.avatar,
     mission: p.mission.trim(),
     libraries,
     rights: [...new Set(p.rights)],
     memory: [...new Set(p.memory)],
     model: p.model ? { provider: p.model.provider, model: p.model.model } : null
   };
+}
+var capabilities = {
+  writer: "writeText",
+  lesson: "writeDeck",
+  exam: "publish",
+  analyst: "quote",
+  reader: "library"
+};
+function taskKinds(profile) {
+  if (!profile || profile.kind === "chief") return [];
+  if (profile.kind !== "custom") return [profile.kind];
+  return Object.keys(capabilities).filter((kind) => profile.rights.includes(capabilities[kind]));
+}
+function forTask(profile, kind = profile.kind) {
+  if (!taskKinds(profile).includes(kind)) throw Error("\u673A\u5668\u4EBA\u672A\u83B7\u51C6\u6267\u884C\u6B64\u7C7B\u4EFB\u52A1");
+  if (profile.kind !== "custom") return profile;
+  const writes = kind === "writer" || kind === "lesson";
+  return { ...profile, kind, rights: writes ? [...profile.rights, "write"] : profile.rights };
+}
+function examScope(profile) {
+  if (profile.kind === "exam" && profile.libraries.some((l) => l.mode !== "optional"))
+    return "\u547D\u9898\u53EA\u4F7F\u7528\u9009\u5B9A\u7684\u753B\u5E03\u539F\u7A3F\uFF0C\u6B64\u673A\u5668\u4EBA\u8FD8\u8981\u6C42\u68C0\u7D22\u8D44\u6599\u5E93\uFF0C\u8BF7\u9009\u62E9\u72EC\u7ACB\u7684\u547D\u9898\u52A9\u624B";
+  return "";
 }
 function allowed(profile, key) {
   if (!profile.enabled) throw Error(profile.name + "\u5DF2\u505C\u7528");
@@ -704,10 +757,12 @@ async function respond(ctx, services, task, update, check) {
 }
 
 // src/team.mjs
-var info = ({ id, name: name2, kind, mission, enabled, model, revision, libraries }) => ({
+var info = ({ id, name: name2, kind, mission, enabled, model, revision, libraries, avatar, rights: rights2 }) => ({
   id,
   name: name2,
   kind,
+  avatar,
+  tasks: taskKinds({ kind, rights: rights2 }),
   mission,
   enabled,
   model: model?.model,
@@ -1103,7 +1158,8 @@ function policy(ctx, sessions, services, settings) {
     signal?.throwIfAborted();
     const { workspace, sessionId, botId, botRevision, kind, target, source, course, stock, options } = job;
     if (sessions.workspace(sessionId) !== workspace) throw Error("\u539F\u4F1A\u8BDD\u5DF2\u5F52\u6863\u6216\u79FB\u51FA\u5DE5\u4F5C\u533A");
-    const p = settings.profile(workspace, botId, botRevision);
+    const p = forTask(settings.profile(workspace, botId, botRevision), kind);
+    if (examScope(p)) throw Error(examScope(p));
     allowed(p, kind === "exam" ? "publish" : "write");
     effective(p, options);
     if (source) allowed(p, "source");
@@ -1130,7 +1186,7 @@ function policy(ctx, sessions, services, settings) {
     if (data.confirmed !== true) throw Error("\u8BF7\u5148\u786E\u8BA4\u6A21\u578B\u3001\u8F93\u5165\u548C\u76EE\u6807");
     const { sessionId, id, botId, botRevision, bindingRevision } = data;
     if (!Number.isSafeInteger(botRevision)) throw Error("\u7F3A\u5C11\u673A\u5668\u4EBA\u914D\u7F6E\u7248\u672C");
-    const profile = settings.profile(workspace, botId, botRevision);
+    const profile = forTask(settings.profile(workspace, botId, botRevision), data.kind);
     const { kind } = profile;
     if (!["writer", "exam", "lesson"].includes(kind)) throw Error("\u8BF7\u4F7F\u7528\u5BF9\u5E94\u7684\u53EA\u8BFB\u67E5\u8BE2");
     const options = effective(profile, data.options);
@@ -1139,6 +1195,8 @@ function policy(ctx, sessions, services, settings) {
     const { canvas: target } = binding;
     if (!target) throw Error("\u8BF7\u5148\u9009\u62E9\u521B\u4F5C\u9879\u76EE\u548C\u753B\u5E03");
     const question = kind === "exam";
+    if (question && (data.useStock || data.optional?.length))
+      throw Error("\u547D\u9898\u4EC5\u652F\u6301\u8BFB\u53D6\u9009\u5B9A\u7684\u753B\u5E03\u539F\u7A3F");
     if (question && !binding.course) throw Error("\u8BF7\u9009\u62E9\u8981\u5199\u5165\u7684\u8003\u8BD5\u9879\u76EE");
     if (parent && (parent.phase !== "completed" || !["writer", "lesson"].includes(parent.kind) || (question ? parent.kind !== "lesson" : kind !== parent.kind)))
       throw Error("\u8BF7\u9009\u62E9\u672C\u4F1A\u8BDD\u5DF2\u4EA4\u4ED8\u7684\u5BF9\u5E94\u6210\u679C");
@@ -1208,7 +1266,8 @@ function policy(ctx, sessions, services, settings) {
     if (source) {
       const current = canvas().cards(target).find((c) => c.nodeId === source.nodeId && c.cardId === source.cardId);
       if (!current) throw Error("\u627E\u4E0D\u5230\u6240\u9009\u539F\u7A3F");
-      if (revise && current.headVersionId !== source.versionId) throw Error("\u5DF2\u6709\u65B0\u7248\u672C\uFF0C\u8BF7\u6838\u5BF9\u540E\u518D\u8FFD\u52A0");
+      if (revise && current.headVersionId !== source.versionId)
+        throw Error("\u5DF2\u6709\u65B0\u7248\u672C\uFF0C\u8BF7\u6838\u5BF9\u540E\u518D\u8FFD\u52A0");
       if (current.headVersionId !== source.versionId && current.headVersionId !== data.acceptedHead)
         throw Error("\u5DF2\u6709\u65B0\u7248\u672C\uFF0C\u8BF7\u660E\u786E\u786E\u8BA4\u7EE7\u7EED\u4F7F\u7528 V" + source.number);
       job.seenHead = current.headVersionId;
@@ -1667,6 +1726,11 @@ function controller(ctx, db, sessions) {
     if (action?.startsWith("team.")) return chats.run(p, workspace, signal);
     const getProfile = () => settings.profile(workspace, p.botId, p.botRevision);
     const kb = () => services.get("knowledge");
+    const memoryBot = () => {
+      const bot = getProfile();
+      allowed(bot, "memory");
+      return bot.id;
+    };
     if (["start", "jobs", "approve", "cancel", "retry", "job"].includes(action))
       return tasks.run(p, workspace, signal);
     switch (action) {
@@ -1733,14 +1797,14 @@ function controller(ctx, db, sessions) {
         return saved;
       }
       case "botMemories":
-        return kb().memories({ workspace, scope: "bot", botId: getProfile().id }, signal);
+        return kb().memories({ workspace, scope: "bot", botId: memoryBot() }, signal);
       case "remember":
         return kb().remember(
-          { workspace, botId: getProfile().id, id: p.id, body: p.body, previous: p.previous },
+          { workspace, botId: memoryBot(), id: p.id, body: p.body, previous: p.previous },
           signal
         );
       case "forget":
-        return kb().forget({ workspace, botId: getProfile().id, id: p.id }, signal);
+        return kb().forget({ workspace, botId: memoryBot(), id: p.id }, signal);
       case "lookup": {
         const bot = getProfile();
         allowed(bot, "library");
@@ -1778,7 +1842,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 var name = "wtt-bot";
 var inject = ["connection", "workspaceRegistry", "workspaceController", "sessionController"];
-var identity = "\u4F60\u662F WTT Bot \u7684\u7EDF\u4E00\u52A9\u624B\u5C0F\u74E6\u3002\u7528\u6237\u53EF\u5728\u53F3\u680F\u6253\u5F00\u521B\u4F5C\u3001\u80A1\u7968\u3001\u9898\u5E93\u548C\u8BB0\u5FC6\u77E5\u8BC6\u5E93\u3002\u7528\u6237\u53EF\u8BF4\u505A\u8BFE\u4EF6\u3001\u5199\u6587\u7AE0\u3001\u91C7\u7528\u8FD9\u7248\u51FA10\u9053\u9898\u3001\u67E5\u770B\u4EFB\u52A1\u6216\u7BA1\u7406\u673A\u5668\u4EBA\u3002\u6536\u5230\u59D4\u6258\u8BF7\u5F15\u5BFC\u7528\u6237\u5728\u53F3\u680F\u300C\u4EFB\u52A1\u300D\u6838\u5BF9\u9879\u76EE\u3001\u6A21\u578B\u548C\u8D44\u6599\u540E\u751F\u6210\u9884\u89C8\uFF0C\u5E76\u518D\u6B21\u786E\u8BA4\u4EA4\u4ED8\u3002\u5BFC\u822A\u4E0D\u4EE3\u8868\u5DF2\u8BFB\u53D6\u3001\u7ED1\u5B9A\u6216\u4FEE\u6539\u4EFB\u4F55\u9879\u76EE\u3002\u6CA1\u6709\u5DE5\u5177\u56DE\u6267\u65F6\u4E0D\u8981\u58F0\u79F0\u5B8C\u6210\u4E86\u63D2\u4EF6\u64CD\u4F5C\u3002";
+var identity = "\u4F60\u662F WTT Bot \u7684\u7EDF\u4E00\u52A9\u624B\u5C0F\u74E6\u3002\u7528\u6237\u53EF\u5728\u53F3\u680F\u6253\u5F00\u521B\u4F5C\u3001\u80A1\u7968\u3001\u9898\u5E93\u548C\u8BB0\u5FC6\u77E5\u8BC6\u5E93\u3002\u7528\u6237\u53EF\u8BF4\u505A\u8BFE\u4EF6\u3001\u5199\u6587\u7AE0\u3001\u91C7\u7528\u8FD9\u7248\u51FA10\u9053\u9898\u3001\u67E5\u770B\u4EFB\u52A1\u6216\u7BA1\u7406\u673A\u5668\u4EBA\u3002\u7528\u6237\u660E\u786E\u8BF7\u6C42\u65B0\u5EFA\u673A\u5668\u4EBA\u65F6\uFF0C\u5F15\u5BFC\u5176\u5728\u53F3\u4FA7\u6838\u5BF9\u540D\u79F0\u3001\u804C\u8D23\u548C\u6743\u9650\u540E\u70B9\u51FB\u300C\u521B\u5EFA\u673A\u5668\u4EBA\u300D\u3002\u4E0D\u80FD\u58F0\u79F0\u5DF2\u66FF\u7528\u6237\u521B\u5EFA\u6216\u6388\u6743\u3002\u6536\u5230\u59D4\u6258\u8BF7\u5F15\u5BFC\u7528\u6237\u5728\u53F3\u680F\u300C\u4EFB\u52A1\u300D\u6838\u5BF9\u9879\u76EE\u3001\u6A21\u578B\u548C\u8D44\u6599\u540E\u751F\u6210\u9884\u89C8\uFF0C\u5E76\u518D\u6B21\u786E\u8BA4\u4EA4\u4ED8\u3002\u5BFC\u822A\u4E0D\u4EE3\u8868\u5DF2\u8BFB\u53D6\u3001\u7ED1\u5B9A\u6216\u4FEE\u6539\u4EFB\u4F55\u9879\u76EE\u3002\u6CA1\u6709\u5DE5\u5177\u56DE\u6267\u65F6\u4E0D\u8981\u58F0\u79F0\u5B8C\u6210\u4E86\u63D2\u4EF6\u64CD\u4F5C\u3002";
 async function identify({ agent, step, signal }, next, owns, report = () => "") {
   const result = await next();
   if (result.kind !== "enter" || signal?.aborted || step > 1 || agent.session.header.parentSession || !owns(agent.id))

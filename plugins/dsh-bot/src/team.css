@@ -627,3 +627,20 @@
   content-visibility: auto;
   contain-intrinsic-block-size: auto 92px;
 }
+
+.wt-section .wt-add-bot {
+  gap: 3px;
+  font-size: 13px;
+  color: var(--wt-blue);
+  padding-inline: 5px;
+}
+.wt-face[data-kind='custom'] {
+  --wt-hue: #7155c7;
+}
+.wt-face[data-kind='initial'] {
+  --wt-hue: #bf4275;
+}
+.wt-face[data-kind='initial'] b {
+  font-weight: 600;
+  line-height: 1;
+}

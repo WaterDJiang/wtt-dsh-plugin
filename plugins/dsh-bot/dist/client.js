@@ -75,7 +75,7 @@ function watchCommands(source, open) {
       last = event.seq;
       const { content } = event.data;
       if (content.length !== 1 || content[0].type !== "text") continue;
-      const task = taskCommand(content[0].text);
+      const task = profileCommand(content[0].text) || taskCommand(content[0].text);
       if (task) {
         open(taskPanel, task);
         continue;
@@ -86,6 +86,53 @@ function watchCommands(source, open) {
   });
 }
 var taskPanel = "wtt-bot-tasks";
+function suggestedMission(name2) {
+  if (!name2) return "";
+  if (/(课程|课件|教学).*(评审|审校|审核|质检|点评)/.test(name2))
+    return "\u5BA1\u9605\u8BFE\u7A0B\u76EE\u6807\u3001\u5185\u5BB9\u548C\u7EC3\u4E60\u662F\u5426\u4E00\u81F4\uFF0C\u6307\u51FA\u5177\u4F53\u95EE\u9898\uFF0C\u5E76\u7ED9\u51FA\u53EF\u64CD\u4F5C\u7684\u4FEE\u6539\u5EFA\u8BAE\u3002";
+  if (/(课程|课件|教学|教研|培训)/.test(name2))
+    return "\u6839\u636E\u5B66\u5458\u3001\u573A\u666F\u548C\u5B66\u4E60\u76EE\u6807\u8BBE\u8BA1\u8BFE\u7A0B\uFF0C\u5B89\u6392\u6559\u5B66\u5185\u5BB9\u3001\u6848\u4F8B\u4E0E\u7EC3\u4E60\uFF0C\u7ED9\u51FA\u68C0\u9A8C\u5B66\u4E60\u6548\u679C\u7684\u65B9\u6CD5\u3002";
+  if (/命题|出题|题库/.test(name2)) return "\u56F4\u7ED5\u6307\u5B9A\u6750\u6599\u8BBE\u8BA1\u7EC3\u4E60\uFF0C\u6838\u5BF9\u9898\u610F\u3001\u7B54\u6848\u3001\u89E3\u6790\u548C\u539F\u6587\u4F9D\u636E\u3002";
+  if (/商业模式|商业顾问/.test(name2))
+    return "\u68B3\u7406\u76EE\u6807\u5BA2\u6237\u3001\u4EF7\u503C\u4E3B\u5F20\u3001\u6536\u5165\u548C\u6210\u672C\uFF0C\u8BC6\u522B\u5173\u952E\u5047\u8BBE\uFF0C\u63D0\u51FA\u53EF\u9A8C\u8BC1\u7684\u4E0B\u4E00\u6B65\u3002";
+  if (/编辑|审稿|校对/.test(name2))
+    return "\u68C0\u67E5\u6587\u7AE0\u7684\u7ED3\u6784\u3001\u8BBA\u636E\u548C\u8868\u8FBE\uFF0C\u6807\u6CE8\u5177\u4F53\u95EE\u9898\uFF0C\u4FDD\u7559\u539F\u610F\u5E76\u7ED9\u51FA\u4FEE\u6539\u793A\u4F8B\u3002";
+  if (/研究|调研|分析/.test(name2))
+    return "\u6F84\u6E05\u7814\u7A76\u95EE\u9898\uFF0C\u6838\u5BF9\u6750\u6599\u6765\u6E90\uFF0C\u533A\u5206\u4E8B\u5B9E\u4E0E\u63A8\u65AD\uFF0C\u5217\u51FA\u7ED3\u8BBA\u548C\u6709\u5F85\u9A8C\u8BC1\u7684\u4FE1\u606F\u3002";
+  return "\u4EE5" + name2 + "\u7684\u8EAB\u4EFD\u534F\u52A9\u6211\uFF0C\u5148\u660E\u786E\u76EE\u6807\u548C\u7EA6\u675F\uFF0C\u518D\u7ED9\u51FA\u5177\u4F53\u5EFA\u8BAE\u548C\u4E0B\u4E00\u6B65\u884C\u52A8\u3002";
+}
+function profileCommand(text) {
+  if (typeof text !== "string" || text.length > 1600 || /[\r\n？?]/u.test(text)) return;
+  const goal = text.trim().replace(/^(?:小瓦[，,、：:\s]*)?(?:请|麻烦)?(?:你)?\s*(?:帮我|为我|给我|帮忙)?\s*/u, "").replace(/[。！! ]+$/u, "");
+  if (/(吗|么|呢|行不行|好不好|如何|怎么做|有什么用|要多少钱)$|[，,；;。]\s*(再|同时|然后)(打开|进入|切换|帮我|建|创建|发布)/u.test(
+    goal
+  ))
+    return;
+  const match = goal.match(/^(?:创建|新建|新增|添加|建)\s*(?:一?[个位名])?\s*(.*)$/u);
+  if (!match || !match[1] || /^(?:不要|不需要|别|取消|能否|如何|怎么|可以吗)/u.test(match[1])) return;
+  const raw = match[1];
+  const parts = raw.split(/[，,；;。]/u);
+  let title = parts.shift().trim();
+  const head = /^(?:机器人|智能体|bot)(?=$|[：:\s]|名叫|取名|叫|名为|名字|名称)[：:\s]*/i;
+  const explicit = head.test(title) || /(?:机器人|智能体|助手|bot)$/i.test(title);
+  if (/(?:指南|文档|视频|宣传片|手册|案例|教程|操作步骤|介绍|功能|模型|名单|设置|方案|页面|项目|课件|文章|脚本|报告|课程|PPTX?)$/i.test(
+    title
+  ) && !/[：:「“"《]/.test(title))
+    return;
+  if (/^(?:机器人|智能体|bot)$/i.test(title) && /^(?:名叫|取名|叫|名为|名字|名称)/u.test(parts[0]?.trim() || ""))
+    title = parts.shift().trim();
+  const mission = parts.join("\uFF0C").replace(/^\s*(?:职责(?:是|为)?|专门负责|负责|用于|主要负责|专门用来|用来)[：:\s]*/u, "").trim();
+  title = title.replace(head, "").replace(/^(?:名叫|取名为?|叫做?|名为|名字(?:是|叫)?|名称(?:是|为)?)[：:\s]*/u, "").replace(/(?:的)?\s*(?:机器人|智能体|bot)$/i, "").trim().replace(/^[“「『"《]([^”」』"》]+)[”」』"》]$/u, "$1").trim();
+  if (!explicit && !/(员|师|顾问|助理|专家|教练|搭档|管家|主编|总监|编辑|秘书|研究者|小编|老师|经理|架构师|导师|审校|陪练|策划|分析官|评委|翻译官)$/u.test(
+    title
+  ))
+    return;
+  if (!explicit && /(?:文章|报告|方案|指南|大纲|教程|名单|岗位|课程介绍|表格|脚本|故事|课件|PPT|培训)的/u.test(title))
+    return;
+  if (title.length > 36 || /[@＠，,。；;：:、\p{Cc}]/u.test(title) || mission.length > 1200) return;
+  if (!title && !explicit) return;
+  return { view: "manage", create: { name: title, mission: mission || suggestedMission(title) } };
+}
 function taskCommand(text) {
   if (typeof text !== "string" || text.length > 2e3 || /[\r\n]/.test(text)) return;
   const goal = text.trim().replace(/^(小瓦[，, ]*)?(请)?(帮我|给我)?/, "").replace(/[。！! ]+$/, "");
@@ -275,6 +322,7 @@ function BotMenu({ api: api2, activate, workspace, open, notify }) {
   }
   async function select(key) {
     show(false);
+    if (key === "create") return open(taskPanel, { view: "manage", create: {} });
     if (key === "history" || key === "manage") return open(taskPanel, { view: key });
     if (busy) return;
     lock(true);
@@ -294,6 +342,7 @@ function BotMenu({ api: api2, activate, workspace, open, notify }) {
   const actions = [
     { id: "new", label: "\u65B0\u5BF9\u8BDD", icon: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Glyph, { name: "add" }) },
     { id: "history", label: "\u4EFB\u52A1\u8BB0\u5F55", icon: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Glyph, { name: "history" }) },
+    { id: "create", label: "\u65B0\u5EFA\u673A\u5668\u4EBA", icon: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Glyph, { name: "add" }) },
     { id: "manage", label: "\u7BA1\u7406\u673A\u5668\u4EBA", icon: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Glyph, { name: "bots" }) }
   ];
   if (items?.length > 1)
@@ -350,14 +399,15 @@ var glyphs = {
 function Face({ bot, size = 29 }) {
   if (bot?.id === "xiaowa")
     return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("img", { className: "wt-logo", src: wattter_agent_default, width: size, height: size, alt: "" });
+  const glyph = bot?.avatar || bot?.kind;
   return /* @__PURE__ */ (0, import_jsx_runtime.jsx)(
     "span",
     {
       className: "wt-face",
-      "data-kind": bot?.kind,
+      "data-kind": glyph,
       style: { width: size, height: size },
       "aria-hidden": "true",
-      children: bot ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Glyph, { name: glyphs[bot.kind] || "bots", size: Math.round(size * 0.57) }) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(import_dsh_client_ui_primitives.IconUsersOutlineRegular, { size: Math.round(size * 0.61) })
+      children: bot && glyph === "initial" ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("b", { style: { fontSize: Math.round(size * 0.52) }, children: Array.from(bot.name?.trim() || "\u540D")[0] }) : bot ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Glyph, { name: glyphs[glyph] || "bots", size: Math.round(size * 0.57) }) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(import_dsh_client_ui_primitives.IconUsersOutlineRegular, { size: Math.round(size * 0.61) })
     }
   );
 }
@@ -519,15 +569,27 @@ var roles = {
   analyst: ["\u770B\u76D8\u52A9\u624B", "\u53EA\u8BFB\u672C\u673A\u5DF2\u5F52\u6863\u884C\u60C5\uFF0C\u6309\u9009\u5B9A\u8BC1\u5238\u548C\u5468\u671F\u5C55\u793A\u6570\u636E\u3002"],
   reader: ["\u8D44\u6599\u52A9\u624B", "\u4EC5\u4ECE\u5DF2\u7ED1\u5B9A\u7684\u8D44\u6599\u5E93\u68C0\u7D22\u5E76\u5217\u51FA\u53EF\u6838\u9A8C\u7684\u539F\u6587\u3002"]
 };
+var templatesForBots = { custom: ["\u7A7A\u767D\u521B\u5EFA", ""], ...roles };
+var avatars = {
+  custom: "\u673A\u5668\u4EBA",
+  initial: "\u540D\u5B57\u9996\u5B57",
+  lesson: "\u8BB2\u53F0",
+  exam: "\u8BD5\u9898",
+  writer: "\u6587\u7B14",
+  analyst: "\u56FE\u8868",
+  reader: "\u4E66\u672C"
+};
 var rights = {
-  source: ["\u8BFB\u53D6\u6307\u5B9A\u753B\u5E03\u5361\u7247", ["lesson", "writer", "exam"]],
-  library: ["\u68C0\u7D22\u7ED1\u5B9A\u8D44\u6599\u5E93", ["lesson", "writer", "reader"]],
-  memory: ["\u8BFB\u53D6\u83B7\u51C6\u7684\u504F\u597D", ["lesson", "writer"]],
+  source: ["\u8BFB\u53D6\u6307\u5B9A\u753B\u5E03\u5361\u7247", ["lesson", "writer", "exam", "custom"]],
+  library: ["\u68C0\u7D22\u7ED1\u5B9A\u8D44\u6599\u5E93", ["lesson", "writer", "reader", "custom"]],
+  memory: ["\u8BFB\u53D6\u83B7\u51C6\u7684\u504F\u597D", ["lesson", "writer", "custom"]],
   write: ["\u786E\u8BA4\u540E\u5199\u5165\u753B\u5E03", ["lesson", "writer"]],
-  delegate: ["\u59D4\u6258\u547D\u9898\u52A9\u624B", ["lesson"]],
-  receive: ["\u63A5\u6536\u8BFE\u4EF6\u59D4\u6258", ["exam"]],
-  publish: ["\u786E\u8BA4\u540E\u5165\u9898\u5E93", ["exam"]],
-  quote: ["\u8BFB\u53D6\u6307\u5B9A\u884C\u60C5", ["analyst", "lesson", "writer"]]
+  delegate: ["\u59D4\u6258\u547D\u9898\u52A9\u624B", ["lesson", "custom"]],
+  receive: ["\u63A5\u6536\u8BFE\u4EF6\u59D4\u6258", ["exam", "custom"]],
+  publish: ["\u786E\u8BA4\u540E\u5165\u9898\u5E93", ["exam", "custom"]],
+  quote: ["\u8BFB\u53D6\u6307\u5B9A\u884C\u60C5", ["analyst", "lesson", "writer", "custom"]],
+  writeText: ["\u521B\u4F5C\u6587\u672C", ["custom"]],
+  writeDeck: ["\u5236\u4F5C\u8BFE\u4EF6", ["custom"]]
 };
 var modes = { optional: "\u53EF\u5F15\u7528", search: "\u5FC5\u987B\u68C0\u7D22", cite: "\u5FC5\u987B\u5F15\u7528" };
 var switches = {
@@ -538,19 +600,22 @@ var switches = {
   forbid: "\u5F3A\u5236\u5173\u95ED"
 };
 var memoryScopes = { personal: "\u4E2A\u4EBA\u8BB0\u5FC6", project: "\u9879\u76EE\u8BB0\u5FC6", bot: "\u672C\u673A\u5668\u4EBA\u8BB0\u5FC6" };
-function baseProfile(kind, id2 = kind) {
-  if (!Object.hasOwn(roles, kind)) throw Error("\u8BF7\u9009\u62E9\u53EF\u7528\u7684\u673A\u5668\u4EBA\u7C7B\u578B");
-  const [name2, mission] = roles[kind];
+function baseProfile(kind, id2 = kind === "custom" ? null : kind) {
+  if (!Object.hasOwn(templatesForBots, kind)) throw Error("\u8BF7\u9009\u62E9\u53EF\u7528\u7684\u673A\u5668\u4EBA\u7C7B\u578B");
+  const [name2, mission] = templatesForBots[kind];
   return {
     id: id2,
     kind,
-    name: name2,
+    name: kind === "custom" ? "" : name2,
     mission,
+    avatar: kind,
     enabled: true,
     revision: 0,
     model: null,
     libraries: [],
-    rights: Object.entries(rights).filter(([key, [, types]]) => types.includes(kind) && (key !== "quote" || kind === "analyst")).map(([key]) => key),
+    rights: kind === "custom" ? [] : Object.entries(rights).filter(
+      ([key, [, types]]) => types.includes(kind) && (key !== "quote" || kind === "analyst")
+    ).map(([key]) => key),
     memory: ["bot"],
     template: templates[0].id,
     fixedTemplate: true,
@@ -560,6 +625,91 @@ function baseProfile(kind, id2 = kind) {
     notes: "on",
     singleOnly: "on"
   };
+}
+function validateProfile(p) {
+  const baseline = baseProfile(p.kind);
+  if (typeof p.name !== "string" || !p.name.trim() || p.name.length > 36)
+    throw Error("\u8BF7\u586B\u5199 1 \u81F3 36 \u5B57\u7684\u673A\u5668\u4EBA\u540D\u79F0");
+  if (typeof p.mission !== "string" || !p.mission.trim() || p.mission.length > 1200)
+    throw Error("\u804C\u8D23\u987B\u4E3A 1 \u81F3 1200 \u5B57");
+  for (const key of ["enabled", "fixedTemplate", "fixedPeriod"])
+    if (typeof p[key] !== "boolean") throw Error("\u5F00\u5173\u65E0\u6548");
+  for (const key of ["cite", "notes", "singleOnly"])
+    if (!Object.hasOwn(switches, p[key])) throw Error("\u9009\u9879\u6A21\u5F0F\u65E0\u6548");
+  if (!templates.some((t) => t.id === p.template) || !["daily", "weekly"].includes(p.period))
+    throw Error("\u6A21\u677F\u7248\u672C\u6216\u884C\u60C5\u5468\u671F\u4E0D\u53EF\u7528");
+  if (p.avatar !== void 0 && (typeof p.avatar !== "string" || !Object.hasOwn(avatars, p.avatar)))
+    throw Error("\u8BF7\u9009\u62E9\u53EF\u7528\u7684\u5934\u50CF");
+  if (!Array.isArray(p.rights) || p.rights.some(
+    (k) => typeof k !== "string" || !Object.hasOwn(rights, k) || !rights[k][1].includes(p.kind)
+  ))
+    throw Error("\u5B58\u5728\u8D85\u51FA\u804C\u8D23\u8303\u56F4\u7684\u6743\u9650");
+  if (p.kind === "custom") {
+    if (p.rights.includes("publish") && !p.rights.includes("source"))
+      throw Error("\u547D\u9898\u9700\u8981\u8BFB\u53D6\u6307\u5B9A\u753B\u5E03\u5361\u7247");
+    if (p.rights.includes("delegate") && !p.rights.includes("writeDeck"))
+      throw Error("\u59D4\u6258\u547D\u9898\u9700\u8981\u5236\u4F5C\u8BFE\u4EF6\u6743\u9650");
+    if (p.rights.includes("receive") && !p.rights.includes("publish"))
+      throw Error("\u63A5\u6536\u8BFE\u4EF6\u59D4\u6258\u9700\u8981\u547D\u9898\u6743\u9650");
+  }
+  if (!Array.isArray(p.memory) || p.memory.some((k) => !Object.hasOwn(memoryScopes, k)))
+    throw Error("\u8BB0\u5FC6\u8303\u56F4\u65E0\u6548");
+  if (!Array.isArray(p.libraries) || p.libraries.length > 12 || new Set(p.libraries.map((l) => l.id)).size !== p.libraries.length)
+    throw Error("\u8D44\u6599\u5E93\u4E0D\u80FD\u91CD\u590D\uFF0C\u6700\u591A\u7ED1\u5B9A 12 \u4E2A");
+  const libraries = p.libraries.map(({ id: id2, mode }) => {
+    if (!Number.isSafeInteger(id2) || id2 <= 0 || !Object.hasOwn(modes, mode))
+      throw Error("\u8D44\u6599\u5E93\u6216\u7ED1\u5B9A\u65B9\u5F0F\u65E0\u6548");
+    return { id: id2, mode };
+  });
+  if (libraries.length && !p.rights.includes("library"))
+    throw Error("\u672A\u5141\u8BB8\u68C0\u7D22\u8D44\u6599\u5E93\uFF0C\u8BF7\u89E3\u9664\u7ED1\u5B9A\u6216\u5F00\u542F\u6743\u9650");
+  if (libraries.some((l) => l.mode === "cite") && p.cite === "forbid")
+    throw Error("\u8D44\u6599\u5E93\u8981\u6C42\u5F15\u7528\uFF0C\u4E0D\u80FD\u5F3A\u5236\u5173\u95ED\u5F15\u7528");
+  if (p.model && ![p.model.provider, p.model.model].every(
+    (x) => typeof x === "string" && x.trim() && x.length <= 200
+  ))
+    throw Error("\u6240\u9009\u6A21\u578B\u65E0\u6548");
+  const profile = Object.fromEntries(Object.keys(baseline).map((k) => [k, p[k]]));
+  return {
+    ...profile,
+    name: p.name.trim(),
+    avatar: p.avatar ?? baseline.avatar,
+    mission: p.mission.trim(),
+    libraries,
+    rights: [...new Set(p.rights)],
+    memory: [...new Set(p.memory)],
+    model: p.model ? { provider: p.model.provider, model: p.model.model } : null
+  };
+}
+var capabilities = {
+  writer: "writeText",
+  lesson: "writeDeck",
+  exam: "publish",
+  analyst: "quote",
+  reader: "library"
+};
+var actionNames = {
+  writer: "\u521B\u4F5C\u6587\u672C",
+  lesson: "\u5236\u4F5C\u8BFE\u4EF6",
+  exam: "\u4ECE\u539F\u7A3F\u51FA\u9898",
+  analyst: "\u67E5\u770B\u884C\u60C5",
+  reader: "\u68C0\u7D22\u8D44\u6599"
+};
+function taskKinds(profile) {
+  if (!profile || profile.kind === "chief") return [];
+  if (profile.kind !== "custom") return [profile.kind];
+  return Object.keys(capabilities).filter((kind) => profile.rights.includes(capabilities[kind]));
+}
+function forTask(profile, kind = profile.kind) {
+  if (!taskKinds(profile).includes(kind)) throw Error("\u673A\u5668\u4EBA\u672A\u83B7\u51C6\u6267\u884C\u6B64\u7C7B\u4EFB\u52A1");
+  if (profile.kind !== "custom") return profile;
+  const writes = kind === "writer" || kind === "lesson";
+  return { ...profile, kind, rights: writes ? [...profile.rights, "write"] : profile.rights };
+}
+function examScope(profile) {
+  if (profile.kind === "exam" && profile.libraries.some((l) => l.mode !== "optional"))
+    return "\u547D\u9898\u53EA\u4F7F\u7528\u9009\u5B9A\u7684\u753B\u5E03\u539F\u7A3F\uFF0C\u6B64\u673A\u5668\u4EBA\u8FD8\u8981\u6C42\u68C0\u7D22\u8D44\u6599\u5E93\uFF0C\u8BF7\u9009\u62E9\u72EC\u7ACB\u7684\u547D\u9898\u52A9\u624B";
+  return "";
 }
 function optionValue(mode, specified, fallback, name2) {
   if (specified !== void 0 && typeof specified !== "boolean") throw Error(name2 + "\u5FC5\u987B\u4E3A\u5F00\u5173");
@@ -715,48 +865,178 @@ function Notes({ bot, call, perform, busy }) {
     ] })
   ] });
 }
-function Manage({
-  data,
-  call,
-  ctx,
-  local,
-  useMobile,
-  useDocumentPortal,
-  busy,
-  perform,
-  reload,
-  onNew,
-  addons,
-  initial
-}) {
-  const { profiles, libraries, capabilities } = data;
-  const restore = (p) => local.profiles.get(p.id || "+" + p.kind) ?? p;
-  const [bot, set] = (0, import_react4.useState)(() => {
-    const id2 = initial || local.managing;
-    return restore(profiles.find((p) => p.id === id2) || local.profiles.get(id2) || profiles[0]);
+function Roster({ data, local, open, create, chat, busy, perform }) {
+  const [query, search] = (0, import_react4.useState)("");
+  const term = query.trim().toLowerCase();
+  const matches = (b) => !term || (b.name + " " + b.mission).toLowerCase().includes(term);
+  const list = data.profiles.filter(matches);
+  const drafts = [...local.profiles].filter(([id2, b]) => id2.startsWith("+") && matches(b));
+  const rows = (enabled) => list.filter((b) => b.enabled === enabled).map((b) => {
+    const changed = local.profiles.has(b.id);
+    return /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "wb-person-line", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(
+        "button",
+        {
+          type: "button",
+          className: "wb-person-open",
+          onClick: () => open(b),
+          "aria-label": "\u8BBE\u7F6E" + b.name,
+          children: [
+            /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(Face, { bot: b, size: 36 }),
+            /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("span", { children: [
+              /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("strong", { children: b.name }),
+              changed && /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("small", { children: " \xB7 \u672A\u4FDD\u5B58" }),
+              /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("small", { className: "wb-ellip", children: b.mission })
+            ] })
+          ]
+        }
+      ),
+      enabled && /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+        Btn,
+        {
+          quiet: true,
+          disabled: busy,
+          "aria-label": "\u79C1\u804A" + b.name,
+          run: () => perform(() => chat(b.id)),
+          children: "\u79C1\u804A"
+        }
+      ),
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(Btn, { quiet: true, run: () => open(b), "aria-label": "\u7F16\u8F91" + b.name, children: enabled ? "\u7F16\u8F91" : "\u67E5\u770B\u8BBE\u7F6E" })
+    ] }, b.id);
   });
-  const [saved, setSaved] = (0, import_react4.useState)(false);
+  const active = rows(true), paused = rows(false);
+  return /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "wb-roster", children: [
+    /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "wb-row", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("h3", { children: "\u7BA1\u7406\u673A\u5668\u4EBA" }),
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(Btn, { primary: true, run: () => create(), children: [
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(Glyph, { name: "add" }),
+        "\u65B0\u5EFA\u673A\u5668\u4EBA"
+      ] })
+    ] }),
+    /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+      import_dsh_client_ui_primitives2.Input,
+      {
+        "aria-label": "\u641C\u7D22\u673A\u5668\u4EBA",
+        placeholder: "\u641C\u7D22\u540D\u79F0\u6216\u804C\u8D23",
+        value: query,
+        onChange: (e) => search(e.target.value)
+      }
+    ),
+    drafts.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(import_jsx_runtime4.Fragment, { children: [
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("h4", { children: "\u672A\u521B\u5EFA" }),
+      drafts.map(([key, b]) => /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("button", { type: "button", className: "wb-person-open", onClick: () => open(b, key), children: [
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(Face, { bot: b, size: 32 }),
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("span", { children: [
+          /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("strong", { children: b.name || "\u672A\u547D\u540D" }),
+          /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("small", { className: "wb-ellip", children: "\u7EE7\u7EED\u7F16\u8F91" })
+        ] }),
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(Glyph, { name: "next" })
+      ] }, key))
+    ] }),
+    active.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(import_jsx_runtime4.Fragment, { children: [
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("h4", { children: [
+        "\u5DF2\u542F\u7528 \xB7 ",
+        active.length
+      ] }),
+      active
+    ] }),
+    paused.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(import_jsx_runtime4.Fragment, { children: [
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("h4", { children: [
+        "\u5DF2\u505C\u7528 \xB7 ",
+        paused.length
+      ] }),
+      paused
+    ] }),
+    !active.length && !paused.length && !drafts.length && /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("p", { children: "\u6CA1\u6709\u627E\u5230\u5339\u914D\u7684\u673A\u5668\u4EBA" })
+  ] });
+}
+var newKey = () => "+" + crypto.randomUUID();
+var blank = (seed = {}) => ({
+  ...baseProfile("custom"),
+  name: seed.name || "",
+  mission: seed.mission || ""
+});
+function Manage(props) {
+  const {
+    data,
+    call,
+    ctx,
+    local,
+    useMobile,
+    useDocumentPortal,
+    busy,
+    perform,
+    reload,
+    onNew,
+    addons,
+    initial,
+    create,
+    chat,
+    onMove
+  } = props;
+  const { profiles, libraries, capabilities: capabilities2 } = data;
+  const [key, choose2] = (0, import_react4.useState)(() => create ? newKey() : initial);
+  const [bot, set] = (0, import_react4.useState)(
+    () => create ? blank(create) : local.profiles.get(initial) || profiles.find((b) => b.id === initial)
+  );
+  const [saved, setSaved] = (0, import_react4.useState)("");
+  const [picking, pick] = (0, import_react4.useState)(false);
+  const [changed, dirty] = (0, import_react4.useState)(
+    () => initial ? local.profiles.has(initial) : !!create?.name || !!create?.mission
+  );
+  const [templatesCache] = (0, import_react4.useState)(() => /* @__PURE__ */ new Map());
   (0, import_react4.useEffect)(() => {
-    if (!bot.id || local.profiles.has(bot.id)) return;
+    if (changed && bot) local.profiles.set(key, bot);
+  }, [key, bot, changed, local]);
+  (0, import_react4.useEffect)(() => {
+    if (!bot?.id || changed) return;
     const current = profiles.find((x) => x.id === bot.id);
     if (current && current.revision > bot.revision) set(current);
-  }, [profiles, bot, local]);
-  const patch = (changes) => {
-    const next = { ...bot, ...changes };
-    local.profiles.set(bot.id || "+" + bot.kind, next);
-    setSaved(false);
-    set(next);
-  };
-  const supports = (k) => rights[k][1].includes(bot.kind);
+  }, [profiles, bot, changed]);
+  function show(next, id2 = next?.id, edit = false) {
+    onMove();
+    pick(false);
+    templatesCache.clear();
+    setSaved("");
+    choose2(id2);
+    dirty(edit || local.profiles.has(id2));
+    set(local.profiles.get(id2) || next);
+  }
+  const start = (seed) => show(seed || blank(), newKey(), !!seed);
+  if (!bot) return /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(Roster, { ...{ data, local, busy, perform, chat }, create: start, open: show });
+  function patch(changes) {
+    dirty(true);
+    setSaved("");
+    set({ ...bot, ...changes });
+  }
+  function applyTemplate(kind) {
+    if (kind === bot.kind) return;
+    templatesCache.set(bot.kind, bot);
+    const next = templatesCache.get(kind) || baseProfile(kind, null);
+    const mission = bot.mission !== templatesForBots[bot.kind][1] ? bot.mission : next.mission;
+    const avatar = bot.avatar === bot.kind ? kind : bot.avatar;
+    patch({
+      ...next,
+      name: bot.name,
+      mission: mission || next.mission,
+      avatar,
+      model: bot.model,
+      enabled: bot.enabled
+    });
+    pick(false);
+  }
+  const custom = bot.kind === "custom";
+  const actions = taskKinds(bot);
+  const lesson = actions.includes("lesson");
+  const writer = actions.includes("writer");
+  const exam = actions.includes("exam");
   const enabled = (k) => bot.rights.includes(k);
-  const select = (value) => {
-    setSaved(false);
-    local.managing = value;
-    if (value.startsWith("+")) {
-      const p = baseProfile(value.slice(1), null);
-      set(restore({ ...p, name: "" }));
-    } else set(restore(profiles.find((p) => p.id === value)));
-  };
+  function flip(k) {
+    let updated = toggle(bot.rights, k);
+    if (custom && !updated.includes("writeDeck")) updated = updated.filter((a) => a !== "delegate");
+    if (custom && !updated.includes("publish")) updated = updated.filter((a) => a !== "receive");
+    patch({ rights: updated });
+  }
   function setMode(id2, mode) {
     const others = bot.libraries.filter((row) => row.id !== id2);
     patch({ libraries: mode ? [...others, { id: id2, mode }] : others });
@@ -764,66 +1044,162 @@ function Manage({
   const unavailable = bot.libraries.filter((b) => !libraries.some((l) => l.id === b.id)).map((b) => ({ id: b.id, name: "\u4E0D\u53EF\u7528\u7684\u5E93 #" + b.id }));
   const save = () => perform(async () => {
     const next = await call("saveProfile", { profile: bot });
-    local.profiles.delete(bot.id || "+" + bot.kind);
-    local.managing = next.id;
-    set(next);
-    setSaved(true);
+    local.profiles.delete(key);
+    show(next);
+    setSaved(bot.id ? "\u5DF2\u4FDD\u5B58" : "\u5DF2\u521B\u5EFA");
     await reload();
   });
+  function undo() {
+    local.profiles.delete(key);
+    show(profiles.find((p) => p.id === bot.id));
+  }
+  function copy() {
+    start({
+      ...bot,
+      id: null,
+      revision: 0,
+      enabled: true,
+      name: bot.name.slice(0, 31) + " \u526F\u672C",
+      libraries: [],
+      memory: [],
+      rights: bot.rights.filter((k) => k !== "memory" && k !== "library")
+    });
+  }
+  const duplicate = profiles.some((b) => b.id !== bot.id && b.name === bot.name.trim());
+  let error = duplicate ? "\u5DF2\u6709\u540C\u540D\u673A\u5668\u4EBA\uFF0C\u8BF7\u6362\u4E00\u4E2A\u540D\u79F0" : "";
+  if (!error && (bot.name.trim() === "\u5C0F\u74E6" || /[@＠\p{Cc}]/u.test(bot.name)))
+    error = "\u540D\u79F0\u4E0D\u80FD\u4F7F\u7528\u5C0F\u74E6\u3001@ \u6216\u63A7\u5236\u5B57\u7B26";
+  if (!error && bot.name.trim() && bot.mission.trim()) {
+    try {
+      validateProfile(bot);
+    } catch (e) {
+      error = e.message;
+    }
+  }
+  const permissions = custom ? [
+    "writeText",
+    "writeDeck",
+    "source",
+    "publish",
+    "quote",
+    "library",
+    "memory",
+    ...lesson ? ["delegate"] : [],
+    ...exam ? ["receive"] : []
+  ] : Object.keys(rights).filter((k) => rights[k][1].includes(bot.kind));
   return /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(import_jsx_runtime4.Fragment, { children: [
-    /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(Block, { title: "\u7BA1\u7406\u673A\u5668\u4EBA", children: [
-      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
-        Select,
+    /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "wb-row wb-profile-title", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(Btn, { quiet: true, disabled: busy, run: () => show(null), children: [
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { className: "wb-back", children: /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(Glyph, { name: "next" }) }),
+        "\u673A\u5668\u4EBA\u5217\u8868"
+      ] }),
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("h3", { children: bot.id ? "\u673A\u5668\u4EBA\u8BBE\u7F6E" : "\u65B0\u5EFA\u673A\u5668\u4EBA" }),
+      bot.id ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(Btn, { quiet: true, disabled: busy, run: copy, children: "\u590D\u5236\u4E3A\u65B0\u673A\u5668\u4EBA" }) : /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(Btn, { quiet: true, disabled: busy, run: undo, children: "\u53D6\u6D88" })
+    ] }),
+    !bot.id && /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "wb-template-grid", role: "group", "aria-label": "\u521B\u5EFA\u65B9\u5F0F", children: Object.entries(templatesForBots).map(([kind, [title]]) => /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(
+      "button",
+      {
+        type: "button",
+        "aria-pressed": kind === bot.kind,
+        disabled: busy,
+        onClick: () => applyTemplate(kind),
+        children: [
+          /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(Face, { bot: { kind }, size: 25 }),
+          /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { children: title })
+        ]
+      },
+      kind
+    )) }),
+    /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(Block, { children: [
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "wb-identity", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(
+          "button",
+          {
+            type: "button",
+            className: "wb-avatar",
+            "aria-label": "\u9009\u62E9\u5934\u50CF",
+            title: "\u9009\u62E9\u5934\u50CF",
+            "aria-expanded": picking,
+            onClick: () => pick(!picking),
+            children: [
+              /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(Face, { bot, size: 44 }),
+              /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(Glyph, { name: "down", size: 13 })
+            ]
+          }
+        ),
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(Field, { label: "\u540D\u79F0", children: /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+          import_dsh_client_ui_primitives2.Input,
+          {
+            "aria-label": "\u540D\u79F0",
+            value: bot.name,
+            placeholder: "\u4F8B\u5982\uFF0C\u8BFE\u7A0B\u8BC4\u5BA1\u5458",
+            maxLength: 36,
+            onChange: (e) => patch({ name: e.target.value })
+          }
+        ) })
+      ] }),
+      picking && /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "wb-actions wb-avatars", role: "group", "aria-label": "\u53EF\u9009\u5934\u50CF", children: Object.entries(avatars).map(([avatar, title]) => /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+        "button",
         {
-          label: "\u9009\u62E9\u6216\u65B0\u5EFA",
-          value: bot.id || "+" + bot.kind,
-          on: select,
-          items: [
-            ...profiles.map((p) => [p.id, p.name + (p.enabled ? "" : " \xB7 \u5DF2\u505C\u7528")]),
-            ...Object.entries(roles).map(([id2, [name2]]) => ["+" + id2, "\uFF0B \u65B0\u5EFA" + name2])
-          ]
+          type: "button",
+          "aria-label": title,
+          title,
+          "aria-pressed": (bot.avatar || bot.kind) === avatar,
+          onClick: () => {
+            patch({ avatar });
+            pick(false);
+          },
+          children: /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(Face, { bot: { ...bot, avatar }, size: 32 })
+        },
+        avatar
+      )) }),
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "wb-row", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("label", { className: "wb-mission-label", htmlFor: "mission-" + key, children: "\u804C\u8D23" }),
+        !bot.mission.trim() && bot.name.trim() && /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(Btn, { quiet: true, run: () => patch({ mission: suggestedMission(bot.name.trim()) }), children: "\u6309\u540D\u79F0\u8D77\u8349" })
+      ] }),
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+        "textarea",
+        {
+          id: "mission-" + key,
+          "aria-label": "\u804C\u8D23",
+          rows: 3,
+          placeholder: "\u5E0C\u671B\u5B83\u600E\u4E48\u534F\u52A9\u4F60\uFF1F\u53EF\u4EE5\u5199\u4E0B\u5206\u5DE5\u3001\u5DE5\u4F5C\u65B9\u5F0F\u548C\u8F93\u51FA\u8981\u6C42\u3002",
+          maxLength: 1200,
+          value: bot.mission,
+          onChange: (e) => patch({ mission: e.target.value })
         }
       ),
-      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(Field, { label: "\u540D\u79F0", children: /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(import_dsh_client_ui_primitives2.Input, { value: bot.name, maxLength: 36, onChange: (e) => patch({ name: e.target.value }) }) }),
-      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(Toggle, { label: "\u542F\u7528\u673A\u5668\u4EBA", value: bot.enabled, on: (enabled2) => patch({ enabled: enabled2 }) }),
-      ["writer", "lesson", "exam"].includes(bot.kind) && /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(import_jsx_runtime4.Fragment, { children: [
-        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(Field, { label: "\u804C\u8D23", children: /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
-          "textarea",
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "wb-row", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { children: "\u751F\u6210\u6A21\u578B" }),
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+          ModelControl,
           {
-            rows: 3,
-            maxLength: 1200,
-            value: bot.mission,
-            onChange: (e) => patch({ mission: e.target.value })
+            ctx,
+            useMobile,
+            useDocumentPortal,
+            selection: bot.model,
+            defaultModel: data.defaultModel?.model,
+            load: () => call("models"),
+            choose: (model) => patch({ model })
           }
-        ) }),
-        /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "wb-row", children: [
-          /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { children: "\u751F\u6210\u6A21\u578B" }),
-          /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
-            ModelControl,
-            {
-              ctx,
-              useMobile,
-              useDocumentPortal,
-              selection: bot.model,
-              defaultModel: data.defaultModel?.model,
-              load: () => call("models"),
-              choose: (model) => patch({ model })
-            }
-          )
-        ] })
-      ] })
+        )
+      ] }),
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(Toggle, { label: "\u542F\u7528\u673A\u5668\u4EBA", value: bot.enabled, on: (enabled2) => patch({ enabled: enabled2 }) })
     ] }),
-    /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(Block, { title: "\u80FD\u529B\u6743\u9650", children: Object.entries(rights).filter(([key]) => supports(key)).map(([key, [name2]]) => /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
-      Toggle,
-      {
-        label: name2,
-        value: enabled(key),
-        on: () => patch({ rights: toggle(bot.rights, key) })
-      },
-      key
-    )) }),
-    bot.kind !== "reader" && /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(Block, { title: "\u4EFB\u52A1\u8BBE\u7F6E", children: [
-      bot.kind === "lesson" && /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(import_jsx_runtime4.Fragment, { children: [
+    /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(Block, { title: "\u80FD\u529B\u6743\u9650", action: custom && !bot.rights.length ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("small", { children: "\u4EC5\u5BF9\u8BDD" }) : null, children: [
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "wb-permissions", children: permissions.map((k) => /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+        Toggle,
+        {
+          label: custom && k === "publish" ? "\u4ECE\u539F\u7A3F\u51FA\u9898" : rights[k][0],
+          value: enabled(k),
+          on: () => flip(k)
+        },
+        k
+      )) }),
+      custom && (lesson || writer || exam) && /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("small", { children: "\u5199\u5165\u753B\u5E03\u6216\u9898\u5E93\u524D\u4F1A\u5148\u663E\u793A\u9884\u89C8\uFF0C\u7B49\u5F85\u4F60\u786E\u8BA4\u3002" })
+    ] }),
+    (lesson || writer || exam || enabled("quote")) && /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(Block, { title: "\u4EFB\u52A1\u8BBE\u7F6E", children: [
+      lesson && /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(import_jsx_runtime4.Fragment, { children: [
         /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
           Select,
           {
@@ -852,7 +1228,7 @@ function Manage({
           }
         )
       ] }),
-      ["lesson", "writer"].includes(bot.kind) && /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+      (lesson || writer) && /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
         Select,
         {
           label: "\u6807\u660E\u51FA\u5904",
@@ -861,7 +1237,7 @@ function Manage({
           items: Object.entries(switches)
         }
       ),
-      bot.kind === "exam" && /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+      exam && /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
         Select,
         {
           label: "\u4EC5\u51FA\u5355\u9009\u9898",
@@ -914,26 +1290,23 @@ function Manage({
       k
     )) }),
     /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "wb-actions wb-foot", children: [
-      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(Btn, { primary: true, disabled: busy || !bot.name.trim(), run: save, children: bot.id ? "\u4FDD\u5B58\u914D\u7F6E" : "\u521B\u5EFA\u673A\u5668\u4EBA" }),
-      saved && /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { role: "status", children: "\u5DF2\u4FDD\u5B58" }),
-      local.profiles.has(bot.id || "+" + bot.kind) && /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
-        Btn,
-        {
-          quiet: true,
-          run: () => {
-            local.profiles.delete(bot.id || "+" + bot.kind);
-            select(bot.id || "+" + bot.kind);
-          },
-          children: "\u64A4\u9500\u4FEE\u6539"
-        }
-      ),
-      bot.id && bot.enabled && /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(Btn, { disabled: busy, run: () => onNew({ botId: bot.id }), children: "\u65B0\u5EFA\u4EFB\u52A1" })
+      (!bot.id || changed) && /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(Btn, { primary: true, disabled: busy || !bot.name.trim() || !bot.mission.trim() || !!error, run: save, children: bot.id ? "\u4FDD\u5B58\u914D\u7F6E" : "\u521B\u5EFA\u673A\u5668\u4EBA" }),
+      bot.id && changed && /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(Btn, { quiet: true, disabled: busy, run: undo, children: "\u64A4\u9500\u4FEE\u6539" }),
+      bot.id && !changed && bot.enabled && /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(import_jsx_runtime4.Fragment, { children: [
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(Btn, { primary: true, disabled: busy, run: () => perform(() => chat(bot.id)), children: "\u5F00\u59CB\u79C1\u804A" }),
+        !!actions.length && /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(Btn, { disabled: busy, run: () => onNew({ botId: bot.id }), children: "\u65B0\u5EFA\u4EFB\u52A1" })
+      ] }),
+      saved && /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { role: "status", children: saved }),
+      error ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { role: "alert", children: error }) : !bot.name.trim() ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("small", { children: "\u586B\u5199\u540D\u79F0\u548C\u804C\u8D23" }) : !bot.mission.trim() ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("small", { children: "\u8BF7\u586B\u5199\u804C\u8D23" }) : changed && !bot.enabled ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("small", { children: "\u505C\u7528\u540E\u4FDD\u7559\u5DF2\u6709\u5BF9\u8BDD\u548C\u8BBE\u7F6E" }) : null
     ] }),
-    bot.id && enabled("memory") && capabilities.some((c) => c.key === "knowledge" && c.version) && /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(Notes, { ...{ bot, call, perform, busy } }, bot.id),
-    /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(Block, { title: "\u63D2\u4EF6\u72B6\u6001", children: capabilities.map((c) => /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "wb-row", children: [
-      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { children: c.name }),
-      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("small", { children: !addons.includes(c.id) ? "\u672A\u542F\u7528" : c.version ? c.version + " \xB7 " + Object.keys(c.actions).length + " \u9879\u80FD\u529B" : "\u4EC5\u89C6\u56FE" })
-    ] }, c.id)) })
+    bot.id && bot.enabled && !changed && enabled("memory") && capabilities2.some((c) => c.key === "knowledge" && c.version) && /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(Notes, { ...{ bot, call, perform, busy } }, bot.id),
+    /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("details", { className: "wb-status", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("summary", { children: "\u63D2\u4EF6\u72B6\u6001" }),
+      capabilities2.map((c) => /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "wb-row", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { children: c.name }),
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("small", { children: !addons.includes(c.id) ? "\u672A\u542F\u7528" : c.version ? c.version + " \xB7 " + Object.keys(c.actions).length + " \u9879\u80FD\u529B" : "\u4EC5\u89C6\u56FE" })
+      ] }, c.id))
+    ] })
   ] });
 }
 
@@ -1078,16 +1451,30 @@ function Libraries({ data, bot, optional, setOptional, query, setQuery, reader }
     ) })
   ] });
 }
-function Form({ data, call, bot, initial, local, perform, busy, jump, showJob, onBinding, manage }) {
-  const { binding, projects, courses, capabilities } = data;
+function Form({
+  data,
+  call,
+  bot,
+  initial,
+  token,
+  local,
+  perform,
+  busy,
+  jump,
+  showJob,
+  onBinding,
+  manage
+}) {
+  const { binding, projects, courses, capabilities: capabilities2 } = data;
   const { kind } = bot;
   const exam = kind === "exam", lesson = kind === "lesson", reader = kind === "reader", analyst = kind === "analyst";
   const parent = initial.parent;
-  const key = bot.id + "@" + bot.revision + "#" + (parent?.id || "");
-  const prior = initial.goal != null ? null : local.forms.get(key);
-  const [goal, setGoal] = (0, import_react5.useState)(initial.goal ?? prior?.goal ?? "");
-  const [count, setCount] = (0, import_react5.useState)(initial.count ?? prior?.count ?? 10);
-  const [pageCount, setPages] = (0, import_react5.useState)(initial.pageCount ?? prior?.pageCount ?? 5);
+  const key = formKey(bot, kind, parent);
+  const cached = local.forms.get(key);
+  const prior = initial.goal != null && cached?.token !== token ? null : cached;
+  const [goal, setGoal] = (0, import_react5.useState)(prior?.goal ?? initial.goal ?? "");
+  const [count, setCount] = (0, import_react5.useState)(prior?.count ?? initial.count ?? 10);
+  const [pageCount, setPages] = (0, import_react5.useState)(prior?.pageCount ?? initial.pageCount ?? 5);
   const [query, setQuery] = (0, import_react5.useState)(prior?.query || "");
   const [optional, setOptional] = (0, import_react5.useState)(() => prior?.optional ?? []);
   const [results, lookup] = (0, import_react5.useState)(null);
@@ -1111,8 +1498,9 @@ function Form({ data, call, bot, initial, local, perform, busy, jump, showJob, o
   const [accepted, accept] = (0, import_react5.useState)(null);
   const [operation, newOperation] = (0, import_react5.useState)(null);
   (0, import_react5.useEffect)(() => {
-    if (goal || query)
+    if (goal || query || initial.goal != null)
       local.forms.set(key, {
+        token,
         goal,
         query,
         count,
@@ -1129,6 +1517,8 @@ function Form({ data, call, bot, initial, local, perform, busy, jump, showJob, o
     else local.forms.delete(key);
   }, [
     key,
+    token,
+    initial.goal,
     goal,
     query,
     count,
@@ -1162,12 +1552,12 @@ function Form({ data, call, bot, initial, local, perform, busy, jump, showJob, o
   const version = card?.versions.find((v) => v.versionId === source?.versionId);
   const newer = version && card.headVersionId !== version.versionId;
   const model = bot.model || data.defaultModel;
-  const missing = (keys) => keys.filter((k) => !capabilities.find((c) => c.key === k)?.version).map((key2) => capabilities.find((c) => c.key === key2)?.name);
+  const missing = (keys) => keys.filter((k) => !capabilities2.find((c) => c.key === k)?.version).map((key2) => capabilities2.find((c) => c.key === key2)?.name);
   const absent = missing(
     analyst ? ["stock"] : reader ? ["knowledge"] : exam ? ["canvas", "exam"] : ["canvas", ...useStock ? ["stock"] : []]
   );
   const needSource = exam || revise || !!source;
-  const issue = exam && !canRead ? "\u672A\u83B7\u5F97\u8BFB\u53D6\u753B\u5E03\u5361\u7247\u7684\u6743\u9650" : exam && (!Number.isInteger(count) || count < 1 || count > 16) ? "\u6BCF\u6B21\u53EF\u51FA 1 \u81F3 16 \u9898" : lesson && (!Number.isInteger(pageCount) || pageCount < 2 || pageCount > 16) ? "\u6BCF\u4EFD\u8BFE\u4EF6\u53EF\u505A 2 \u81F3 16 \u9875" : "";
+  const issue = examScope(bot) || (exam && !canRead ? "\u672A\u83B7\u5F97\u8BFB\u53D6\u753B\u5E03\u5361\u7247\u7684\u6743\u9650" : exam && (!Number.isInteger(count) || count < 1 || count > 16) ? "\u6BCF\u6B21\u53EF\u51FA 1 \u81F3 16 \u9898" : lesson && (!Number.isInteger(pageCount) || pageCount < 2 || pageCount > 16) ? "\u6BCF\u4EFD\u8BFE\u4EF6\u53EF\u505A 2 \u81F3 16 \u9875" : "");
   const reason = issue || (!goal.trim() ? exam ? "\u586B\u5199\u547D\u9898\u8981\u6C42" : "\u586B\u5199\u4EFB\u52A1\u63CF\u8FF0" : !model?.model ? "\u8BF7\u914D\u7F6E DSH \u6587\u672C\u6A21\u578B" : !choose(projects, projectId) ? "\u9009\u62E9\u521B\u4F5C\u9879\u76EE" : !choose(canvases, canvasId) ? "\u9009\u62E9\u753B\u5E03" : exam && !choose(courses, course?.id) ? "\u9009\u62E9\u8003\u8BD5\u9879\u76EE" : needSource && !version ? "\u9009\u62E9\u539F\u7A3F\u548C\u7248\u672C" : newer && revise ? "\u4E0D\u80FD\u5728\u65E7\u7248\u672C\u4E0A\u8FFD\u52A0" : newer && accepted !== card.headVersionId ? "\u786E\u8BA4\u662F\u5426\u6CBF\u7528\u65E7\u7A3F" : useStock && !stock ? "\u9009\u62E9\u5F15\u7528\u7684\u8BC1\u5238" : !bot.rights.includes(exam ? "publish" : "write") ? "\u673A\u5668\u4EBA\u672A\u83B7\u5F97\u4EA4\u4ED8\u6743\u9650" : parent && exam && !bot.rights.includes("receive") ? "\u672A\u5141\u8BB8\u63A5\u6536\u59D4\u6258" : bot.libraries.some(
     (l) => (l.mode !== "optional" || optional.includes(l.id)) && !choose(data.libraries, l.id)?.enabled
   ) ? "\u68C0\u67E5\u8D44\u6599\u5E93\u6743\u9650" : "");
@@ -1206,6 +1596,7 @@ function Form({ data, call, bot, initial, local, perform, busy, jump, showJob, o
     const row = await call("start", {
       id: id2,
       ...args,
+      kind,
       confirmed: true,
       model,
       goal,
@@ -1490,16 +1881,23 @@ function Form({ data, call, bot, initial, local, perform, busy, jump, showJob, o
     ] })
   ] });
 }
+var formKey = (bot, kind, parent) => [bot.id, bot.revision, kind, parent?.id || ""].join("#");
 function NewTask(props) {
   const { data, initial, manage } = props;
-  const active = data.profiles.filter((p) => p.enabled && (!initial.parent || p.kind === initial.kind));
+  const [token] = (0, import_react5.useState)(() => Symbol());
+  const active = data.profiles.filter(
+    (p) => p.enabled && taskKinds(p).length && (!initial.parent || taskKinds(p).includes(initial.kind))
+  );
   const [id2, select] = (0, import_react5.useState)(
-    () => initial.botId || (initial.kind ? active.find((p) => p.kind === initial.kind)?.id : null)
+    () => initial.botId || (initial.kind ? active.find((p) => taskKinds(p).includes(initial.kind))?.id : null)
   );
   (0, import_react5.useEffect)(() => {
     if (id2) props.local.botId = id2;
   }, [id2, props.local]);
   const bot = choose(active, id2);
+  const choices = taskKinds(bot);
+  const [action, changeAction] = (0, import_react5.useState)(initial.kind);
+  const kind = choices.includes(action) ? action : choices[0];
   if (!id2 && !initial.kind)
     return /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(
       Block,
@@ -1515,41 +1913,79 @@ function NewTask(props) {
               reader: "wtt-knowledge",
               analyst: "wtt-wanalysis"
             }[p.kind];
-            const draft = props.local.forms.get(p.id + "@" + p.revision + "#");
-            const action = {
+            const draftKind = taskKinds(p).find((k) => {
+              const row = props.local.forms.get(formKey(p, k));
+              return row?.goal || row?.query;
+            });
+            const draft = draftKind && props.local.forms.get(formKey(p, draftKind));
+            const action2 = p.kind === "custom" ? taskKinds(p).map((k) => actionNames[k]).join(" \xB7 ") : {
               writer: "\u5199\u6587\u7AE0\u6216\u8BB2\u7A3F",
               lesson: "\u5236\u4F5C\u8BFE\u4EF6",
               exam: "\u4ECE\u539F\u7A3F\u51FA\u9898",
               reader: "\u67E5\u627E\u539F\u6587",
               analyst: "\u67E5\u770B\u672C\u673A\u884C\u60C5"
             }[p.kind];
-            return /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("button", { type: "button", onClick: () => select(p.id), children: [
-              /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { className: "wb-icon", children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(Glyph, { name: icon, size: 19 }) }),
-              /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("span", { children: [
-                /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("strong", { children: p.name }),
-                /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("small", { children: draft ? "\u8349\u7A3F \xB7 " + draft.goal : action })
-              ] }),
-              /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(Glyph, { name: "next" })
-            ] }, p.id);
+            return /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(
+              "button",
+              {
+                type: "button",
+                onClick: () => {
+                  changeAction(draftKind);
+                  select(p.id);
+                },
+                children: [
+                  p.kind === "custom" ? /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(Face, { bot: p, size: 34 }) : /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { className: "wb-icon", children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(Glyph, { name: icon, size: 19 }) }),
+                  /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("span", { children: [
+                    /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("strong", { children: p.name }),
+                    /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("small", { children: draft ? "\u8349\u7A3F \xB7 " + (draft.goal || draft.query) : action2 })
+                  ] }),
+                  /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(Glyph, { name: "next" })
+                ]
+              },
+              p.id
+            );
           }) }),
           !active.length && /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("p", { children: "\u8BF7\u5148\u542F\u7528\u4E00\u4E2A\u673A\u5668\u4EBA" })
         ]
       }
     );
   return /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(import_jsx_runtime5.Fragment, { children: [
-    /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(Block, { title: initial.parent ? "\u4EA4\u63A5\u4EFB\u52A1" : void 0, children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
-      Select,
+    /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(Block, { title: initial.parent ? "\u4EA4\u63A5\u4EFB\u52A1" : void 0, children: [
+      /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+        Select,
+        {
+          label: "\u6267\u884C\u673A\u5668\u4EBA",
+          items: active.map((p) => [p.id, p.name]),
+          value: bot?.id,
+          empty: !bot ? "\u9009\u62E9\u673A\u5668\u4EBA" : "",
+          on: (next) => {
+            select(next);
+            changeAction(initial.kind);
+          }
+        }
+      ),
+      bot?.kind === "custom" && /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+        Select,
+        {
+          label: "\u4EFB\u52A1\u7C7B\u578B",
+          items: choices.map((k) => [k, actionNames[k]]),
+          value: kind,
+          disabled: !!initial.parent || choices.length === 1,
+          on: changeAction
+        }
+      )
+    ] }),
+    bot ? /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+      Form,
       {
-        label: "\u6267\u884C\u673A\u5668\u4EBA",
-        items: active.map((p) => [p.id, p.name]),
-        value: bot?.id,
-        empty: !bot ? "\u9009\u62E9\u673A\u5668\u4EBA" : "",
-        on: select
-      }
-    ) }),
-    bot ? /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(Form, { ...props, bot }, bot.id + "-" + bot.revision) : /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "wb-actions", children: [
-      "\u8BF7\u542F\u7528\u5BF9\u5E94\u673A\u5668\u4EBA",
-      /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(Btn, { run: () => manage(), children: "\u7BA1\u7406\u673A\u5668\u4EBA" })
+        ...props,
+        token,
+        bot: forTask(bot, kind)
+      },
+      formKey(bot, kind, initial.parent)
+    ) : /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "wb-actions", children: [
+      id2 && choose(data.profiles, id2)?.kind === "custom" ? "\u6B64\u673A\u5668\u4EBA\u5C1A\u672A\u83B7\u5F97\u4EFB\u52A1\u6743\u9650" : "\u8BF7\u542F\u7528\u5BF9\u5E94\u673A\u5668\u4EBA",
+      /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(Btn, { run: () => manage(id2), children: "\u7BA1\u7406\u673A\u5668\u4EBA" })
     ] })
   ] });
 }
@@ -1895,6 +2331,7 @@ function TaskPane({
   ctx,
   sessionId,
   api: api2,
+  chat,
   request,
   jump,
   local,
@@ -2096,7 +2533,20 @@ function TaskPane({
             {
               ...props,
               key: screen.key,
-              ...{ ctx, useMobile, useDocumentPortal, addons, reload, initial: screen.botId }
+              ...{
+                ctx,
+                useMobile,
+                useDocumentPortal,
+                addons,
+                reload,
+                initial: screen.botId,
+                create: screen.create,
+                chat
+              },
+              onMove: () => {
+                alert("");
+                area.current?.scrollTo(0, 0);
+              }
             }
           ) : screen.view === "history" ? screen.jobId ? /* @__PURE__ */ (0, import_react8.createElement)(
             Detail,
@@ -2222,7 +2672,7 @@ function Related({ request, panel, api: api2, sessionId, jump }) {
     error && /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("span", { role: "alert", children: error })
   ] });
 }
-function registerPanes(ctx, api2) {
+function registerPanes(ctx, api2, chat) {
   const { slots } = ctx;
   let ticket = 0;
   const requests = /* @__PURE__ */ new Map(), listeners = /* @__PURE__ */ new Set(), drafts = /* @__PURE__ */ new Map();
@@ -2284,6 +2734,7 @@ function registerPanes(ctx, api2) {
                 ...props,
                 ctx,
                 api: api2,
+                chat: (botId) => chat(session, botId),
                 jump,
                 request,
                 local
@@ -2436,6 +2887,10 @@ var prompts = {
 function summary(text) {
   return text.replace(/\*\*|__/g, "").replace(/\s+/g, " ").trim().slice(0, 130);
 }
+function taskLabel(bot) {
+  if (bot?.kind !== "custom") return tasks[bot?.kind];
+  return bot.tasks.length > 1 ? "\u51C6\u5907\u4EFB\u52A1" : tasks[bot.tasks[0]];
+}
 function taskInput(bot, text = "") {
   if (!bot || bot.id === chief.id) return { view: "new" };
   const goal = text.replace(/\s+/g, " ").trim();
@@ -2443,9 +2898,9 @@ function taskInput(bot, text = "") {
   return {
     view: "new",
     botId: bot.id,
-    kind: bot.kind,
+    kind: bot.tasks?.[0] || bot.kind,
     ...goal && goal.length <= 2e3 ? { goal } : {},
-    ...command?.kind === bot.kind ? command : {}
+    ...bot.tasks?.includes(command?.kind) ? command : {}
   };
 }
 function usePosts(call, sessionId, reload, roster) {
@@ -2642,7 +3097,7 @@ var Post = import_react10.default.memo(function Post2({ row, bot, quote, actions
                 children: /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(import_dsh_client_ui_primitives5.IconQuoteOutlineRegular, { size: 15 })
               }
             ),
-            ok && !mine && !row.protected && tasks[bot?.kind] && bot.enabled && /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(import_dsh_client_ui_primitives5.Button, { size: "sm", onClick: () => actions.current.task(bot, row), children: tasks[bot.kind] }),
+            ok && !mine && !row.protected && taskLabel(bot) && bot.enabled && /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(import_dsh_client_ui_primitives5.Button, { size: "sm", onClick: () => actions.current.task(bot, row), children: taskLabel(bot) }),
             canRetry && /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(import_dsh_client_ui_primitives5.Button, { size: "sm", variant: "outline", onClick: () => actions.current.retry(row), children: "\u91CD\u65B0\u63D0\u95EE" })
           ] })
         ] })
@@ -2741,7 +3196,7 @@ function Chat({
   }
   function task(bot, row) {
     const prior = list.find((m) => m.turn === row.turn && m.stage === "user");
-    const value = bot.kind === "analyst" || bot.kind === "reader" ? prior && withoutMentions(prior.text, members) : row.text;
+    const value = ["analyst", "reader"].includes(bot.tasks?.[0]) ? prior && withoutMentions(prior.text, members) : row.text;
     prepare(bot, value);
   }
   function retry(row) {
@@ -2787,8 +3242,13 @@ function Chat({
       const target = taskCommand(plain);
       const view = route(plain);
       const single = !plan.together && plan.selected.length === 1 && plan.selected[0];
-      if (single && target)
-        open(taskPanel, { ...target, ...single.kind === target.kind ? { botId: single.id } : {} });
+      if (single?.kind === "custom" && target?.kind && !single.tasks.includes(target.kind))
+        fail("\u8BE5\u673A\u5668\u4EBA\u5C1A\u672A\u5F00\u542F\u8FD9\u9879\u80FD\u529B\uFF0C\u53EF\u5728\u673A\u5668\u4EBA\u8BBE\u7F6E\u4E2D\u8C03\u6574");
+      else if (single && target)
+        open(taskPanel, {
+          ...target,
+          ...single.tasks?.includes(target.kind) ? { botId: single.id } : {}
+        });
       else if (single && view) open(view);
       box.current?.focus();
     } catch (e) {
@@ -2856,7 +3316,7 @@ function Chat({
   const hint = selected ? "\u2191 \u2193 \u9009\u62E9 \xB7 Enter \u70B9\u540D" : plan.error || (plan.together ? owner?.name + "\u4E3B\u6301 \xB7 " + plan.calls + " \u6B21\u6A21\u578B\u8C03\u7528" : plan.calls > 1 ? plan.calls + " \u4F4D\u6210\u5458\u5206\u522B\u56DE\u590D" : group ? (plan.selected[0]?.name || "\u7FA4\u4E3B") + "\u56DE\u590D" : owner?.model || data.model || "DSH \u9ED8\u8BA4\u6A21\u578B");
   const canSend = !!list && !busy && !pending && !!text.trim() && !plan.error && text.length <= 6e3;
   const sample = group ? members.some((b) => b.kind === "lesson") ? "\u7EC4\u7EC7\u5927\u5BB6\u8BBE\u8BA1\u4E00\u95E8 AI \u4F01\u4E1A\u57F9\u8BAD\u8BFE\u7A0B" : "\u8BF7\u5927\u5BB6\u5206\u522B\u4ECB\u7ECD\u81EA\u5DF1\u80FD\u5E2E\u6211\u5B8C\u6210\u4EC0\u4E48" : prompts[owner?.kind];
-  const shortcut = group ? "\u56E2\u961F\u534F\u4F5C" : tasks[owner?.kind];
+  const shortcut = group ? "\u56E2\u961F\u534F\u4F5C" : taskLabel(owner);
   return /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("section", { className: "wt-chat", "aria-label": name2 + (group ? "\u7FA4\u804A" : "\u79C1\u804A"), children: [
     /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("header", { className: "wt-top", children: [
       /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { className: "wt-row", children: [
@@ -3027,7 +3487,15 @@ function Chat({
                   ]
                 }
               )
-            ] }) : /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(import_dsh_client_ui_primitives5.Button, { size: "sm", disabled: !owner?.enabled, onClick: () => prepare(owner, text), children: shortcut }),
+            ] }) : /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(
+              import_dsh_client_ui_primitives5.Button,
+              {
+                size: "sm",
+                disabled: !owner?.enabled,
+                onClick: () => shortcut ? prepare(owner, text) : manage(owner?.id),
+                children: shortcut || "\u914D\u7F6E\u80FD\u529B"
+              }
+            ),
             /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("small", { className: plan.error && !selected ? "wt-warn" : "", title: hint, children: [
               text.length > 5600 ? text.length + " / 6000 \xB7 " : "",
               hint
@@ -3164,7 +3632,7 @@ function GroupForm({ initial, roster, submit, close }) {
     }
   );
 }
-function Directory({ data, current, pick, close, manage, create, disabled, read }) {
+function Directory({ data, current, pick, close, manage, create, addBot, disabled, read }) {
   const [term, search] = (0, import_react11.useState)("");
   const groups = data.rooms.filter((r) => r.type === "group");
   const matches = (name2) => name2.toLowerCase().includes(term.trim().toLowerCase());
@@ -3219,7 +3687,13 @@ function Directory({ data, current, pick, close, manage, create, disabled, read 
         /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(Glyph, { name: "add" }),
         "\u65B0\u5EFA\u7FA4\u804A"
       ] }),
-      /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("div", { className: "wt-section", children: /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("h3", { children: "\u79C1\u804A" }) }),
+      /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "wt-section", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("h3", { children: "\u79C1\u804A" }),
+        /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)(import_dsh_client_ui_primitives6.Button, { size: "sm", variant: "ghost", className: "wt-add-bot", onClick: addBot, children: [
+          /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(Glyph, { name: "add", size: 14 }),
+          "\u65B0\u5EFA\u673A\u5668\u4EBA"
+        ] })
+      ] }),
       visible.map((b) => {
         const room = data.rooms.find((r) => r.type === "dm" && r.owner === b.id);
         return row(
@@ -3366,6 +3840,10 @@ function Team({
       ...{ data, read, current: room, pick: select, disabled: busy },
       close: () => modal ? show(null) : toggle2(true),
       create: () => show("create"),
+      addBot: () => {
+        show(null);
+        open(taskPanel, { view: "manage", create: {} });
+      },
       manage: () => manage()
     }
   );
@@ -3533,13 +4011,20 @@ function apply(ctx) {
     refreshTeam.add(listener);
     return () => refreshTeam.delete(listener);
   };
-  const navigate = registerPanes(ctx, async (action, data, signal) => {
-    const result = await api(action, data, signal);
-    if (action === "saveProfile") for (const refresh of refreshTeam) refresh();
-    if (["approve", "start", "retry", "cancel"].includes(action) || action === "job" && data.wait && !["generating", "publishing"].includes(result.phase))
-      watchers.get(data.sessionId)?.();
-    return result;
-  });
+  const navigate = registerPanes(
+    ctx,
+    async (action, data, signal) => {
+      const result = await api(action, data, signal);
+      if (action === "saveProfile") for (const refresh of refreshTeam) refresh();
+      if (["approve", "start", "retry", "cancel"].includes(action) || action === "job" && data.wait && !["generating", "publishing"].includes(result.phase))
+        watchers.get(data.sessionId)?.();
+      return result;
+    },
+    async (sessionId, botId) => {
+      const target = await api("team.direct", { sessionId, botId });
+      if (ctx.uiSession.adapter.current.getSnapshot().key === sessionId) await activate(target);
+    }
+  );
   const known = /* @__PURE__ */ new Map();
   const directory = /* @__PURE__ */ new Map();
   const pending = /* @__PURE__ */ new Map();
@@ -3709,4 +4194,4 @@ function apply(ctx) {
   );
 }
 
-const plugin=module.exports;return {...plugin,apply(ctx){ctx.effect(()=>{const node=document.createElement('style');node.textContent="/* 仅在小瓦会话内显示入口，不改工作区、模型菜单或原插件的布局。 */\n.wtt-bot-home {\n  height: 100%;\n  padding: 24px;\n  display: grid;\n  place-items: center;\n  overflow: auto;\n  color: var(--dsw-alias-label-primary, inherit);\n}\n.wtt-bot-home > div {\n  display: flex;\n  flex-direction: column;\n  width: min(100%, 460px);\n  gap: 16px;\n  align-items: stretch;\n}\n.wtt-bot-home > span,\n.wtt-bot-home p {\n  color: var(--dsw-alias-label-secondary, inherit);\n  font-size: 14px;\n}\n.wtt-bot-home img {\n  align-self: center;\n}\n.wtt-bot-home h1 {\n  font-size: 24px;\n  line-height: 1.35;\n  font-weight: 580;\n  margin: 0 0 10px;\n  text-align: center;\n  text-wrap: balance;\n}\n.wtt-bot-home [role='alert'] {\n  color: var(--dsw-alias-state-error-primary, #bf3737);\n}\n.wb-spaces {\n  display: flex;\n  flex-direction: column;\n  gap: 4px;\n  overflow: auto;\n  max-height: min(51vh, 475px);\n  padding: 4px;\n}\n.wb-spaces button {\n  display: flex;\n  align-items: center;\n  gap: 14px;\n  width: 100%;\n  padding: 14px;\n  border: 0;\n  border-radius: 12px;\n  cursor: pointer;\n  text-align: left;\n  min-width: 0;\n  background: transparent;\n  font: inherit;\n  font-size: 15px;\n  color: inherit;\n}\n.wb-spaces button span {\n  flex: 1;\n  min-width: 0;\n  overflow-wrap: anywhere;\n}\n.wb-spaces button svg:last-child {\n  opacity: 0.5;\n}\n.wb-spaces button:hover,\n.wb-spaces button:focus-visible {\n  background: color-mix(in srgb, currentColor 6%, transparent);\n}\n.wtt-bot-dock {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  flex-wrap: wrap;\n  padding: 4px 0 8px;\n  container: wb-dock / inline-size;\n  width: 100%;\n  min-width: 0;\n  font-size: 14px;\n  color: var(--dsw-alias-label-primary, inherit);\n}\n.wtt-bot-dock .wb-vline {\n  height: 16px;\n  width: 1px;\n  background: var(--dsw-alias-border-l2, #d6dbe2);\n}\n.wtt-bot-dock .wb-tools {\n  display: flex;\n  align-items: center;\n  gap: 3px;\n  flex-wrap: wrap;\n}\n.wtt-bot-dock .wb-tools button,\n.wtt-bot-dock .wb-trigger {\n  display: inline-flex;\n  align-items: center;\n  height: 34px;\n  gap: 6px;\n  padding-inline: 9px;\n  font-size: 14px;\n}\n.wtt-bot-dock .wb-tools svg {\n  flex: none;\n  color: var(--dsw-alias-label-secondary, inherit);\n}\n.wtt-bot-dock .wb-trigger img {\n  height: 18px;\n  width: 18px;\n  flex: none;\n}\n.wtt-bot-dock strong {\n  font-weight: 570;\n}\n.wtt-bot-dock .wb-progress {\n  margin-left: auto;\n  border-radius: 16px;\n}\n.wtt-bot-dock [role='alert'] {\n  width: 100%;\n  color: var(--dsw-alias-state-error-primary, #c34540);\n  overflow-wrap: anywhere;\n}\n@container wb-dock (max-width:522px) {\n  .wtt-bot-dock .wb-tools button {\n    padding-inline: 7px;\n  }\n  .wtt-bot-dock .wb-tools svg {\n    display: none;\n  }\n  .wtt-bot-dock .wb-tools {\n    gap: 0;\n  }\n}\n@container wb-dock (max-width:369px) {\n  .wtt-bot-dock .wb-tools button {\n    padding-inline: 5px;\n    font-size: 13px;\n  }\n  .wtt-bot-dock .wb-trigger {\n    padding-inline: 4px;\n  }\n  .wtt-bot-dock .wb-vline {\n    display: none;\n  }\n}\n@container wb-dock (max-width:306px) {\n  .wtt-bot-dock .wb-tools svg {\n    display: block;\n  }\n  .wtt-bot-dock .wb-tools span {\n    display: none;\n  }\n  .wtt-bot-dock .wb-tools button {\n    width: 31px;\n  }\n}\n.wtt-bot-pane {\n  height: 100%;\n  width: 100%;\n  min-width: 0;\n  overflow: auto;\n  position: relative;\n}\n.wtt-bot-pane > p {\n  padding: 24px;\n}\n\n.wb-tasks {\n  --wb-muted: var(--dsw-alias-label-secondary, #707784);\n  --wb-ink: var(--dsw-alias-label-primary, inherit);\n  --wb-line: var(--dsw-alias-border-l2, #d6dbe2);\n  --wb-base: var(--dsw-alias-bg-base, Canvas);\n  --wb-surface: var(--dsw-alias-bg-layer-1, Canvas);\n  --wb-link: color-mix(\n    in srgb,\n    var(--dsw-alias-link, #3675e8) 76%,\n    var(--dsw-alias-label-primary, CanvasText)\n  );\n  --wb-danger: var(--dsw-alias-state-error-primary, #c34540);\n  position: relative;\n  height: 100%;\n  overflow: auto;\n  scrollbar-gutter: stable;\n  background: var(--wb-base);\n  color: var(--wb-ink);\n  font-size: 14px;\n  line-height: 1.55;\n  overflow-wrap: anywhere;\n  container: wb-area / inline-size;\n}\n.wb-tasks :is(header, .wb-row, .wb-actions, .wb-foot) {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  flex-wrap: wrap;\n}\n.wb-tasks :is(header, .wb-row) {\n  justify-content: space-between;\n}\n.wb-tasks header,\n.wb-tasks .wb-foot {\n  position: sticky;\n  z-index: 3;\n  background: var(--wb-base);\n}\n.wb-tasks header {\n  top: 0;\n  padding: 12px 18px;\n  border-bottom: 1px solid var(--wb-line);\n}\n.wb-tasks .wb-foot {\n  bottom: 0;\n  padding: 12px 0;\n  border-top: 1px solid var(--wb-line);\n}\n.wb-tasks :is(.wb-content, .wb-block, .wb-stack, .wb-result, .wb-history, .wb-field, .wb-summary) {\n  min-width: 0;\n  display: flex;\n  flex-direction: column;\n  gap: 10px;\n  align-items: stretch;\n}\n.wb-tasks .wb-content {\n  max-width: 720px;\n  margin: 0 auto;\n  gap: 16px;\n  padding: 16px 20px;\n}\n.wb-tasks .wb-block + .wb-block {\n  padding-top: 14px;\n  border-top: 1px solid var(--wb-line);\n}\n.wb-tasks h3,\n.wb-tasks p {\n  margin: 0;\n}\n.wb-tasks h3 {\n  font-weight: 600;\n  font-size: 16px;\n  line-height: 1.5;\n}\n.wb-tasks strong {\n  font-weight: 550;\n}\n.wb-tasks small,\n.wb-tasks .wb-field > span:first-child {\n  font-size: 13px;\n  color: var(--wb-muted);\n}\n.wb-tasks :is(.wb-field, .wb-summary, .wb-history) {\n  gap: 5px;\n}\n.wb-tasks .wb-grow,\n.wb-tasks .wb-row > span:first-child {\n  flex: 1;\n  min-width: 0;\n}\n.wb-tasks select,\n.wb-tasks textarea {\n  box-sizing: border-box;\n  font: inherit;\n  min-width: 0;\n  width: 100%;\n  border: 1px solid var(--wb-line);\n  padding: 7px 10px;\n  border-radius: 9px;\n  background: var(--wb-surface);\n  color: inherit;\n  text-overflow: ellipsis;\n}\n.wb-tasks select:disabled {\n  color: var(--wb-muted);\n}\n.wb-tasks textarea {\n  resize: vertical;\n  min-height: 62px;\n}\n.wb-tasks .wb-error {\n  background: color-mix(in srgb, var(--wb-danger) 7%, var(--wb-base));\n  color: var(--wb-danger);\n  padding: 9px 12px;\n  border-radius: 9px;\n}\n.wb-tasks .wb-content > .wb-error:first-child {\n  position: sticky;\n  top: 60px;\n  z-index: 4;\n}\n.wb-tasks .wb-paper,\n.wb-tasks .wb-result {\n  background: var(--wb-surface);\n  color: inherit;\n  padding: 14px;\n  border-radius: 12px;\n  border: 1px solid var(--wb-line);\n}\n.wb-tasks .wb-result[hidden] {\n  display: none;\n}\n.wb-tasks .wb-paper {\n  white-space: pre-wrap;\n  line-height: 1.75;\n  max-height: 48vh;\n  overflow: auto;\n}\n.wb-tasks .wb-result ul {\n  padding-left: 20px;\n  list-style: disc;\n  margin: 0;\n}\n.wb-tasks blockquote {\n  margin: 0;\n  padding: 0 0 0 12px;\n  color: var(--wb-muted);\n  font-size: 13px;\n  border-left: 2px solid var(--wb-line);\n}\n.wb-tasks blockquote small {\n  display: block;\n}\n.wb-tasks .wb-link {\n  font: inherit;\n  font-size: 13px;\n  text-align: left;\n  border: 0;\n  background: none;\n  padding: 0;\n  cursor: pointer;\n  color: var(--wb-link);\n}\n.wb-tasks summary {\n  cursor: pointer;\n  color: var(--wb-muted);\n}\n.wb-tasks [data-state] {\n  font-size: 13px;\n  flex: none;\n  color: var(--wb-muted);\n}\n.wb-tasks :is([data-state='review'], [data-state='completed']) {\n  color: var(--wb-link);\n}\n.wb-tasks :is([data-state='failed'], [data-state='interrupted']) {\n  color: var(--wb-danger);\n}\n@container wb-area (min-width: 460px) {\n  .wb-tasks .wb-field:has(select),\n  .wb-tasks .wb-field:has(input[type='number']) {\n    display: grid;\n    grid-template-columns: minmax(102px, 0.48fr) minmax(0, 1fr);\n    gap: 12px;\n    align-items: center;\n  }\n}\n@container wb-area (max-width: 359px) {\n  .wb-tasks header,\n  .wb-tasks .wb-content {\n    padding-inline: 10px;\n  }\n  .wb-tasks .wb-row {\n    gap: 5px;\n  }\n  .wb-tasks .wb-result {\n    padding: 10px;\n  }\n}\n\n.wb-surface {\n  height: 100%;\n  display: flex;\n  flex-direction: column;\n}\n.wb-original {\n  position: relative;\n  min-height: 0;\n  flex: 1;\n  overflow: auto;\n}\n.wb-related {\n  display: flex;\n  align-items: center;\n  gap: 10px;\n  padding: 5px 12px;\n  font-size: 13px;\n  color: var(--dsw-alias-label-secondary, #737780);\n  border-bottom: 1px solid var(--dsw-alias-border-l2, #ddd);\n}\n.wb-related > span:first-child {\n  flex: 1;\n  min-width: 0;\n  text-overflow: ellipsis;\n  overflow: hidden;\n  white-space: nowrap;\n}\n.wb-related > span[role='alert'] {\n  color: var(--dsw-alias-state-error-primary, #c34540);\n}\n\n.wb-tasks .wb-launch,\n.wb-tasks .wb-records {\n  display: flex;\n  flex-direction: column;\n}\n.wb-tasks .wb-launch button,\n.wb-tasks button.wb-history {\n  color: inherit;\n  font: inherit;\n  cursor: pointer;\n  border: 0;\n  text-align: left;\n  background: transparent;\n  padding: 14px 10px;\n  border-radius: 10px;\n}\n.wb-tasks .wb-launch button {\n  display: flex;\n  align-items: center;\n  gap: 14px;\n}\n.wb-tasks .wb-launch button > span:nth-child(2) {\n  min-width: 0;\n  flex: 1;\n  display: grid;\n  gap: 3px;\n}\n.wb-tasks .wb-launch small {\n  white-space: nowrap;\n  overflow: hidden;\n  text-overflow: ellipsis;\n}\n.wb-tasks .wb-launch button > svg {\n  color: var(--wb-muted);\n}\n.wb-tasks .wb-icon {\n  display: grid;\n  place-items: center;\n  height: 38px;\n  width: 38px;\n  border-radius: 12px;\n  background: color-mix(in srgb, var(--wb-link) 8%, var(--wb-base));\n  color: var(--wb-link);\n}\n.wb-tasks .wb-launch strong {\n  font-size: 15px;\n}\n.wb-tasks .wb-records .wb-history + .wb-history {\n  position: relative;\n}\n.wb-tasks .wb-records .wb-history + .wb-history:before {\n  content: '';\n  position: absolute;\n  inset: 0 10px auto;\n  border-top: 1px solid var(--wb-line);\n}\n.wb-tasks :is(.wb-launch button, .wb-history):is(:hover, :focus-visible) {\n  background: color-mix(in srgb, currentColor 4%, transparent);\n}\n.wb-tasks .wb-right {\n  margin-left: auto;\n}\n.wb-tasks .wb-meta {\n  color: var(--wb-muted);\n}\n.wb-tasks [data-state] {\n  font-size: 12px;\n  font-weight: 540;\n  display: inline-flex;\n  align-items: center;\n  gap: 5px;\n}\n.wb-tasks [data-state]::before {\n  content: '';\n  display: inline-block;\n  width: 6px;\n  height: 6px;\n  border-radius: 50%;\n  background: currentColor;\n}\n.wb-tasks [data-state='completed'] {\n  color: var(--wb-muted);\n}\n.wb-tasks [data-state='review'] {\n  color: var(--wb-link);\n}\n.wb-tasks .wb-info > div {\n  padding: 8px 0 0;\n}\n.wb-tasks .wb-info summary,\n.wb-tasks .wb-result summary,\n.wb-tasks .wb-link {\n  min-height: 28px;\n  line-height: 1.6;\n}\n.wb-tasks .wb-info summary {\n  font-size: 13px;\n}\n.wb-tasks .wb-working {\n  display: flex;\n  align-items: center;\n  gap: 12px;\n}\n.wb-tasks progress {\n  accent-color: var(--wb-link);\n  height: 6px;\n  max-width: 32%;\n}\n.wb-tasks :is(input, textarea, select, button, summary) {\n  scroll-margin-block: 96px;\n}\n.wb-tasks .wb-foot {\n  gap: 10px;\n}\n.wb-tasks .wb-foot button {\n  min-height: 34px;\n}\n.wb-tasks .wb-content > .wb-block > h3,\n.wb-tasks .wb-content > .wb-block:first-child .wb-row h3 {\n  font-size: 17px;\n}\n.wb-tasks .wb-result[data-page] {\n  padding: 18px;\n  gap: 12px;\n}\n.wb-tasks .wb-result[data-page] h3 {\n  font-size: 17px;\n}\n.wb-tasks .wb-result[data-page] small:first-child {\n  font-variant-numeric: tabular-nums;\n}\n.wb-tasks\n  :is(\n    .wb-content,\n    .wb-block,\n    .wb-row,\n    .wb-actions,\n    .wb-field,\n    .wb-stack,\n    .wb-summary,\n    .wb-foot,\n    .wb-result\n  )\n  > * {\n  min-width: 0;\n  max-width: 100%;\n}\n.wb-tasks :is(.wb-history strong, .wb-link) {\n  overflow-wrap: anywhere;\n}\n.wb-tasks .wb-history strong {\n  display: -webkit-box;\n  -webkit-line-clamp: 2;\n  -webkit-box-orient: vertical;\n  overflow: hidden;\n}\n.wb-tasks .wb-link {\n  white-space: normal;\n}\n.wb-tasks .wb-row [role='switch'] {\n  flex-shrink: 0;\n}\n:is(.wb-tasks, .wtt-bot-home, .wtt-bot-dock)\n  :is(button, select, input, textarea, summary):focus-visible {\n  outline: 2px solid var(--dsw-alias-link, #3675e8);\n  outline-offset: 2px;\n}\n@container wb-area (max-width:380px) {\n  .wb-tasks .wb-result[data-page] {\n    padding: 12px;\n  }\n  .wb-tasks .wb-launch button {\n    padding-inline: 4px;\n  }\n  .wb-tasks .wb-foot small {\n    order: 3;\n    width: 100%;\n  }\n  .wb-tasks .wb-foot button {\n    min-height: 36px;\n  }\n}\n@media (prefers-reduced-motion: reduce) {\n  .wb-tasks *,\n  .wtt-bot-dock * {\n    animation-duration: 0.01ms !important;\n    transition-duration: 0.01ms !important;\n    scroll-behavior: auto !important;\n  }\n}\n\n.wb-tasks :is(input, textarea)::placeholder,\n.wb-tasks .wb-model-picker button span {\n  color: var(--wb-muted);\n  opacity: 1;\n}\n\n/* 仅由处在主会话的 WTT Bot 挂载，复用宿主字号、前景色和主题。 */\n.wt-layout,\n.wt-modal {\n  --wt-ink: var(--dsw-alias-label-primary, CanvasText);\n  --wt-base: var(--dsw-alias-bg-base, Canvas);\n  --wt-secondary: color-mix(in srgb, var(--wt-ink) 69%, var(--wt-base));\n  --wt-rule: color-mix(in srgb, var(--wt-ink) 11%, var(--wt-base));\n  --wt-light: color-mix(in srgb, var(--wt-ink) 4%, var(--wt-base));\n  --wt-hover: color-mix(in srgb, var(--wt-ink) 7%, var(--wt-base));\n  --wt-blue: color-mix(in srgb, var(--dsw-alias-link, #366fea) 68%, var(--wt-ink));\n  --wt-tint: color-mix(in srgb, #3f7cfe 11%, var(--wt-base));\n  --wt-error: color-mix(in srgb, var(--dsw-alias-state-error-primary, #cf4435) 72%, var(--wt-ink));\n  color: var(--wt-ink);\n  font-size: 14px;\n  line-height: 1.55;\n  overflow-wrap: anywhere;\n}\n.wt-layout {\n  display: flex;\n  flex: 1;\n  min-width: 0;\n  min-height: 0;\n}\n.wt-layout :is(.wt-sidebar, .wt-main, .wt-post, .wt-foot, .wt-box, .wt-width, .wt-top),\n.wt-modal .wt-sidebar {\n  box-sizing: border-box;\n}\n.wt-layout :is(button, textarea, input, select):focus-visible,\n.wt-modal :is(button, input, select):focus-visible {\n  outline: 2px solid var(--wt-blue);\n  outline-offset: 2px;\n}\n.wt-layout :is(.wt-sidebar, .wt-chat) small,\n.wt-modal small {\n  color: var(--wt-secondary);\n  font-size: 12px;\n  font-weight: 400;\n}\n.wt-layout [role='alert'],\n.wt-modal [role='alert'] {\n  font-size: 13px;\n  color: var(--wt-error);\n  padding: 5px 0;\n}\n.wt-main > .wt-error {\n  padding: 4px 16px;\n}\n.wt-layout .wt-main {\n  flex: 1;\n  min-width: 0;\n  min-height: 0;\n  display: flex;\n  flex-direction: column;\n  position: relative;\n}\n.wt-sidebar {\n  display: flex;\n  flex-direction: column;\n  flex: none;\n  min-height: 0;\n  width: clamp(196px, 15vw, 248px);\n  border-right: 1px solid var(--wt-rule);\n  padding: 10px 12px;\n  gap: 8px;\n}\n.wt-layout .wt-head,\n.wt-modal .wt-head,\n.wt-section,\n.wt-row,\n.wt-person,\n.wt-create,\n.wt-manage,\n.wt-members,\n.wt-byline,\n.wt-reply,\n.wt-sendrow,\n.wt-picks label,\n.wt-example,\n.wt-actions {\n  display: flex;\n  align-items: center;\n  min-width: 0;\n  gap: 9px;\n}\n.wt-head,\n.wt-section,\n.wt-form .wt-row {\n  justify-content: space-between;\n}\n.wt-head {\n  height: 36px;\n  padding-inline: 9px 1px;\n  flex: none;\n}\n.wt-head strong {\n  font-weight: 600;\n  font-size: 15px;\n}\n.wt-directory {\n  display: flex;\n  flex-direction: column;\n  min-height: 0;\n  gap: 3px;\n  overflow-y: auto;\n  overscroll-behavior: contain;\n  padding: 4px;\n  flex: 1;\n}\n.wt-section {\n  margin-top: 14px;\n  padding-inline: 8px 0;\n  height: 28px;\n  flex: none;\n}\n.wt-section h3,\n.wt-directory p {\n  font-weight: 500;\n  font-size: 13px;\n  margin: 0;\n  color: var(--wt-secondary);\n}\n.wt-person,\n.wt-create,\n.wt-manage,\n.wt-example,\n.wt-byline button,\n.wt-menu button {\n  box-sizing: border-box;\n  flex: none;\n  background: transparent;\n  color: inherit;\n  border: 0;\n  cursor: pointer;\n  border-radius: 10px;\n  font: inherit;\n  text-align: left;\n  line-height: 1.5;\n  padding: 8px 9px;\n}\n.wt-person,\n.wt-create,\n.wt-manage {\n  min-height: 44px;\n  width: 100%;\n}\n.wt-person > span:nth-child(2),\n.wt-members button > span:nth-child(2),\n.wt-top h2,\n.wt-reply > span {\n  min-width: 0;\n  white-space: nowrap;\n  text-overflow: ellipsis;\n  overflow: hidden;\n}\n.wt-person small,\n.wt-top .wt-setting {\n  margin-left: auto;\n  flex: none;\n}\n.wt-create,\n.wt-manage {\n  padding-left: 14px;\n  color: var(--wt-secondary);\n}\n.wt-create {\n  background: var(--wt-light);\n  color: var(--wt-ink);\n}\n.wt-person:hover,\n.wt-create:hover,\n.wt-manage:hover,\n.wt-example:not(:disabled):hover,\n.wt-menu button:hover {\n  background: var(--wt-hover);\n}\n.wt-person[aria-current] {\n  background: var(--wt-tint);\n  font-weight: 550;\n}\n.wt-logo,\n.wt-face {\n  flex: none;\n  object-fit: contain;\n}\n.wt-face {\n  --wt-hue: #4079db;\n  display: inline-grid;\n  place-items: center;\n  border-radius: 35%;\n  background: color-mix(in srgb, var(--wt-hue) 13%, var(--wt-base));\n  color: color-mix(in srgb, var(--wt-hue) 74%, var(--wt-ink));\n}\n.wt-face[data-kind='lesson'] {\n  --wt-hue: #825add;\n}\n.wt-face[data-kind='exam'] {\n  --wt-hue: #138c73;\n}\n.wt-face[data-kind='writer'] {\n  --wt-hue: #356fd7;\n}\n.wt-face[data-kind='analyst'] {\n  --wt-hue: #bd6c28;\n}\n.wt-face[data-kind='reader'] {\n  --wt-hue: #048798;\n}\n.wt-opener {\n  display: flex;\n  padding: 3px 14px 5px;\n}\n.wt-modal.wt-drawer {\n  width: min(310px, 95vw);\n  height: min(660px, 85vh);\n}\n.wt-drawer .wt-sidebar {\n  width: 100%;\n  height: 100%;\n  border: 0;\n}\n.wt-modal {\n  max-width: calc(100vw - 34px);\n}\n.wt-modal .wt-form {\n  display: grid;\n  gap: 14px;\n  padding: 4px 4px 6px;\n  margin: 0 -4px;\n  max-height: calc(100dvh - 185px);\n  overflow-y: auto;\n}\n.wt-form > label {\n  display: grid;\n  gap: 7px;\n}\n.wt-form select {\n  font: inherit;\n  border-radius: 10px;\n  color: inherit;\n  min-height: 35px;\n  padding-inline: 9px;\n  background: var(--wt-base);\n  border: 1px solid var(--wt-rule);\n  width: 100%;\n}\n.wt-picks {\n  overflow-y: auto;\n  max-height: min(35vh, 242px);\n  border: 1px solid var(--wt-rule);\n  padding: 5px;\n  border-radius: 12px;\n}\n.wt-picks label {\n  cursor: pointer;\n  padding: 6px 7px;\n  border-radius: 7px;\n}\n.wt-picks label:hover {\n  background: var(--wt-light);\n}\n.wt-picks input {\n  accent-color: var(--wt-blue);\n  width: 16px;\n  height: 16px;\n  flex: none;\n  margin: 0 2px;\n}\n.wt-chat {\n  display: flex;\n  flex-direction: column;\n  min-height: 0;\n  height: 100%;\n  min-width: 0;\n  container: wt-chat/inline-size;\n  background: var(--wt-base);\n}\n.wt-top {\n  padding: 7px 24px 10px;\n  border-bottom: 1px solid var(--wt-rule);\n  flex: none;\n}\n.wt-top h2 {\n  font-size: 16px;\n  font-weight: 600;\n  margin: 0;\n}\n.wt-top .wt-row > small {\n  white-space: nowrap;\n}\n.wt-members {\n  flex-wrap: wrap;\n  gap: 4px 5px;\n  margin-top: 8px;\n  max-height: 90px;\n  overflow-y: auto;\n  padding: 3px;\n}\n.wt-members button {\n  background: var(--wt-light);\n  border-radius: 30px;\n  max-width: 100%;\n}\n.wt-members button small {\n  color: var(--wt-blue) !important;\n  font-weight: 500 !important;\n}\n.wt-flow {\n  flex: 1;\n  min-height: 0;\n  overflow-y: auto;\n  scrollbar-gutter: stable;\n  overscroll-behavior: contain;\n  padding: 15px 0 6px;\n  display: flex;\n  flex-direction: column;\n}\n.wt-flow:focus-visible {\n  outline: 1px solid var(--wt-blue);\n  outline-offset: -2px;\n}\n.wt-width {\n  width: min(100% - 48px, 806px);\n  margin-inline: auto;\n}\n.wt-flow .wt-width {\n  flex: none;\n}\n.wt-flow[data-away='false'] {\n  overflow-anchor: none;\n}\n.wt-flow .wt-width:has(.wt-empty) {\n  margin-block: auto;\n}\n.wt-empty {\n  display: flex;\n  flex-direction: column;\n  align-items: center;\n  text-align: center;\n  gap: 11px;\n  padding-block: 20px;\n}\n.wt-empty h3 {\n  font-size: 22px;\n  font-weight: 580;\n  margin: 0;\n}\n.wt-empty p {\n  margin: 0;\n  color: var(--wt-secondary);\n  max-width: 440px;\n  text-wrap: balance;\n  white-space: pre-wrap;\n}\n.wt-example {\n  border: 1px solid var(--wt-rule);\n  margin-top: 10px;\n  border-radius: 18px;\n  padding-inline: 14px;\n  font-size: 13px;\n  color: var(--wt-secondary);\n}\n.wt-example svg {\n  flex: none;\n}\n.wt-example:disabled {\n  cursor: default;\n}\n.wt-post {\n  display: flex;\n  align-items: flex-start;\n  gap: 12px;\n  padding: 9px 0 12px;\n}\n.wt-post[data-from='me'] {\n  justify-content: flex-end;\n}\n.wt-post[data-from='me'] .wt-copy {\n  display: flex;\n  align-items: flex-end;\n  flex-direction: column;\n  max-width: 86%;\n}\n.wt-post .wt-copy {\n  flex: 1;\n  min-width: 0;\n}\n.wt-copy [data-markdown-variant] {\n  min-width: 0;\n  overflow-x: auto;\n  white-space: normal;\n  line-height: 1.7;\n}\n.wt-byline {\n  font-size: 14px;\n  min-height: 26px;\n  margin-bottom: 4px;\n}\n.wt-byline button,\n.wt-byline strong {\n  font-weight: 550;\n  padding: 0;\n}\n.wt-byline button:hover {\n  color: var(--wt-blue);\n}\n.wt-byline time {\n  font-size: 12px;\n  color: var(--wt-secondary);\n}\n.wt-byline small:first-of-type {\n  color: var(--wt-blue);\n  background: var(--wt-tint);\n  border-radius: 6px;\n  padding: 1px 6px;\n}\n.wt-bubble {\n  max-width: 100%;\n  background: var(--wt-tint);\n  border-radius: 15px 4px 15px 15px;\n  padding: 10px 16px;\n  white-space: pre-wrap;\n  line-height: 1.65;\n  font-size: 15px;\n}\n.wt-sending {\n  margin-left: auto;\n  width: fit-content;\n  opacity: 0.72;\n}\n.wt-typing {\n  font-size: 13px;\n  color: var(--wt-secondary);\n}\n.wt-actions {\n  gap: 1px;\n  flex-wrap: wrap;\n  margin-top: 4px;\n}\n.wt-actions button {\n  font-size: 12px;\n  color: var(--wt-secondary);\n}\n.wt-actions button:has(svg) {\n  padding-inline: 6px;\n}\n.wt-actions button:hover {\n  color: var(--wt-ink);\n}\n.wt-reply,\n.wt-copy blockquote {\n  margin: 0 0 5px;\n  padding: 4px 10px;\n  border-left: 2px solid var(--wt-blue);\n  background: var(--wt-light);\n  font-size: 13px;\n  color: var(--wt-secondary);\n  max-width: 100%;\n}\n.wt-reply {\n  justify-content: space-between;\n}\n.wt-older {\n  display: flex;\n  margin: auto;\n}\n.wt-foot {\n  flex: none;\n  position: relative;\n  padding: 6px 0 22px;\n  background: var(--wt-base);\n}\n.wt-foot .wt-bottom {\n  position: absolute;\n  bottom: 100%;\n  left: 50%;\n  transform: translateX(-50%);\n  background: var(--wt-base);\n  box-shadow: 0 3px 10px #0001;\n}\n.wt-box {\n  position: relative;\n  border: 1px solid var(--wt-rule);\n  border-radius: 20px;\n  background: var(--wt-base);\n  padding: 12px;\n  box-shadow: 0 2px 15px #00000009;\n}\n.wt-box:focus-within {\n  border-color: color-mix(in srgb, var(--wt-blue) 48%, var(--wt-rule));\n}\n.wt-box textarea {\n  display: block;\n  width: 100%;\n  box-sizing: border-box;\n  padding: 4px 5px;\n  min-height: 58px;\n  max-height: 25vh;\n  resize: none;\n  outline: none !important;\n  border: 0;\n  color: inherit;\n  background: none;\n  font: inherit;\n  line-height: 1.65;\n  font-size: 15px;\n}\n.wt-box textarea::placeholder {\n  color: var(--wt-secondary);\n}\n.wt-sendrow {\n  gap: 6px;\n  flex-wrap: wrap;\n  margin-top: 5px;\n}\n.wt-sendrow small {\n  margin-left: auto;\n  white-space: normal;\n  max-width: 65%;\n  text-align: right;\n}\n.wt-sendrow button.wt-round[aria-pressed='true'] {\n  background: var(--wt-tint);\n  color: var(--wt-blue);\n}\n.wt-sendrow .wt-warn {\n  color: var(--wt-error) !important;\n}\n.wt-sendrow .wt-send {\n  border-radius: 50%;\n  padding: 0;\n  width: 34px;\n  height: 34px;\n  flex: none;\n  margin-left: 5px;\n}\n.wt-foot > .wt-width {\n  position: relative;\n}\n.wt-menu {\n  position: absolute;\n  bottom: calc(100% + 8px);\n  left: 0;\n  z-index: 5;\n  border-radius: 14px;\n  max-height: min(36vh, 286px);\n  overflow-y: auto;\n  overscroll-behavior: contain;\n  padding: 6px;\n  box-shadow: 0 6px 26px #0002;\n  background: var(--wt-base);\n  border: 1px solid var(--wt-rule);\n  width: min(252px, 95%);\n}\n.wt-menu button {\n  display: flex;\n  align-items: center;\n  width: 100%;\n  gap: 10px;\n  min-height: 39px;\n}\n.wt-menu button[aria-selected='true'] {\n  background: var(--wt-tint);\n}\n@container wt-chat (max-width:540px) {\n  .wt-top {\n    padding: 6px 10px;\n  }\n  .wt-row {\n    gap: 6px;\n  }\n  .wt-top .wt-row > small,\n  .wt-setting span,\n  .wt-top > .wt-row > :is(.wt-face, .wt-logo) {\n    display: none;\n  }\n  .wt-width {\n    width: calc(100% - 24px);\n  }\n  .wt-sendrow {\n    gap: 2px;\n  }\n  .wt-box {\n    padding: 8px;\n  }\n  .wt-foot {\n    padding-bottom: 10px;\n  }\n  .wt-sendrow button:not(.wt-send) {\n    padding-inline: 6px;\n  }\n  .wt-post {\n    gap: 8px;\n  }\n  .wt-flow {\n    padding: 6px 0;\n  }\n  .wt-post .wt-face,\n  .wt-post .wt-logo {\n    width: 24px !important;\n    height: 24px !important;\n  }\n  .wt-members {\n    max-height: 72px;\n  }\n  .wt-sendrow small {\n    flex: 1;\n    min-width: 70px;\n  }\n}\n\n/* 仅在团队对话里收起宿主空轨迹切换行。保留原生窗口控件和右栏入口。 */\n[data-phase]:has([data-conversation-variant='main'] .wt-chat) > [data-slot] > header[data-window-drag] {\n  min-height: 0;\n  padding-bottom: 8px;\n}\n[data-phase]:has([data-conversation-variant='main'] .wt-chat)\n  > [data-slot]\n  > header[data-window-drag]\n  div:has(> [data-conversation-tabs]) {\n  display: none;\n}\n.wt-loading {\n  margin: auto;\n  color: var(--wt-secondary);\n}\n.wt-post:nth-last-child(n + 11) .wt-copy {\n  content-visibility: auto;\n  contain-intrinsic-block-size: auto 92px;\n}\n";document.head.append(node);return ()=>node.remove()});return plugin.apply(ctx)}}}});
+const plugin=module.exports;return {...plugin,apply(ctx){ctx.effect(()=>{const node=document.createElement('style');node.textContent="/* 仅在小瓦会话内显示入口，不改工作区、模型菜单或原插件的布局。 */\n.wtt-bot-home {\n  height: 100%;\n  padding: 24px;\n  display: grid;\n  place-items: center;\n  overflow: auto;\n  color: var(--dsw-alias-label-primary, inherit);\n}\n.wtt-bot-home > div {\n  display: flex;\n  flex-direction: column;\n  width: min(100%, 460px);\n  gap: 16px;\n  align-items: stretch;\n}\n.wtt-bot-home > span,\n.wtt-bot-home p {\n  color: var(--dsw-alias-label-secondary, inherit);\n  font-size: 14px;\n}\n.wtt-bot-home img {\n  align-self: center;\n}\n.wtt-bot-home h1 {\n  font-size: 24px;\n  line-height: 1.35;\n  font-weight: 580;\n  margin: 0 0 10px;\n  text-align: center;\n  text-wrap: balance;\n}\n.wtt-bot-home [role='alert'] {\n  color: var(--dsw-alias-state-error-primary, #bf3737);\n}\n.wb-spaces {\n  display: flex;\n  flex-direction: column;\n  gap: 4px;\n  overflow: auto;\n  max-height: min(51vh, 475px);\n  padding: 4px;\n}\n.wb-spaces button {\n  display: flex;\n  align-items: center;\n  gap: 14px;\n  width: 100%;\n  padding: 14px;\n  border: 0;\n  border-radius: 12px;\n  cursor: pointer;\n  text-align: left;\n  min-width: 0;\n  background: transparent;\n  font: inherit;\n  font-size: 15px;\n  color: inherit;\n}\n.wb-spaces button span {\n  flex: 1;\n  min-width: 0;\n  overflow-wrap: anywhere;\n}\n.wb-spaces button svg:last-child {\n  opacity: 0.5;\n}\n.wb-spaces button:hover,\n.wb-spaces button:focus-visible {\n  background: color-mix(in srgb, currentColor 6%, transparent);\n}\n.wtt-bot-dock {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  flex-wrap: wrap;\n  padding: 4px 0 8px;\n  container: wb-dock / inline-size;\n  width: 100%;\n  min-width: 0;\n  font-size: 14px;\n  color: var(--dsw-alias-label-primary, inherit);\n}\n.wtt-bot-dock .wb-vline {\n  height: 16px;\n  width: 1px;\n  background: var(--dsw-alias-border-l2, #d6dbe2);\n}\n.wtt-bot-dock .wb-tools {\n  display: flex;\n  align-items: center;\n  gap: 3px;\n  flex-wrap: wrap;\n}\n.wtt-bot-dock .wb-tools button,\n.wtt-bot-dock .wb-trigger {\n  display: inline-flex;\n  align-items: center;\n  height: 34px;\n  gap: 6px;\n  padding-inline: 9px;\n  font-size: 14px;\n}\n.wtt-bot-dock .wb-tools svg {\n  flex: none;\n  color: var(--dsw-alias-label-secondary, inherit);\n}\n.wtt-bot-dock .wb-trigger img {\n  height: 18px;\n  width: 18px;\n  flex: none;\n}\n.wtt-bot-dock strong {\n  font-weight: 570;\n}\n.wtt-bot-dock .wb-progress {\n  margin-left: auto;\n  border-radius: 16px;\n}\n.wtt-bot-dock [role='alert'] {\n  width: 100%;\n  color: var(--dsw-alias-state-error-primary, #c34540);\n  overflow-wrap: anywhere;\n}\n@container wb-dock (max-width:522px) {\n  .wtt-bot-dock .wb-tools button {\n    padding-inline: 7px;\n  }\n  .wtt-bot-dock .wb-tools svg {\n    display: none;\n  }\n  .wtt-bot-dock .wb-tools {\n    gap: 0;\n  }\n}\n@container wb-dock (max-width:369px) {\n  .wtt-bot-dock .wb-tools button {\n    padding-inline: 5px;\n    font-size: 13px;\n  }\n  .wtt-bot-dock .wb-trigger {\n    padding-inline: 4px;\n  }\n  .wtt-bot-dock .wb-vline {\n    display: none;\n  }\n}\n@container wb-dock (max-width:306px) {\n  .wtt-bot-dock .wb-tools svg {\n    display: block;\n  }\n  .wtt-bot-dock .wb-tools span {\n    display: none;\n  }\n  .wtt-bot-dock .wb-tools button {\n    width: 31px;\n  }\n}\n.wtt-bot-pane {\n  height: 100%;\n  width: 100%;\n  min-width: 0;\n  overflow: auto;\n  position: relative;\n}\n.wtt-bot-pane > p {\n  padding: 24px;\n}\n\n.wb-tasks {\n  --wb-muted: var(--dsw-alias-label-secondary, #707784);\n  --wb-ink: var(--dsw-alias-label-primary, CanvasText);\n  --wb-line: var(--dsw-alias-border-l2, #d6dbe2);\n  --wb-base: var(--dsw-alias-bg-base, Canvas);\n  --wb-surface: var(--dsw-alias-bg-layer-1, Canvas);\n  --wb-link: color-mix(\n    in srgb,\n    var(--dsw-alias-link, #3675e8) 76%,\n    var(--dsw-alias-label-primary, CanvasText)\n  );\n  --wb-danger: color-mix(in srgb, var(--dsw-alias-state-error-primary, #c34540) 62%, var(--wb-ink));\n  position: relative;\n  height: 100%;\n  overflow: auto;\n  scrollbar-gutter: stable;\n  background: var(--wb-base);\n  color: var(--wb-ink);\n  font-size: 14px;\n  line-height: 1.55;\n  overflow-wrap: anywhere;\n  container: wb-area / inline-size;\n}\n.wb-tasks :is(header, .wb-row, .wb-actions, .wb-foot) {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  flex-wrap: wrap;\n}\n.wb-tasks :is(header, .wb-row) {\n  justify-content: space-between;\n}\n.wb-tasks header,\n.wb-tasks .wb-foot {\n  position: sticky;\n  z-index: 3;\n  background: var(--wb-base);\n}\n.wb-tasks header {\n  top: 0;\n  padding: 12px 18px;\n  border-bottom: 1px solid var(--wb-line);\n}\n.wb-tasks .wb-foot {\n  bottom: 0;\n  padding: 12px 0;\n  border-top: 1px solid var(--wb-line);\n}\n.wb-tasks :is(.wb-content, .wb-block, .wb-stack, .wb-result, .wb-history, .wb-field, .wb-summary) {\n  min-width: 0;\n  display: flex;\n  flex-direction: column;\n  gap: 10px;\n  align-items: stretch;\n}\n.wb-tasks .wb-content {\n  max-width: 720px;\n  margin: 0 auto;\n  gap: 16px;\n  padding: 16px 20px;\n}\n.wb-tasks .wb-block + .wb-block {\n  padding-top: 14px;\n  border-top: 1px solid var(--wb-line);\n}\n.wb-tasks h3,\n.wb-tasks p {\n  margin: 0;\n}\n.wb-tasks h3 {\n  font-weight: 600;\n  font-size: 16px;\n  line-height: 1.5;\n}\n.wb-tasks strong {\n  font-weight: 550;\n}\n.wb-tasks small,\n.wb-tasks .wb-field > span:first-child {\n  font-size: 13px;\n  color: var(--wb-muted);\n}\n.wb-tasks :is(.wb-field, .wb-summary, .wb-history) {\n  gap: 5px;\n}\n.wb-tasks .wb-grow,\n.wb-tasks .wb-row > span:first-child {\n  flex: 1;\n  min-width: 0;\n}\n.wb-tasks select,\n.wb-tasks textarea {\n  box-sizing: border-box;\n  font: inherit;\n  min-width: 0;\n  width: 100%;\n  border: 1px solid var(--wb-line);\n  padding: 7px 10px;\n  border-radius: 9px;\n  background: var(--wb-surface);\n  color: inherit;\n  text-overflow: ellipsis;\n}\n.wb-tasks select:disabled {\n  color: var(--wb-muted);\n}\n.wb-tasks textarea {\n  resize: vertical;\n  min-height: 62px;\n}\n.wb-tasks .wb-error {\n  background: color-mix(in srgb, var(--wb-danger) 7%, var(--wb-base));\n  color: var(--wb-danger);\n  padding: 9px 12px;\n  border-radius: 9px;\n}\n.wb-tasks .wb-content > .wb-error:first-child {\n  position: sticky;\n  top: 60px;\n  z-index: 4;\n}\n.wb-tasks .wb-paper,\n.wb-tasks .wb-result {\n  background: var(--wb-surface);\n  color: inherit;\n  padding: 14px;\n  border-radius: 12px;\n  border: 1px solid var(--wb-line);\n}\n.wb-tasks .wb-result[hidden] {\n  display: none;\n}\n.wb-tasks .wb-paper {\n  white-space: pre-wrap;\n  line-height: 1.75;\n  max-height: 48vh;\n  overflow: auto;\n}\n.wb-tasks .wb-result ul {\n  padding-left: 20px;\n  list-style: disc;\n  margin: 0;\n}\n.wb-tasks blockquote {\n  margin: 0;\n  padding: 0 0 0 12px;\n  color: var(--wb-muted);\n  font-size: 13px;\n  border-left: 2px solid var(--wb-line);\n}\n.wb-tasks blockquote small {\n  display: block;\n}\n.wb-tasks .wb-link {\n  font: inherit;\n  font-size: 13px;\n  text-align: left;\n  border: 0;\n  background: none;\n  padding: 0;\n  cursor: pointer;\n  color: var(--wb-link);\n}\n.wb-tasks summary {\n  cursor: pointer;\n  color: var(--wb-muted);\n}\n.wb-tasks [data-state] {\n  font-size: 13px;\n  flex: none;\n  color: var(--wb-muted);\n}\n.wb-tasks :is([data-state='review'], [data-state='completed']) {\n  color: var(--wb-link);\n}\n.wb-tasks :is([data-state='failed'], [data-state='interrupted']) {\n  color: var(--wb-danger);\n}\n@container wb-area (min-width: 460px) {\n  .wb-tasks .wb-field:has(select),\n  .wb-tasks .wb-field:has(input[type='number']) {\n    display: grid;\n    grid-template-columns: minmax(102px, 0.48fr) minmax(0, 1fr);\n    gap: 12px;\n    align-items: center;\n  }\n}\n@container wb-area (max-width: 359px) {\n  .wb-tasks header,\n  .wb-tasks .wb-content {\n    padding-inline: 10px;\n  }\n  .wb-tasks .wb-row {\n    gap: 5px;\n  }\n  .wb-tasks .wb-result {\n    padding: 10px;\n  }\n}\n\n.wb-surface {\n  height: 100%;\n  display: flex;\n  flex-direction: column;\n}\n.wb-original {\n  position: relative;\n  min-height: 0;\n  flex: 1;\n  overflow: auto;\n}\n.wb-related {\n  display: flex;\n  align-items: center;\n  gap: 10px;\n  padding: 5px 12px;\n  font-size: 13px;\n  color: var(--dsw-alias-label-secondary, #737780);\n  border-bottom: 1px solid var(--dsw-alias-border-l2, #ddd);\n}\n.wb-related > span:first-child {\n  flex: 1;\n  min-width: 0;\n  text-overflow: ellipsis;\n  overflow: hidden;\n  white-space: nowrap;\n}\n.wb-related > span[role='alert'] {\n  color: var(--dsw-alias-state-error-primary, #c34540);\n}\n\n.wb-tasks .wb-launch,\n.wb-tasks .wb-records {\n  display: flex;\n  flex-direction: column;\n}\n.wb-tasks .wb-launch button,\n.wb-tasks button.wb-history {\n  color: inherit;\n  font: inherit;\n  cursor: pointer;\n  border: 0;\n  text-align: left;\n  background: transparent;\n  padding: 14px 10px;\n  border-radius: 10px;\n}\n.wb-tasks .wb-launch button {\n  display: flex;\n  align-items: center;\n  gap: 14px;\n}\n.wb-tasks .wb-launch button > span:nth-child(2) {\n  min-width: 0;\n  flex: 1;\n  display: grid;\n  gap: 3px;\n}\n.wb-tasks .wb-launch small {\n  white-space: nowrap;\n  overflow: hidden;\n  text-overflow: ellipsis;\n}\n.wb-tasks .wb-launch button > svg {\n  color: var(--wb-muted);\n}\n.wb-tasks .wb-icon {\n  display: grid;\n  place-items: center;\n  height: 38px;\n  width: 38px;\n  border-radius: 12px;\n  background: color-mix(in srgb, var(--wb-link) 8%, var(--wb-base));\n  color: var(--wb-link);\n}\n.wb-tasks .wb-launch strong {\n  font-size: 15px;\n}\n.wb-tasks .wb-records .wb-history + .wb-history {\n  position: relative;\n}\n.wb-tasks .wb-records .wb-history + .wb-history:before {\n  content: '';\n  position: absolute;\n  inset: 0 10px auto;\n  border-top: 1px solid var(--wb-line);\n}\n.wb-tasks :is(.wb-launch button, .wb-history):is(:hover, :focus-visible) {\n  background: color-mix(in srgb, currentColor 4%, transparent);\n}\n.wb-tasks .wb-right {\n  margin-left: auto;\n}\n.wb-tasks .wb-meta {\n  color: var(--wb-muted);\n}\n.wb-tasks [data-state] {\n  font-size: 12px;\n  font-weight: 540;\n  display: inline-flex;\n  align-items: center;\n  gap: 5px;\n}\n.wb-tasks [data-state]::before {\n  content: '';\n  display: inline-block;\n  width: 6px;\n  height: 6px;\n  border-radius: 50%;\n  background: currentColor;\n}\n.wb-tasks [data-state='completed'] {\n  color: var(--wb-muted);\n}\n.wb-tasks [data-state='review'] {\n  color: var(--wb-link);\n}\n.wb-tasks .wb-info > div {\n  padding: 8px 0 0;\n}\n.wb-tasks .wb-info summary,\n.wb-tasks .wb-result summary,\n.wb-tasks .wb-link {\n  min-height: 28px;\n  line-height: 1.6;\n}\n.wb-tasks .wb-info summary {\n  font-size: 13px;\n}\n.wb-tasks .wb-working {\n  display: flex;\n  align-items: center;\n  gap: 12px;\n}\n.wb-tasks progress {\n  accent-color: var(--wb-link);\n  height: 6px;\n  max-width: 32%;\n}\n.wb-tasks :is(input, textarea, select, button, summary) {\n  scroll-margin-block: 96px;\n}\n.wb-tasks .wb-foot {\n  gap: 10px;\n}\n.wb-tasks .wb-foot button {\n  min-height: 34px;\n}\n.wb-tasks .wb-content > .wb-block > h3,\n.wb-tasks .wb-content > .wb-block:first-child .wb-row h3 {\n  font-size: 17px;\n}\n.wb-tasks .wb-result[data-page] {\n  padding: 18px;\n  gap: 12px;\n}\n.wb-tasks .wb-result[data-page] h3 {\n  font-size: 17px;\n}\n.wb-tasks .wb-result[data-page] small:first-child {\n  font-variant-numeric: tabular-nums;\n}\n.wb-tasks\n  :is(\n    .wb-content,\n    .wb-block,\n    .wb-row,\n    .wb-actions,\n    .wb-field,\n    .wb-stack,\n    .wb-summary,\n    .wb-foot,\n    .wb-result\n  )\n  > * {\n  min-width: 0;\n  max-width: 100%;\n}\n.wb-tasks :is(.wb-history strong, .wb-link) {\n  overflow-wrap: anywhere;\n}\n.wb-tasks .wb-history strong {\n  display: -webkit-box;\n  -webkit-line-clamp: 2;\n  -webkit-box-orient: vertical;\n  overflow: hidden;\n}\n.wb-tasks .wb-link {\n  white-space: normal;\n}\n.wb-tasks .wb-row [role='switch'] {\n  flex-shrink: 0;\n}\n:is(.wb-tasks, .wtt-bot-home, .wtt-bot-dock)\n  :is(button, select, input, textarea, summary):focus-visible {\n  outline: 2px solid var(--dsw-alias-link, #3675e8);\n  outline-offset: 2px;\n}\n@container wb-area (max-width:380px) {\n  .wb-tasks .wb-result[data-page] {\n    padding: 12px;\n  }\n  .wb-tasks .wb-launch button {\n    padding-inline: 4px;\n  }\n  .wb-tasks .wb-foot small {\n    order: 3;\n    width: 100%;\n  }\n  .wb-tasks .wb-foot button {\n    min-height: 36px;\n  }\n}\n@media (prefers-reduced-motion: reduce) {\n  .wb-tasks *,\n  .wtt-bot-dock * {\n    animation-duration: 0.01ms !important;\n    transition-duration: 0.01ms !important;\n    scroll-behavior: auto !important;\n  }\n}\n\n.wb-tasks :is(input, textarea)::placeholder,\n.wb-tasks .wb-model-picker button span {\n  color: var(--wb-muted);\n  opacity: 1;\n}\n\n/* 机器人列表和个人设置沿用任务区与宿主主题。 */\n.wb-tasks {\n  --wt-base: var(--wb-base);\n  --wt-ink: var(--dsw-alias-label-primary, CanvasText);\n  --wb-soft: color-mix(in srgb, var(--wt-ink) 5%, var(--wb-base));\n  --wb-note: color-mix(in srgb, var(--wt-ink) 70%, var(--wb-base));\n}\n.wb-roster {\n  display: flex;\n  flex-direction: column;\n  min-width: 0;\n  gap: 4px;\n}\n.wb-roster > .wb-row {\n  margin-bottom: 12px;\n}\n.wb-roster h4 {\n  font: inherit;\n  font-size: 13px;\n  font-weight: 500;\n  margin: 16px 0 5px;\n  color: var(--wb-note);\n}\n.wb-person-line,\n.wb-person-open,\n.wb-identity,\n.wb-avatar,\n.wb-template-grid button {\n  display: flex;\n  align-items: center;\n  min-width: 0;\n  gap: 8px;\n}\n.wb-person-line {\n  border-radius: 12px;\n  gap: 2px;\n  padding-right: 4px;\n}\n.wb-person-open,\n.wb-avatar,\n.wb-avatars button,\n.wb-template-grid button {\n  border: 0;\n  border-radius: 10px;\n  text-align: left;\n  padding: 8px;\n  background: transparent;\n  color: inherit;\n  cursor: pointer;\n  font: inherit;\n}\n.wb-person-open {\n  flex: 1;\n  gap: 12px;\n  min-height: 60px;\n}\n.wb-person-open > span:nth-child(2) {\n  min-width: 0;\n  flex: 1;\n}\n.wb-person-open strong,\n.wb-tasks .wb-ellip {\n  display: block;\n  white-space: nowrap;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  color: inherit;\n}\n.wb-tasks .wb-ellip {\n  color: var(--wb-note);\n  margin-top: 2px;\n}\n.wb-person-line:hover,\n.wb-roster > .wb-person-open:hover,\n.wb-avatar:hover,\n.wb-avatars button:hover,\n.wb-template-grid button:hover {\n  background: var(--wb-soft);\n}\n.wb-avatar {\n  gap: 5px;\n  padding: 4px;\n  align-self: flex-end;\n}\n.wb-avatars button {\n  padding: 4px;\n}\n.wb-identity .wb-field {\n  min-width: 0;\n  flex: 1;\n}\n.wb-profile-title {\n  min-height: 32px;\n}\n.wb-profile-title button {\n  padding-inline: 5px;\n}\n.wb-profile-title h3 {\n  flex: 1;\n  text-align: center;\n}\n.wb-back {\n  display: inline-flex;\n  transform: rotate(180deg);\n}\n.wb-template-grid,\n.wb-permissions {\n  display: grid;\n  grid-template-columns: repeat(2, minmax(0, 1fr));\n  gap: 8px;\n}\n.wb-template-grid button {\n  border: 1px solid var(--wb-line);\n  padding: 9px 10px;\n  line-height: 1.35;\n  min-height: 46px;\n  gap: 8px;\n}\n.wb-template-grid button[aria-pressed='true'],\n.wb-avatars button[aria-pressed='true'] {\n  border-color: var(--wb-link);\n  background: color-mix(in srgb, var(--wb-link) 8%, var(--wb-base));\n  box-shadow: inset 0 0 0 1px var(--wb-link);\n  font-weight: 550;\n}\n.wb-mission-label {\n  font-size: 13px;\n  color: var(--wb-note);\n}\n.wb-permissions {\n  column-gap: 30px;\n  row-gap: 6px;\n}\n.wb-permissions .wb-row {\n  min-height: 34px;\n  flex-wrap: nowrap;\n}\n.wb-tasks .wb-foot [role='alert'] {\n  font-size: 13px;\n  max-width: 100%;\n  color: var(--wb-danger);\n}\n.wb-status summary {\n  padding-block: 8px;\n}\n.wb-status .wb-row {\n  padding: 4px 0;\n}\n@container wb-area (min-width:540px) {\n  .wb-template-grid {\n    grid-template-columns: repeat(3, minmax(0, 1fr));\n  }\n}\n@container wb-area (max-width:467px) {\n  .wb-permissions {\n    grid-template-columns: 1fr;\n  }\n  .wb-profile-title h3 {\n    order: -1;\n    flex-basis: 100%;\n    text-align: left;\n  }\n}\n@container wb-area (max-width:330px) {\n  .wb-template-grid button {\n    padding-inline: 6px;\n    gap: 4px;\n    font-size: 13px;\n  }\n  .wb-person-open {\n    gap: 6px;\n    padding-inline: 2px;\n  }\n}\n\n/* 仅由处在主会话的 WTT Bot 挂载，复用宿主字号、前景色和主题。 */\n.wt-layout,\n.wt-modal {\n  --wt-ink: var(--dsw-alias-label-primary, CanvasText);\n  --wt-base: var(--dsw-alias-bg-base, Canvas);\n  --wt-secondary: color-mix(in srgb, var(--wt-ink) 69%, var(--wt-base));\n  --wt-rule: color-mix(in srgb, var(--wt-ink) 11%, var(--wt-base));\n  --wt-light: color-mix(in srgb, var(--wt-ink) 4%, var(--wt-base));\n  --wt-hover: color-mix(in srgb, var(--wt-ink) 7%, var(--wt-base));\n  --wt-blue: color-mix(in srgb, var(--dsw-alias-link, #366fea) 68%, var(--wt-ink));\n  --wt-tint: color-mix(in srgb, #3f7cfe 11%, var(--wt-base));\n  --wt-error: color-mix(in srgb, var(--dsw-alias-state-error-primary, #cf4435) 72%, var(--wt-ink));\n  color: var(--wt-ink);\n  font-size: 14px;\n  line-height: 1.55;\n  overflow-wrap: anywhere;\n}\n.wt-layout {\n  display: flex;\n  flex: 1;\n  min-width: 0;\n  min-height: 0;\n}\n.wt-layout :is(.wt-sidebar, .wt-main, .wt-post, .wt-foot, .wt-box, .wt-width, .wt-top),\n.wt-modal .wt-sidebar {\n  box-sizing: border-box;\n}\n.wt-layout :is(button, textarea, input, select):focus-visible,\n.wt-modal :is(button, input, select):focus-visible {\n  outline: 2px solid var(--wt-blue);\n  outline-offset: 2px;\n}\n.wt-layout :is(.wt-sidebar, .wt-chat) small,\n.wt-modal small {\n  color: var(--wt-secondary);\n  font-size: 12px;\n  font-weight: 400;\n}\n.wt-layout [role='alert'],\n.wt-modal [role='alert'] {\n  font-size: 13px;\n  color: var(--wt-error);\n  padding: 5px 0;\n}\n.wt-main > .wt-error {\n  padding: 4px 16px;\n}\n.wt-layout .wt-main {\n  flex: 1;\n  min-width: 0;\n  min-height: 0;\n  display: flex;\n  flex-direction: column;\n  position: relative;\n}\n.wt-sidebar {\n  display: flex;\n  flex-direction: column;\n  flex: none;\n  min-height: 0;\n  width: clamp(196px, 15vw, 248px);\n  border-right: 1px solid var(--wt-rule);\n  padding: 10px 12px;\n  gap: 8px;\n}\n.wt-layout .wt-head,\n.wt-modal .wt-head,\n.wt-section,\n.wt-row,\n.wt-person,\n.wt-create,\n.wt-manage,\n.wt-members,\n.wt-byline,\n.wt-reply,\n.wt-sendrow,\n.wt-picks label,\n.wt-example,\n.wt-actions {\n  display: flex;\n  align-items: center;\n  min-width: 0;\n  gap: 9px;\n}\n.wt-head,\n.wt-section,\n.wt-form .wt-row {\n  justify-content: space-between;\n}\n.wt-head {\n  height: 36px;\n  padding-inline: 9px 1px;\n  flex: none;\n}\n.wt-head strong {\n  font-weight: 600;\n  font-size: 15px;\n}\n.wt-directory {\n  display: flex;\n  flex-direction: column;\n  min-height: 0;\n  gap: 3px;\n  overflow-y: auto;\n  overscroll-behavior: contain;\n  padding: 4px;\n  flex: 1;\n}\n.wt-section {\n  margin-top: 14px;\n  padding-inline: 8px 0;\n  height: 28px;\n  flex: none;\n}\n.wt-section h3,\n.wt-directory p {\n  font-weight: 500;\n  font-size: 13px;\n  margin: 0;\n  color: var(--wt-secondary);\n}\n.wt-person,\n.wt-create,\n.wt-manage,\n.wt-example,\n.wt-byline button,\n.wt-menu button {\n  box-sizing: border-box;\n  flex: none;\n  background: transparent;\n  color: inherit;\n  border: 0;\n  cursor: pointer;\n  border-radius: 10px;\n  font: inherit;\n  text-align: left;\n  line-height: 1.5;\n  padding: 8px 9px;\n}\n.wt-person,\n.wt-create,\n.wt-manage {\n  min-height: 44px;\n  width: 100%;\n}\n.wt-person > span:nth-child(2),\n.wt-members button > span:nth-child(2),\n.wt-top h2,\n.wt-reply > span {\n  min-width: 0;\n  white-space: nowrap;\n  text-overflow: ellipsis;\n  overflow: hidden;\n}\n.wt-person small,\n.wt-top .wt-setting {\n  margin-left: auto;\n  flex: none;\n}\n.wt-create,\n.wt-manage {\n  padding-left: 14px;\n  color: var(--wt-secondary);\n}\n.wt-create {\n  background: var(--wt-light);\n  color: var(--wt-ink);\n}\n.wt-person:hover,\n.wt-create:hover,\n.wt-manage:hover,\n.wt-example:not(:disabled):hover,\n.wt-menu button:hover {\n  background: var(--wt-hover);\n}\n.wt-person[aria-current] {\n  background: var(--wt-tint);\n  font-weight: 550;\n}\n.wt-logo,\n.wt-face {\n  flex: none;\n  object-fit: contain;\n}\n.wt-face {\n  --wt-hue: #4079db;\n  display: inline-grid;\n  place-items: center;\n  border-radius: 35%;\n  background: color-mix(in srgb, var(--wt-hue) 13%, var(--wt-base));\n  color: color-mix(in srgb, var(--wt-hue) 74%, var(--wt-ink));\n}\n.wt-face[data-kind='lesson'] {\n  --wt-hue: #825add;\n}\n.wt-face[data-kind='exam'] {\n  --wt-hue: #138c73;\n}\n.wt-face[data-kind='writer'] {\n  --wt-hue: #356fd7;\n}\n.wt-face[data-kind='analyst'] {\n  --wt-hue: #bd6c28;\n}\n.wt-face[data-kind='reader'] {\n  --wt-hue: #048798;\n}\n.wt-opener {\n  display: flex;\n  padding: 3px 14px 5px;\n}\n.wt-modal.wt-drawer {\n  width: min(310px, 95vw);\n  height: min(660px, 85vh);\n}\n.wt-drawer .wt-sidebar {\n  width: 100%;\n  height: 100%;\n  border: 0;\n}\n.wt-modal {\n  max-width: calc(100vw - 34px);\n}\n.wt-modal .wt-form {\n  display: grid;\n  gap: 14px;\n  padding: 4px 4px 6px;\n  margin: 0 -4px;\n  max-height: calc(100dvh - 185px);\n  overflow-y: auto;\n}\n.wt-form > label {\n  display: grid;\n  gap: 7px;\n}\n.wt-form select {\n  font: inherit;\n  border-radius: 10px;\n  color: inherit;\n  min-height: 35px;\n  padding-inline: 9px;\n  background: var(--wt-base);\n  border: 1px solid var(--wt-rule);\n  width: 100%;\n}\n.wt-picks {\n  overflow-y: auto;\n  max-height: min(35vh, 242px);\n  border: 1px solid var(--wt-rule);\n  padding: 5px;\n  border-radius: 12px;\n}\n.wt-picks label {\n  cursor: pointer;\n  padding: 6px 7px;\n  border-radius: 7px;\n}\n.wt-picks label:hover {\n  background: var(--wt-light);\n}\n.wt-picks input {\n  accent-color: var(--wt-blue);\n  width: 16px;\n  height: 16px;\n  flex: none;\n  margin: 0 2px;\n}\n.wt-chat {\n  display: flex;\n  flex-direction: column;\n  min-height: 0;\n  height: 100%;\n  min-width: 0;\n  container: wt-chat/inline-size;\n  background: var(--wt-base);\n}\n.wt-top {\n  padding: 7px 24px 10px;\n  border-bottom: 1px solid var(--wt-rule);\n  flex: none;\n}\n.wt-top h2 {\n  font-size: 16px;\n  font-weight: 600;\n  margin: 0;\n}\n.wt-top .wt-row > small {\n  white-space: nowrap;\n}\n.wt-members {\n  flex-wrap: wrap;\n  gap: 4px 5px;\n  margin-top: 8px;\n  max-height: 90px;\n  overflow-y: auto;\n  padding: 3px;\n}\n.wt-members button {\n  background: var(--wt-light);\n  border-radius: 30px;\n  max-width: 100%;\n}\n.wt-members button small {\n  color: var(--wt-blue) !important;\n  font-weight: 500 !important;\n}\n.wt-flow {\n  flex: 1;\n  min-height: 0;\n  overflow-y: auto;\n  scrollbar-gutter: stable;\n  overscroll-behavior: contain;\n  padding: 15px 0 6px;\n  display: flex;\n  flex-direction: column;\n}\n.wt-flow:focus-visible {\n  outline: 1px solid var(--wt-blue);\n  outline-offset: -2px;\n}\n.wt-width {\n  width: min(100% - 48px, 806px);\n  margin-inline: auto;\n}\n.wt-flow .wt-width {\n  flex: none;\n}\n.wt-flow[data-away='false'] {\n  overflow-anchor: none;\n}\n.wt-flow .wt-width:has(.wt-empty) {\n  margin-block: auto;\n}\n.wt-empty {\n  display: flex;\n  flex-direction: column;\n  align-items: center;\n  text-align: center;\n  gap: 11px;\n  padding-block: 20px;\n}\n.wt-empty h3 {\n  font-size: 22px;\n  font-weight: 580;\n  margin: 0;\n}\n.wt-empty p {\n  margin: 0;\n  color: var(--wt-secondary);\n  max-width: 440px;\n  text-wrap: balance;\n  white-space: pre-wrap;\n}\n.wt-example {\n  border: 1px solid var(--wt-rule);\n  margin-top: 10px;\n  border-radius: 18px;\n  padding-inline: 14px;\n  font-size: 13px;\n  color: var(--wt-secondary);\n}\n.wt-example svg {\n  flex: none;\n}\n.wt-example:disabled {\n  cursor: default;\n}\n.wt-post {\n  display: flex;\n  align-items: flex-start;\n  gap: 12px;\n  padding: 9px 0 12px;\n}\n.wt-post[data-from='me'] {\n  justify-content: flex-end;\n}\n.wt-post[data-from='me'] .wt-copy {\n  display: flex;\n  align-items: flex-end;\n  flex-direction: column;\n  max-width: 86%;\n}\n.wt-post .wt-copy {\n  flex: 1;\n  min-width: 0;\n}\n.wt-copy [data-markdown-variant] {\n  min-width: 0;\n  overflow-x: auto;\n  white-space: normal;\n  line-height: 1.7;\n}\n.wt-byline {\n  font-size: 14px;\n  min-height: 26px;\n  margin-bottom: 4px;\n}\n.wt-byline button,\n.wt-byline strong {\n  font-weight: 550;\n  padding: 0;\n}\n.wt-byline button:hover {\n  color: var(--wt-blue);\n}\n.wt-byline time {\n  font-size: 12px;\n  color: var(--wt-secondary);\n}\n.wt-byline small:first-of-type {\n  color: var(--wt-blue);\n  background: var(--wt-tint);\n  border-radius: 6px;\n  padding: 1px 6px;\n}\n.wt-bubble {\n  max-width: 100%;\n  background: var(--wt-tint);\n  border-radius: 15px 4px 15px 15px;\n  padding: 10px 16px;\n  white-space: pre-wrap;\n  line-height: 1.65;\n  font-size: 15px;\n}\n.wt-sending {\n  margin-left: auto;\n  width: fit-content;\n  opacity: 0.72;\n}\n.wt-typing {\n  font-size: 13px;\n  color: var(--wt-secondary);\n}\n.wt-actions {\n  gap: 1px;\n  flex-wrap: wrap;\n  margin-top: 4px;\n}\n.wt-actions button {\n  font-size: 12px;\n  color: var(--wt-secondary);\n}\n.wt-actions button:has(svg) {\n  padding-inline: 6px;\n}\n.wt-actions button:hover {\n  color: var(--wt-ink);\n}\n.wt-reply,\n.wt-copy blockquote {\n  margin: 0 0 5px;\n  padding: 4px 10px;\n  border-left: 2px solid var(--wt-blue);\n  background: var(--wt-light);\n  font-size: 13px;\n  color: var(--wt-secondary);\n  max-width: 100%;\n}\n.wt-reply {\n  justify-content: space-between;\n}\n.wt-older {\n  display: flex;\n  margin: auto;\n}\n.wt-foot {\n  flex: none;\n  position: relative;\n  padding: 6px 0 22px;\n  background: var(--wt-base);\n}\n.wt-foot .wt-bottom {\n  position: absolute;\n  bottom: 100%;\n  left: 50%;\n  transform: translateX(-50%);\n  background: var(--wt-base);\n  box-shadow: 0 3px 10px #0001;\n}\n.wt-box {\n  position: relative;\n  border: 1px solid var(--wt-rule);\n  border-radius: 20px;\n  background: var(--wt-base);\n  padding: 12px;\n  box-shadow: 0 2px 15px #00000009;\n}\n.wt-box:focus-within {\n  border-color: color-mix(in srgb, var(--wt-blue) 48%, var(--wt-rule));\n}\n.wt-box textarea {\n  display: block;\n  width: 100%;\n  box-sizing: border-box;\n  padding: 4px 5px;\n  min-height: 58px;\n  max-height: 25vh;\n  resize: none;\n  outline: none !important;\n  border: 0;\n  color: inherit;\n  background: none;\n  font: inherit;\n  line-height: 1.65;\n  font-size: 15px;\n}\n.wt-box textarea::placeholder {\n  color: var(--wt-secondary);\n}\n.wt-sendrow {\n  gap: 6px;\n  flex-wrap: wrap;\n  margin-top: 5px;\n}\n.wt-sendrow small {\n  margin-left: auto;\n  white-space: normal;\n  max-width: 65%;\n  text-align: right;\n}\n.wt-sendrow button.wt-round[aria-pressed='true'] {\n  background: var(--wt-tint);\n  color: var(--wt-blue);\n}\n.wt-sendrow .wt-warn {\n  color: var(--wt-error) !important;\n}\n.wt-sendrow .wt-send {\n  border-radius: 50%;\n  padding: 0;\n  width: 34px;\n  height: 34px;\n  flex: none;\n  margin-left: 5px;\n}\n.wt-foot > .wt-width {\n  position: relative;\n}\n.wt-menu {\n  position: absolute;\n  bottom: calc(100% + 8px);\n  left: 0;\n  z-index: 5;\n  border-radius: 14px;\n  max-height: min(36vh, 286px);\n  overflow-y: auto;\n  overscroll-behavior: contain;\n  padding: 6px;\n  box-shadow: 0 6px 26px #0002;\n  background: var(--wt-base);\n  border: 1px solid var(--wt-rule);\n  width: min(252px, 95%);\n}\n.wt-menu button {\n  display: flex;\n  align-items: center;\n  width: 100%;\n  gap: 10px;\n  min-height: 39px;\n}\n.wt-menu button[aria-selected='true'] {\n  background: var(--wt-tint);\n}\n@container wt-chat (max-width:540px) {\n  .wt-top {\n    padding: 6px 10px;\n  }\n  .wt-row {\n    gap: 6px;\n  }\n  .wt-top .wt-row > small,\n  .wt-setting span,\n  .wt-top > .wt-row > :is(.wt-face, .wt-logo) {\n    display: none;\n  }\n  .wt-width {\n    width: calc(100% - 24px);\n  }\n  .wt-sendrow {\n    gap: 2px;\n  }\n  .wt-box {\n    padding: 8px;\n  }\n  .wt-foot {\n    padding-bottom: 10px;\n  }\n  .wt-sendrow button:not(.wt-send) {\n    padding-inline: 6px;\n  }\n  .wt-post {\n    gap: 8px;\n  }\n  .wt-flow {\n    padding: 6px 0;\n  }\n  .wt-post .wt-face,\n  .wt-post .wt-logo {\n    width: 24px !important;\n    height: 24px !important;\n  }\n  .wt-members {\n    max-height: 72px;\n  }\n  .wt-sendrow small {\n    flex: 1;\n    min-width: 70px;\n  }\n}\n\n/* 仅在团队对话里收起宿主空轨迹切换行。保留原生窗口控件和右栏入口。 */\n[data-phase]:has([data-conversation-variant='main'] .wt-chat) > [data-slot] > header[data-window-drag] {\n  min-height: 0;\n  padding-bottom: 8px;\n}\n[data-phase]:has([data-conversation-variant='main'] .wt-chat)\n  > [data-slot]\n  > header[data-window-drag]\n  div:has(> [data-conversation-tabs]) {\n  display: none;\n}\n.wt-loading {\n  margin: auto;\n  color: var(--wt-secondary);\n}\n.wt-post:nth-last-child(n + 11) .wt-copy {\n  content-visibility: auto;\n  contain-intrinsic-block-size: auto 92px;\n}\n\n.wt-section .wt-add-bot {\n  gap: 3px;\n  font-size: 13px;\n  color: var(--wt-blue);\n  padding-inline: 5px;\n}\n.wt-face[data-kind='custom'] {\n  --wt-hue: #7155c7;\n}\n.wt-face[data-kind='initial'] {\n  --wt-hue: #bf4275;\n}\n.wt-face[data-kind='initial'] b {\n  font-weight: 600;\n  line-height: 1;\n}\n";document.head.append(node);return ()=>node.remove()});return plugin.apply(ctx)}}}});
