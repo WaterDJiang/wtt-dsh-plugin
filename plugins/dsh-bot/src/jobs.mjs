@@ -1,4 +1,4 @@
-import { policy } from './job-policy.mjs'
+import { policy, requestFor } from './job-policy.mjs'
 
 const active = new Set(['generating', 'publishing'])
 const names = {
@@ -128,7 +128,7 @@ export function jobs(ctx, db, sessions, services, settings) {
     return summary(job)
   }
   function discard(job) {
-    if (job.kind !== 'lesson') return
+    if (job.kind !== 'lesson' || !job.target) return
     try {
       services.find('canvas')?.discardDeck?.(job.target, job.id)
     } catch {
@@ -265,6 +265,7 @@ export function jobs(ctx, db, sessions, services, settings) {
       revise,
       market: job.market,
       blocked,
+      readOnly: !!settings.binding(job.sessionId).readOnly,
       headVersionId,
       ...(job.privateContext ? { privateContext: true } : {}),
       ...(blocked ? { pointers } : { draft, evidence, receipt, query, preview: job.preview }),
@@ -328,6 +329,37 @@ export function jobs(ctx, db, sessions, services, settings) {
       return mark(job, 'cancelled', '已取消')
     }
     if (data.confirmed !== true) throw Error('需要本人确认本次操作')
+    if (
+      action === 'locate' &&
+      job.phase === 'review' &&
+      job.draft &&
+      !job.target &&
+      !job.source &&
+      job.kind !== 'exam'
+    ) {
+      const live = settings.binding(sessionId)
+      if (data.once) {
+        const canvas = services.get('canvas')
+        const target = canvas.check(data.once)
+        const project = canvas.projects().find((p) => p.id === target.projectId)
+        if (!project) throw Error('未登记此创作项目')
+        job.target = { ...target, projectName: project.name }
+        job.once = true
+      } else {
+        if (!live.canvas) throw Error('请先在对话下方选择工作区和画布')
+        job.target = live.canvas
+      }
+      await rules.verifyEvidence(job, signal)
+      if (job.kind === 'lesson') {
+        const canvas = services.get('canvas')
+        await canvas.checkTemplate(job.target, job.options.template, signal)
+        if (canvas.prepareDeck) job.preview = await canvas.prepareDeck(requestFor(job), signal)
+      }
+      rules.check(job, signal)
+      if (read(job).revision !== revision) throw Error('任务状态已更新，请重新核对')
+      mark(job, 'review', '请核对写入位置和预览')
+      return summary(job)
+    }
     if (action === 'retry' && ['interrupted', 'failed'].includes(job.phase) && !job.draft) {
       rules.check(job, signal)
       job.attempt++
@@ -341,6 +373,8 @@ export function jobs(ctx, db, sessions, services, settings) {
       ['review', 'interrupted', 'failed'].includes(job.phase)
     ) {
       rules.check(job, signal)
+      if (!job.target) throw Error('请先选择工作区并核对写入位置')
+      if (settings.binding(sessionId).readOnly) throw Error('当前对话仅允许预览')
       const head = rules.currentHead(job)
       if (job.source && head !== job.source.versionId && head !== data.acceptedHead)
         throw Error('请确认仍采用 V' + job.source.number + '，不使用新版')

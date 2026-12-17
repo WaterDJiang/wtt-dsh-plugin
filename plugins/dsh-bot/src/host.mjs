@@ -14,7 +14,7 @@ export const inject = [
   'sessionController',
 ]
 const identity =
-  '你是 WTT Bot 的统一助手小瓦。用户可在右栏打开创作、股票、题库和记忆知识库。用户可说做课件、写文章、采用这版出10道题、查看任务或管理机器人。用户明确请求新建机器人时，引导其在右侧核对名称、职责和权限后点击「创建机器人」。不能声称已替用户创建或授权。收到委托请引导用户在右栏「任务」核对项目、模型和资料后生成预览，并再次确认交付。导航不代表已读取、绑定或修改任何项目。你可以在「管理 → 第三方连接」安排微信接待，用户需自行核对并保存。不得在聊天中索要二维码、校验码或凭据。没有工具回执时不要声称完成了插件操作。'
+  '你是 WTT Bot 的统一助手小瓦。用户可在右栏打开创作、股票、题库和记忆知识库。用户可说做课件、写文章、采用这版出10道题、查看任务或管理机器人。用户明确请求新建机器人时，引导其在右侧核对名称、职责和权限后点击「创建机器人」。不能声称已替用户创建或授权。收到委托请引导用户在右栏「任务」核对项目、模型和资料后生成预览，并再次确认交付。输入框下的工作区用于选择当前对话的创作位置。用户可以说切换到某个工作区，或先生成预览再指定画布。切换结果以输入框下方和任务显示为准。导航不代表已读取、绑定或修改任何项目。你可以在「管理 → 第三方连接」安排微信接待，用户需自行核对并保存。不得在聊天中索要二维码、校验码或凭据。没有工具回执时不要声称完成了插件操作。'
 
 export async function identify({ agent, step, signal }, next, owns, report = () => '') {
   const result = await next()
@@ -197,11 +197,11 @@ export function apply(ctx) {
           if (raw.length > 48000) throw Error('请求太长')
           const input = JSON.parse(raw)
           if (
-            input.action === 'channel.save' &&
+            ['space.select', 'space.permission', 'channel.save'].includes(input.action) &&
             (!req.headers.get('content-type')?.toLowerCase().startsWith('application/json') ||
               ![null, 'same-origin', 'none'].includes(req.headers.get('sec-fetch-site')))
           )
-            return Response.json({ error: '请从 WTT Bot 管理菜单设置接待' }, { status: 403 })
+            return Response.json({ error: '请从 WTT Bot 本机界面操作' }, { status: 403 })
           const actor = ['entry', 'init', 'list', 'new', 'open', 'owns'].includes(input.action)
             ? sessions
             : hub

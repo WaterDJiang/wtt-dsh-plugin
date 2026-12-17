@@ -1,6 +1,6 @@
 {
   "name": "@wtt/dsh-bot",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "和小瓦对话，自定义机器人、私聊和组建团队。管理微信接待，调度创作、行情、题库与知识库，核对预览后交付。",
   "private": true,
   "type": "module",

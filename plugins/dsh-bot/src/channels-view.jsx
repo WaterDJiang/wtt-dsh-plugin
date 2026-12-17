@@ -7,7 +7,7 @@ import {
   IconRefreshOutlineRegular as Refresh,
   IconLinkOutlineRegular as Link,
 } from '@deepseek-ai/dsh-client-ui-primitives'
-import { isPairing, pickProject, projectLabel, states, unavailable, wechat } from './wechat.mjs'
+import { isPairing, projectLabel, states, unavailable, wechat } from './wechat.mjs'
 import { ReceiverSettings } from './receiver-settings.jsx'
 
 function ProjectOptions({ projects }) {
@@ -18,99 +18,16 @@ function ProjectOptions({ projects }) {
   ))
 }
 
-function Start({ api, sessionId, state, busy, change }) {
-  const [chosen, pick] = useState('')
-  const [list, set] = useState(null)
-  const [canvas, select] = useState('')
-  const [error, fail] = useState('')
-  const [attempt, reload] = useState(0)
-  const projectId = pickProject(state.projects, chosen, state.parentProjectId)
-  useEffect(() => {
-    if (!projectId) return
-    const ctl = new AbortController()
-    set(null)
-    fail('')
-    api('canvases', { sessionId, projectId }, ctl.signal)
-      .then((rows) => {
-        if (!ctl.signal.aborted) {
-          const preferred = rows.find((c) => c.id === state.target?.canvasId)
-          select(preferred?.id || rows[0]?.id || '')
-          set({ projectId, rows })
-        }
-      })
-      .catch((e) => {
-        if (!ctl.signal.aborted) fail(e.message)
-      })
-    return () => ctl.abort()
-  }, [projectId, sessionId, api, attempt, state.target?.canvasId])
-  const boards = list?.projectId === projectId ? list.rows : null
+function Start({ state, busy, change }) {
   const expired = state.phase === 'expired'
   return (
-    <>
-      <div className="wt-channel-pair">
-        <label>
-          起始项目
-          <select
-            aria-label="起始项目"
-            value={projectId}
-            disabled={busy || !state.projects.length}
-            onChange={(e) => pick(e.target.value)}
-          >
-            {!projectId && (
-              <option value="" disabled>
-                请选择项目
-              </option>
-            )}
-            <ProjectOptions projects={state.projects} />
-          </select>
-        </label>
-        <label>
-          起始画布
-          <select
-            aria-label="起始画布"
-            value={canvas}
-            disabled={busy || !boards?.length}
-            onChange={(e) => select(e.target.value)}
-          >
-            {boards?.length ? (
-              boards.map((c) => (
-                <option value={c.id} key={c.id}>
-                  {c.title}
-                </option>
-              ))
-            ) : (
-              <option value="">
-                {!projectId ? '请先选项目' : boards ? '暂无画布' : error ? '读取失败' : '正在读取…'}
-              </option>
-            )}
-          </select>
-        </label>
-      </div>
-      {!state.projects.length && <div role="alert">请先在创作工作台登记项目。</div>}
-      {error && (
-        <div role="alert">
-          {error}{' '}
-          <Button size="sm" onClick={() => reload((n) => n + 1)}>
-            重试
-          </Button>
-        </div>
-      )}
-      <small>
-        {expired
-          ? '同一账号续连会沿用原有接待设置。'
-          : '默认由工作台小瓦接待。扫码后可切换到总助手、机器人或群聊。'}
-      </small>
-      <Button
-        variant="primary"
-        className="wt-channel-connect"
-        disabled={busy || !projectId || !boards}
-        onClick={() =>
-          change(expired ? 'pair' : 'connect', { projectId, canvasId: canvas || undefined })
-        }
-      >
-        {busy ? '正在获取二维码…' : expired ? '重新扫码' : '连接微信'}
-      </Button>
-    </>
+    <Button
+      variant="primary"
+      disabled={busy}
+      onClick={() => change(expired ? 'pair' : 'connect', {})}
+    >
+      {busy ? '正在获取二维码…' : expired ? '重新扫码' : '连接微信'}
+    </Button>
   )
 }
 
@@ -213,7 +130,7 @@ function Settings({ state, busy, change, confirm }) {
       <summary>连接设置</summary>
       <div className="wt-receiver">
         <label>
-          微信新建项目的存放目录
+          工作台新建微信项目的存放目录
           <select
             aria-label="微信新建项目的存放目录"
             value={id}
@@ -326,7 +243,7 @@ export function ChannelDialog({ api, sessionId, enabled, close, updated, visit }
   const usable = isBound && phase !== 'expired'
   const position = state?.target
   const refresh = () => request()
-  const message = error || state?.error || state?.targetError
+  const message = error || state?.error || (!state?.routed && state?.targetError)
   if (isBound && confirm && confirm === (state.routeVersion || 'legacy') && !error)
     return (
       <Modal
@@ -409,7 +326,7 @@ export function ChannelDialog({ api, sessionId, enabled, close, updated, visit }
             {state && !error && (
               <>
                 {(phase === 'unbound' || phase === 'expired') && (
-                  <Start {...{ api, sessionId, state, busy, change }} />
+                  <Start {...{ state, busy, change }} />
                 )}
                 {pairing && <Pair key={state.pairingId} {...{ state, busy, change }} />}
                 {usable &&
@@ -422,7 +339,6 @@ export function ChannelDialog({ api, sessionId, enabled, close, updated, visit }
                         revision,
                       ])}
                       {...{
-                        projects: state.projects,
                         saved,
                         onSaved,
                         api,
@@ -439,9 +355,9 @@ export function ChannelDialog({ api, sessionId, enabled, close, updated, visit }
                       当前由工作台小瓦接待。更新 WTT 创作工作台至 0.69.0 后可选择机器人或群聊。
                     </small>
                   ))}
-                {position && (pairing || (usable && !state.routeVersion)) && (
+                {position && usable && !state.routeVersion && (
                   <div className="wt-channel-location">
-                    <small>{pairing ? '起始位置' : '微信工作位置'}</small>
+                    <small>微信工作位置</small>
                     <span>
                       {position.projectName} / {position.canvasTitle || '暂无画布'}
                     </span>

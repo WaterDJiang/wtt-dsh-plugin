@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react'
 import { Button } from '@deepseek-ai/dsh-client-ui-primitives'
+import { SpacePicker } from './space-picker.jsx'
 import { Entry, BotMenu, Glyph, rememberWorkspace } from './entry.jsx'
 import logo from './assets/wattter-agent.png'
 import { registerPanes, usePanels } from './panes.jsx'
@@ -72,6 +73,8 @@ export function apply(ctx) {
     ctx,
     async (action, data, signal) => {
       const result = await api(action, data, signal)
+      if (action === 'bind')
+        window.dispatchEvent(new CustomEvent('wtt-space-bound', { detail: data.sessionId }))
       if (action === 'saveProfile') for (const refresh of refreshTeam) refresh()
       if (
         ['approve', 'start', 'retry', 'cancel'].includes(action) ||
@@ -132,9 +135,11 @@ export function apply(ctx) {
       />
     )
   }
-  function Dock({ sessionId, team, currentBot }) {
+  function Dock({ sessionId, team, currentBot, spaceRequest, clearSpace }) {
+    const [request, requestSpace] = useState(null)
     const [channelSession, channel] = useState(null)
     useEffect(() => {
+      requestSpace(null)
       channel(null)
     }, [sessionId])
     const [verified, setVerified] = useState(null)
@@ -202,6 +207,12 @@ export function apply(ctx) {
     function open(key, target) {
       try {
         setError('')
+        if (key === 'wtt-creation-workbench' && !target) {
+          api('space.list', { sessionId })
+            .then(({ binding }) => navigate(sessionId, key, binding.canvas || undefined))
+            .catch((e) => setError(e.message))
+          return
+        }
         navigate(sessionId, key, target)
       } catch (e) {
         setError(e.message)
@@ -210,7 +221,7 @@ export function apply(ctx) {
     useEffect(() => {
       if (!mine || team) return
       const source = ctx.sessions.binding(sessionId)?.eventSource
-      if (source) return watchCommands(source, open)
+      if (source) return watchCommands(source, open, requestSpace)
     }, [mine, sessionId, team])
     if (!mine) return null
     return (
@@ -227,6 +238,12 @@ export function apply(ctx) {
             <span className="wb-vline" aria-hidden="true" />
           </>
         )}
+        <SpacePicker
+          key={sessionId}
+          {...{ api, sessionId, open }}
+          request={team ? spaceRequest : request}
+          clear={team ? clearSpace : () => requestSpace(null)}
+        />
         <div className="wb-tools">
           <Button
             size="sm"

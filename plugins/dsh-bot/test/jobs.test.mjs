@@ -10,12 +10,21 @@ const model = { provider: 'local', model: 'scripted' }
 const sleep = () => new Promise((resolve) => setImmediate(resolve))
 async function fixture(t) {
   const db = new DatabaseSync(':memory:')
-  db.exec("CREATE TABLE bot_session(id TEXT PRIMARY KEY);INSERT INTO bot_session VALUES ('a'),('b')")
+  db.exec(
+    "CREATE TABLE bot_session(id TEXT PRIMARY KEY);INSERT INTO bot_session VALUES ('a'),('b')",
+  )
   const calls = [],
     deliveries = new Map()
   const target = { projectId: 'P', canvasId: 'C', title: '课程' }
   const course = { id: 'E', name: '入门', epoch: null }
-  const state = { calls, deliveries, epoch: 0, head: 'V3', count: 0, body: '开会前用一句话说明目标。' }
+  const state = {
+    calls,
+    deliveries,
+    epoch: 0,
+    head: 'V3',
+    count: 0,
+    body: '开会前用一句话说明目标。',
+  }
   const source = {
     ...target,
     cardId: 'card',
@@ -108,7 +117,14 @@ async function fixture(t) {
         if (state.revoked) throw Error('已撤权')
       },
       search: async () => [
-        { lib: 1, library: '手册', title: '会议准备', path: '会议.md', hash: '9', body: state.body },
+        {
+          lib: 1,
+          library: '手册',
+          title: '会议准备',
+          path: '会议.md',
+          hash: '9',
+          body: state.body,
+        },
       ],
     },
   })
@@ -151,7 +167,8 @@ async function fixture(t) {
     }
     throw Error('timeout ' + phase)
   }
-  state.approve = ({ id, revision }, opts) => api('approve', { id, revision, confirmed: true, ...opts })
+  state.approve = ({ id, revision }, opts) =>
+    api('approve', { id, revision, confirmed: true, ...opts })
   state.report = () => hub.report('a')
   return state
 }
@@ -275,7 +292,10 @@ test('确定性校验页数、逐页引文、必引库、讲师备注和恶意�
   assert.throws(() => check([page, page]), /必引/)
   assert.throws(() => check([page, { ...page, refs: [] }]), /缺少必需引用/)
   assert.throws(() => check([page, { ...page, notes: null }]), /讲师备注/)
-  assert.throws(() => check([page, { ...page, refs: [{ id: 'K1', quote: '另一个合法片段' }] }]), /逐字/)
+  assert.throws(
+    () => check([page, { ...page, refs: [{ id: 'K1', quote: '另一个合法片段' }] }]),
+    /逐字/,
+  )
 })
 
 test('手动重选已交付卡片仍需复核原资料，禁止通过独立命题绕过撤权', async (t) => {
@@ -462,4 +482,61 @@ test('只读和命题权限隔离，强制资料和原稿范围相冲突时停�
   assert.equal(q.draft.questions.length, 10)
   assert.equal(s.calls[1].document.text, '已采用的第三版')
   assert.doesNotMatch(JSON.stringify(s.calls[1]), /偏好|开会前/)
+})
+
+test('工作区预设只影响新会话，默认、权限、旧项目和跨会话选择在重启后仍分开', async (t) => {
+  const s = await fixture(t)
+  const api = s.api
+  s.host.wttCanvasV1.canvases = () => [{ id: 'C', title: '课程' }]
+  const first = await api('space.list')
+  assert.equal(first.name, '项目')
+  const space = await api('space.select', {
+    revision: 1,
+    projectId: 'P',
+    options: { course: first.binding.course, libraries: [1] },
+    makeDefault: true,
+  })
+  assert.equal(space.binding.course.id, 'E')
+  assert.deepEqual(space.binding.libraries, [1])
+  await assert.rejects(api('space.select', { revision: 1, projectId: '' }), /更新/)
+  const second = await api('space.list', { sessionId: 'b', initialize: true })
+  assert.equal(second.projectId, 'P')
+  assert.equal(second.binding.course.id, 'E')
+  await api('space.select', { sessionId: 'b', projectId: '', revision: 1 })
+  s.restart()
+  assert.equal((await api('space.list', { sessionId: 'b', initialize: true })).projectId, '')
+  assert.equal((await api('space.list')).projectId, 'P')
+  await assert.rejects(
+    api('space.select', { revision: 2, projectId: 'P', options: { libraries: [85] } }),
+    /授权/,
+  )
+  const job = await s.until(await s.start({ bindingRevision: 2 }))
+  await api('space.permission', { revision: 2, readOnly: true, confirmed: true })
+  await assert.rejects(s.approve(job), /仅允许预览/)
+  assert.equal(s.count, 0)
+})
+test('预览不要求画布，补选位置必须重新审阅，改工作区后旧预览不能改投', async (t) => {
+  const s = await fixture(t)
+  s.host.wttCanvasV1.canvases = () => [{ id: 'C', title: '课程' }]
+  await s.api('space.select', { revision: 1, projectId: '' })
+  const job = await s.until(await s.start({ bindingRevision: 2, previewOnly: true }))
+  assert.equal(job.target, null)
+  await assert.rejects(s.approve(job), /工作区/)
+  await s.api('space.select', { revision: 2, projectId: 'P' })
+  const located = await s.api('locate', { id: job.id, revision: job.revision, confirmed: true })
+  await assert.rejects(s.approve(job), /任务状态已更新/)
+  await s.api('space.select', { revision: 3, projectId: '' })
+  await assert.rejects(s.approve(located), /更改/)
+  assert.equal(s.count, 0)
+  await s.api('space.select', { revision: 4, projectId: 'P' })
+  await s.until(await s.approve(located), 'completed')
+  assert.equal(s.count, 1)
+})
+test('仅本次指定画布不切换当前对话，确认写入明确指定的目标', async (t) => {
+  const s = await fixture(t)
+  const task = await s.until(await s.start({ once: { projectId: 'P', canvasId: 'other' } }))
+  assert.equal(task.target.canvasId, 'other')
+  assert.equal((await s.api('space.list')).binding.canvas.canvasId, 'C')
+  await s.until(await s.approve(task), 'completed')
+  assert.equal(s.count, 1)
 })

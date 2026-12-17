@@ -30,12 +30,15 @@ test('第三方连接只调用同源白名单，查询不申请二维码，未�
   for (const args of [
     ['pin', { pairingId: 'a', pin: 'abc' }],
     ['disconnect-now'],
-    ['connect', {}],
+
     ['cancel'],
     ['parent'],
   ])
     await assert.rejects(request(...args))
   assert.equal(calls.length, 2)
+  await request('connect', {})
+  assert.equal(calls[2][0].searchParams.size, 0)
+  assert.deepEqual(JSON.parse(calls[2][1].body).data, {})
   globalThis.fetch = async () => new Response(null, { status: 404 })
   await assert.rejects(request('status'), /安装或启用/)
   globalThis.fetch = async () => Response.json({ ok: true })

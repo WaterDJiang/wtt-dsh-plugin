@@ -23,7 +23,7 @@ export function route(text) {
 }
 
 // 仅处理宿主追加的用户消息。恢复会话或加载更早记录时不重放指令。
-export function watchCommands(source, open) {
+export function watchCommands(source, open, space) {
   let last = -1
   return source.subscribe(() => {
     const { change } = source.getSnapshot()
@@ -34,6 +34,11 @@ export function watchCommands(source, open) {
       last = event.seq
       const { content } = event.data
       if (content.length !== 1 || content[0].type !== 'text') continue
+      const request = space && spaceCommand(content[0].text)
+      if (request) {
+        space(request)
+        continue
+      }
       const task =
         profileCommand(content[0].text) ||
         workbenchCommand(content[0].text) ||
@@ -207,4 +212,38 @@ export function taskCommand(text) {
       goal: symbol[1],
       period: symbol[2] === '周线' ? 'weekly' : 'daily',
     }
+}
+
+// 控制语句必须占整条消息。带正文的请求只预填任务，不更改会话选择。
+export function spaceCommand(text) {
+  if (typeof text !== 'string' || /[\n\r]/.test(text)) return
+  const s = text
+    .trim()
+    .replace(/^(小瓦[，, ]*)?(请)?(帮我|给我)?/, '')
+    .replace(/[。！!]+$/, '')
+  if (/^(?:我?现在|当前|查看|我)?(?:在哪个|的|使用的)?工作区(?:是什么|是哪个|列表)?[？?]?$/.test(s))
+    return { type: 'list' }
+  if (/^(?:回到|返回|恢复|切换到?)默认工作区$/.test(s)) return { type: 'default' }
+  const name = '([^，,。；;？！?!/\\\\]{1,80})'
+  for (const [type, prefix] of [
+    ['create', '(?:新建|创建)(?:一个)?工作区[，, ]*(?:叫|名为)?'],
+    ['canvas', '(?:选择|切换到?|切到)画布'],
+    ['course', '(?:选择|切换到?|切到)题库'],
+    ['switch', '(?:切换到?|切到|进入)(?:工作区)?'],
+    ['locate', '(?:把刚才的内容|把这份预览|将本次预览)?保存到'],
+  ]) {
+    const m = s.match(new RegExp('^' + prefix + '[ ：:]*' + name + '$'))
+    if (
+      m &&
+      m[1].trim() &&
+      (type !== 'switch' || (!route(s) && !/(?:^项目 |^画布 |^题库 |^右侧)/.test(m[1])))
+    )
+      return { type, name: m[1].trim().replace(/^[「“]|[」”]$/g, '') || m[1].trim() }
+  }
+  const task = s.match(
+    /^(?:仅本次|这次)?(?:用|在)\s*(?:工作区)?[「“]?([^，,」”]+)[」”]?\s*[，,]\s*(.+)$/,
+  )
+  const intent = task && taskCommand(task[2])
+  if (['writer', 'lesson'].includes(intent?.kind))
+    return { type: 'once', name: task[1].trim(), task: intent }
 }

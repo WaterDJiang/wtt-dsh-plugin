@@ -13,7 +13,7 @@ import {
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import { Glyph, Face } from './entry.jsx'
 import { chief, planTurn, withoutMentions } from './team-routing.mjs'
-import { taskCommand, taskPanel, route } from './routes.mjs'
+import { taskCommand, taskPanel, route, spaceCommand } from './routes.mjs'
 
 const labels = { code: { copyLabel: '复制代码', copiedLabel: '已复制' }, footnotes: '注释' }
 const stages = { plan: '分工', contribute: '协作', summary: '汇总' }
@@ -331,6 +331,7 @@ export function Chat({
   const [error, fail] = useState('')
   const [busy, lock] = useState(false)
   const [pending, mark] = useState(null)
+  const [spaceRequest, requestSpace] = useState(null)
   const box = useRef(null),
     request = useRef(null),
     alive = useRef(true)
@@ -429,6 +430,14 @@ export function Chat({
   }
   async function send() {
     if (busy || active || pending || !text.trim() || !list) return
+    const space = !quote && !together && spaceCommand(text)
+    if (space) {
+      requestSpace(space)
+      input('')
+      move(-1)
+      drafts.delete(session)
+      return
+    }
     if (plan.error) {
       fail(plan.error)
       return
@@ -680,7 +689,6 @@ export function Chat({
               ))}
             </div>
           )}
-          <Tools sessionId={session} team currentBot={group || mobile ? null : owner?.id} />
           <div className="wt-box">
             {quote && (
               <div className="wt-reply">
@@ -766,6 +774,13 @@ export function Chat({
               )}
             </div>
           </div>
+          <Tools
+            sessionId={session}
+            team
+            spaceRequest={spaceRequest}
+            clearSpace={() => requestSpace(null)}
+            currentBot={group || mobile ? null : owner?.id}
+          />
         </div>
       </div>
     </section>

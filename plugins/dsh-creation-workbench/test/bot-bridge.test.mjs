@@ -324,3 +324,14 @@ test('只列目录不伪造状态，原画布和引用仍能识别外改', async
   assert.notEqual(raw().status, 'ready');
   await assert.rejects(api.read({ ...target, ...card, ...card.versions[0] }), /变化|修改|外改|不可用/);
 });
+
+test('CW-151 创建工作区、登记目录、拒绝越界和同名，默认项目保持不变', t => {
+  const { api, target, root } = context(t);
+  const id = api.registerSpace({ name: '课程' });
+  assert.notEqual(id, target.projectId);
+  assert.equal(api.registerSpace({ path: join(root, '课程') }), id);
+  assert.equal(api.defaultProject(), target.projectId);
+  assert.ok(api.canvases(id).length);
+  assert.throws(() => api.registerSpace({ name: '../test' }));
+  assert.throws(() => api.registerSpace({ name: '课程' }));
+});

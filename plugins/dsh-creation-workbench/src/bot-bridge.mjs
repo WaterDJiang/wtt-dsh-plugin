@@ -156,6 +156,18 @@ export function canvasProvider(projects) {
       },
     },
     projects: () => projects.list().projects.map(({ id, path }) => ({ id, name: basename(path), path })),
+    defaultProject: () => projects.defaultProjectId,
+    registerSpace({ name, path }) {
+      if (name) {
+        if (typeof name !== 'string' || name.length > 80 || /[/\\]|^\./.test(name)) throw Error('请输入有效的工作区名称');
+        const root = projects.get(projects.defaultProjectId);
+        const dir = root.projectFiles.create({ name, kind: 'folder' });
+        path = root.projectFiles.resolve(dir.path, { directory: true });
+      }
+      const record = projects.open(path, { activate: false });
+      if (name) projects.get(record.id).store.ensureDefaultCanvas();
+      return record.id;
+    },
     canvases(projectId) {
       if (!projectId) throw Error('请先选择创作项目');
       return projects.get(projectId).store.listCanvasTitles();

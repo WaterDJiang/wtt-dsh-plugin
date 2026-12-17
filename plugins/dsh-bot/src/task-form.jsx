@@ -191,12 +191,30 @@ function Form({
   const parent = initial.parent
   const key = formKey(bot, kind, parent)
   const cached = local.forms.get(key)
-  const prior = initial.goal != null && cached?.token !== token ? null : cached
+  const oldDraft = initial.goal != null && cached?.token !== token ? null : cached
+  const prior =
+    oldDraft && oldDraft.spaceRevision !== (binding.spaceRevision || 0)
+      ? {
+          goal: oldDraft.goal,
+          query: oldDraft.query,
+          options: oldDraft.options,
+          count: oldDraft.count,
+          pageCount: oldDraft.pageCount,
+        }
+      : oldDraft
   const [goal, setGoal] = useState(prior?.goal ?? initial.goal ?? '')
   const [count, setCount] = useState(prior?.count ?? initial.count ?? 10)
   const [pageCount, setPages] = useState(prior?.pageCount ?? initial.pageCount ?? 5)
   const [query, setQuery] = useState(prior?.query || '')
-  const [optional, setOptional] = useState(() => prior?.optional ?? [])
+  const [optional, setOptional] = useState(
+    () =>
+      prior?.optional ??
+      (initial.once
+        ? []
+        : bot.libraries
+            .filter((l) => l.mode === 'optional' && binding.libraries?.includes(l.id))
+            .map((l) => l.id)),
+  )
   const [results, lookup] = useState(null)
   const [options, setOptions] = useState(
     () =>
@@ -206,9 +224,11 @@ function Form({
   const patch = (o) => setOptions({ ...options, ...o })
   const [target, setTarget] = useState(
     () =>
+      initial.once ||
       parent?.target ||
       prior?.target ||
       binding.canvas ||
+      (binding.projectId ? { projectId: binding.projectId } : null) ||
       (projects.length === 1 ? { projectId: projects[0].id } : null),
   )
   const [source, setSource] = useState(
@@ -227,6 +247,7 @@ function Form({
     if (goal || query || initial.goal != null)
       local.forms.set(key, {
         token,
+        spaceRevision: binding.spaceRevision || 0,
         goal,
         query,
         count,
@@ -267,10 +288,15 @@ function Form({
     () => call('canvases', { projectId }),
   )
   useEffect(() => {
-    if (canvases?.length === 1 && projectId && !canvasId)
+    if (
+      canvases?.length === 1 &&
+      projectId &&
+      !canvasId &&
+      (!binding.spaceRevision || binding.projectId !== projectId)
+    )
       setTarget({ projectId, canvasId: canvases[0].id })
-  }, [canvases, projectId, canvasId])
-  const canRead = bot.rights.includes('source')
+  }, [canvases, projectId, canvasId, binding.spaceRevision, binding.projectId])
+  const canRead = !initial.once && bot.rights.includes('source')
   const { value: cards, error: cardError } = useLoad(
     canRead && canvasId && JSON.stringify([projectId, canvasId, data.nonce]),
     () => call('cards', { target }),
@@ -292,6 +318,24 @@ function Form({
           ? ['canvas', 'exam']
           : ['canvas', ...(useStock ? ['stock'] : [])],
   )
+  const lastSpace = useRef(binding.spaceRevision || 0)
+  useEffect(() => {
+    if (lastSpace.current === (binding.spaceRevision || 0) || initial.once || parent) return
+    lastSpace.current = binding.spaceRevision || 0
+    setTarget(binding.canvas || (binding.projectId ? { projectId: binding.projectId } : null))
+    setCourse(binding.course)
+    setSource(null)
+    setStock(null)
+    takeStock(false)
+    lookup(null)
+    setRead(null)
+    setRevise(false)
+    setOptional(
+      bot.libraries
+        .filter((l) => l.mode === 'optional' && binding.libraries?.includes(l.id))
+        .map((l) => l.id),
+    )
+  }, [binding, initial.once, parent, bot])
   const needSource = exam || revise || !!source
   const issue =
     examScope(bot) ||
@@ -302,6 +346,7 @@ function Form({
         : lesson && (!Number.isInteger(pageCount) || pageCount < 2 || pageCount > 16)
           ? '每份课件可做 2 至 16 页'
           : '')
+  const deferred = !needSource && !canvasId && !initial.once
   const reason =
     issue ||
     (!goal.trim()
@@ -310,9 +355,9 @@ function Form({
         : '填写任务描述'
       : !model?.model
         ? '请配置 DSH 文本模型'
-        : !choose(projects, projectId)
+        : !deferred && !choose(projects, projectId)
           ? '选择创作项目'
-          : !choose(canvases, canvasId)
+          : !deferred && !choose(canvases, canvasId)
             ? '选择画布'
             : exam && !choose(courses, course?.id)
               ? '选择考试项目'
@@ -350,7 +395,7 @@ function Form({
   async function bind() {
     const selection = {
       revision: binding.revision,
-      canvas: target,
+      canvas: canvasId ? target : null,
       source,
       ...(exam ? { course } : {}),
       ...(useStock ? { stock: { ...stock, period: options.period } } : {}),
@@ -364,7 +409,7 @@ function Form({
     setRead(await call('read', { ...args, bindingRevision: current.revision }))
   }
   async function start() {
-    const bound = await bind()
+    const bound = initial.once ? binding : await bind()
     const id = operation || crypto.randomUUID()
     newOperation(id)
     const row = await call('start', {
@@ -384,6 +429,8 @@ function Form({
       useSource: !!source,
       useStock,
       bindingRevision: bound.revision,
+      previewOnly: deferred,
+      once: initial.once ? target : undefined,
       acceptedHead: accepted,
     })
     local.forms.delete(key)
@@ -451,7 +498,7 @@ function Form({
         />
       </Field>
       <Block
-        title={exam ? '采用版本' : '创作位置'}
+        title={exam ? '采用版本' : initial.once ? '创作位置 · 仅本次使用' : '创作位置'}
         action={
           <Btn quiet run={() => jump('wtt-creation-workbench', target?.canvasId ? target : null)}>
             创作工作台
@@ -693,7 +740,7 @@ export function NewTask(props) {
   const choices = taskKinds(bot)
   const [action, changeAction] = useState(initial.kind)
   const kind = choices.includes(action) ? action : choices[0]
-  if (initial.workbench) return <WorkbenchTask {...props} />
+  if (initial.workbench) return <WorkbenchTask key={data.binding.spaceRevision || 0} {...props} />
   if (!id && !initial.kind)
     return (
       <Block

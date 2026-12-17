@@ -191,7 +191,7 @@ function validateDraft(raw, { kind, options, pageCount }, sources) {
     if (row.mustCite && !used.has(row.lib)) throw Error("\u7F3A\u5C11\u5FC5\u5F15\u5E93\u300C" + row.library + "\u300D\u7684\u53EF\u6838\u9A8C\u5F15\u6587");
   return draft;
 }
-async function compose(ctx, route, job, { sources, notes, profile, beforeSend }, signal) {
+async function compose(ctx, route2, job, { sources, notes, profile, beforeSend }, signal) {
   const { options, goal, kind, pageCount } = job;
   if (options.cite && !sources.length) throw Error("\u5FC5\u987B\u5F15\u7528\uFF0C\u8BF7\u5148\u6307\u5B9A\u6750\u6599\u6216\u6388\u6743\u8D44\u6599\u5E93");
   const instructions = [
@@ -218,7 +218,7 @@ async function compose(ctx, route, job, { sources, notes, profile, beforeSend },
   };
   const abort = AbortSignal.any([signal, AbortSignal.timeout(18e4)]);
   const maxTokens = kind === "lesson" ? Math.min(16e3, 1400 + pageCount * 1050) : 1e4;
-  const call = await ctx.get("llm").prepareCall({ ...route, maxTokens }, abort);
+  const call = await ctx.get("llm").prepareCall({ ...route2, maxTokens }, abort);
   await beforeSend();
   abort.throwIfAborted();
   let out = "";
@@ -443,6 +443,20 @@ var panels = [
   ["wtt-course-exam", "\u9898\u5E93", "\u9898\u5E93"],
   ["wtt-knowledge", "\u77E5\u8BC6\u5E93", "\u8BB0\u5FC6\u77E5\u8BC6\u5E93"]
 ];
+var routes = [
+  /^(创作|画布|创作画布|创作工作台|工作台)$/,
+  /^(股票|股票分析|股市|行情|股票行情|自选股)$/,
+  /^(题库|考试|练习题库)$/,
+  /^(记忆|记忆库|知识库|记忆知识库)$/
+];
+function route(text) {
+  const command = text.trim().replace(/^(小瓦[，, ]*)?(请)?(帮我|给我)?/, "").replace(/[。！! ]+$/, "");
+  if (/^(做|制作|生成|创建)(一份|一个)?(课件|PPT)$/i.test(command)) return panels[0][0];
+  const request = command.match(
+    /^(?:打开|展开|切换到|切到|进入|查看|看看|看一下|看)(?:右侧的?)?(.+)$/
+  );
+  if (request) return panels[routes.findIndex((re) => re.test(request[1]))]?.[0];
+}
 function workbenchCommand(text) {
   if (typeof text !== "string" || text.length > 2e3 || /[\r\n]/.test(text)) return;
   const phrase = text.trim().replace(/^(?:小瓦[，, ]*)?(?:请)?(?:帮我|给我)?/, "").replace(/[。！! ]+$/, "");
@@ -506,6 +520,31 @@ function taskCommand(text) {
       goal: symbol[1],
       period: symbol[2] === "\u5468\u7EBF" ? "weekly" : "daily"
     };
+}
+function spaceCommand(text) {
+  if (typeof text !== "string" || /[\n\r]/.test(text)) return;
+  const s = text.trim().replace(/^(小瓦[，, ]*)?(请)?(帮我|给我)?/, "").replace(/[。！!]+$/, "");
+  if (/^(?:我?现在|当前|查看|我)?(?:在哪个|的|使用的)?工作区(?:是什么|是哪个|列表)?[？?]?$/.test(s))
+    return { type: "list" };
+  if (/^(?:回到|返回|恢复|切换到?)默认工作区$/.test(s)) return { type: "default" };
+  const name2 = "([^\uFF0C,\u3002\uFF1B;\uFF1F\uFF01?!/\\\\]{1,80})";
+  for (const [type, prefix] of [
+    ["create", "(?:\u65B0\u5EFA|\u521B\u5EFA)(?:\u4E00\u4E2A)?\u5DE5\u4F5C\u533A[\uFF0C, ]*(?:\u53EB|\u540D\u4E3A)?"],
+    ["canvas", "(?:\u9009\u62E9|\u5207\u6362\u5230?|\u5207\u5230)\u753B\u5E03"],
+    ["course", "(?:\u9009\u62E9|\u5207\u6362\u5230?|\u5207\u5230)\u9898\u5E93"],
+    ["switch", "(?:\u5207\u6362\u5230?|\u5207\u5230|\u8FDB\u5165)(?:\u5DE5\u4F5C\u533A)?"],
+    ["locate", "(?:\u628A\u521A\u624D\u7684\u5185\u5BB9|\u628A\u8FD9\u4EFD\u9884\u89C8|\u5C06\u672C\u6B21\u9884\u89C8)?\u4FDD\u5B58\u5230"]
+  ]) {
+    const m = s.match(new RegExp("^" + prefix + "[ \uFF1A:]*" + name2 + "$"));
+    if (m && m[1].trim() && (type !== "switch" || !route(s) && !/(?:^项目 |^画布 |^题库 |^右侧)/.test(m[1])))
+      return { type, name: m[1].trim().replace(/^[「“]|[」”]$/g, "") || m[1].trim() };
+  }
+  const task = s.match(
+    /^(?:仅本次|这次)?(?:用|在)\s*(?:工作区)?[「“]?([^，,」”]+)[」”]?\s*[，,]\s*(.+)$/
+  );
+  const intent = task && taskCommand(task[2]);
+  if (["writer", "lesson"].includes(intent?.kind))
+    return { type: "once", name: task[1].trim(), task: intent };
 }
 
 // src/catalog.mjs
@@ -599,11 +638,21 @@ function preferences(db, services) {
     const row = db.prepare("SELECT revision,target FROM bot_binding WHERE session=?").get(session);
     return row ? { revision: row.revision, ...JSON.parse(row.target) } : { revision: 0, canvas: null, course: null, source: null, stock: null };
   }
-  async function bind(session, selection, signal) {
+  async function bind(session, selection, signal, space = {}) {
     const { canvas, course, source, stock, revision } = selection;
     const previous = binding(session);
     if (previous.revision !== revision) throw Error("\u9879\u76EE\u9009\u62E9\u5DF2\u66F4\u65B0\uFF0C\u8BF7\u5237\u65B0");
-    const next = { canvas: null, course: null, source: null, stock: null };
+    const next = {
+      canvas: null,
+      course: null,
+      source: null,
+      stock: null,
+      projectId: previous.projectId || previous.canvas?.projectId || "",
+      libraries: previous.libraries || [],
+      readOnly: !!previous.readOnly,
+      spaceRevision: previous.spaceRevision || 0,
+      ...space
+    };
     if (!Object.hasOwn(selection, "canvas") && !Object.hasOwn(selection, "source")) {
       next.canvas = previous.canvas;
       next.source = previous.source;
@@ -616,6 +665,11 @@ function preferences(db, services) {
       const project = provider.projects().find((row) => row.id === canvas.projectId);
       if (!project) throw Error("\u672A\u767B\u8BB0\u6B64\u521B\u4F5C\u9879\u76EE");
       next.canvas.projectName = project.name;
+      if (next.projectId !== canvas.projectId) {
+        next.projectId = canvas.projectId;
+        next.libraries = [];
+        if (!Object.hasOwn(selection, "course")) next.course = null;
+      }
       if (source) {
         if (source.projectId !== canvas.projectId || source.canvasId !== canvas.canvasId)
           throw Error("\u6240\u9009\u6750\u6599\u4E0E\u76EE\u6807\u753B\u5E03\u4E0D\u7B26");
@@ -647,7 +701,9 @@ async function retrieve(services, workspace, profile, { query, optional = [] }, 
   const required = profile.libraries.filter((l) => l.mode !== "optional");
   if (!Array.isArray(optional) || optional.some((id) => !profile.libraries.some((l) => l.id === id)))
     throw Error("\u672A\u7ED1\u5B9A\u8FD9\u4E2A\u8D44\u6599\u5E93");
-  const libraries = profile.libraries.filter((l) => l.mode !== "optional" || optional.includes(l.id));
+  const libraries = profile.libraries.filter(
+    (l) => l.mode !== "optional" || optional.includes(l.id)
+  );
   if (libraries.length) allowed(profile, "library");
   const knowledge = services.find("knowledge");
   if (!knowledge && libraries.length) throw Error("\u8BF7\u542F\u7528\u8BB0\u5FC6\u77E5\u8BC6\u5E93");
@@ -656,7 +712,8 @@ async function retrieve(services, workspace, profile, { query, optional = [] }, 
   const evidence = [], notes = [];
   for (const library of libraries) {
     const hits = await knowledge.search({ workspace, lib: library.id, query }, signal);
-    if (!hits.length && required.includes(library)) throw Error("\u5FC5\u67E5\u5E93\u6CA1\u6709\u547D\u4E2D\uFF0C\u8BF7\u6838\u5BF9\u68C0\u7D22\u8BCD\u548C\u8D44\u6599\u8303\u56F4");
+    if (!hits.length && required.includes(library))
+      throw Error("\u5FC5\u67E5\u5E93\u6CA1\u6709\u547D\u4E2D\uFF0C\u8BF7\u6838\u5BF9\u68C0\u7D22\u8BCD\u548C\u8D44\u6599\u8303\u56F4");
     for (const hit of hits.slice(0, 3)) {
       const { lib, library: name2, path, hash, title, heading, page, first, last, body } = hit;
       evidence.push({
@@ -727,7 +784,7 @@ async function respond(ctx, services, task, update, check) {
   const { workspace, room, bot, stage, data } = task;
   const signal = AbortSignal.any([task.signal, AbortSignal.timeout(12e4)]);
   const profile = room.type === "group" ? { ...bot, memory: [] } : bot;
-  const route = await routeFor(ctx, profile);
+  const route2 = await routeFor(ctx, profile);
   check();
   const query = withoutMentions(
     data.question,
@@ -759,7 +816,7 @@ async function respond(ctx, services, task, update, check) {
   check();
   let call;
   try {
-    call = await ctx.get("llm").prepareCall({ ...route, maxTokens: stage === "plan" ? 1300 : 5e3 }, signal);
+    call = await ctx.get("llm").prepareCall({ ...route2, maxTokens: stage === "plan" ? 1300 : 5e3 }, signal);
   } catch {
     throw Error("\u65E0\u6CD5\u8FDE\u63A5 " + bot.name + " \u7684\u6A21\u578B\uFF0C\u8BF7\u67E5\u770B DSH \u6A21\u578B\u914D\u7F6E");
   }
@@ -786,7 +843,7 @@ async function respond(ctx, services, task, update, check) {
   ].join("\n");
   await verify();
   let text = "";
-  update({ model: route.model });
+  update({ model: route2.model });
   try {
     for await (const part of call.stream({
       ...call.config,
@@ -817,7 +874,7 @@ async function respond(ctx, services, task, update, check) {
         (r) => "[" + r.id + "] " + [r.library, r.title, r.page ? "\u7B2C " + r.page + " \u9875" : ""].filter(Boolean).join(" \xB7 ")
       ).join("  \n");
   }
-  return { text: text.trim(), guard, model: route.model, needsSource };
+  return { text: text.trim(), guard, model: route2.model, needsSource };
 }
 
 // src/team.mjs
@@ -1311,6 +1368,129 @@ function team(ctx, db, sessions, services, settings, tasks) {
   };
 }
 
+// src/spaces.mjs
+function spaces(db, services, settings, sessions) {
+  db.exec(`CREATE TABLE IF NOT EXISTS bot_space (
+    workspace TEXT, project TEXT, preset TEXT NOT NULL, used INTEGER NOT NULL,
+    PRIMARY KEY(workspace,project));
+    CREATE TABLE IF NOT EXISTS bot_space_default(workspace TEXT PRIMARY KEY,project TEXT NOT NULL)`);
+  const defaults = db.prepare("SELECT project FROM bot_space_default WHERE workspace=?");
+  const presets = db.prepare("SELECT * FROM bot_space WHERE workspace=? ORDER BY used DESC");
+  function list(workspace, session) {
+    const provider = services.find("canvas");
+    const binding = settings.binding(session);
+    const saved = new Map(presets.all(workspace).map((r) => [r.project, r]));
+    const projects = (provider?.projects?.() || []).map((p) => ({
+      ...p,
+      used: saved.get(p.id)?.used || 0,
+      preset: JSON.parse(saved.get(p.id)?.preset || "{}")
+    })).sort((a, b) => b.used - a.used);
+    const projectId = binding.projectId || binding.canvas?.projectId || "";
+    const fallback = defaults.get(workspace)?.project || "";
+    const root = provider?.defaultProject?.();
+    return {
+      projects,
+      binding,
+      projectId,
+      fallback,
+      root,
+      name: projects.find((p) => p.id === projectId)?.name || (projectId ? "\u5DE5\u4F5C\u533A\u5931\u6548" : "\u9ED8\u8BA4\u5DE5\u4F5C\u533A")
+    };
+  }
+  function choose(items, name2) {
+    let hits = items.filter((p) => p.name === name2);
+    if (!hits.length) hits = items.filter((p) => p.name === name2.replace(/(工作区|项目)$/, ""));
+    if (hits.length !== 1)
+      throw Error(hits.length ? "\u540C\u540D\u5DE5\u4F5C\u533A\u6216\u8D44\u6E90\uFF0C\u8BF7\u5728\u684C\u9762\u9009\u62E9" : "\u627E\u4E0D\u5230\u6307\u5B9A\u7684\u5DE5\u4F5C\u533A\u6216\u8D44\u6E90");
+    return hits[0];
+  }
+  function candidate(workspace, session, projectId, overrides = {}) {
+    const { projects } = list(workspace, session);
+    const project = projects.find((p) => p.id === projectId);
+    if (!projectId) return { projectId: "", canvas: null, course: null, libraries: [], stock: null };
+    if (!project) throw Error("\u627E\u4E0D\u5230\u6307\u5B9A\u7684\u5DE5\u4F5C\u533A");
+    const config = { ...project.preset, ...overrides };
+    const boards = services.get("canvas").canvases(projectId);
+    const canvasId = config.canvasId ?? (boards.length === 1 ? boards[0].id : null);
+    if (canvasId && !boards.some((c) => c.id === canvasId)) throw Error("\u8BF7\u9009\u62E9\u6709\u6548\u7684\u753B\u5E03");
+    return {
+      projectId,
+      canvas: canvasId ? { projectId, canvasId } : null,
+      course: config.course || null,
+      libraries: config.libraries || [],
+      stock: null
+    };
+  }
+  async function select(workspace, session, p, signal, guard = () => {
+  }) {
+    const state = list(workspace, session);
+    if (state.binding.revision !== p.revision) throw Error("\u5DE5\u4F5C\u533A\u5DF2\u66F4\u65B0\uFF0C\u8BF7\u5237\u65B0\u540E\u91CD\u8BD5");
+    function check() {
+      signal.throwIfAborted();
+      guard();
+      if (sessions.workspace(session) !== workspace) throw Error("\u539F\u4F1A\u8BDD\u5DF2\u5F52\u6863\u6216\u79FB\u51FA\u5DE5\u4F5C\u533A");
+    }
+    check();
+    let projectId = p.projectId;
+    if (p.path && p.create) throw Error("\u8BF7\u9009\u62E9\u4E00\u79CD\u65B0\u5EFA\u65B9\u5F0F");
+    if (!p.path && !p.create && typeof projectId !== "string") throw Error("\u8BF7\u9009\u62E9\u5DE5\u4F5C\u533A");
+    if (p.create || p.path) {
+      if (p.confirmed !== true || state.binding.readOnly)
+        throw Error("\u8BF7\u5148\u786E\u8BA4\u53EF\u5728\u6B64\u76EE\u5F55\u521B\u5EFA\u5DE5\u4F5C\u533A");
+      if (p.create && state.projects.some((r) => r.name === p.create))
+        throw Error("\u540C\u540D\u5DE5\u4F5C\u533A\u5DF2\u5B58\u5728");
+      projectId = services.get("canvas", "registerSpace").registerSpace({ name: p.create, path: p.path });
+    }
+    const selection = candidate(workspace, session, projectId, p.options);
+    if (selection.libraries.length) {
+      const libs = await services.get("knowledge").libraries(workspace, signal);
+      if (!Array.isArray(selection.libraries) || !selection.libraries.every((id) => libs.some((l) => l.enabled && l.id === id)))
+        throw Error("\u8D44\u6599\u5E93\u5DF2\u53D8\u5316\uFF0C\u8BF7\u68C0\u67E5\u6388\u6743");
+    }
+    check();
+    const current = settings.binding(session);
+    if (current.revision !== p.revision) throw Error("\u5DE5\u4F5C\u533A\u5DF2\u66F4\u65B0\uFF0C\u8BF7\u5237\u65B0\u540E\u91CD\u8BD5");
+    const bound = await settings.bind(session, { ...selection, revision: p.revision }, signal, {
+      projectId,
+      libraries: selection.libraries,
+      spaceRevision: p.revision + 1
+    });
+    if (settings.binding(session).revision !== bound.revision)
+      throw Error("\u5DE5\u4F5C\u533A\u5DF2\u66F4\u65B0\uFF0C\u8BF7\u5237\u65B0\u540E\u91CD\u8BD5");
+    if (projectId) {
+      const preset = {
+        canvasId: bound.canvas?.canvasId || "",
+        course: bound.course,
+        libraries: selection.libraries
+      };
+      db.prepare("INSERT OR REPLACE INTO bot_space VALUES (?,?,?,?)").run(
+        workspace,
+        projectId,
+        JSON.stringify(preset),
+        Date.now()
+      );
+    }
+    if (p.makeDefault)
+      db.prepare("INSERT OR REPLACE INTO bot_space_default VALUES (?,?)").run(workspace, projectId);
+    return list(workspace, session);
+  }
+  const initializing = /* @__PURE__ */ new Map();
+  async function initialize(workspace, session, signal, guard) {
+    const projectId = defaults.get(workspace)?.project;
+    if (!projectId || settings.binding(session).revision) return;
+    if (!initializing.has(session)) {
+      initializing.set(
+        session,
+        select(workspace, session, { projectId, revision: 0 }, signal, guard).finally(
+          () => initializing.delete(session)
+        )
+      );
+    }
+    await initializing.get(session);
+  }
+  return { list, select, initialize, choose, candidate };
+}
+
 // src/mobile-tasks.mjs
 import { randomBytes } from "node:crypto";
 var desktop = "\u5728 WTT Bot \u6253\u5F00\u300C\u5C0F\u74E6 \xB7 \u5FAE\u4FE1 \u2192 \u4EFB\u52A1 \u2192 \u4EFB\u52A1\u8BB0\u5F55\u300D\u6838\u5BF9\u3002";
@@ -1318,9 +1498,11 @@ var menu = [
   "\u6211\u662F\u5C0F\u74E6\uFF0C\u5F53\u524D\u7531 WTT Bot \u63A5\u5F85\u3002",
   "\u53EF\u4EE5\u53D1\u300C\u505A\u4E00\u4EFD 5 \u9875\u7684\u5165\u804C\u57F9\u8BAD\u8BFE\u4EF6\u300D\u300C\u8D77\u8349\u4E00\u4EFD\u4F1A\u8BAE\u901A\u77E5\u7A3F\u300D\u300C\u91C7\u7528\u8FD9\u4E00\u7248\u51FA 5 \u9053\u9898\u300D\u300C\u67E5\u770B\u4EFB\u52A1\u300D\u3002",
   "\u4E5F\u53EF\u4EE5\u53D1\u300C\u770B 000001\u300D\u300C\u67E5\u8BE2\u77E5\u8BC6\u5E93 \u62A5\u9500\u300D\u6216\u300C\u5DE5\u4F5C\u53F0 \u83DC\u5355\u300D\u3002",
+  "\u53D1\u300C\u5DE5\u4F5C\u533A\u300D\u67E5\u770B\uFF0C\u53D1\u300C\u5207\u6362\u5230 \u5DE5\u4F5C\u533A\u540D\u300D\u300C\u9009\u62E9\u753B\u5E03 \u540D\u79F0\u300D\u300C\u9009\u62E9\u9898\u5E93 \u540D\u79F0\u300D\u6216\u300C\u56DE\u5230\u9ED8\u8BA4\u5DE5\u4F5C\u533A\u300D\u3002",
   "\u5199\u5165\u753B\u5E03\u6216\u9898\u5E93\u524D\uFF0C\u8BF7\u6838\u5BF9\u9884\u89C8\u5E76\u6309\u63D0\u793A\u786E\u8BA4\u3002"
 ].join("\n");
 function targetOf(job) {
+  if (!job.target) return "\u9884\u89C8 \xB7 \u5C1A\u672A\u6307\u5B9A\u753B\u5E03";
   return job.kind === "exam" ? "\u9898\u5E93 \xB7 " + job.course.name : "\u753B\u5E03 \xB7 " + job.target.projectName + " / " + job.target.title + (job.revise ? " \xB7 \u8FFD\u52A0\u65B0\u7248\u672C" : " \xB7 \u65B0\u5361\u7247");
 }
 function content(draft) {
@@ -1361,12 +1543,15 @@ function mobilePreview(job, channel) {
   ].filter(Boolean).join("\n\n");
   const text = contents + "\n\n\u6838\u5BF9\u540E\uFF0C\u5728 15 \u5206\u949F\u5185\u76F4\u63A5\u56DE\u590D\u300C\u786E\u8BA4\u5199\u5165 " + code + "\u300D\u3002\u4E5F\u53EF\u4EE5\u5728\u684C\u9762\u786E\u8BA4\u3002";
   if (text.length > 3500) return { text: "\u5B8C\u6574\u9884\u89C8\u8F83\u957F\uFF0C\u8BF7" + desktop };
+  if (job.readOnly) return { text: contents + "\n\n\u5F53\u524D\u5BF9\u8BDD\u4EC5\u5141\u8BB8\u9884\u89C8\u3002" };
+  if (!job.target)
+    return { text: contents + "\n\n\u56DE\u590D\u300C\u4FDD\u5B58\u5230 \u5DE5\u4F5C\u533A\u540D\u300D\u6838\u5BF9\u753B\u5E03\uFF0C\u6216\u5230\u684C\u9762\u9009\u5B9A\u540E\u786E\u8BA4\u3002" };
   return {
     text,
     dialog: { kind: "bot-review", channel, job: job.id, revision: job.revision, code }
   };
 }
-async function queryPlugin(command, workspace, services, settings, signal) {
+async function queryPlugin(command, workspace, services, settings, signal, libraries) {
   const profile = settings.profile(workspace, command.kind);
   if (command.kind === "analyst") {
     allowed(profile, "quote");
@@ -1395,12 +1580,15 @@ async function queryPlugin(command, workspace, services, settings, signal) {
     services,
     workspace,
     { ...profile, memory: [] },
-    { query: command.goal, optional: profile.libraries.map((l) => l.id) },
+    {
+      query: command.goal,
+      optional: profile.libraries.filter((l) => !libraries?.length || libraries.includes(l.id)).map((l) => l.id)
+    },
     signal
   );
   return evidence.length ? "\u5DF2\u5728\u6388\u6743\u8D44\u6599\u5E93\u627E\u5230 " + evidence.length + " \u5904\u5339\u914D\u3002\u8BF7\u5728\u684C\u9762\u70B9\u300C\u67E5\u770B\u6765\u6E90\u300D\u6838\u5BF9\u539F\u6587\u3002" : "\u6388\u6743\u8D44\u6599\u5E93\u6CA1\u6709\u5339\u914D\u7684\u5185\u5BB9\u3002";
 }
-function mobileTasks(ctx, db, services, settings, tasks, chats) {
+function mobileTasks(ctx, db, services, settings, tasks, chats, places) {
   const find = db.prepare(
     "SELECT id,kind,phase,revision FROM (SELECT *,json_extract(data,'$.kind') kind FROM bot_job) WHERE session=? AND json_extract(data,'$.channel')=? AND id=?"
   );
@@ -1416,7 +1604,9 @@ function mobileTasks(ctx, db, services, settings, tasks, chats) {
     };
     const call = (action, id, other = {}) => tasks.run({ action, id, sessionId, ...other }, workspace, signal, channel);
     const phrase = text.trim().replace(/^小瓦[，, ]*/, "");
-    const command = taskCommand(phrase);
+    const space = spaceCommand(phrase);
+    const command = space?.task || taskCommand(phrase);
+    let once;
     const confirm = phrase.match(/^确认写入\s*([a-f0-9]{8})$/i);
     function reply(value, jobId) {
       guard();
@@ -1466,14 +1656,94 @@ function mobileTasks(ctx, db, services, settings, tasks, chats) {
         const job = latest.get(sessionId, channel, null, null);
         return job ? await review(job.id) : reply("\u8FD8\u6CA1\u6709\u4ECE\u6B64\u63A5\u5F85\u4F1A\u8BDD\u53D1\u8D77\u7684\u4EFB\u52A1\u3002");
       }
+      if (space && !["switch", "default", "create"].includes(space.type) || ["writer", "lesson", "exam"].includes(command?.kind)) {
+        guard();
+        await places.initialize(workspace, sessionId, signal, guard);
+        guard();
+      }
+      if (space) {
+        const state = places.list(workspace, sessionId);
+        const { binding, projects } = state;
+        const describe = (s) => "\u5F53\u524D\u5DE5\u4F5C\u533A \xB7 " + s.name + (s.binding.canvas ? " / " + s.binding.canvas.title : "") + (s.binding.course ? " \xB7 \u9898\u5E93 " + s.binding.course.name : "");
+        const select = (p) => places.select(workspace, sessionId, { revision: binding.revision, ...p }, signal, guard);
+        if (space.type === "list")
+          return reply(
+            [
+              describe(state),
+              ...projects.slice(0, 16).map((p) => p.name),
+              "\u53EF\u53D1\u300C\u5207\u6362\u5230 \u5DE5\u4F5C\u533A\u540D\u300D\u6216\u300C\u65B0\u5EFA\u5DE5\u4F5C\u533A\uFF0C\u53EB\u540D\u79F0\u300D\u3002"
+            ].join("\n")
+          );
+        if (space.type === "create") {
+          if (!space.name.trim() || /[。！？]/.test(space.name)) return reply("\u8BF7\u6307\u5B9A\u5DE5\u4F5C\u533A\u540D\u79F0");
+          return reply(describe(await select({ create: space.name, confirmed: true })));
+        }
+        if (space.type === "course" || space.type === "canvas") {
+          if (!state.projectId) return reply("\u8BF7\u5148\u5207\u6362\u5230\u4E00\u4E2A\u5DE5\u4F5C\u533A\u3002");
+          const board = space.type === "canvas";
+          const rows = board ? services.get("canvas").canvases(state.projectId).map((b) => ({ ...b, name: b.title })) : services.get("exam").projects();
+          const row = places.choose(rows, space.name);
+          const options = {
+            canvasId: binding.canvas?.canvasId,
+            course: binding.course,
+            libraries: binding.libraries || []
+          };
+          if (board) options.canvasId = row.id;
+          else options.course = row;
+          return reply(describe(await select({ projectId: state.projectId, options })));
+        }
+        const projectId = space.type === "default" ? state.fallback : places.choose(projects, space.name).id;
+        if (space.type === "once") {
+          once = places.candidate(workspace, sessionId, projectId).canvas;
+          if (!once || !["writer", "lesson"].includes(command.kind))
+            return reply("\u8BF7\u5148\u5207\u6362\u5DE5\u4F5C\u533A\u5E76\u9009\u62E9\u753B\u5E03\u3002");
+        } else if (space.type === "locate") {
+          const job = latest.get(sessionId, channel, null, null);
+          if (!job) return reply("\u8FD8\u6CA1\u6709\u53EF\u4FDD\u5B58\u7684\u9884\u89C8\u3002");
+          const draft = await call("job", job.id);
+          if (draft.target || !draft.draft || draft.phase !== "review")
+            return reply("\u5F53\u524D\u4EFB\u52A1\u6CA1\u6709\u5F85\u9009\u4F4D\u7F6E\u7684\u9884\u89C8\u3002\u5DF2\u9009\u5B9A\u7684\u76EE\u6807\u4E0D\u80FD\u76F4\u63A5\u66F4\u6539\u3002");
+          const candidate = projectId === state.projectId ? binding : places.candidate(workspace, sessionId, projectId);
+          if (!candidate.canvas) return reply("\u8BF7\u5148\u5207\u6362\u5DE5\u4F5C\u533A\u5E76\u9009\u62E9\u753B\u5E03\uFF0C\u518D\u53D1\u9001\u4FDD\u5B58\u6307\u4EE4\u3002");
+          guard();
+          await call("locate", job.id, {
+            revision: draft.revision,
+            confirmed: true,
+            once: candidate.canvas
+          });
+          return review(job.id);
+        } else {
+          const updated = await select({ projectId });
+          const boards = projectId && !updated.binding.canvas ? services.get("canvas").canvases(projectId) : [];
+          return reply(
+            describe(updated) + (boards.length ? "\n\u53D1\u9001\u300C\u9009\u62E9\u753B\u5E03 \u540D\u79F0\u300D \xB7 " + boards.slice(0, 10).map((b) => b.title).join("\u3001") : "")
+          );
+        }
+      }
       if (command?.kind === "analyst" || command?.kind === "reader") {
-        const answer = await queryPlugin(command, workspace, services, settings, signal);
+        const answer = await queryPlugin(
+          command,
+          workspace,
+          services,
+          settings,
+          signal,
+          settings.binding(sessionId).libraries
+        );
         return reply(answer);
       }
       const explicit = phrase.match(/^(?:交给|请|让|用)?(?:创作)?工作台[，,：:\s]+(.+)$/s);
       if (explicit) return { project: true, text: explicit[1] };
       const media = workbenchCommand(phrase);
-      if (media?.goal) return { project: true, text: media.goal };
+      if (media?.goal) {
+        const picked = settings.binding(sessionId);
+        if (picked.readOnly) return reply("\u5F53\u524D\u5BF9\u8BDD\u4EC5\u5141\u8BB8\u9884\u89C8\u3002");
+        const position = ctx.get("wttWeChatV1")?.current?.()?.position;
+        if (picked.projectId && (position?.projectId !== picked.projectId || !picked.canvas || position?.canvasId !== picked.canvas.canvasId))
+          return reply(
+            "\u5DE5\u4F5C\u53F0\u4E0E\u672C\u6B21\u5BF9\u8BDD\u7684\u4F4D\u7F6E\u4E0D\u540C\u3002\u8BF7\u53D1\u9001\u300C\u5DE5\u4F5C\u53F0 \u83DC\u5355\u300D\u6838\u5BF9\u753B\u5E03\uFF0C\u518D\u5B89\u6392\u5A92\u4F53\u4EFB\u52A1\u3002"
+          );
+        return { project: true, text: media.goal };
+      }
       const revise = /^(?:请|帮我|请帮我)?(?:修改|调整|改写|润色|修订|改稿|修改一下|改一下)(?:上(?:一)?版|刚才|这份|原稿|稿件|课件|文章|稿子|文案|讲稿|[，,：:\s]|$)/.test(
         phrase
       );
@@ -1482,9 +1752,9 @@ function mobileTasks(ctx, db, services, settings, tasks, chats) {
       if (["writer", "lesson", "exam"].includes(kind)) {
         if (find.get(sessionId, channel, requestId)) return await review(requestId, true);
         const binding = settings.binding(sessionId);
-        if (!binding.canvas) return reply("\u8BF7\u5728\u300C\u7BA1\u7406 \u2192 \u7B2C\u4E09\u65B9\u8FDE\u63A5\u300D\u786E\u8BA4\u603B\u52A9\u624B\u7684\u76EE\u6807\u753B\u5E03\u3002");
+        if (!services.find("canvas")) return reply("\u8BF7\u542F\u7528\u521B\u4F5C\u5DE5\u4F5C\u53F0\u7684\u753B\u5E03\u80FD\u529B\u3002");
         if (kind === "exam" && !binding.course)
-          return reply("\u8BF7\u5728\u300C\u7BA1\u7406 \u2192 \u7B2C\u4E09\u65B9\u8FDE\u63A5\u300D\u7ED9\u603B\u52A9\u624B\u9009\u62E9\u9898\u5E93\u9879\u76EE\u3002");
+          return reply("\u8BF7\u53D1\u9001\u300C\u9009\u62E9\u9898\u5E93 \u540D\u79F0\u300D\u6307\u5B9A\u51FA\u9898\u76EE\u6807\u3002");
         const from = kind === "exam" ? "lesson" : revise ? kind : null;
         const parentId = from ? latest.get(sessionId, channel, from, from)?.id : null;
         if (from && !parentId)
@@ -1500,6 +1770,9 @@ function mobileTasks(ctx, db, services, settings, tasks, chats) {
           botRevision: bot.revision,
           confirmed: true,
           bindingRevision: binding.revision,
+          once,
+          previewOnly: !once && !binding.canvas,
+          optional: once || kind === "exam" ? [] : bot.libraries.filter((l) => l.mode === "optional" && binding.libraries?.includes(l.id)).map((l) => l.id),
           model,
           goal: command?.goal || phrase,
           pageCount: command?.pageCount,
@@ -1524,7 +1797,7 @@ function mobileTasks(ctx, db, services, settings, tasks, chats) {
       return null;
     } catch (e) {
       guard();
-      const message = /^(请先|未绑定|此机器人|资料库|必查库|机器人已停用|请从|仅支持|课件页数|题数|请选择|任务状态|微信接待|任务描述|该版本不属于|原稿已有新版本)/.test(
+      const message = /^(请先|找不到指定|同名工作区|当前对话仅|工作区已|未绑定|此机器人|资料库|必查库|机器人已停用|请从|仅支持|课件页数|题数|请选择|任务状态|微信接待|任务描述|该版本不属于|原稿已有新版本)/.test(
         e.message
       ) && e.message.length < 90 && !/[\\/]/.test(e.message) ? e.message : "\u4EFB\u52A1\u672A\u5B8C\u6210\uFF0C\u8BF7\u5728\u684C\u9762\u6838\u5BF9\u63D2\u4EF6\u3001\u539F\u7A3F\u53CA\u6388\u6743\u3002";
       return reply(message);
@@ -1533,8 +1806,8 @@ function mobileTasks(ctx, db, services, settings, tasks, chats) {
 }
 
 // src/channels.mjs
-function channels(ctx, db, sessions, services, settings, tasks, chats) {
-  const assistant = mobileTasks(ctx, db, services, settings, tasks, chats);
+function channels(ctx, db, sessions, services, settings, tasks, chats, places) {
+  const assistant = mobileTasks(ctx, db, services, settings, tasks, chats, places);
   function connection() {
     const wx = ctx.get("wttWeChatV1");
     if (wx?.api !== 1 || wx.id !== "wtt-creation-workbench")
@@ -1558,26 +1831,13 @@ function channels(ctx, db, sessions, services, settings, tasks, chats) {
     const selected = target ? room && options.find(
       (o) => o.kind === target.kind && o.id === (room.type === "group" ? room.session : room.owner)
     ) : options[0];
-    const mobile = rooms.find((r) => r.type === "dm" && r.owner === chief.id);
-    const binding = mobile ? settings.binding(mobile.session) : null;
-    let courses = [], courseError = "";
-    try {
-      courses = services.find("exam")?.projects() || [];
-    } catch {
-      courseError = "\u9898\u5E93\u9879\u76EE\u6682\u4E0D\u53EF\u7528";
-    }
     return {
       version,
       options,
       selected: selected || null,
       sessionId: selected ? room?.session : null,
       elsewhere: !!target && target.workspace !== workspace,
-      position,
-      courses,
-      courseError,
-      course: binding?.course,
-      bindingRevision: binding?.revision || 0,
-      moved: target?.kind === "chief" && (binding?.canvas?.projectId !== position?.projectId || binding?.canvas?.canvasId !== (position?.canvasId ?? void 0))
+      position
     };
   }
   async function manage(p, workspace, signal) {
@@ -1592,53 +1852,20 @@ function channels(ctx, db, sessions, services, settings, tasks, chats) {
     signal.throwIfAborted();
     const { kind, id } = pick;
     let receiver = null;
-    let move, course;
-    if (kind === "chief") {
-      if (state.position?.projectId !== p.projectId || state.position?.canvasId !== p.canvasId)
-        throw Error("\u5FAE\u4FE1\u5DE5\u4F5C\u4F4D\u7F6E\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u65B0\u6838\u5BF9");
-      if (p.move) {
-        if (!p.move.projectId || !p.move.canvasId || !wx.check)
-          throw Error("\u8BF7\u9009\u62E9\u6709\u6548\u7684\u5DE5\u4F5C\u9879\u76EE\u548C\u753B\u5E03");
-        move = { from: state.position, projectId: p.move.projectId, canvasId: p.move.canvasId };
-      }
-      course = state.courses.find((c) => c.id === p.course?.id && c.epoch === p.course?.epoch);
-      if (p.course && !course) throw Error("\u9898\u5E93\u9879\u76EE\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u65B0\u9009\u62E9");
-      if (p.bindingRevision !== state.bindingRevision) throw Error("\u9879\u76EE\u5DF2\u66F4\u65B0\uFF0C\u8BF7\u5237\u65B0\u540E\u91CD\u8BD5");
-    } else if (p.move || p.course) throw Error("\u8BF7\u5148\u9009\u62E9\u603B\u52A9\u624B");
-    wx.check?.(state.version, move);
+    if (p.move || p.course || p.projectId || p.canvasId) throw Error("\u8BF7\u5728\u5BF9\u8BDD\u4E2D\u9009\u62E9\u5DE5\u4F5C\u533A");
+    wx.check?.(state.version);
     if (kind !== "workbench") {
       const session = kind === "group" ? id : (await chats.direct(p.sessionId, workspace, id, signal)).sessionId;
       receiver = { kind, workspace, session };
       chats.describe(receiver);
       if (sessions.workspace(p.sessionId) !== workspace || wx !== connection() || wx.current()?.version !== state.version)
         throw Error("\u5FAE\u4FE1\u6216\u5DE5\u4F5C\u533A\u5DF2\u53D8\u5316\uFF0C\u8BF7\u5237\u65B0");
-      if (kind === "chief") {
-        const original = wx.current().position;
-        if (original?.canvasId !== p.canvasId || original?.projectId !== p.projectId)
-          throw Error("\u5FAE\u4FE1\u5DE5\u4F5C\u4F4D\u7F6E\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u65B0\u6838\u5BF9");
-        wx.check?.(state.version, move);
-        const position = move || original;
-        const current = settings.binding(session);
-        if (p.bindingRevision !== current.revision) throw Error("\u9879\u76EE\u5DF2\u66F4\u65B0\uFF0C\u8BF7\u5237\u65B0\u540E\u91CD\u8BD5");
-        const same2 = current.canvas && position?.projectId === current.canvas.projectId && position.canvasId === current.canvas.canvasId;
-        if (!same2 || course?.id !== current.course?.id || course?.epoch !== current.course?.epoch) {
-          await settings.bind(
-            session,
-            {
-              revision: current.revision,
-              course: course || null,
-              ...same2 ? {} : { canvas: position?.canvasId ? position : null }
-            },
-            signal
-          );
-        }
-      }
     }
     signal.throwIfAborted();
     if (sessions.workspace(p.sessionId) !== workspace || wx !== connection())
       throw Error("\u5FAE\u4FE1\u6216\u5DE5\u4F5C\u533A\u5DF2\u53D8\u5316\uFF0C\u8BF7\u5237\u65B0");
     if (kind === "dm") settings.profile(workspace, id, pick.revision);
-    wx.select(state.version, receiver, move);
+    wx.select(state.version, receiver);
     return list(workspace, wx);
   }
   const bridge = {
@@ -1722,18 +1949,19 @@ function policy(ctx, sessions, services, settings) {
     if (checkBinding) {
       if (job.channel) {
         const wx = ctx.get("wttWeChatV1")?.current?.();
-        if (wx?.target?.id !== job.channel || wx.target.kind !== "chief" || wx.target.session !== sessionId || wx.target.workspace !== workspace || !same(wx.position, target, canvasKeys))
+        if (wx?.target?.id !== job.channel || wx.target.kind !== "chief" || wx.target.session !== sessionId || wx.target.workspace !== workspace || !job.conversationSpace && !same(wx.position, target, canvasKeys))
           throw Error("\u5FAE\u4FE1\u63A5\u5F85\u6216\u5DE5\u4F5C\u4F4D\u7F6E\u5DF2\u53D8\u5316\uFF0C\u8BF7\u5728\u300C\u7BA1\u7406 \u2192 \u7B2C\u4E09\u65B9\u8FDE\u63A5\u300D\u6838\u5BF9\u540E\u53E6\u5EFA\u4EFB\u52A1");
       }
       const live = settings.binding(sessionId);
-      if (!same(live.canvas, target, canvasKeys) || source && !same(
+      if (job.phase === "publishing" && live.readOnly) throw Error("\u5F53\u524D\u5BF9\u8BDD\u4EC5\u5141\u8BB8\u9884\u89C8");
+      if (target && !job.once && !same(live.canvas, target, canvasKeys) || source && !same(
         live.source,
         Object.hasOwn(job, "boundSource") ? job.boundSource : source,
         sourceKeys
       ) || course && !same(live.course, course, ["id", "epoch"]) || stock && !same(stock, live.stock, stockKeys))
         throw Error("\u4EFB\u52A1\u7ED1\u5B9A\u7684\u9879\u76EE\u3001\u7248\u672C\u6216\u8BC1\u5238\u5DF2\u66F4\u6539\uFF0C\u8BF7\u6062\u590D\u9009\u62E9\u6216\u53E6\u5EFA\u4EFB\u52A1");
     }
-    canvas().check(target);
+    if (target) canvas().check(target);
     if (course) exam().check(course);
     return p;
   }
@@ -1747,8 +1975,17 @@ function policy(ctx, sessions, services, settings) {
     const options = effective(profile, data.options);
     const binding = settings.binding(sessionId);
     if (binding.revision !== bindingRevision) throw Error("\u9009\u62E9\u5DF2\u53D1\u751F\u53D8\u5316\uFF0C\u8BF7\u5237\u65B0");
-    const { canvas: target } = binding;
-    if (!target) throw Error("\u8BF7\u5148\u9009\u62E9\u521B\u4F5C\u9879\u76EE\u548C\u753B\u5E03");
+    let target = binding.canvas;
+    if (data.once) {
+      if (parent || data.revise || data.useSource || kind === "exam")
+        throw Error("\u8BF7\u9009\u62E9\u539F\u7A3F\u6240\u5728\u5DE5\u4F5C\u533A");
+      const checked = canvas().check(data.once);
+      const project = canvas().projects().find((p) => p.id === checked.projectId);
+      if (!project) throw Error("\u672A\u767B\u8BB0\u6B64\u521B\u4F5C\u9879\u76EE");
+      target = { ...checked, projectName: project.name };
+    }
+    if (!target && (data.previewOnly !== true || kind === "exam" || data.useSource || data.revise || parent))
+      throw Error("\u8BF7\u5148\u9009\u62E9\u521B\u4F5C\u9879\u76EE\u548C\u753B\u5E03");
     const question = kind === "exam";
     if (question && (data.useStock || data.optional?.length))
       throw Error("\u547D\u9898\u4EC5\u652F\u6301\u8BFB\u53D6\u9009\u5B9A\u7684\u753B\u5E03\u539F\u7A3F");
@@ -1797,6 +2034,8 @@ function policy(ctx, sessions, services, settings) {
       pageCount: kind === "lesson" ? bounded(data.pageCount ?? 5, 2, 16, "\u8BFE\u4EF6\u9875\u6570") : null,
       count: question ? bounded(data.count ?? 10, 1, 16, "\u9898\u6570") : null,
       target,
+      conversationSpace: true,
+      once: !!data.once,
       course: question ? binding.course : null,
       stock,
       source,
@@ -1829,10 +2068,10 @@ function policy(ctx, sessions, services, settings) {
         throw Error("\u5DF2\u6709\u65B0\u7248\u672C\uFF0C\u8BF7\u660E\u786E\u786E\u8BA4\u7EE7\u7EED\u4F7F\u7528 V" + source.number);
       job.seenHead = current.headVersionId;
     }
-    const route = await routeFor(ctx, profile);
-    if (!data.model || !same(route, data.model, ["provider", "model"]))
+    const route2 = await routeFor(ctx, profile);
+    if (!data.model || !same(route2, data.model, ["provider", "model"]))
       throw Error("\u6A21\u578B\u5DF2\u66F4\u6539\uFF0C\u8BF7\u5237\u65B0\u5E76\u786E\u8BA4");
-    job.route = route;
+    job.route = route2;
     check(job, signal);
     return job;
   }
@@ -1876,11 +2115,12 @@ function policy(ctx, sessions, services, settings) {
   }
   async function generate(job, signal, progress) {
     const { profile, document, market } = await inputs(job, signal, job.seenHead);
-    const route = await routeFor(ctx, profile);
-    if (!same(route, job.route, ["provider", "model", "reasoningEffort"]))
+    const route2 = await routeFor(ctx, profile);
+    if (!same(route2, job.route, ["provider", "model", "reasoningEffort"]))
       throw Error("\u6A21\u578B\u8BBE\u7F6E\u5DF2\u66F4\u6539\uFF0C\u8BF7\u91CD\u65B0\u53D1\u8D77\u4EFB\u52A1");
     const { kind, workspace, options } = job;
-    if (kind === "lesson") await canvas().checkTemplate(job.target, options.template, signal);
+    if (kind === "lesson" && job.target)
+      await canvas().checkTemplate(job.target, options.template, signal);
     const knowledge = kind === "exam" ? { evidence: [], notes: [] } : await retrieve(services, workspace, profile, job, signal);
     if (knowledge.notes.length || knowledge.evidence.length || job.inherited.length)
       job.privateContext = true;
@@ -1907,7 +2147,7 @@ function policy(ctx, sessions, services, settings) {
           document,
           count: job.count,
           singleOnly: options.singleOnly,
-          selection: route,
+          selection: route2,
           beforeSend,
           mission: profile.mission.slice(0, 600) + "\n" + job.goal.slice(0, 600)
         },
@@ -1917,12 +2157,12 @@ function policy(ctx, sessions, services, settings) {
     }
     const draft = await compose(
       ctx,
-      route,
+      route2,
       job,
       { sources, notes: knowledge.notes, profile, beforeSend },
       signal
     );
-    if (kind === "lesson" && canvas().prepareDeck) {
+    if (kind === "lesson" && job.target && canvas().prepareDeck) {
       await verifyEvidence(job, signal, true, knowledge.epoch);
       progress("\u68C0\u67E5\u7248\u5F0F\u3001\u9875\u6570\u548C\u53EF\u7F16\u8F91\u6027");
       job.preview = await canvas().prepareDeck(requestFor({ ...job, draft }), signal);
@@ -1933,6 +2173,8 @@ function policy(ctx, sessions, services, settings) {
     return services.get(job.kind === "exam" ? "exam" : "canvas", "receipt").receipt(requestFor(job));
   }
   async function publish(job, signal) {
+    if (!job.target || settings.binding(job.sessionId).readOnly)
+      throw Error("\u8BF7\u5148\u9009\u62E9\u76EE\u6807\u5E76\u5141\u8BB8\u786E\u8BA4\u5199\u5165");
     const { document } = await inputs(job, signal, job.approvedHead);
     const request = requestFor(job);
     const guard = async () => {
@@ -2060,7 +2302,7 @@ function jobs(ctx, db, sessions, services, settings) {
     return summary(job);
   }
   function discard(job) {
-    if (job.kind !== "lesson") return;
+    if (job.kind !== "lesson" || !job.target) return;
     try {
       services.find("canvas")?.discardDeck?.(job.target, job.id);
     } catch {
@@ -2165,7 +2407,7 @@ function jobs(ctx, db, sessions, services, settings) {
       target,
       course,
       stock,
-      route,
+      route: route2,
       delegator,
       botRevision,
       revise,
@@ -2182,12 +2424,13 @@ function jobs(ctx, db, sessions, services, settings) {
       target,
       course,
       stock,
-      route,
+      route: route2,
       delegator,
       botRevision,
       revise,
       market: job.market,
       blocked,
+      readOnly: !!settings.binding(job.sessionId).readOnly,
       headVersionId,
       ...job.privateContext ? { privateContext: true } : {},
       ...blocked ? { pointers } : { draft, evidence, receipt, query, preview: job.preview }
@@ -2253,6 +2496,30 @@ function jobs(ctx, db, sessions, services, settings) {
       return mark(job, "cancelled", "\u5DF2\u53D6\u6D88");
     }
     if (data.confirmed !== true) throw Error("\u9700\u8981\u672C\u4EBA\u786E\u8BA4\u672C\u6B21\u64CD\u4F5C");
+    if (action === "locate" && job.phase === "review" && job.draft && !job.target && !job.source && job.kind !== "exam") {
+      const live = settings.binding(sessionId);
+      if (data.once) {
+        const canvas = services.get("canvas");
+        const target = canvas.check(data.once);
+        const project = canvas.projects().find((p) => p.id === target.projectId);
+        if (!project) throw Error("\u672A\u767B\u8BB0\u6B64\u521B\u4F5C\u9879\u76EE");
+        job.target = { ...target, projectName: project.name };
+        job.once = true;
+      } else {
+        if (!live.canvas) throw Error("\u8BF7\u5148\u5728\u5BF9\u8BDD\u4E0B\u65B9\u9009\u62E9\u5DE5\u4F5C\u533A\u548C\u753B\u5E03");
+        job.target = live.canvas;
+      }
+      await rules.verifyEvidence(job, signal);
+      if (job.kind === "lesson") {
+        const canvas = services.get("canvas");
+        await canvas.checkTemplate(job.target, job.options.template, signal);
+        if (canvas.prepareDeck) job.preview = await canvas.prepareDeck(requestFor(job), signal);
+      }
+      rules.check(job, signal);
+      if (read(job).revision !== revision) throw Error("\u4EFB\u52A1\u72B6\u6001\u5DF2\u66F4\u65B0\uFF0C\u8BF7\u91CD\u65B0\u6838\u5BF9");
+      mark(job, "review", "\u8BF7\u6838\u5BF9\u5199\u5165\u4F4D\u7F6E\u548C\u9884\u89C8");
+      return summary(job);
+    }
     if (action === "retry" && ["interrupted", "failed"].includes(job.phase) && !job.draft) {
       rules.check(job, signal);
       job.attempt++;
@@ -2262,6 +2529,8 @@ function jobs(ctx, db, sessions, services, settings) {
     }
     if (action === "approve" && job.draft && ["review", "interrupted", "failed"].includes(job.phase)) {
       rules.check(job, signal);
+      if (!job.target) throw Error("\u8BF7\u5148\u9009\u62E9\u5DE5\u4F5C\u533A\u5E76\u6838\u5BF9\u5199\u5165\u4F4D\u7F6E");
+      if (settings.binding(sessionId).readOnly) throw Error("\u5F53\u524D\u5BF9\u8BDD\u4EC5\u5141\u8BB8\u9884\u89C8");
       const head = rules.currentHead(job);
       if (job.source && head !== job.source.versionId && head !== data.acceptedHead)
         throw Error("\u8BF7\u786E\u8BA4\u4ECD\u91C7\u7528 V" + job.source.number + "\uFF0C\u4E0D\u4F7F\u7528\u65B0\u7248");
@@ -2310,13 +2579,25 @@ function jobs(ctx, db, sessions, services, settings) {
 function controller(ctx, db, sessions) {
   const services = directory(ctx);
   const settings = preferences(db, services);
+  const places = spaces(db, services, settings, sessions);
   const tasks = jobs(ctx, db, sessions, services, settings);
   const chats = team(ctx, db, sessions, services, settings, tasks);
-  const channel = channels(ctx, db, sessions, services, settings, tasks, chats);
+  const channel = channels(ctx, db, sessions, services, settings, tasks, chats, places);
   async function run(p, signal) {
     const { sessionId, action } = p;
     const workspace = sessions.workspace(sessionId);
     if (!workspace) throw Error("\u8BF7\u5728\u5F53\u524D\u5DE5\u4F5C\u533A\u7684\u5C0F\u74E6\u4E13\u5C5E\u4F1A\u8BDD\u4E2D\u64CD\u4F5C");
+    if (action === "space.list") {
+      if (p.initialize) await places.initialize(workspace, sessionId, signal);
+      return places.list(workspace, sessionId);
+    }
+    if (action === "space.select") return places.select(workspace, sessionId, p, signal);
+    if (action === "space.permission") {
+      if (typeof p.readOnly !== "boolean" || p.confirmed !== true)
+        throw Error("\u8BF7\u5148\u786E\u8BA4\u672C\u6B21\u6743\u9650\u9009\u62E9");
+      await settings.bind(sessionId, { revision: p.revision }, signal, { readOnly: p.readOnly });
+      return places.list(workspace, sessionId);
+    }
     if (action === "channel.info" || action === "channel.save")
       return channel.manage(p, workspace, signal);
     if (action?.startsWith("team.")) return chats.run(p, workspace, signal);
@@ -2327,7 +2608,7 @@ function controller(ctx, db, sessions) {
       allowed(bot, "memory");
       return bot.id;
     };
-    if (["start", "jobs", "approve", "cancel", "retry", "job"].includes(action))
+    if (["start", "jobs", "approve", "locate", "cancel", "retry", "job"].includes(action))
       return tasks.run(p, workspace, signal);
     switch (action) {
       case "models":
@@ -2448,7 +2729,7 @@ var inject = [
   "workspaceController",
   "sessionController"
 ];
-var identity = "\u4F60\u662F WTT Bot \u7684\u7EDF\u4E00\u52A9\u624B\u5C0F\u74E6\u3002\u7528\u6237\u53EF\u5728\u53F3\u680F\u6253\u5F00\u521B\u4F5C\u3001\u80A1\u7968\u3001\u9898\u5E93\u548C\u8BB0\u5FC6\u77E5\u8BC6\u5E93\u3002\u7528\u6237\u53EF\u8BF4\u505A\u8BFE\u4EF6\u3001\u5199\u6587\u7AE0\u3001\u91C7\u7528\u8FD9\u7248\u51FA10\u9053\u9898\u3001\u67E5\u770B\u4EFB\u52A1\u6216\u7BA1\u7406\u673A\u5668\u4EBA\u3002\u7528\u6237\u660E\u786E\u8BF7\u6C42\u65B0\u5EFA\u673A\u5668\u4EBA\u65F6\uFF0C\u5F15\u5BFC\u5176\u5728\u53F3\u4FA7\u6838\u5BF9\u540D\u79F0\u3001\u804C\u8D23\u548C\u6743\u9650\u540E\u70B9\u51FB\u300C\u521B\u5EFA\u673A\u5668\u4EBA\u300D\u3002\u4E0D\u80FD\u58F0\u79F0\u5DF2\u66FF\u7528\u6237\u521B\u5EFA\u6216\u6388\u6743\u3002\u6536\u5230\u59D4\u6258\u8BF7\u5F15\u5BFC\u7528\u6237\u5728\u53F3\u680F\u300C\u4EFB\u52A1\u300D\u6838\u5BF9\u9879\u76EE\u3001\u6A21\u578B\u548C\u8D44\u6599\u540E\u751F\u6210\u9884\u89C8\uFF0C\u5E76\u518D\u6B21\u786E\u8BA4\u4EA4\u4ED8\u3002\u5BFC\u822A\u4E0D\u4EE3\u8868\u5DF2\u8BFB\u53D6\u3001\u7ED1\u5B9A\u6216\u4FEE\u6539\u4EFB\u4F55\u9879\u76EE\u3002\u4F60\u53EF\u4EE5\u5728\u300C\u7BA1\u7406 \u2192 \u7B2C\u4E09\u65B9\u8FDE\u63A5\u300D\u5B89\u6392\u5FAE\u4FE1\u63A5\u5F85\uFF0C\u7528\u6237\u9700\u81EA\u884C\u6838\u5BF9\u5E76\u4FDD\u5B58\u3002\u4E0D\u5F97\u5728\u804A\u5929\u4E2D\u7D22\u8981\u4E8C\u7EF4\u7801\u3001\u6821\u9A8C\u7801\u6216\u51ED\u636E\u3002\u6CA1\u6709\u5DE5\u5177\u56DE\u6267\u65F6\u4E0D\u8981\u58F0\u79F0\u5B8C\u6210\u4E86\u63D2\u4EF6\u64CD\u4F5C\u3002";
+var identity = "\u4F60\u662F WTT Bot \u7684\u7EDF\u4E00\u52A9\u624B\u5C0F\u74E6\u3002\u7528\u6237\u53EF\u5728\u53F3\u680F\u6253\u5F00\u521B\u4F5C\u3001\u80A1\u7968\u3001\u9898\u5E93\u548C\u8BB0\u5FC6\u77E5\u8BC6\u5E93\u3002\u7528\u6237\u53EF\u8BF4\u505A\u8BFE\u4EF6\u3001\u5199\u6587\u7AE0\u3001\u91C7\u7528\u8FD9\u7248\u51FA10\u9053\u9898\u3001\u67E5\u770B\u4EFB\u52A1\u6216\u7BA1\u7406\u673A\u5668\u4EBA\u3002\u7528\u6237\u660E\u786E\u8BF7\u6C42\u65B0\u5EFA\u673A\u5668\u4EBA\u65F6\uFF0C\u5F15\u5BFC\u5176\u5728\u53F3\u4FA7\u6838\u5BF9\u540D\u79F0\u3001\u804C\u8D23\u548C\u6743\u9650\u540E\u70B9\u51FB\u300C\u521B\u5EFA\u673A\u5668\u4EBA\u300D\u3002\u4E0D\u80FD\u58F0\u79F0\u5DF2\u66FF\u7528\u6237\u521B\u5EFA\u6216\u6388\u6743\u3002\u6536\u5230\u59D4\u6258\u8BF7\u5F15\u5BFC\u7528\u6237\u5728\u53F3\u680F\u300C\u4EFB\u52A1\u300D\u6838\u5BF9\u9879\u76EE\u3001\u6A21\u578B\u548C\u8D44\u6599\u540E\u751F\u6210\u9884\u89C8\uFF0C\u5E76\u518D\u6B21\u786E\u8BA4\u4EA4\u4ED8\u3002\u8F93\u5165\u6846\u4E0B\u7684\u5DE5\u4F5C\u533A\u7528\u4E8E\u9009\u62E9\u5F53\u524D\u5BF9\u8BDD\u7684\u521B\u4F5C\u4F4D\u7F6E\u3002\u7528\u6237\u53EF\u4EE5\u8BF4\u5207\u6362\u5230\u67D0\u4E2A\u5DE5\u4F5C\u533A\uFF0C\u6216\u5148\u751F\u6210\u9884\u89C8\u518D\u6307\u5B9A\u753B\u5E03\u3002\u5207\u6362\u7ED3\u679C\u4EE5\u8F93\u5165\u6846\u4E0B\u65B9\u548C\u4EFB\u52A1\u663E\u793A\u4E3A\u51C6\u3002\u5BFC\u822A\u4E0D\u4EE3\u8868\u5DF2\u8BFB\u53D6\u3001\u7ED1\u5B9A\u6216\u4FEE\u6539\u4EFB\u4F55\u9879\u76EE\u3002\u4F60\u53EF\u4EE5\u5728\u300C\u7BA1\u7406 \u2192 \u7B2C\u4E09\u65B9\u8FDE\u63A5\u300D\u5B89\u6392\u5FAE\u4FE1\u63A5\u5F85\uFF0C\u7528\u6237\u9700\u81EA\u884C\u6838\u5BF9\u5E76\u4FDD\u5B58\u3002\u4E0D\u5F97\u5728\u804A\u5929\u4E2D\u7D22\u8981\u4E8C\u7EF4\u7801\u3001\u6821\u9A8C\u7801\u6216\u51ED\u636E\u3002\u6CA1\u6709\u5DE5\u5177\u56DE\u6267\u65F6\u4E0D\u8981\u58F0\u79F0\u5B8C\u6210\u4E86\u63D2\u4EF6\u64CD\u4F5C\u3002";
 async function identify({ agent, step, signal }, next, owns, report = () => "") {
   const result = await next();
   if (result.kind !== "enter" || signal?.aborted || step > 1 || agent.session.header.parentSession || !owns(agent.id))
@@ -2598,8 +2879,8 @@ function apply(ctx) {
           const raw = await req.text();
           if (raw.length > 48e3) throw Error("\u8BF7\u6C42\u592A\u957F");
           const input = JSON.parse(raw);
-          if (input.action === "channel.save" && (!req.headers.get("content-type")?.toLowerCase().startsWith("application/json") || ![null, "same-origin", "none"].includes(req.headers.get("sec-fetch-site"))))
-            return Response.json({ error: "\u8BF7\u4ECE WTT Bot \u7BA1\u7406\u83DC\u5355\u8BBE\u7F6E\u63A5\u5F85" }, { status: 403 });
+          if (["space.select", "space.permission", "channel.save"].includes(input.action) && (!req.headers.get("content-type")?.toLowerCase().startsWith("application/json") || ![null, "same-origin", "none"].includes(req.headers.get("sec-fetch-site"))))
+            return Response.json({ error: "\u8BF7\u4ECE WTT Bot \u672C\u673A\u754C\u9762\u64CD\u4F5C" }, { status: 403 });
           const actor = ["entry", "init", "list", "new", "open", "owns"].includes(input.action) ? sessions : hub;
           const result = await actor.run(input, req.signal);
           if (actor === sessions || input.action === "team.create" || input.action === "team.direct") {

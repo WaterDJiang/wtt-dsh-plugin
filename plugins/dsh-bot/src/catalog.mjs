@@ -102,11 +102,21 @@ export function preferences(db, services) {
       : { revision: 0, canvas: null, course: null, source: null, stock: null }
   }
   // 只保存业务方确认过的标识、版本和名称，不信任客户端传入的内容、目录或标题。
-  async function bind(session, selection, signal) {
+  async function bind(session, selection, signal, space = {}) {
     const { canvas, course, source, stock, revision } = selection
     const previous = binding(session)
     if (previous.revision !== revision) throw Error('项目选择已更新，请刷新')
-    const next = { canvas: null, course: null, source: null, stock: null }
+    const next = {
+      canvas: null,
+      course: null,
+      source: null,
+      stock: null,
+      projectId: previous.projectId || previous.canvas?.projectId || '',
+      libraries: previous.libraries || [],
+      readOnly: !!previous.readOnly,
+      spaceRevision: previous.spaceRevision || 0,
+      ...space,
+    }
     if (!Object.hasOwn(selection, 'canvas') && !Object.hasOwn(selection, 'source')) {
       next.canvas = previous.canvas
       next.source = previous.source
@@ -119,6 +129,11 @@ export function preferences(db, services) {
       const project = provider.projects().find((row) => row.id === canvas.projectId)
       if (!project) throw Error('未登记此创作项目')
       next.canvas.projectName = project.name
+      if (next.projectId !== canvas.projectId) {
+        next.projectId = canvas.projectId
+        next.libraries = []
+        if (!Object.hasOwn(selection, 'course')) next.course = null
+      }
       if (source) {
         if (source.projectId !== canvas.projectId || source.canvasId !== canvas.canvasId)
           throw Error('所选材料与目标画布不符')
@@ -151,9 +166,14 @@ export function preferences(db, services) {
 
 export async function retrieve(services, workspace, profile, { query, optional = [] }, signal) {
   const required = profile.libraries.filter((l) => l.mode !== 'optional')
-  if (!Array.isArray(optional) || optional.some((id) => !profile.libraries.some((l) => l.id === id)))
+  if (
+    !Array.isArray(optional) ||
+    optional.some((id) => !profile.libraries.some((l) => l.id === id))
+  )
     throw Error('未绑定这个资料库')
-  const libraries = profile.libraries.filter((l) => l.mode !== 'optional' || optional.includes(l.id))
+  const libraries = profile.libraries.filter(
+    (l) => l.mode !== 'optional' || optional.includes(l.id),
+  )
   if (libraries.length) allowed(profile, 'library')
   const knowledge = services.find('knowledge')
   if (!knowledge && libraries.length) throw Error('请启用记忆知识库')
@@ -163,7 +183,8 @@ export async function retrieve(services, workspace, profile, { query, optional =
     notes = []
   for (const library of libraries) {
     const hits = await knowledge.search({ workspace, lib: library.id, query }, signal)
-    if (!hits.length && required.includes(library)) throw Error('必查库没有命中，请核对检索词和资料范围')
+    if (!hits.length && required.includes(library))
+      throw Error('必查库没有命中，请核对检索词和资料范围')
     for (const hit of hits.slice(0, 3)) {
       const { lib, library: name, path, hash, title, heading, page, first, last, body } = hit
       evidence.push({

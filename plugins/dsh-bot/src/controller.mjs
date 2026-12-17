@@ -1,3 +1,4 @@
+import { spaces } from './spaces.mjs'
 import { channels } from './channels.mjs'
 import { team } from './team.mjs'
 import { models } from './generation.mjs'
@@ -8,13 +9,25 @@ import { allowed, effective } from './profiles.mjs'
 export function controller(ctx, db, sessions) {
   const services = directory(ctx)
   const settings = preferences(db, services)
+  const places = spaces(db, services, settings, sessions)
   const tasks = jobs(ctx, db, sessions, services, settings)
   const chats = team(ctx, db, sessions, services, settings, tasks)
-  const channel = channels(ctx, db, sessions, services, settings, tasks, chats)
+  const channel = channels(ctx, db, sessions, services, settings, tasks, chats, places)
   async function run(p, signal) {
     const { sessionId, action } = p
     const workspace = sessions.workspace(sessionId)
     if (!workspace) throw Error('请在当前工作区的小瓦专属会话中操作')
+    if (action === 'space.list') {
+      if (p.initialize) await places.initialize(workspace, sessionId, signal)
+      return places.list(workspace, sessionId)
+    }
+    if (action === 'space.select') return places.select(workspace, sessionId, p, signal)
+    if (action === 'space.permission') {
+      if (typeof p.readOnly !== 'boolean' || p.confirmed !== true)
+        throw Error('请先确认本次权限选择')
+      await settings.bind(sessionId, { revision: p.revision }, signal, { readOnly: p.readOnly })
+      return places.list(workspace, sessionId)
+    }
     if (action === 'channel.info' || action === 'channel.save')
       return channel.manage(p, workspace, signal)
     if (action?.startsWith('team.')) return chats.run(p, workspace, signal)
@@ -25,7 +38,7 @@ export function controller(ctx, db, sessions) {
       allowed(bot, 'memory')
       return bot.id
     }
-    if (['start', 'jobs', 'approve', 'cancel', 'retry', 'job'].includes(action))
+    if (['start', 'jobs', 'approve', 'locate', 'cancel', 'retry', 'job'].includes(action))
       return tasks.run(p, workspace, signal)
     switch (action) {
       case 'models':

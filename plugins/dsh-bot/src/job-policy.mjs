@@ -71,13 +71,14 @@ export function policy(ctx, sessions, services, settings) {
           wx.target.kind !== 'chief' ||
           wx.target.session !== sessionId ||
           wx.target.workspace !== workspace ||
-          !same(wx.position, target, canvasKeys)
+          (!job.conversationSpace && !same(wx.position, target, canvasKeys))
         )
           throw Error('微信接待或工作位置已变化，请在「管理 → 第三方连接」核对后另建任务')
       }
       const live = settings.binding(sessionId)
+      if (job.phase === 'publishing' && live.readOnly) throw Error('当前对话仅允许预览')
       if (
-        !same(live.canvas, target, canvasKeys) ||
+        (target && !job.once && !same(live.canvas, target, canvasKeys)) ||
         (source &&
           !same(
             live.source,
@@ -89,7 +90,7 @@ export function policy(ctx, sessions, services, settings) {
       )
         throw Error('任务绑定的项目、版本或证券已更改，请恢复选择或另建任务')
     }
-    canvas().check(target)
+    if (target) canvas().check(target)
     if (course) exam().check(course)
     return p
   }
@@ -104,8 +105,22 @@ export function policy(ctx, sessions, services, settings) {
     const options = effective(profile, data.options)
     const binding = settings.binding(sessionId)
     if (binding.revision !== bindingRevision) throw Error('选择已发生变化，请刷新')
-    const { canvas: target } = binding
-    if (!target) throw Error('请先选择创作项目和画布')
+    let target = binding.canvas
+    if (data.once) {
+      if (parent || data.revise || data.useSource || kind === 'exam')
+        throw Error('请选择原稿所在工作区')
+      const checked = canvas().check(data.once)
+      const project = canvas()
+        .projects()
+        .find((p) => p.id === checked.projectId)
+      if (!project) throw Error('未登记此创作项目')
+      target = { ...checked, projectName: project.name }
+    }
+    if (
+      !target &&
+      (data.previewOnly !== true || kind === 'exam' || data.useSource || data.revise || parent)
+    )
+      throw Error('请先选择创作项目和画布')
     const question = kind === 'exam'
     if (question && (data.useStock || data.optional?.length))
       throw Error('命题仅支持读取选定的画布原稿')
@@ -166,6 +181,8 @@ export function policy(ctx, sessions, services, settings) {
       pageCount: kind === 'lesson' ? bounded(data.pageCount ?? 5, 2, 16, '课件页数') : null,
       count: question ? bounded(data.count ?? 10, 1, 16, '题数') : null,
       target,
+      conversationSpace: true,
+      once: !!data.once,
       course: question ? binding.course : null,
       stock,
       source,
@@ -266,7 +283,8 @@ export function policy(ctx, sessions, services, settings) {
     if (!same(route, job.route, ['provider', 'model', 'reasoningEffort']))
       throw Error('模型设置已更改，请重新发起任务')
     const { kind, workspace, options } = job
-    if (kind === 'lesson') await canvas().checkTemplate(job.target, options.template, signal)
+    if (kind === 'lesson' && job.target)
+      await canvas().checkTemplate(job.target, options.template, signal)
     const knowledge =
       kind === 'exam'
         ? { evidence: [], notes: [] }
@@ -311,7 +329,7 @@ export function policy(ctx, sessions, services, settings) {
       { sources, notes: knowledge.notes, profile, beforeSend },
       signal,
     )
-    if (kind === 'lesson' && canvas().prepareDeck) {
+    if (kind === 'lesson' && job.target && canvas().prepareDeck) {
       await verifyEvidence(job, signal, true, knowledge.epoch)
       progress('检查版式、页数和可编辑性')
       job.preview = await canvas().prepareDeck(requestFor({ ...job, draft }), signal)
@@ -323,6 +341,8 @@ export function policy(ctx, sessions, services, settings) {
     return services.get(job.kind === 'exam' ? 'exam' : 'canvas', 'receipt').receipt(requestFor(job))
   }
   async function publish(job, signal) {
+    if (!job.target || settings.binding(job.sessionId).readOnly)
+      throw Error('请先选择目标并允许确认写入')
     const { document } = await inputs(job, signal, job.approvedHead)
     const request = requestFor(job)
     const guard = async () => {

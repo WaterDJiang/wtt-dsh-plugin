@@ -196,6 +196,18 @@ export function TaskPane({
       clearTimeout(timer)
     }
   }, [visible, screen, call, refresh])
+  useEffect(() => {
+    function refreshSpace(e) {
+      if (e.detail !== sessionId || !visible) return
+      reload()
+        .then(() => {
+          if (screen.jobId) return update(screen.jobId)
+        })
+        .catch((e) => alert(e.message))
+    }
+    window.addEventListener('wtt-space-refresh', refreshSpace)
+    return () => window.removeEventListener('wtt-space-refresh', refreshSpace)
+  }, [sessionId, screen.jobId, update, reload, visible])
   const props = { data, busy, call, jump, perform, manage, onNew, showJob, local }
   return (
     <div className="wb-tasks" ref={area}>

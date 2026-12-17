@@ -238,7 +238,7 @@ export function BotMenu({ api, activate, workspace, open, notify, channels }) {
   if (items?.length > 1)
     actions.push({
       id: 'spaces',
-      label: '切换工作区',
+      label: '切换 DSH 工作区',
       icon: <Glyph name="folder" />,
       submenu: items.map((w) => ({
         id: 'ws:' + w.id,

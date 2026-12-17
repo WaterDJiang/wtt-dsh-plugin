@@ -95,7 +95,12 @@ function Citations({ refs, job, jump }) {
     const row = job.evidence.find((e) => e.id === r.id)
     function open() {
       if (row.lib)
-        jump('wtt-knowledge', { workspace: job.workspace, lib: row.lib, path: row.path, hash: row.hash })
+        jump('wtt-knowledge', {
+          workspace: job.workspace,
+          lib: row.lib,
+          path: row.path,
+          hash: row.hash,
+        })
       else if (row.id === 'S1') jump('wtt-wanalysis', job.stock)
       else jump('wtt-creation-workbench', job.source)
     }
@@ -123,9 +128,16 @@ function Preview({ job, jump, page }) {
   if (draft.kind === 'lesson')
     return (
       <>
-        {page && page > draft.pages.length && <ErrorText>该课件只有 {draft.pages.length} 页</ErrorText>}
+        {page && page > draft.pages.length && (
+          <ErrorText>该课件只有 {draft.pages.length} 页</ErrorText>
+        )}
         {draft.pages.map((p, i) => (
-          <article key={i} className="wb-result" data-page={i + 1} hidden={!!page && page !== i + 1}>
+          <article
+            key={i}
+            className="wb-result"
+            data-page={i + 1}
+            hidden={!!page && page !== i + 1}
+          >
             <small>
               第 {i + 1} 页 · {{ list: '要点', compare: '对照', steps: '步骤' }[p.layout]}
             </small>
@@ -170,7 +182,19 @@ function Preview({ job, jump, page }) {
   ))
 }
 
-export function Detail({ job, page, call, showJob, update, busy, perform, back, onNew, jump, data }) {
+export function Detail({
+  job,
+  page,
+  call,
+  showJob,
+  update,
+  busy,
+  perform,
+  back,
+  onNew,
+  jump,
+  data,
+}) {
   const [agreed, set] = useState(null)
   const [stop, confirm] = useState(false)
   if (!job) return <p>正在读取任务…</p>
@@ -187,7 +211,11 @@ export function Detail({ job, page, call, showJob, update, busy, perform, back, 
     })
   const bot = data.profiles.find((p) => p.id === job.botId)
   const link = receipt?.source
-  const deliver = exam ? '确认入库 ' + job.count + ' 题' : job.revise ? '确认追加版本' : '确认写入画布'
+  const deliver = exam
+    ? '确认入库 ' + job.count + ' 题'
+    : job.revise
+      ? '确认追加版本'
+      : '确认写入画布'
   const writing = phase === 'publishing'
   return (
     <>
@@ -206,7 +234,7 @@ export function Detail({ job, page, call, showJob, update, busy, perform, back, 
           {job.preview?.editable && !done ? ' · 已核验可编辑 PPTX' : ''}
         </p>
         <p>
-          {job.target.projectName} / {job.target.title}
+          {job.target ? job.target.projectName + ' / ' + job.target.title : '预览 · 尚未指定画布'}
           {exam ? ' → ' + job.course.name : ''}
         </p>
         {source && <Source source={source} jump={jump} examJobId={done && exam ? id : null} />}
@@ -219,7 +247,8 @@ export function Detail({ job, page, call, showJob, update, busy, perform, back, 
             </small>
             {lesson && (
               <small>
-                {labelFor(templates, options.template)} · 可编辑{options.notes ? ' · 含讲师备注' : ''}
+                {labelFor(templates, options.template)} · 可编辑
+                {options.notes ? ' · 含讲师备注' : ''}
               </small>
             )}
             {exam && <small>{options.singleOnly ? '单选' : '按比例混合'} · 逐题引用</small>}
@@ -258,7 +287,9 @@ export function Detail({ job, page, call, showJob, update, busy, perform, back, 
       {done && receipt && (
         <Block title={job.step}>
           <p>
-            {exam ? receipt.title + ' · ' + receipt.count + ' 题' : link.title + ' · V' + link.number}
+            {exam
+              ? receipt.title + ' · ' + receipt.count + ' 题'
+              : link.title + ' · V' + link.number}
           </p>
           <small>
             {lesson && receipt.validation.editable ? '通过可编辑性校验 · ' : ''}
@@ -288,7 +319,12 @@ export function Detail({ job, page, call, showJob, update, busy, perform, back, 
                 {lesson && bot?.rights.includes('delegate') && (
                   <Btn
                     run={() =>
-                      onNew({ parent: job, kind: 'exam', count: 10, goal: '依照确认的课件设计课堂练习' })
+                      onNew({
+                        parent: job,
+                        kind: 'exam',
+                        count: 10,
+                        goal: '依照确认的课件设计课堂练习',
+                      })
                     }
                   >
                     采用 V{link.number} 出题
@@ -338,7 +374,13 @@ export function Detail({ job, page, call, showJob, update, busy, perform, back, 
             />
           ) : null}
           <div className="wb-actions">
-            {draft && !job.blocked && !stop && (
+            {draft && !job.blocked && !stop && !job.target && (
+              <Btn disabled={busy} run={() => post('locate')}>
+                核对当前工作区的画布
+              </Btn>
+            )}
+            {draft && !job.blocked && !stop && job.readOnly && <small>当前对话仅允许预览</small>}
+            {draft && !job.blocked && !stop && job.target && !job.readOnly && (
               <Btn
                 primary
                 disabled={busy || (!!fresh && (job.revise || agreed !== head))}

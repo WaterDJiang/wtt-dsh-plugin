@@ -93,3 +93,23 @@ test('会话只准备任务，拒绝否定与引用，提取目标、题数和�
   assert.equal(taskCommand('“做课件”'), undefined)
   assert.equal(taskCommand('帮我做课件，再打开股票'), undefined)
 })
+
+test('工作区名称完整优先，普通导航、引述和多步请求不改工作区', async () => {
+  const { spaceCommand } = await import('../src/routes.mjs')
+  assert.equal(spaceCommand('当前在哪个工作区？').type, 'list')
+  assert.equal(spaceCommand('新建一个工作区，叫培训项目').name, '培训项目')
+  assert.equal(spaceCommand('在其他项目，写一篇文章').name, '其他项目')
+  assert.equal(spaceCommand('在 AI 办公课程，做一份课件').name, 'AI 办公课程')
+  assert.equal(spaceCommand('把刚才的内容保存到公众号项目').name, '公众号项目')
+  assert.equal(spaceCommand('切换到股票研究').name, '股票研究')
+  for (const text of [
+    '别创建工作区',
+    '切换到股票',
+    '进入题库',
+    '切换到画布',
+    '“新建工作区，叫测试”',
+    '切换到培训，然后删除原稿',
+    '新建工作区 ../目录',
+  ])
+    assert.equal(spaceCommand(text), undefined)
+})

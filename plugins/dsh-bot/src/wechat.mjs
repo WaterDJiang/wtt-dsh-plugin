@@ -23,7 +23,6 @@ function payload(action, input) {
       return { routeVersion: input.routeVersion }
     case 'connect':
     case 'pair':
-      if (!projectId) throw Error('请选择起始项目')
       return { canvasId: canvasId || undefined, routeVersion: input.routeVersion }
     case 'parent':
       if (!parentProjectId) throw Error('请选择存放目录')
@@ -43,7 +42,8 @@ function payload(action, input) {
 export async function wechat(action, input = {}, signal, base = document.baseURI) {
   const url = new URL('api/wtt-creation-workbench', base)
   const data = payload(action, input)
-  if (action === 'connect' || action === 'pair') url.searchParams.set('projectId', input.projectId)
+  if (input.projectId && (action === 'connect' || action === 'pair'))
+    url.searchParams.set('projectId', input.projectId)
   const res = await fetch(url, {
     method: 'POST',
     mode: 'same-origin',

@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto'
-import { taskCommand, workbenchCommand } from './routes.mjs'
+import { spaceCommand, taskCommand, workbenchCommand } from './routes.mjs'
 import { allowed, effective } from './profiles.mjs'
 import { retrieve } from './catalog.mjs'
 import { routeFor } from './generation.mjs'
@@ -9,10 +9,12 @@ const menu = [
   '我是小瓦，当前由 WTT Bot 接待。',
   '可以发「做一份 5 页的入职培训课件」「起草一份会议通知稿」「采用这一版出 5 道题」「查看任务」。',
   '也可以发「看 000001」「查询知识库 报销」或「工作台 菜单」。',
+  '发「工作区」查看，发「切换到 工作区名」「选择画布 名称」「选择题库 名称」或「回到默认工作区」。',
   '写入画布或题库前，请核对预览并按提示确认。',
 ].join('\n')
 
 function targetOf(job) {
+  if (!job.target) return '预览 · 尚未指定画布'
   return job.kind === 'exam'
     ? '题库 · ' + job.course.name
     : '画布 · ' +
@@ -73,13 +75,16 @@ export function mobilePreview(job, channel) {
   const text =
     contents + '\n\n核对后，在 15 分钟内直接回复「确认写入 ' + code + '」。也可以在桌面确认。'
   if (text.length > 3500) return { text: '完整预览较长，请' + desktop }
+  if (job.readOnly) return { text: contents + '\n\n当前对话仅允许预览。' }
+  if (!job.target)
+    return { text: contents + '\n\n回复「保存到 工作区名」核对画布，或到桌面选定后确认。' }
   return {
     text,
     dialog: { kind: 'bot-review', channel, job: job.id, revision: job.revision, code },
   }
 }
 
-async function queryPlugin(command, workspace, services, settings, signal) {
+async function queryPlugin(command, workspace, services, settings, signal, libraries) {
   const profile = settings.profile(workspace, command.kind)
   if (command.kind === 'analyst') {
     allowed(profile, 'quote')
@@ -114,7 +119,12 @@ async function queryPlugin(command, workspace, services, settings, signal) {
     services,
     workspace,
     { ...profile, memory: [] },
-    { query: command.goal, optional: profile.libraries.map((l) => l.id) },
+    {
+      query: command.goal,
+      optional: profile.libraries
+        .filter((l) => !libraries?.length || libraries.includes(l.id))
+        .map((l) => l.id),
+    },
     signal,
   )
   return evidence.length
@@ -122,7 +132,7 @@ async function queryPlugin(command, workspace, services, settings, signal) {
     : '授权资料库没有匹配的内容。'
 }
 
-export function mobileTasks(ctx, db, services, settings, tasks, chats) {
+export function mobileTasks(ctx, db, services, settings, tasks, chats, places) {
   const find = db.prepare(
     "SELECT id,kind,phase,revision FROM (SELECT *,json_extract(data,'$.kind') kind FROM bot_job) WHERE session=? AND json_extract(data,'$.channel')=? AND id=?",
   )
@@ -139,7 +149,9 @@ export function mobileTasks(ctx, db, services, settings, tasks, chats) {
     const call = (action, id, other = {}) =>
       tasks.run({ action, id, sessionId, ...other }, workspace, signal, channel)
     const phrase = text.trim().replace(/^小瓦[，, ]*/, '')
-    const command = taskCommand(phrase)
+    const space = spaceCommand(phrase)
+    const command = space?.task || taskCommand(phrase)
+    let once
     const confirm = phrase.match(/^确认写入\s*([a-f0-9]{8})$/i)
     function reply(value, jobId) {
       guard()
@@ -203,14 +215,124 @@ export function mobileTasks(ctx, db, services, settings, tasks, chats) {
         const job = latest.get(sessionId, channel, null, null)
         return job ? await review(job.id) : reply('还没有从此接待会话发起的任务。')
       }
+      if (
+        (space && !['switch', 'default', 'create'].includes(space.type)) ||
+        ['writer', 'lesson', 'exam'].includes(command?.kind)
+      ) {
+        guard()
+        await places.initialize(workspace, sessionId, signal, guard)
+        guard()
+      }
+      if (space) {
+        const state = places.list(workspace, sessionId)
+        const { binding, projects } = state
+        const describe = (s) =>
+          '当前工作区 · ' +
+          s.name +
+          (s.binding.canvas ? ' / ' + s.binding.canvas.title : '') +
+          (s.binding.course ? ' · 题库 ' + s.binding.course.name : '')
+        const select = (p) =>
+          places.select(workspace, sessionId, { revision: binding.revision, ...p }, signal, guard)
+        if (space.type === 'list')
+          return reply(
+            [
+              describe(state),
+              ...projects.slice(0, 16).map((p) => p.name),
+              '可发「切换到 工作区名」或「新建工作区，叫名称」。',
+            ].join('\n'),
+          )
+        if (space.type === 'create') {
+          if (!space.name.trim() || /[。！？]/.test(space.name)) return reply('请指定工作区名称')
+          return reply(describe(await select({ create: space.name, confirmed: true })))
+        }
+        if (space.type === 'course' || space.type === 'canvas') {
+          if (!state.projectId) return reply('请先切换到一个工作区。')
+          const board = space.type === 'canvas'
+          const rows = board
+            ? services
+                .get('canvas')
+                .canvases(state.projectId)
+                .map((b) => ({ ...b, name: b.title }))
+            : services.get('exam').projects()
+          const row = places.choose(rows, space.name)
+          const options = {
+            canvasId: binding.canvas?.canvasId,
+            course: binding.course,
+            libraries: binding.libraries || [],
+          }
+          if (board) options.canvasId = row.id
+          else options.course = row
+          return reply(describe(await select({ projectId: state.projectId, options })))
+        }
+        const projectId =
+          space.type === 'default' ? state.fallback : places.choose(projects, space.name).id
+        if (space.type === 'once') {
+          once = places.candidate(workspace, sessionId, projectId).canvas
+          if (!once || !['writer', 'lesson'].includes(command.kind))
+            return reply('请先切换工作区并选择画布。')
+        } else if (space.type === 'locate') {
+          const job = latest.get(sessionId, channel, null, null)
+          if (!job) return reply('还没有可保存的预览。')
+          const draft = await call('job', job.id)
+          if (draft.target || !draft.draft || draft.phase !== 'review')
+            return reply('当前任务没有待选位置的预览。已选定的目标不能直接更改。')
+          const candidate =
+            projectId === state.projectId
+              ? binding
+              : places.candidate(workspace, sessionId, projectId)
+          if (!candidate.canvas) return reply('请先切换工作区并选择画布，再发送保存指令。')
+          guard()
+          await call('locate', job.id, {
+            revision: draft.revision,
+            confirmed: true,
+            once: candidate.canvas,
+          })
+          return review(job.id)
+        } else {
+          const updated = await select({ projectId })
+          const boards =
+            projectId && !updated.binding.canvas ? services.get('canvas').canvases(projectId) : []
+          return reply(
+            describe(updated) +
+              (boards.length
+                ? '\n发送「选择画布 名称」 · ' +
+                  boards
+                    .slice(0, 10)
+                    .map((b) => b.title)
+                    .join('、')
+                : ''),
+          )
+        }
+      }
       if (command?.kind === 'analyst' || command?.kind === 'reader') {
-        const answer = await queryPlugin(command, workspace, services, settings, signal)
+        const answer = await queryPlugin(
+          command,
+          workspace,
+          services,
+          settings,
+          signal,
+          settings.binding(sessionId).libraries,
+        )
         return reply(answer)
       }
       const explicit = phrase.match(/^(?:交给|请|让|用)?(?:创作)?工作台[，,：:\s]+(.+)$/s)
       if (explicit) return { project: true, text: explicit[1] }
       const media = workbenchCommand(phrase)
-      if (media?.goal) return { project: true, text: media.goal }
+      if (media?.goal) {
+        const picked = settings.binding(sessionId)
+        if (picked.readOnly) return reply('当前对话仅允许预览。')
+        const position = ctx.get('wttWeChatV1')?.current?.()?.position
+        if (
+          picked.projectId &&
+          (position?.projectId !== picked.projectId ||
+            !picked.canvas ||
+            position?.canvasId !== picked.canvas.canvasId)
+        )
+          return reply(
+            '工作台与本次对话的位置不同。请发送「工作台 菜单」核对画布，再安排媒体任务。',
+          )
+        return { project: true, text: media.goal }
+      }
       const revise =
         /^(?:请|帮我|请帮我)?(?:修改|调整|改写|润色|修订|改稿|修改一下|改一下)(?:上(?:一)?版|刚才|这份|原稿|稿件|课件|文章|稿子|文案|讲稿|[，,：:\s]|$)/.test(
           phrase,
@@ -220,9 +342,9 @@ export function mobileTasks(ctx, db, services, settings, tasks, chats) {
       if (['writer', 'lesson', 'exam'].includes(kind)) {
         if (find.get(sessionId, channel, requestId)) return await review(requestId, true)
         const binding = settings.binding(sessionId)
-        if (!binding.canvas) return reply('请在「管理 → 第三方连接」确认总助手的目标画布。')
+        if (!services.find('canvas')) return reply('请启用创作工作台的画布能力。')
         if (kind === 'exam' && !binding.course)
-          return reply('请在「管理 → 第三方连接」给总助手选择题库项目。')
+          return reply('请发送「选择题库 名称」指定出题目标。')
         const from = kind === 'exam' ? 'lesson' : revise ? kind : null
         const parentId = from ? latest.get(sessionId, channel, from, from)?.id : null
         if (from && !parentId)
@@ -240,6 +362,14 @@ export function mobileTasks(ctx, db, services, settings, tasks, chats) {
           botRevision: bot.revision,
           confirmed: true,
           bindingRevision: binding.revision,
+          once,
+          previewOnly: !once && !binding.canvas,
+          optional:
+            once || kind === 'exam'
+              ? []
+              : bot.libraries
+                  .filter((l) => l.mode === 'optional' && binding.libraries?.includes(l.id))
+                  .map((l) => l.id),
           model,
           goal: command?.goal || phrase,
           pageCount: command?.pageCount,
@@ -278,7 +408,7 @@ export function mobileTasks(ctx, db, services, settings, tasks, chats) {
     } catch (e) {
       guard()
       const message =
-        /^(请先|未绑定|此机器人|资料库|必查库|机器人已停用|请从|仅支持|课件页数|题数|请选择|任务状态|微信接待|任务描述|该版本不属于|原稿已有新版本)/.test(
+        /^(请先|找不到指定|同名工作区|当前对话仅|工作区已|未绑定|此机器人|资料库|必查库|机器人已停用|请从|仅支持|课件页数|题数|请选择|任务状态|微信接待|任务描述|该版本不属于|原稿已有新版本)/.test(
           e.message,
         ) &&
         e.message.length < 90 &&

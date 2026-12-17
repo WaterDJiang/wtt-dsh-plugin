@@ -6,9 +6,12 @@ export function WorkbenchTask({ data, initial, local, call, jump, onNew, perform
   const { projects, binding, capabilities, nonce } = data
   const service = capabilities.find((c) => c.key === 'canvas')
   const enabled = service?.view?.includes('assistantDraft')
-  const target = local.workbench ?? binding.canvas
+  const target =
+    local.workbench?.spaceRevision === (binding.spaceRevision || 0)
+      ? local.workbench
+      : binding.canvas
   const [selected, choose] = useState(
-    target?.projectId || (projects.length === 1 ? projects[0].id : ''),
+    target?.projectId || binding.projectId || (projects.length === 1 ? projects[0].id : ''),
   )
   const [canvas, pick] = useState(target?.canvasId || '')
   const [goal, edit] = useState(local.workbench?.goal || initial.goal || '')
@@ -22,12 +25,17 @@ export function WorkbenchTask({ data, initial, local, call, jump, onNew, perform
     boards?.find((c) => c.id === canvas)?.id ||
     (!canvas && boards?.length === 1 ? boards[0].id : '')
   useEffect(() => {
-    local.workbench = { projectId: selected, canvasId: canvas, goal }
+    local.workbench = {
+      projectId: selected,
+      canvasId: canvas,
+      goal,
+      spaceRevision: binding.spaceRevision || 0,
+    }
   }, [local, selected, canvas, goal])
   function transfer() {
     if (!projectId || !canvasId || !enabled || busy) return
     jump('wtt-creation-workbench', { projectId, canvasId, assistantDraft: goal.trim() })
-    local.workbench = { projectId, canvasId, goal }
+    local.workbench = { projectId, canvasId, goal, spaceRevision: binding.spaceRevision || 0 }
   }
   return (
     <Block

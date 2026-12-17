@@ -339,8 +339,11 @@ function Team({
           if (
             !abort.signal.aborted &&
             (session !== data.receiver || item?.last !== last || item?.running)
-          )
+          ) {
             await reload()
+            if (session === sessionId && item?.last !== last)
+              window.dispatchEvent(new CustomEvent('wtt-space-refresh', { detail: sessionId }))
+          }
         } catch {}
       }
       if (!abort.signal.aborted) timer = setTimeout(poll, 2600)
@@ -350,7 +353,7 @@ function Team({
       abort.abort()
       clearTimeout(timer)
     }
-  }, [data, call, reload])
+  }, [data, call, reload, sessionId])
   function toggle(value) {
     collapse(value)
     try {
