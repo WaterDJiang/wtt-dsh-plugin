@@ -20,6 +20,7 @@ const paths = {
   down: 'M6 9l6 6 6-6',
   next: 'M5 12h14M13 6l6 6-6 6',
   add: 'M5 12h14M12 5v14',
+  dots: 'M5 12h.3M12 12h.3M19 12h.3',
   history: 'M3 5v5h5M3 10a9 9 0 1 1 2 8M12 7v5l3 2',
   bots: 'M7 7h10q3 0 3 3v7q0 3-3 3H7q-3 0-3-3v-7q0-3 3-3zM12 7V3M10 3h4M9 12v2M15 12v2M2 12v3M22 12v3',
   folder: 'M2 6q0-2 2-2h5l3 3h8q2 0 2 2v9q0 2-2 2H4q-2 0-2-2Z',
@@ -49,9 +50,15 @@ export function lastWorkspace() {
     return ''
   }
 }
-export function rememberWorkspace(id, sessionId) {
+export function recentConversation(id) {
+  try {
+    return localStorage.getItem('wtt-bot.native.' + id)
+  } catch {}
+}
+export function rememberWorkspace(id, sessionId, native = false) {
   try {
     localStorage.setItem(storageKey, id)
+    if (native) localStorage.setItem('wtt-bot.native.' + id, sessionId)
     if (sessionId) localStorage.setItem('wtt-bot.recent.' + id, sessionId)
   } catch {
     /* 私密窗口只保留本次会话 */
@@ -82,6 +89,7 @@ export function Entry({ api, activate }) {
           recent = localStorage.getItem('wtt-bot.recent.' + workspace)
         } catch {}
       }
+      if (action === 'open') recent = recentConversation(workspace)
       const result = await api(action, { workspace, recent }, signal)
       if (signal?.aborted) return
       if (result.sessionId) await activate(result)
@@ -220,6 +228,7 @@ export function BotMenu({ api, activate, workspace, open, notify, channels }) {
       await activate(
         await api(key === 'new' ? 'new' : 'open', {
           workspace: key === 'new' ? workspace : key.slice(3),
+          recent: key === 'new' ? undefined : recentConversation(key.slice(3)),
         }),
       )
     } catch (e) {

@@ -90,22 +90,25 @@ export function registry(ctx, db) {
     save.run(sessionId, key)
     return sessionId
   }
-  async function open(key, fresh, signal) {
+  async function open(key, fresh, signal, preferred) {
     const workspace = workspaces.get(key)
     if (!workspace) throw Error('工作区不可用，请重新选择')
     const ids = history.all(key)
     if (!fresh && ids.length) {
       const { items } = await ctx.sessionController.list({}, signal)
+      const archived = new Set(workspaces.archivedSessionIds)
+      const attached = new Set(workspace.sessionIds)
       const live = new Set(
         items
           .filter(
             (item) =>
-              !workspaces.archivedSessionIds.includes(item.sessionId) &&
-              workspace.sessionIds.includes(item.sessionId) &&
+              !archived.has(item.sessionId) &&
+              attached.has(item.sessionId) &&
               item.cwd === workspace.path,
           )
           .map((item) => item.sessionId),
       )
+      if (live.has(preferred) && ids.some((row) => row.id === preferred)) return preferred
       const last = ids.find((row) => live.has(row.id))
       if (last) return last.id
     }
@@ -116,6 +119,13 @@ export function registry(ctx, db) {
   return {
     owns,
     native,
+    conversationIds(key) {
+      const attached = new Set(workspaces.get(key)?.sessionIds)
+      return history
+        .all(key)
+        .map((row) => row.id)
+        .filter((id) => attached.has(id))
+    },
     createRoom,
     workspace,
     async run({ action, workspace = '', sessionId, recent }, signal) {
@@ -160,7 +170,9 @@ export function registry(ctx, db) {
       if (!creating.has(workspace)) {
         creating.set(
           workspace,
-          open(workspace, action === 'new', signal).finally(() => creating.delete(workspace)),
+          open(workspace, action === 'new', signal, recent).finally(() =>
+            creating.delete(workspace),
+          ),
         )
       }
       return { sessionId: await creating.get(workspace), workspace }

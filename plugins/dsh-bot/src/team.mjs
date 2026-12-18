@@ -402,6 +402,7 @@ export function team(ctx, db, sessions, services, settings, tasks) {
       }
       case 'team.list':
         return {
+          conversations: sessions.conversationIds(workspace),
           receiver: receiverId(workspace),
           roster: botList(workspace).map(info),
           rooms: rooms(workspace),

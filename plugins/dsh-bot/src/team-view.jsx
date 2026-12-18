@@ -5,9 +5,10 @@ import {
   Modal,
   IconPanelLeftOutlineRegular as Panel,
 } from '@deepseek-ai/dsh-client-ui-primitives'
-import { Glyph, Face, rememberWorkspace, Management } from './entry.jsx'
+import { Glyph, Face, rememberWorkspace, recentConversation, Management } from './entry.jsx'
 import { chief, limit, membersFor, validateGroup } from './team-routing.mjs'
 import { taskPanel } from './routes.mjs'
+import { Conversations } from './conversations.jsx'
 import { Chat } from './team-chat.jsx'
 
 function GroupForm({ initial, roster, submit, close }) {
@@ -129,6 +130,8 @@ function GroupForm({ initial, roster, submit, close }) {
 }
 
 function Directory({
+  history,
+  fresh,
   data,
   current,
   pick,
@@ -142,6 +145,7 @@ function Directory({
 }) {
   const mobile = data.rooms.find((r) => r.type === 'dm' && r.owner === chief.id)
   const [term, search] = useState('')
+  const [teamOpen, expand] = useState(true)
   const groups = data.rooms.filter((r) => r.type === 'group')
   const matches = (name) => name.toLowerCase().includes(term.trim().toLowerCase())
   function row(bot, room, label, active = false) {
@@ -181,70 +185,98 @@ function Directory({
   return (
     <>
       <div className="wt-head">
-        <strong>我的团队</strong>
+        <Button size="sm" className="wt-start" onClick={fresh} disabled={disabled}>
+          <Glyph name="add" size={17} />
+          新建对话
+        </Button>
         <Button size="sm" aria-label="收起团队" title="收起团队" onClick={close}>
           <Panel size={17} />
         </Button>
       </div>
-      <div className="wt-directory">
-        {(data.roster.length + groups.length > 9 || term) && (
-          <Input
-            aria-label="搜索团队"
-            placeholder="搜索群聊或机器人"
-            value={term}
-            onChange={(e) => search(e.target.value)}
-          />
-        )}
-        {matches(chief.name) && row(chief, null, '总助手', !current)}
-        {mobile &&
-          matches('小瓦 · 微信') &&
-          row(
-            { ...chief, id: 'wx-chief', name: '小瓦 · 微信' },
-            mobile,
-            data.receiver === mobile.session ? '接待中' : '',
-            current?.session === mobile.session,
-          )}
-        <div className="wt-section">
-          <h3>群聊</h3>
-          {!!groups.length && (
-            <Button size="sm" aria-label="新建群聊" title="新建群聊" onClick={create}>
-              <Glyph name="add" />
-            </Button>
-          )}
-        </div>
-        {groups
-          .filter((r) => matches(r.title))
-          .map((r) => row(null, r, r.members.length + ' 位', current?.session === r.session))}
-        {!groups.length && (
-          <button type="button" className="wt-create" onClick={create}>
-            <Glyph name="add" />
-            新建群聊
-          </button>
-        )}
-        <div className="wt-section">
-          <h3>私聊</h3>
-          <Button size="sm" variant="ghost" className="wt-add-bot" onClick={addBot}>
-            <Glyph name="add" size={14} />
-            新建机器人
-          </Button>
-        </div>
-        {visible.map((b) => {
-          const room = data.rooms.find((r) => r.type === 'dm' && r.owner === b.id)
-          return row(
-            b,
-            room,
-            !b.enabled ? '已停用' : '',
-            current?.type === 'dm' && current.owner === b.id,
-          )
-        })}
-        {!visible.length && <p>{term ? '没有匹配的机器人' : '暂无可用机器人'}</p>}
+      <div className="wt-search">
+        <Input
+          aria-label="搜索对话和团队"
+          type="search"
+          placeholder="搜索对话和团队"
+          value={term}
+          onChange={(e) => search(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape' && term) {
+              e.stopPropagation()
+              search('')
+            }
+          }}
+        />
       </div>
+      {!term && (
+        <button
+          className="wt-toggle-team"
+          type="button"
+          aria-expanded={teamOpen}
+          onClick={() => expand(!teamOpen)}
+        >
+          我的团队 <Glyph name={teamOpen ? 'down' : 'next'} size={14} />
+        </button>
+      )}
+      {(teamOpen || term) && (
+        <div className="wt-directory">
+          {matches(chief.name) && row(chief, null, '总助手', !current)}
+          {mobile &&
+            matches('小瓦 · 微信') &&
+            row(
+              { ...chief, id: 'wx-chief', name: '小瓦 · 微信' },
+              mobile,
+              data.receiver === mobile.session ? '接待中' : '',
+              current?.session === mobile.session,
+            )}
+          {(!term || groups.some((r) => matches(r.title))) && (
+            <div className="wt-section">
+              <h3>群聊</h3>
+              {!!groups.length && (
+                <Button size="sm" aria-label="新建群聊" title="新建群聊" onClick={create}>
+                  <Glyph name="add" />
+                </Button>
+              )}
+            </div>
+          )}
+          {groups
+            .filter((r) => matches(r.title))
+            .map((r) => row(null, r, r.members.length + ' 位', current?.session === r.session))}
+          {!term && !groups.length && (
+            <button type="button" className="wt-create" onClick={create}>
+              <Glyph name="add" />
+              新建群聊
+            </button>
+          )}
+          {(!term || visible.length > 0) && (
+            <div className="wt-section">
+              <h3>私聊</h3>
+              <Button size="sm" variant="ghost" className="wt-add-bot" onClick={addBot}>
+                <Glyph name="add" size={14} />
+                新建机器人
+              </Button>
+            </div>
+          )}
+          {visible.map((b) => {
+            const room = data.rooms.find((r) => r.type === 'dm' && r.owner === b.id)
+            return row(
+              b,
+              room,
+              !b.enabled ? '已停用' : '',
+              current?.type === 'dm' && current.owner === b.id,
+            )
+          })}
+          {!term && !visible.length && <p>暂无可用机器人</p>}
+        </div>
+      )}
+      <Conversations {...history} disabled={disabled} term={term} ids={data.conversations} />
       <Management {...{ manage, channels }} />
     </>
   )
 }
 
 function Team({
+  ctx,
   sessionId,
   workspace,
   api,
@@ -318,6 +350,9 @@ function Team({
     }
   }, [])
   const room = data?.rooms.find((r) => r.session === sessionId)
+  useEffect(() => {
+    if (data && !room) rememberWorkspace(workspace, sessionId, true)
+  }, [!!data, room, workspace, sessionId])
   const members = room ? membersFor(room, data.roster) : []
   const owner = members.find((b) => b.id === room?.owner)
   const group = room?.type === 'group'
@@ -368,16 +403,17 @@ function Team({
       fail(e.message)
     }
   }
-  async function select(bot, target) {
+  async function select(bot, target, fresh = false) {
     if (busy) return
     show(null)
     if (target?.session === sessionId || (bot?.id === chief.id && !room)) return
     fail('')
     lock(true)
     try {
-      const result =
-        bot?.id === chief.id
-          ? await api('open', { workspace })
+      const result = fresh
+        ? await api('new', { workspace })
+        : bot?.id === chief.id
+          ? await api('open', { workspace, recent: recentConversation(workspace) })
           : target
             ? { workspace, sessionId: target.session }
             : await call('direct', { botId: bot.id })
@@ -404,6 +440,8 @@ function Team({
   }
   const dir = data && (
     <Directory
+      history={{ ctx, api, sessionId, workspace, activate, dismiss: () => show(null) }}
+      fresh={() => select(null, null, true)}
       {...{ data, read, current: room, pick: select, disabled: busy }}
       close={() => (modal ? show(null) : toggle(true))}
       create={() => show('create')}

@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react'
 import { Button } from '@deepseek-ai/dsh-client-ui-primitives'
+import { waitForSession } from './history.mjs'
 import { SpacePicker } from './space-picker.jsx'
 import { Entry, BotMenu, Glyph, rememberWorkspace } from './entry.jsx'
 import logo from './assets/wattter-agent.png'
@@ -15,6 +16,7 @@ export const inject = [
   'layout',
   'uiWorkspace',
   'sessions',
+  'workspaces',
   'uiSession',
   'sidebarRight',
   'sidebarRightTabs',
@@ -111,7 +113,7 @@ export function apply(ctx) {
   async function activate({ sessionId, workspace, directory: initial }) {
     if (initial) directory.set(sessionId, initial)
     else directory.delete(sessionId)
-    if (!ctx.sessions.list.getSnapshot().byId[sessionId]) await ctx.sessions.refresh()
+    await waitForSession(ctx.sessions, sessionId)
     known.set(sessionId, workspace)
     await ctx.uiWorkspace.openSession(sessionId)
     rememberWorkspace(workspace, sessionId)
@@ -279,6 +281,7 @@ export function apply(ctx) {
     return (
       <TeamFrame
         {...{ api, known, verify, activate, navigate, onChange, drafts, read, directory }}
+        ctx={ctx}
         Channels={Channels}
         Tools={Dock}
       >

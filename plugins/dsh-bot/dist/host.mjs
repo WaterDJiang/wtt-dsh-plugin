@@ -1236,6 +1236,7 @@ function team(ctx, db, sessions, services, settings, tasks) {
       }
       case "team.list":
         return {
+          conversations: sessions.conversationIds(workspace),
           receiver: receiverId(workspace),
           roster: botList(workspace).map(info),
           rooms: rooms(workspace),
@@ -2791,17 +2792,20 @@ function registry(ctx, db) {
     save.run(sessionId, key);
     return sessionId;
   }
-  async function open(key, fresh, signal) {
+  async function open(key, fresh, signal, preferred) {
     const workspace2 = workspaces.get(key);
     if (!workspace2) throw Error("\u5DE5\u4F5C\u533A\u4E0D\u53EF\u7528\uFF0C\u8BF7\u91CD\u65B0\u9009\u62E9");
     const ids = history.all(key);
     if (!fresh && ids.length) {
       const { items } = await ctx.sessionController.list({}, signal);
+      const archived = new Set(workspaces.archivedSessionIds);
+      const attached = new Set(workspace2.sessionIds);
       const live = new Set(
         items.filter(
-          (item) => !workspaces.archivedSessionIds.includes(item.sessionId) && workspace2.sessionIds.includes(item.sessionId) && item.cwd === workspace2.path
+          (item) => !archived.has(item.sessionId) && attached.has(item.sessionId) && item.cwd === workspace2.path
         ).map((item) => item.sessionId)
       );
+      if (live.has(preferred) && ids.some((row) => row.id === preferred)) return preferred;
       const last = ids.find((row) => live.has(row.id));
       if (last) return last.id;
     }
@@ -2812,6 +2816,10 @@ function registry(ctx, db) {
   return {
     owns,
     native,
+    conversationIds(key) {
+      const attached = new Set(workspaces.get(key)?.sessionIds);
+      return history.all(key).map((row) => row.id).filter((id) => attached.has(id));
+    },
     createRoom,
     workspace,
     async run({ action, workspace: workspace2 = "", sessionId, recent }, signal) {
@@ -2847,7 +2855,9 @@ function registry(ctx, db) {
       if (!creating.has(workspace2)) {
         creating.set(
           workspace2,
-          open(workspace2, action === "new", signal).finally(() => creating.delete(workspace2))
+          open(workspace2, action === "new", signal, recent).finally(
+            () => creating.delete(workspace2)
+          )
         );
       }
       return { sessionId: await creating.get(workspace2), workspace: workspace2 };

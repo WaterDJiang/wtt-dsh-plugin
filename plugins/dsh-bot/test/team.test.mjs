@@ -207,6 +207,8 @@ test('按工作区隔离。创建私聊幂等、跨会话引用拒绝、持久�
   const open = (action, workspace, recent) => f.sessions.run({ action, workspace, recent }, signal)
   const other = (await open('open', 'b')).sessionId
   assert.equal((await f.api('team.list', {}, other)).rooms.length, 0)
+  assert.deepEqual((await f.api('team.list', {}, other)).conversations, [other])
+  assert.deepEqual((await f.api('team.list', {}, id)).conversations, [f.main])
   assert.equal((await open('entry', 'b', id)).sessionId, other)
   assert.equal((await open('open', 'a')).sessionId, f.main)
   assert.equal((await open('entry', 'a', id)).sessionId, id)

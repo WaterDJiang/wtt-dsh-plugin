@@ -112,3 +112,25 @@ test('首次进入和宿主并发初始化时复用默认工作区，不重复�
   assert.equal(result.workspace, first.id)
   assert.equal(first.sessionIds.length, 1)
 })
+
+test('小瓦优先恢复最近访问的旧会话，跨区、改目录或归档时退回有效记录', async (t) => {
+  const { bot, open, items, workspaces } = harness(t)
+  const first = await open('a')
+  const second = await open('a', 'new')
+  const foreign = await open('b')
+  const enter = async (recent, action = 'entry') =>
+    (await bot.run({ action, workspace: 'a', recent }, new AbortController().signal)).sessionId
+  assert.equal(await enter(first), first)
+  assert.equal(await enter(first, 'open'), first)
+  assert.equal(await enter(foreign), second)
+  assert.equal(await enter('existing'), second)
+  workspaces.archivedSessionIds.push(first)
+  assert.equal(await enter(first), second)
+  assert.deepEqual(bot.conversationIds('a'), [second, first])
+  workspaces.archivedSessionIds.length = 0
+  items.find((i) => i.sessionId === first).cwd = '/changed'
+  assert.equal(await enter(first), second)
+  workspaces.get('a').sessionIds = [second]
+  assert.deepEqual(bot.conversationIds('a'), [second])
+  assert.notEqual(await enter(second, 'new'), second)
+})
