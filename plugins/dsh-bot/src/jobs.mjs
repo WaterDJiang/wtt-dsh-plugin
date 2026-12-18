@@ -1,3 +1,5 @@
+import { dispatcher, operation } from './dispatch.mjs'
+import { deliveryIntent } from './routes.mjs'
 import { policy, requestFor } from './job-policy.mjs'
 
 const active = new Set(['generating', 'publishing'])
@@ -55,7 +57,10 @@ export function jobs(ctx, db, sessions, services, settings) {
     'CREATE TABLE IF NOT EXISTS bot_job(id TEXT PRIMARY KEY, session TEXT NOT NULL REFERENCES bot_session(id), workspace TEXT NOT NULL, revision INTEGER NOT NULL, phase TEXT NOT NULL, updated INTEGER NOT NULL, summary TEXT NOT NULL, data TEXT NOT NULL);' +
       'CREATE INDEX IF NOT EXISTS bot_job_history ON bot_job(session,workspace,updated DESC)',
   )
-  const rules = policy(ctx, sessions, services, settings)
+  const rules = policy(ctx, sessions, services, settings, (job) => team.verify(job))
+  const team = dispatcher(ctx, settings, services, rules)
+  const starts = new Map()
+  const problems = new Map()
   const running = new Map()
   const onSettled = new Map()
   let closed = false
@@ -172,6 +177,42 @@ export function jobs(ctx, db, sessions, services, settings) {
       job.draft ? '交付结果待核对' : '生成中断，重试将再次调用模型',
     )
   }
+  // 只接受宿主本轮真实输入。重入和刷新均使用同一个操作编号。
+  async function dispatch(sessionId, message, signal) {
+    const rpc = message?.source?.rpcId
+    if (
+      message?.source?.kind !== 'user' ||
+      !rpc ||
+      !sessions.native(sessionId) ||
+      message.content?.length !== 1 ||
+      message.content[0].type !== 'text'
+    )
+      return
+    const intent=deliveryIntent(message.content[0].text)
+    if(!intent)return
+    const workspace = sessions.workspace(sessionId)
+    const id = operation(sessionId, rpc)
+    if (starts.has(id)) return starts.get(id)
+    if(problems.has(id))return {error:problems.get(id)}
+    const start = async () => {
+      if (db.prepare('SELECT 1 FROM bot_job WHERE id=?').get(id))
+        return summary(find(id, sessionId, workspace))
+      const job = await team.create(sessionId, workspace, rpc, intent, signal)
+      signal.throwIfAborted()
+      if (closed || !sessions.native(sessionId)) throw Error('原会话已关闭')
+      save(job, true)
+      return launch(job)
+    }
+    const promise = start()
+      .catch((e) => {
+        if (problems.size >= 80) problems.delete(problems.keys().next().value)
+        problems.set(id, errorText(e))
+        return { error: errorText(e) }
+      })
+      .finally(() => starts.delete(id))
+    starts.set(id, promise)
+    return promise
+  }
   function launch(job) {
     const abort = new AbortController()
     const { signal } = abort
@@ -183,7 +224,7 @@ export function jobs(ctx, db, sessions, services, settings) {
           const receipt = await rules.publish(job, signal)
           if (current()) complete(job, receipt)
         } else {
-          const draft = await rules.generate(job, signal, (step) => {
+          const draft = await (job.team ? team : rules).generate(job, signal, (step) => {
             signal.throwIfAborted()
             if (job.step !== step) mark(job, 'generating', step)
           })
@@ -191,7 +232,23 @@ export function jobs(ctx, db, sessions, services, settings) {
           await rules.verifyEvidence(job, signal)
           if (!current()) return
           job.draft = draft
-          mark(job, 'review', '请核对内容和写入目标')
+          const live = settings.binding(job.sessionId)
+          if (
+            job.team?.auto &&
+            job.target &&
+            !live.reviewTeam &&
+            !live.readOnly &&
+            live.revision === job.team.binding &&
+            !job.source &&
+            !job.revise &&
+            !job.channel
+          ) {
+            job.approvedAt = Date.now()
+            job.automatic = true
+            mark(job, 'publishing', '小瓦正在核对成果并新建画布卡片')
+            const receipt = await rules.publish(job, signal)
+            if (current()) complete(job, receipt)
+          } else mark(job, 'review', '请核对内容和写入目标')
         }
       } catch (e) {
         if (current()) {
@@ -223,7 +280,7 @@ export function jobs(ctx, db, sessions, services, settings) {
     let headVersionId = null
     try {
       reconcile(job)
-      if (job.draft) {
+      if (job.draft || job.team) {
         await rules.verifyEvidence(job, signal, job.phase !== 'completed')
         headVersionId = rules.currentHead(job)
         if (job.phase === 'completed' && !rules.receipt(job)) throw Error('原交付回执不可用')
@@ -253,6 +310,19 @@ export function jobs(ctx, db, sessions, services, settings) {
       .map(({ lib, hash, page, first }) => ({ lib, hash, page, first }))
     return {
       ...summary(job),
+      ...(job.team &&
+        !blocked && {
+          dispatch: {
+            auto: job.team.auto,
+            automatic: !!job.automatic,
+            steps: job.team.steps.map(({ person, step, output }) => ({
+              name: person.name,
+              origin: person.origin,
+              step,
+              output: job.phase === 'cancelled' ? undefined : output,
+            })),
+          },
+        }),
       goal,
       options,
       source,
@@ -273,6 +343,15 @@ export function jobs(ctx, db, sessions, services, settings) {
   }
   async function run(data, workspace, signal, channel) {
     const { action, id, sessionId, revision } = data
+    if (action === 'dispatch.lookup') {
+      const key = operation(sessionId, data.rpc)
+      if (problems.has(key)) throw Error(problems.get(key))
+      return {
+        jobId: db
+          .prepare('SELECT id FROM bot_job WHERE id=? AND session=? AND workspace=?')
+          .get(key, sessionId, workspace)?.id,
+      }
+    }
     if (action === 'jobs') {
       const interrupted = db
         .prepare(
@@ -326,6 +405,8 @@ export function jobs(ctx, db, sessions, services, settings) {
       if (job.phase === 'cancelled') return summary(job)
       running.get(id)?.abort()
       delete job.draft
+      delete job.assignment
+      for (const step of job.team?.steps || []) delete step.output
       return mark(job, 'cancelled', '已取消')
     }
     if (data.confirmed !== true) throw Error('需要本人确认本次操作')
@@ -379,6 +460,7 @@ export function jobs(ctx, db, sessions, services, settings) {
       if (job.source && head !== job.source.versionId && head !== data.acceptedHead)
         throw Error('请确认仍采用 V' + job.source.number + '，不使用新版')
       if (job.revise && head !== job.source.versionId) throw Error('不能从旧版本覆盖最新成果')
+      delete job.automatic
       job.approvedAt = Date.now()
       job.approvedHead = head
       mark(job, 'publishing', '复核来源与目标')
@@ -418,5 +500,5 @@ export function jobs(ctx, db, sessions, services, settings) {
   function notifyWhenReady(id, wake) {
     if (wake && running.has(id)) onSettled.set(id, wake)
   }
-  return { run, report, close, notifyWhenReady }
+  return { run, dispatch, report, close, notifyWhenReady }
 }

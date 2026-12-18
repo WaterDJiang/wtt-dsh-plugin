@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { DatabaseSync } from 'node:sqlite'
 import { randomUUID } from 'node:crypto'
 import { baseProfile } from '../src/profiles.mjs'
+import { operation } from '../src/dispatch.mjs'
 import { controller } from '../src/controller.mjs'
 import { validateDraft } from '../src/generation.mjs'
 
@@ -46,6 +47,16 @@ async function fixture(t) {
             const data = JSON.parse(messages[0].content[0].text)
             calls.push(data)
             await state.wait?.promise
+            if (data.task === 'wtt-plan') {
+              const steps = data.stages.map((stage, i) => ({
+                instruction: '只做' + stage,
+                id: state.illegal
+                  ? 'nobody'
+                  : data.candidates.find((p) => p.name === data.named[i])?.id || 'writer',
+              }))
+              yield { type: 'text-delta', text: JSON.stringify({ steps }) }
+              return
+            }
             const refs = data.options.cite
               ? [{ id: 'K1', quote: state.forge ? '虚构的来源不应通过' : state.body }]
               : []
@@ -59,7 +70,12 @@ async function fixture(t) {
             }))
             yield {
               type: 'text-delta',
-              text: JSON.stringify({ title: '会议', markdown: '示例', refs, pages }),
+              text: JSON.stringify({
+                title: '会议',
+                markdown: data.assignment?.step || '示例',
+                refs,
+                pages,
+              }),
             }
           },
         }
@@ -128,7 +144,10 @@ async function fixture(t) {
       ],
     },
   })
-  const sessions = { workspace: (id) => (['a', 'b'].includes(id) ? 'workspace' : null) }
+  const sessions = {
+    native: (id) => id === 'a',
+    workspace: (id) => (['a', 'b'].includes(id) ? 'workspace' : null),
+  }
   const open = () => controller({ get: (key) => host[key] }, db, sessions)
   let hub = open()
   state.restart = () => {
@@ -169,6 +188,12 @@ async function fixture(t) {
   }
   state.approve = ({ id, revision }, opts) =>
     api('approve', { id, revision, confirmed: true, ...opts })
+  state.send = (text, rpcId = randomUUID(), kind = 'user', sid = 'a') =>
+    hub.dispatch(
+      sid,
+      { source: { kind, rpcId }, content: [{ type: 'text', text }] },
+      new AbortController().signal,
+    )
   state.report = () => hub.report('a')
   return state
 }
@@ -539,4 +564,146 @@ test('仅本次指定画布不切换当前对话，确认写入明确指定的�
   assert.equal((await s.api('space.list')).binding.canvas.canvasId, 'C')
   await s.until(await s.approve(task), 'completed')
   assert.equal(s.count, 1)
+})
+
+const commission =
+  '小瓦，帮我从选题到大纲再到 PPT 一条龙自动完成，面向新员工讲团队协作，最后交付 3 页可编辑课件。'
+test('小瓦调度自建、工作台与内置成员，连续传递正文，同轮并发和重启只交付一次', async (t) => {
+  const s = await fixture(t)
+  await s.api('saveProfile', {
+    profile: {
+      ...baseProfile('custom'),
+      name: '选题官',
+      mission: '比较培训主题',
+      rights: ['writeText'],
+    },
+  })
+  s.host.wttCanvasV1.assistants = () => ({
+    revision: 'R',
+    assistants: [
+      {
+        id: 'writer',
+        name: '编剧',
+        role: '文案',
+        instruction: '按岗位场景撰写',
+        selectedSkills: [],
+      },
+    ],
+  })
+  const msg = '小瓦，先让 @选题官 选题，再让 @编剧 写大纲，最后制作3页PPT。'
+  const rpc = randomUUID()
+  const [a, b] = await Promise.all([s.send(msg, rpc), s.send(msg, rpc)])
+  assert.equal(a.id, b.id)
+  const j = await s.until(a, 'completed')
+  assert.equal(j.dispatch.automatic, true)
+  assert.deepEqual(
+    j.dispatch.steps.map((x) => x.name),
+    ['选题官', '编剧'],
+  )
+  assert.equal(j.botName, '课件设计师')
+  assert.deepEqual(
+    s.calls.map((c) => c.task),
+    ['wtt-plan', 'wtt-writer', 'wtt-writer', 'wtt-lesson'],
+  )
+  assert.equal(s.calls[1].mission, '比较培训主题')
+  assert.match(s.calls[2].mission, /按岗位场景/)
+  assert.match(s.calls[2].assignment.previous[0].markdown, /选题/)
+  assert.match(s.calls[3].assignment.previous[1].markdown, /大纲/)
+  assert.equal(s.calls[3].pageCount, 3)
+  s.restart()
+  assert.equal((await s.send(msg, rpc)).phase, 'completed')
+  assert.equal((await s.api('dispatch.lookup', { sessionId: 'b', rpc })).jobId, undefined)
+  assert.equal(s.count, 1)
+  assert.equal(s.calls.length, 4)
+})
+test('普通咨询、单步、引用、否定、工具、其他会话和高风险操作不自动派发', async (t) => {
+  const s = await fixture(t)
+  for (const text of [
+    '我想了解如何从选题到大纲再到 PPT',
+    '小瓦，可以先选题再制作 PPT 吗？',
+    '先选题，再写大纲并制作PPT是否可行',
+    '制作3页课件',
+    '先不要做，先选题再做PPT',
+    '请帮我写一份 PPT 的大纲',
+    '请先制作PPT大纲',
+    '帮我写一份文章，讲讲如何从选题到大纲',
+    '交给工作台，' + commission,
+    '先写大纲再做课件并发布',
+    '“' + commission + '”',
+  ])
+    assert.equal(await s.send(text), undefined, text)
+  assert.equal(await s.send(commission, randomUUID(), 'tool'), undefined)
+  assert.equal(await s.send(commission, randomUUID(), 'user', 'b'), undefined)
+  assert.equal(s.calls.length, 0)
+})
+test('预览、交付前确认、仅预览和无位置均不自动交付', async (t) => {
+  for (const mode of ['preview', 'reviewTeam', 'readOnly', 'empty']) {
+    const s = await fixture(t)
+    if (mode === 'empty') await s.api('bind', { selection: { revision: 1, canvas: null } })
+    if (['reviewTeam', 'readOnly'].includes(mode))
+      await s.api('space.permission', {
+        revision: 1,
+        confirmed: true,
+        readOnly: mode === 'readOnly',
+        reviewTeam: mode === 'reviewTeam',
+      })
+    const j = await s.until(await s.send(commission + (mode === 'preview' ? '先给我预览' : '')))
+    assert.equal(j.dispatch.auto, false)
+    assert.equal(s.count, 0)
+    if (mode === 'readOnly') await assert.rejects(s.approve(j), /仅允许预览/)
+    if (mode === 'reviewTeam') {
+      await s.approve(j)
+      await s.until(j, 'completed')
+      assert.equal(s.count, 1)
+    }
+  }
+})
+test('调度拒绝伪造成员、缺少授权的点名和计划生成期间撤权', async (t) => {
+  const s = await fixture(t)
+  assert.match((await s.send(commission + ' @未知人员')).error, /找不到/)
+  assert.match((await s.send(commission + ' @命题助手')).error, /未获文本权限/)
+  s.illegal = true
+  const j = await s.until(await s.send(commission), 'failed')
+  assert.match(j.error, /未知助手/)
+  assert.equal(s.calls.length, 1)
+  s.illegal = false
+  s.wait = Promise.withResolvers()
+  const job = await s.send(commission)
+  await sleep()
+  await s.api('saveProfile', { profile: { ...s.profile, enabled: false } })
+  s.wait.resolve()
+  const blocked = await s.until(job, 'failed')
+  assert.match(blocked.error, /已改变|已停用/)
+  assert.equal(s.calls.length, 2)
+  assert.equal(s.count, 0)
+})
+test('取消阻止迟到回执，收窄权限后只留预览；多步文稿可单独交付', async (t) => {
+  const s = await fixture(t)
+  s.wait = Promise.withResolvers()
+  const a = await s.send(commission)
+  await sleep()
+  const current = await s.api('job', { id: a.id })
+  await s.api('cancel', { id: a.id, revision: current.revision })
+  s.wait.resolve()
+  await sleep()
+  assert.equal((await s.api('job', { id: a.id })).phase, 'cancelled')
+  const b = await s.send('请先选题，然后写大纲，最后写一篇文章。')
+  assert.equal((await s.until(b, 'completed')).kind, 'writer')
+  s.wait = Promise.withResolvers()
+  const c = await s.send(commission)
+  await s.api('space.permission', { revision: 1, readOnly: true, confirmed: true })
+  s.wait.resolve()
+  assert.equal((await s.until(c)).readOnly, true)
+  assert.equal(s.count, 1)
+})
+
+test('团队操作编号在不同会话和输入上始终符合工作台 UUID 要求', () => {
+  const ids = new Set()
+  for (let n = 0; n < 256; n++) {
+    const id = operation('session', String(n))
+    assert.match(id, /^[a-f0-9]{8}-[a-f0-9]{4}-8[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/)
+    assert.notEqual(id, operation('other', String(n)))
+    ids.add(id)
+  }
+  assert.equal(ids.size, 256)
 })

@@ -32,7 +32,7 @@ export function requestFor(job) {
     : { target, source, revise, draft, operationId }
 }
 
-export function policy(ctx, sessions, services, settings) {
+export function policy(ctx, sessions, services, settings, verifyTeam) {
   const canvas = () => services.get('canvas', 'read')
   const exam = () => services.get('exam', 'preview')
 
@@ -53,6 +53,7 @@ export function policy(ctx, sessions, services, settings) {
     } = job
     if (sessions.workspace(sessionId) !== workspace) throw Error('原会话已归档或移出工作区')
     const p = forTask(settings.profile(workspace, botId, botRevision), kind)
+    if (job.team) verifyTeam(job)
     if (examScope(p)) throw Error(examScope(p))
     allowed(p, kind === 'exam' ? 'publish' : 'write')
     effective(p, options)
@@ -76,6 +77,8 @@ export function policy(ctx, sessions, services, settings) {
           throw Error('微信接待或工作位置已变化，请在「管理 → 第三方连接」核对后另建任务')
       }
       const live = settings.binding(sessionId)
+      if (job.automatic && job.phase === 'publishing' && live.revision !== job.team.binding)
+        throw Error('自动交付前工作区权限发生变化，请核对')
       if (job.phase === 'publishing' && live.readOnly) throw Error('当前对话仅允许预览')
       if (
         (target && !job.once && !same(live.canvas, target, canvasKeys)) ||

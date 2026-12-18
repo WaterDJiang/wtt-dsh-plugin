@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { route, watchCommands } from '../src/routes.mjs'
+import { route, watchCommands, deliveryIntent } from '../src/routes.mjs'
 
 test('明确的中文指令打开对应面板', () => {
   for (const [text, key] of [
@@ -112,4 +112,22 @@ test('工作区名称完整优先，普通导航、引述和多步请求不改�
     '新建工作区 ../目录',
   ])
     assert.equal(spaceCommand(text), undefined)
+})
+
+test('多步交付识别页数、预览和明确的授权，给旧工作区选项与单步让路', () => {
+  for (const [pages, n] of [
+    ['三', 3],
+    ['十', 10],
+    ['十六', 16],
+    ['十二', 12],
+    ['8', 8],
+  ]) {
+    const r = deliveryIntent('先定主题，再写大纲，最后做' + pages + '页PPT，不用每步确认。')
+    assert.equal(r.pageCount, n)
+    assert.equal(r.preview, false)
+    assert.deepEqual(r.stages, ['选题', '大纲'])
+  }
+  assert.equal(deliveryIntent('帮我先选题、再列大纲、最后写一篇文章，先给我预览。').preview, true)
+  assert.equal(deliveryIntent('用培训项目，制作一份课件，先写大纲再做PPT'), undefined)
+  assert.equal(deliveryIntent('帮我创建一个从选题到大纲再做PPT的机器人'), undefined)
 })

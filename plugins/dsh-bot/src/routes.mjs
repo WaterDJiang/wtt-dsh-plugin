@@ -39,6 +39,10 @@ export function watchCommands(source, open, space) {
         space(request)
         continue
       }
+      if (event.data.source.rpcId && deliveryIntent(content[0].text)) {
+        open(taskPanel, { view: 'history', dispatch: event.data.source.rpcId })
+        continue
+      }
       const task =
         profileCommand(content[0].text) ||
         workbenchCommand(content[0].text) ||
@@ -246,4 +250,95 @@ export function spaceCommand(text) {
   const intent = task && taskCommand(task[2])
   if (['writer', 'lesson'].includes(intent?.kind))
     return { type: 'once', name: task[1].trim(), task: intent }
+}
+
+// 客户端只定位任务。真正派发还要从原生会话本轮的用户消息重新判断。
+export function deliveryIntent(raw) {
+  if (typeof raw !== 'string' || raw.length > 2000) return
+  const goal = raw.trim()
+  if (!goal || spaceCommand(goal) || profileCommand(goal) || workbenchCommand(goal)) return
+  const request = goal.replace(
+    /(?:不要|不需要|无需|不用)(?:我|再|每步|每一步|逐步|逐项|反复|多次|手动)*(?:确认|授权|审批|过问|问我|询问)/g,
+    '',
+  )
+  const excluded = [
+    /[?？]|能否|能不能|可不可以|怎么|如何|为什么|是否|哪些|吗[。！!\s]*$|是不是|可否|有没有|想了解|行不行|好不好|有办法|可行|的话|能做(?:到)?么/,
+    /这句话|这段话|流程介绍|流程说明|操作方法|步骤说明|翻译|复述|模拟|看看|举个例|咨询|解释|分析一下|举例|比如|譬如|假如|假设|如果|提示词|讨论|只想|只要|[“「『"](?:小瓦|帮我|请|先|制作)/,
+    /不做|不生成|不执行|别执行|别启动|别生成|暂时不|不要|无需|不用|别做|先别|暂不|不需要|请勿|禁止|取消|停止|等一下|稍后再|先不/,
+    /(?:交给|让|用)(?:创作)?工作台|切换到|保存到|外发|转发|发给|发送给|上传|发布|付费|购买|覆盖|替换|删除|改稿|追加版本|入库|出题|原稿|附件|根据资料|视频|海报|https?:\/\//i,
+  ]
+  if (excluded.some((re) => re.test(request))) return
+  const imperative = request.replace(
+    /^(?:小瓦[，,：:\s]*)?(?:请你?|麻烦你?)?(?:帮我|给我|替我|我要|我想要|我需要)?\s*/,
+    '',
+  )
+  if (
+    !/^(?:先|从|选题|按|为|针对|面向|做|写|生成|制作|完成|设计|创作|策划|安排|组织|调度|让|用|启动|自动|全自动|一条龙|[＠@])/.test(
+      imperative,
+    )
+  )
+    return
+  const kind = /(?:PPTX?|幻灯片|课件)/i.test(goal)
+    ? 'lesson'
+    : /文章|文稿|讲稿|文案|报告|脚本|正文|成稿/.test(goal)
+      ? 'writer'
+      : null
+  if (
+    !kind ||
+    !/(?:帮我从|做|写|生成|制作|完成|设计|创作|交付|输出|产出|撰写|编写|一条龙|全自动|→|->)/i.test(
+      goal,
+    )
+  )
+    return
+  const first = goal.match(/先(.+?)(?:再|然后|接着)/s)?.[1]
+  const stages = [
+    ['选题', /选题|选一个主题|确定主题|策划主题|定主题/],
+    ['大纲', /大纲|提纲|课程结构|列纲/],
+    ['初稿', /初稿|起草|逐字稿|撰写讲稿/],
+    ['评审', /评审|审稿|审校|校对|审核初稿/],
+  ]
+    .filter(([, re]) => re.test(goal))
+    .sort(([, a], [, b]) => (first ? Number(b.test(first)) - Number(a.test(first)) : 0))
+    .map(([name]) => name)
+  if (
+    !stages.length ||
+    !/(先|接着|然后|最后|再|一条龙|自动|分工|依次|按顺序|到|→|->|之后|并且|并制作|并生成)/.test(
+      goal,
+    )
+  )
+    return
+  if (
+    stages.length === 1 &&
+    /(?:的|写|做|列|整理|制作|设计|生成|先出|拟)(?:一份)?(?:PPT|课件|文章|文稿|报告)?(?:选题|大纲|提纲|初稿)[。！!]*$/i.test(
+      imperative,
+    )
+  )
+    return
+  if (
+    /(?:只|先)(?:需要|想|做|写|出|生成|制作|列)(?:一份)?(?:PPT|课件|文章|报告)的?(?:大纲|提纲|选题)/i.test(
+      goal,
+    ) &&
+    !/(?:再|然后|最后|并).*(?:做|写|制作|生成|交付)/.test(goal)
+  )
+    return
+  const pages = goal.match(/([0-9]+|[一二两三四五六七八九十]+)\s*页/)?.[1]
+  const digit = (s) =>
+    s.length === 1 ? '零一二三四五六七八九'.indexOf(s.replace('两', '二')) : s === '' ? 0 : -1
+  const pageCount = !pages
+    ? 5
+    : /^\d+$/.test(pages)
+      ? Number(pages)
+      : /^十[一二三四五六七八九]?$/.test(pages)
+        ? 10 + digit(pages.slice(1))
+        : digit(pages)
+  return {
+    kind,
+    goal,
+    stages,
+    preview:
+      /预览|等我|先看|确认后|先确认|只看|逐步确认|不写入|不保存|不交付|待确认|给我看|再确认|每步确认|先发我/.test(
+        request,
+      ),
+    pageCount: kind === 'lesson' ? pageCount : null,
+  }
 }

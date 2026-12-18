@@ -230,7 +230,14 @@ export function SpacePicker({ api, sessionId, open, request, clear }) {
           <span>{label}</span>
           <Glyph name="down" size={12} />
         </Button>
-        {link(state?.binding.readOnly ? '仅预览' : '默认权限', () => begin('permission'))}
+        {link(
+          state?.binding.readOnly
+            ? '仅预览'
+            : state?.binding.reviewTeam
+              ? '交付前确认'
+              : '默认权限',
+          () => begin('permission'),
+        )}
       </div>
       {!page && error && <span role="alert">{error}</span>}
       {page && (
@@ -348,8 +355,11 @@ export function SpacePicker({ api, sessionId, open, request, clear }) {
             {page === 'permission' && (
               <>
                 <small>当前对话的文稿、课件和出题任务</small>
-                {link('默认权限 · 预览后确认写入', () =>
+                {link('默认权限 · 多步创作自动交付', () =>
                   save({ readOnly: false }, 'space.permission'),
+                )}
+                {link('交付前确认 · 多步创作只确认一次', () =>
+                  save({ readOnly: false, reviewTeam: true }, 'space.permission'),
                 )}
                 {link('仅预览 · 禁止交付', () => save({ readOnly: true }, 'space.permission'))}
               </>

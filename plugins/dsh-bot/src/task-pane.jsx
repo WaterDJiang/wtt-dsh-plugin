@@ -114,7 +114,28 @@ export function TaskPane({
     if (!request) return
     const key = ref.current
     let live = true
-    if (request.adopt || request.page) {
+    if (request.dispatch) {
+      navigate({ view: 'history', waiting: true })
+      const current = ref.current
+      async function follow() {
+        for (let i = 0; i < 35 && live && current === ref.current; i++) {
+          const result = await call('dispatch.lookup', { rpc: request.dispatch })
+          if (!live || current !== ref.current) return
+          if (result.jobId) {
+            showJob(result.jobId)
+            return
+          }
+          await new Promise((resolve) => setTimeout(resolve, Math.min(600, 60 + i * 60)))
+        }
+        if (live && current === ref.current) throw Error('尚未收到任务回执，请在任务记录核对')
+      }
+      follow().catch((e) => {
+        if (live && current === ref.current) {
+          navigate({ view: 'history' })
+          alert(e.message)
+        }
+      })
+    } else if (request.adopt || request.page) {
       call('jobs')
         .then(async (records) => {
           const row = records.find(
@@ -149,7 +170,7 @@ export function TaskPane({
     }
   }, [request, call])
   useEffect(() => {
-    if (!visible || screen.view !== 'history') return
+    if (!visible || screen.waiting || screen.view !== 'history') return
     const key = ref.current
     const abort = new AbortController()
     const isActive = (j) => ['generating', 'publishing'].includes(j.phase)
@@ -245,6 +266,8 @@ export function TaskPane({
         ))}
         {!data ? (
           !error && <p>正在读取项目…</p>
+        ) : screen.waiting ? (
+          <p role="status">小瓦正在接收任务…</p>
         ) : screen.view === 'manage' ? (
           <Manage
             {...props}

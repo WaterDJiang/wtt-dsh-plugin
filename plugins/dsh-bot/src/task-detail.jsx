@@ -259,6 +259,32 @@ export function Detail({
             )}
           </div>
         </details>
+        {job.dispatch?.steps.length > 0 && (
+          <section className="wb-steps" aria-label="小瓦分工">
+            <strong>
+              小瓦分工 ·{' '}
+              {job.dispatch.automatic || (!done && phase === 'generating' && job.dispatch.auto)
+                ? '自动交付'
+                : done
+                  ? '确认交付'
+                  : '生成预览'}
+            </strong>
+            {job.dispatch.steps.map((s, i) => (
+              <details key={i}>
+                <summary>
+                  {s.output ? '✓ ' : ''}
+                  {i + 1}. {s.step} · {s.name}
+                  {s.origin === '工作台' ? '（工作台）' : ''}
+                </summary>
+                <div>{s.output?.replace(/^# [^\n]+\n\n/, '') || '暂无成果'}</div>
+              </details>
+            ))}
+            <div>
+              {draft ? '✓ ' : ''}
+              {job.dispatch.steps.length + 1}. {lesson ? '制作课件' : '完成文稿'} · {job.botName}
+            </div>
+          </section>
+        )}
         {job.stock && (
           <small>
             {job.stock.name} · {job.stock.symbol} · {options.period === 'daily' ? '日线' : '周线'}

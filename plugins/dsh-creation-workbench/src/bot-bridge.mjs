@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { projectAssistants } from './project-assistants.mjs';
 import { validateArtifact } from './artifact-validation.mjs';
 import { inspectMaterialImport } from './material-import.mjs';
 import { checkTemplate, deckProcess, templates } from './bot-deck.mjs';
@@ -171,6 +172,15 @@ export function canvasProvider(projects) {
     canvases(projectId) {
       if (!projectId) throw Error('请先选择创作项目');
       return projects.get(projectId).store.listCanvasTitles();
+    },
+    // 仅向宿主内的 Bot 提供当前项目的有效分工，不开放设置写入或项目授权。
+    assistants(target) {
+      const { service } = destination(projects, target);
+      const { assistants, revision } = projectAssistants({
+        service, db: service.store.db,
+        host: { assistantFile: projects.registryFile && projects.registryFile + '.assistants.sqlite' },
+      });
+      return { assistants, revision };
     },
     cards(target) {
       const { service } = destination(projects, target);

@@ -25,7 +25,10 @@ export function controller(ctx, db, sessions) {
     if (action === 'space.permission') {
       if (typeof p.readOnly !== 'boolean' || p.confirmed !== true)
         throw Error('请先确认本次权限选择')
-      await settings.bind(sessionId, { revision: p.revision }, signal, { readOnly: p.readOnly })
+      await settings.bind(sessionId, { revision: p.revision }, signal, {
+        readOnly: p.readOnly,
+        reviewTeam: p.reviewTeam === true,
+      })
       return places.list(workspace, sessionId)
     }
     if (action === 'channel.info' || action === 'channel.save')
@@ -38,7 +41,11 @@ export function controller(ctx, db, sessions) {
       allowed(bot, 'memory')
       return bot.id
     }
-    if (['start', 'jobs', 'approve', 'locate', 'cancel', 'retry', 'job'].includes(action))
+    if (
+      ['dispatch.lookup', 'start', 'jobs', 'approve', 'locate', 'cancel', 'retry', 'job'].includes(
+        action,
+      )
+    )
       return tasks.run(p, workspace, signal)
     switch (action) {
       case 'models':
@@ -142,6 +149,7 @@ export function controller(ctx, db, sessions) {
     services,
     settings,
     report: tasks.report,
+    dispatch: tasks.dispatch,
     receiver: channel.bridge,
     close() {
       chats.close()

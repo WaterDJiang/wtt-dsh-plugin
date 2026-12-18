@@ -5,6 +5,7 @@ import { symlinkSync, unlinkSync, existsSync, mkdtempSync, rmSync, writeFileSync
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { ProjectRegistry } from '../src/project-registry.mjs';
+import { projectAssistants } from '../src/project-assistants.mjs';
 import { canvasProvider } from '../src/bot-bridge.mjs';
 import { fileURLToPath } from 'node:url';
 
@@ -334,4 +335,15 @@ test('CW-151 创建工作区、登记目录、拒绝越界和同名，默认项�
   assert.ok(api.canvases(id).length);
   assert.throws(() => api.registerSpace({ name: '../test' }));
   assert.throws(() => api.registerSpace({ name: '课程' }));
+});
+
+test('小瓦读取所选画布项目的最新助手设置，拒绝错误画布', t => {
+  const {target,api,root,service}=context(t);
+  const team=api.assistants(target);
+  const assistant={...team.assistants[0],instruction:'比较选题'};
+  projectAssistants({service,host:{assistantFile:join(root,'registry.json.assistants.sqlite')}},
+    'save-assistant',{scope:'project',revision:team.revision,assistant});
+  assert.equal(api.assistants(target).assistants[0].instruction,'比较选题');
+  assert.notEqual(api.assistants(target).revision,team.revision);
+  assert.throws(()=>api.assistants({...target,canvasId:randomUUID()}));
 });

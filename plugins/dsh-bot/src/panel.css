@@ -853,3 +853,17 @@
   color: var(--wt-secondary);
   opacity: 1;
 }
+
+.wb-tasks .wb-steps {
+  display: grid;
+  gap: 8px;
+  padding-block: 8px;
+  overflow-wrap: anywhere;
+}
+.wb-tasks .wb-steps summary {
+  cursor: pointer;
+}
+.wb-tasks .wb-steps details > div {
+  padding: 8px 12px;
+  white-space: pre-wrap;
+}

@@ -79,6 +79,7 @@ export function apply(ctx) {
         window.dispatchEvent(new CustomEvent('wtt-space-bound', { detail: data.sessionId }))
       if (action === 'saveProfile') for (const refresh of refreshTeam) refresh()
       if (
+        (action === 'dispatch.lookup' && result.jobId) ||
         ['approve', 'start', 'retry', 'cancel'].includes(action) ||
         (action === 'job' && data.wait && !['generating', 'publishing'].includes(result.phase))
       )

@@ -114,6 +114,7 @@ export function preferences(db, services) {
       projectId: previous.projectId || previous.canvas?.projectId || '',
       libraries: previous.libraries || [],
       readOnly: !!previous.readOnly,
+      ...(previous.reviewTeam ? { reviewTeam: true } : {}),
       spaceRevision: previous.spaceRevision || 0,
       ...space,
     }
