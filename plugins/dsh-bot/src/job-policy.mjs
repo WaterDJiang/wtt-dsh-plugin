@@ -294,6 +294,8 @@ export function policy(ctx, sessions, services, settings, verifyTeam, matchesIM)
       kind === 'exam'
         ? { evidence: [], notes: [] }
         : await retrieve(services, workspace, profile, job, signal)
+    if (job.requireLibrary && !knowledge.evidence.length)
+      throw Error('所选资料库未命中原文，未生成课件。请核对检索词和资料范围')
     if (knowledge.notes.length || knowledge.evidence.length || job.inherited.length)
       job.privateContext = true
     const sources = evidenceFor({ document, knowledge, market })

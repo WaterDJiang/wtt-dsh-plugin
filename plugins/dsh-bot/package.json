@@ -1,7 +1,7 @@
 {
   "name": "@wtt/dsh-bot",
-  "version": "0.9.0",
-  "description": "小瓦统筹团队创作文稿和可编辑课件。支持对话中点名、自动邀请机器人，以及微信、飞书等八个消息平台。",
+  "version": "0.10.0",
+  "description": "小瓦在对话中调度机器人和已授权插件，用一张任务卡跟进资料检索、课件制作和出题。支持微信、飞书等八个消息平台。",
   "private": true,
   "type": "module",
   "license": "MIT",

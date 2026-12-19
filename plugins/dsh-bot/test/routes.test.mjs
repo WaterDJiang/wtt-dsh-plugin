@@ -131,3 +131,21 @@ test('多步交付识别页数、预览和明确的授权，给旧工作区选�
   assert.equal(deliveryIntent('用培训项目，制作一份课件，先写大纲再做PPT'), undefined)
   assert.equal(deliveryIntent('帮我创建一个从选题到大纲再做PPT的机器人'), undefined)
 })
+test('课件与出题保留顺序和数量，否定、咨询、外发、特殊格式不误派', () => {
+  const intent = deliveryIntent('先选题，再做大纲，最后制作 6 页 PPT，然后出 10 道题')
+  assert.deepEqual(intent.stages, ['选题', '大纲'])
+  assert.equal(intent.questions, 10)
+  assert.equal(intent.pageCount, 6)
+  assert.equal(deliveryIntent('查知识库，按手册做六页课件，再按课件出五道题').questions, 5)
+  assert.equal(deliveryIntent('用本周行情写一份周报').market, true)
+  for (const text of [
+    '怎么先选题，再做课件，再出3道题',
+    '不要做课件再出题',
+    '查知识库，做3页课件再出题并发布',
+    '先写大纲，再用 claude-slides 做 PPT',
+    '先写大纲，再做网页课件',
+    '查知识库按手册做课件，再出5道题并发给甲方',
+    '根据手册制作 5 页入职课件',
+  ])
+    assert.equal(deliveryIntent(text), undefined, text)
+})

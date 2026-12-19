@@ -1,3 +1,4 @@
+import { inventory } from './capabilities.mjs'
 import { messaging } from './im.mjs'
 import { spaces } from './spaces.mjs'
 import { channels } from './channels.mjs'
@@ -20,6 +21,7 @@ export function controller(ctx, db, sessions) {
     const workspace = sessions.workspace(sessionId)
     if (!workspace) throw Error('请在当前工作区的小瓦专属会话中操作')
     if (action?.startsWith('im.')) return im.manage(p, workspace, signal)
+    if (action === 'capabilities') return inventory(ctx)
     if (action === 'space.list') {
       if (p.initialize) await places.initialize(workspace, sessionId, signal)
       return places.list(workspace, sessionId)
@@ -45,9 +47,18 @@ export function controller(ctx, db, sessions) {
       return bot.id
     }
     if (
-      ['dispatch.lookup', 'start', 'jobs', 'approve', 'locate', 'cancel', 'retry', 'job'].includes(
-        action,
-      )
+      [
+        'dispatch.lookup',
+        'pause',
+        'resume',
+        'start',
+        'jobs',
+        'approve',
+        'locate',
+        'cancel',
+        'retry',
+        'job',
+      ].includes(action)
     )
       return tasks.run(p, workspace, signal)
     switch (action) {

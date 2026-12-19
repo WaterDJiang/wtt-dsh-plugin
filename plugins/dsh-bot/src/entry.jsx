@@ -8,7 +8,6 @@ import {
   IconSettingsOutlineRegular as Settings,
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import logo from './assets/wattter-agent.png'
-import { taskPanel } from './routes.mjs'
 
 const paths = {
   'wtt-bot-tasks': 'M9 5h11M9 12h11M9 19h11M2 5l1.5 1.5L6 3M2 12l1.5 1.5L6 10M2 19l1.5 1.5L6 17',
@@ -171,40 +170,16 @@ const management = [
   { id: 'channels', label: '第三方连接', icon: <Link size={16} /> },
 ]
 
-export function Management({ manage, channels }) {
-  const [open, toggle] = useState(false)
-  return (
-    <Menu
-      open={open}
-      autoFocus
-      portal
-      side="top"
-      onClose={() => toggle(false)}
-      anchor={
-        <button
-          type="button"
-          className="wt-manage"
-          aria-label="管理"
-          aria-haspopup="menu"
-          aria-expanded={open}
-          onClick={() => toggle((v) => !v)}
-        >
-          <Settings size={17} />
-          管理
-          <Glyph name="down" size={13} />
-        </button>
-      }
-      items={management}
-      onSelect={(key) => {
-        toggle(false)
-        if (key === 'manage') manage()
-        else if (key === 'channels') channels()
-      }}
-    />
-  )
-}
-
-export function BotMenu({ api, activate, workspace, open, notify, channels }) {
+export function Management({
+  api,
+  activate,
+  workspace,
+  manage,
+  addBot,
+  notify,
+  channels,
+  capabilities,
+}) {
   const [visible, show] = useState(false)
   const [busy, lock] = useState(false)
   const [items, set] = useState()
@@ -218,17 +193,17 @@ export function BotMenu({ api, activate, workspace, open, notify, channels }) {
   async function select(key) {
     show(false)
     if (key === 'channels') return channels()
-    if (key === 'workbench') return open(taskPanel, { view: 'new', workbench: true })
-    if (key === 'create') return open(taskPanel, { view: 'manage', create: {} })
-    if (key === 'history' || key === 'manage') return open(taskPanel, { view: key })
+    if (key === 'create') return addBot()
+    if (key === 'manage') return manage()
+    if (key === 'capabilities') return capabilities()
     if (busy) return
     lock(true)
     notify('')
     try {
       await activate(
-        await api(key === 'new' ? 'new' : 'open', {
-          workspace: key === 'new' ? workspace : key.slice(3),
-          recent: key === 'new' ? undefined : recentConversation(key.slice(3)),
+        await api('open', {
+          workspace: key.slice(3),
+          recent: recentConversation(key.slice(3)),
         }),
       )
     } catch (e) {
@@ -238,11 +213,9 @@ export function BotMenu({ api, activate, workspace, open, notify, channels }) {
     }
   }
   const actions = [
-    { id: 'new', label: '新对话', icon: <Glyph name="add" /> },
-    { id: 'workbench', label: '交给工作台', icon: <Glyph name="wtt-creation-workbench" /> },
-    { id: 'history', label: '任务记录', icon: <Glyph name="history" /> },
     { id: 'create', label: '新建机器人', icon: <Glyph name="add" /> },
-    { id: 'manage-menu', label: '管理', icon: <Settings size={16} />, submenu: management },
+    ...management,
+    { id: 'capabilities', label: '插件状态', icon: <Glyph name="dots" /> },
   ]
   if (items?.length > 1)
     actions.push({
@@ -267,16 +240,16 @@ export function BotMenu({ api, activate, workspace, open, notify, channels }) {
           type="button"
           size="sm"
           variant="ghost"
-          className="wb-trigger"
-          title="小瓦菜单"
-          aria-label="小瓦菜单"
+          className="wt-manage"
+          title="管理"
+          aria-label="管理"
           aria-haspopup="menu"
           aria-expanded={visible}
           disabled={busy}
           onClick={toggle}
         >
-          <img src={logo} alt="" width="18" height="18" />
-          <strong>小瓦</strong>
+          <Settings size={17} />
+          管理
           <Glyph name="down" size={12} />
         </Button>
       }

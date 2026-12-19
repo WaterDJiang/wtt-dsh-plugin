@@ -44,6 +44,21 @@ function summary(job) {
     attempt,
     parentId,
     error,
+    ...(Number.isSafeInteger(job.turn) && {
+      turn: job.turn,
+      stages: job.team.stages.map((step, i) => ({
+        step,
+        name: job.team.steps[i]?.person.name,
+        done: !!job.team.steps[i]?.output,
+      })),
+      destination:
+        job.target && [job.target.projectName, job.target.title].filter(Boolean).join(' / '),
+      follow: job.follow,
+      library: !!job.requireLibrary,
+      sources: job.evidence.filter((x) => x.lib).length,
+      stock: job.stock?.name || job.stock?.symbol,
+      auto: job.team.auto,
+    }),
     title: job.goal.slice(0, 64),
     number: job.receipt?.source?.number ?? job.source?.number,
     count: job.count,
@@ -62,6 +77,12 @@ export function jobs(ctx, db, sessions, services, settings, matchesIM) {
   const starts = new Map()
   const problems = new Map()
   const running = new Map()
+  const pauses = new Map()
+  function resume(id) {
+    const pending = pauses.get(id)
+    pauses.delete(id)
+    pending?.resolve()
+  }
   const onSettled = new Map()
   let closed = false
   // 只等待正在执行的任务，完成或离开页面立即释放。重新读取时再次确认会话归属。
@@ -151,6 +172,56 @@ export function jobs(ctx, db, sessions, services, settings, matchesIM) {
     job.receipt = receipt
     return mark(job, 'completed', job.kind === 'exam' ? '已存入题库' : '已写入画布')
   }
+  // 只在本次正常交付拿到真实回执后接续。恢复历史、补查回执和重启都不再请求模型。
+  async function handoff(job, signal) {
+    if (!job.follow || job.phase !== 'completed' || closed || signal.aborted) return
+    const { sessionId, workspace, follow } = job
+    const id = operation(job.id, 'exam')
+    try {
+      const binding = settings.binding(sessionId)
+      if (!binding.course) throw Error('请选择题库项目，再采用此版本出题')
+      if (binding.revision !== job.team.binding || binding.readOnly)
+        throw Error('项目或授权已改变，请核对后采用此版本出题')
+      await rules.verifyEvidence(job, signal)
+      const child = await rules.plan(
+        {
+          sessionId,
+          id,
+          parentId: job.id,
+          kind: 'exam',
+          botId: 'exam',
+          botRevision: follow.revision,
+          bindingRevision: binding.revision,
+          count: follow.count,
+          model: job.route,
+          confirmed: true,
+          goal: '依据已交付的课件逐页命题，每题附原文出处。原需求：' + job.goal.slice(0, 1800),
+        },
+        workspace,
+        job,
+        signal,
+      )
+      if (closed || signal.aborted) return
+      if (settings.binding(sessionId).revision !== binding.revision)
+        throw Error('工作区已变化，请核对后继续')
+      follow.id = child.id
+      db.exec('BEGIN IMMEDIATE')
+      try {
+        save(child, true)
+        save(job)
+        db.exec('COMMIT')
+      } catch (e) {
+        db.exec('ROLLBACK')
+        throw e
+      }
+      launch(child)
+    } catch (e) {
+      if (closed || signal.aborted) return
+      delete follow.id
+      follow.error = errorText(e)
+      save(job)
+    }
+  }
   function list(session, workspace, limit = 100) {
     return db
       .prepare(
@@ -158,6 +229,29 @@ export function jobs(ctx, db, sessions, services, settings, matchesIM) {
       )
       .all(session, workspace, limit)
       .map((row) => JSON.parse(row.summary))
+  }
+  function cards(session, workspace) {
+    const rows = db
+      .prepare(
+        `SELECT parent.summary, child.summary AS linked
+      FROM bot_job AS parent LEFT JOIN bot_job AS child
+      ON child.id=json_extract(parent.summary,'$.follow.id')
+      AND child.session=parent.session AND child.workspace=parent.workspace
+      WHERE parent.session=? AND parent.workspace=? AND json_type(parent.summary,'$.turn')='integer'
+      ORDER BY parent.rowid DESC`,
+      )
+      .all(session, workspace)
+    const items = rows.map((row) => {
+      const job = JSON.parse(row.summary)
+      if (row.linked) job.child = JSON.parse(row.linked)
+      job.paused = pauses.has(job.id)
+      job.busy = running.has(job.id) || active.has(job.phase) || active.has(job.child?.phase)
+      return job
+    })
+    for (const item of problems.values())
+      if (item.sessionId === session && Number.isSafeInteger(item.turn))
+        items.push({ turn: item.turn, id: item.id, error: item.error, phase: 'blocked' })
+    return items
   }
   function reconcile(job) {
     if (job.draft && job.approvedAt && ['failed', 'interrupted'].includes(job.phase)) {
@@ -178,7 +272,7 @@ export function jobs(ctx, db, sessions, services, settings, matchesIM) {
     )
   }
   // 只接受宿主本轮真实输入。重入和刷新均使用同一个操作编号。
-  async function dispatch(sessionId, message, signal) {
+  async function dispatch(sessionId, message, signal, turn) {
     const rpc = message?.source?.rpcId
     if (
       message?.source?.kind !== 'user' ||
@@ -193,20 +287,21 @@ export function jobs(ctx, db, sessions, services, settings, matchesIM) {
     const workspace = sessions.workspace(sessionId)
     const id = operation(sessionId, rpc)
     if (starts.has(id)) return starts.get(id)
-    if (problems.has(id)) return { error: problems.get(id) }
+    if (problems.has(id)) return { error: problems.get(id).error }
     const start = async () => {
       if (db.prepare('SELECT 1 FROM bot_job WHERE id=?').get(id))
         return summary(find(id, sessionId, workspace))
       const job = await team.create(sessionId, workspace, rpc, intent, signal)
       signal.throwIfAborted()
       if (closed || !sessions.native(sessionId)) throw Error('原会话已关闭')
+      if (Number.isSafeInteger(turn)) job.turn = turn
       save(job, true)
       return launch(job)
     }
     const promise = start()
       .catch((e) => {
         if (problems.size >= 80) problems.delete(problems.keys().next().value)
-        problems.set(id, errorText(e))
+        problems.set(id, { id, sessionId, turn, error: errorText(e) })
         return { error: errorText(e) }
       })
       .finally(() => starts.delete(id))
@@ -218,18 +313,32 @@ export function jobs(ctx, db, sessions, services, settings, matchesIM) {
     const { signal } = abort
     running.set(job.id, abort)
     const current = () => !closed && !signal.aborted && running.get(job.id) === abort
+    async function checkpoint() {
+      while (pauses.has(job.id)) {
+        signal.throwIfAborted()
+        await pauses.get(job.id).promise
+      }
+      signal.throwIfAborted()
+    }
     async function execute() {
       try {
         if (job.phase === 'publishing') {
           const receipt = await rules.publish(job, signal)
           if (current()) complete(job, receipt)
         } else {
-          const draft = await (job.team ? team : rules).generate(job, signal, (step) => {
-            signal.throwIfAborted()
-            if (job.step !== step) mark(job, 'generating', step)
-          })
+          const draft = await (job.team ? team : rules).generate(
+            job,
+            signal,
+            (step) => {
+              signal.throwIfAborted()
+              if (job.step !== step) mark(job, 'generating', step)
+            },
+            checkpoint,
+          )
+          await checkpoint()
           if (!current()) return
           await rules.verifyEvidence(job, signal)
+          await checkpoint()
           if (!current()) return
           job.draft = draft
           const live = settings.binding(job.sessionId)
@@ -250,6 +359,7 @@ export function jobs(ctx, db, sessions, services, settings, matchesIM) {
             if (current()) complete(job, receipt)
           } else mark(job, 'review', '请核对内容和写入目标')
         }
+        if (current() && job.phase === 'completed' && job.follow) await handoff(job, signal)
       } catch (e) {
         if (current()) {
           const original = read(job)
@@ -265,6 +375,7 @@ export function jobs(ctx, db, sessions, services, settings, matchesIM) {
         }
       } finally {
         if (running.get(job.id) === abort) {
+          resume(job.id)
           running.delete(job.id)
           const wake = onSettled.get(job.id)
           onSettled.delete(job.id)
@@ -347,7 +458,7 @@ export function jobs(ctx, db, sessions, services, settings, matchesIM) {
     const { action, id, sessionId, revision } = data
     if (action === 'dispatch.lookup') {
       const key = operation(sessionId, data.rpc)
-      if (problems.has(key)) throw Error(problems.get(key))
+      if (problems.has(key)) throw Error(problems.get(key).error)
       return {
         jobId: db
           .prepare('SELECT id FROM bot_job WHERE id=? AND session=? AND workspace=?')
@@ -399,6 +510,14 @@ export function jobs(ctx, db, sessions, services, settings, matchesIM) {
       }
       return detail(job, signal)
     }
+    if (action === 'pause' || action === 'resume') {
+      if (!job.team || job.phase !== 'generating' || !running.has(id))
+        throw Error('当前步骤已经结束，请查看最新进度')
+      if (action === 'pause') {
+        if (!pauses.has(id)) pauses.set(id, Promise.withResolvers())
+      } else resume(id)
+      return { paused: pauses.has(id) }
+    }
     if (action === 'approve' && ['publishing', 'completed'].includes(job.phase)) return summary(job)
     if (revision !== job.revision) throw Error('任务状态已更新，请重新核对')
     reconcile(job)
@@ -407,6 +526,7 @@ export function jobs(ctx, db, sessions, services, settings, matchesIM) {
       if (job.phase === 'publishing') throw Error('正在写入，请等待业务回执')
       if (job.phase === 'cancelled') return summary(job)
       running.get(id)?.abort()
+      resume(id)
       delete job.draft
       delete job.assignment
       for (const step of job.team?.steps || []) delete step.output
@@ -497,11 +617,12 @@ export function jobs(ctx, db, sessions, services, settings, matchesIM) {
     closed = true
     for (const id of listeners.keys()) changed(id)
     for (const abort of running.values()) abort.abort()
+    for (const id of pauses.keys()) resume(id)
     running.clear()
     onSettled.clear()
   }
   function notifyWhenReady(id, wake) {
     if (wake && running.has(id)) onSettled.set(id, wake)
   }
-  return { run, dispatch, report, close, notifyWhenReady }
+  return { run, dispatch, report, cards, close, notifyWhenReady }
 }

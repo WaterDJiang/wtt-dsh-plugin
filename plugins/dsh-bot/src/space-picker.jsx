@@ -202,13 +202,13 @@ export function SpacePicker({ api, sessionId, open, request, clear }) {
   }, [request, !!state])
   const patch = (part) => edit((o) => ({ ...o, ...part }))
   const fallback = projects.find((p) => p.id === state?.fallback)
-  const label = state?.name || '默认工作区'
+  const label = state?.projectId ? state.name : '选择项目'
   const modes = {
     list: '选择工作区',
     create: '新建工作区',
     manage: active?.name || '管理工作区',
     folder: '选择本地文件夹',
-    permission: '任务权限',
+    permission: '交付方式',
   }
   const link = (title, fn) => (
     <Button size="sm" variant="ghost" disabled={busy} onClick={fn}>
@@ -235,7 +235,7 @@ export function SpacePicker({ api, sessionId, open, request, clear }) {
             ? '仅预览'
             : state?.binding.reviewTeam
               ? '交付前确认'
-              : '默认权限',
+              : '按已有授权执行',
           () => begin('permission'),
         )}
       </div>
@@ -355,7 +355,7 @@ export function SpacePicker({ api, sessionId, open, request, clear }) {
             {page === 'permission' && (
               <>
                 <small>当前对话的文稿、课件和出题任务</small>
-                {link('默认权限 · 多步创作自动交付', () =>
+                {link('按已有授权执行 · 多步创作自动交付', () =>
                   save({ readOnly: false }, 'space.permission'),
                 )}
                 {link('交付前确认 · 多步创作只确认一次', () =>

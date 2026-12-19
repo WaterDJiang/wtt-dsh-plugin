@@ -115,7 +115,7 @@ function Citations({ refs, job, jump }) {
     )
   })
 }
-function Preview({ job, jump, page }) {
+function Preview({ job, jump, page, showJob }) {
   const { draft } = job
   if (draft.kind === 'writer')
     return (
@@ -175,7 +175,13 @@ function Preview({ job, jump, page }) {
       <blockquote>
         「{q.quote}」
         <small>
-          {q.source.title} · V{job.source.number}
+          {job.parentId && job.source.type === 'pptx' && /^第 (\d+) 页/.test(q.source.title) ? (
+            <Btn run={() => showJob(job.parentId, Number(q.source.title.match(/^第 (\d+) 页/)[1]))}>
+              {q.source.title} · V{job.source.number}
+            </Btn>
+          ) : (
+            q.source.title + ' · V' + job.source.number
+          )}
         </small>
       </blockquote>
     </article>
@@ -342,19 +348,24 @@ export function Detail({
                 <Btn primary run={() => jump('wtt-creation-workbench', link)}>
                   在画布中查看
                 </Btn>
-                {lesson && bot?.rights.includes('delegate') && (
-                  <Btn
-                    run={() =>
-                      onNew({
-                        parent: job,
-                        kind: 'exam',
-                        count: 10,
-                        goal: '依照确认的课件设计课堂练习',
-                      })
-                    }
-                  >
-                    采用 V{link.number} 出题
-                  </Btn>
+                {job.follow?.id ? (
+                  <Btn run={() => showJob(job.follow.id)}>查看关联练习</Btn>
+                ) : (
+                  lesson &&
+                  bot?.rights.includes('delegate') && (
+                    <Btn
+                      run={() =>
+                        onNew({
+                          parent: job,
+                          kind: 'exam',
+                          count: job.follow?.count || 10,
+                          goal: '依照确认的课件设计课堂练习',
+                        })
+                      }
+                    >
+                      采用 V{link.number} 出题
+                    </Btn>
+                  )
                 )}
                 <Btn
                   run={() =>
@@ -385,7 +396,12 @@ export function Detail({
             )
           }
         >
-          <Preview job={{ ...job, workspace: data.workspace }} jump={jump} page={page} />
+          <Preview
+            job={{ ...job, workspace: data.workspace }}
+            jump={jump}
+            page={page}
+            showJob={showJob}
+          />
         </Block>
       )}
       {!done && !writing && phase !== 'cancelled' && (

@@ -6,7 +6,7 @@ export const panels = [
 ]
 const routes = [
   /^(创作|画布|创作画布|创作工作台|工作台)$/,
-  /^(股票|股票分析|股市|行情|股票行情|自选股)$/,
+  /^(股票|股票分析|股市|行情|股票行情|自选股|股票自选列表|自选列表)$/,
   /^(题库|考试|练习题库)$/,
   /^(记忆|记忆库|知识库|记忆知识库)$/,
 ]
@@ -21,6 +21,10 @@ export function route(text) {
   )
   if (request) return panels[routes.findIndex((re) => re.test(request[1]))]?.[0]
 }
+
+export const nativeRequest = (request) =>
+  !/[@＠]/.test(request) &&
+  /网页|HTML|互动看板|交互看板|仪表盘|数据看板|动画|可交互|插件|技能|[a-z]+-[a-z]+/i.test(request)
 
 // 仅处理宿主追加的用户消息。恢复会话或加载更早记录时不重放指令。
 export function watchCommands(source, open, space) {
@@ -40,9 +44,15 @@ export function watchCommands(source, open, space) {
         continue
       }
       if (event.data.source.rpcId && deliveryIntent(content[0].text)) {
-        open(taskPanel, { view: 'history', dispatch: event.data.source.rpcId })
+        // 由 turnTail 展示，避免发送后自动抢占右栏。
         continue
       }
+      if (
+        nativeRequest(content[0].text) &&
+        !profileCommand(content[0].text) &&
+        !workbenchCommand(content[0].text)
+      )
+        continue
       const task =
         profileCommand(content[0].text) ||
         workbenchCommand(content[0].text) ||
@@ -165,7 +175,8 @@ export function taskCommand(text) {
     .replace(/[。！! ]+$/, '')
   if (/^(别|不要|不必|禁止|“|「)|[，,](再|同时|然后)(打开|进入|切换|帮我)/.test(goal)) return
   if (/^(?:打开|查看|管理|设置|配置)(?:我的)?机器人(?:设置)?$/.test(goal)) return { view: 'manage' }
-  if (/^(?:打开|查看|看看|跟踪)(?:我的)?任务(?:列表|进度)?$/.test(goal)) return { view: 'history' }
+  if (/^(?:打开|查看|看看|跟踪)(?:我的)?任务(?:列表|记录|进度)?$/.test(goal))
+    return { view: 'history' }
   const page = goal.match(/^第\s*(\d+)\s*页.*(?:出自哪里|来源|出处|引用)[？?]?$/)
   if (page) return { view: 'history', page: Number(page[1]) }
   if (/[？?]$/.test(goal)) return
@@ -261,35 +272,67 @@ export function deliveryIntent(raw) {
     /(?:不要|不需要|无需|不用)(?:我|再|每步|每一步|逐步|逐项|反复|多次|手动)*(?:确认|授权|审批|过问|问我|询问)/g,
     '',
   )
+  // 只接受有明确顺序与交付物的指令。网页演示等特殊格式交由宿主技能处理。
+  if (nativeRequest(request)) return
+  const follow = request.match(
+    /(?:课件|PPTX?|幻灯片).*?(?:再|然后|并且?|接着|最后|之后|，|,|→)\s*(?:按(?:这份)?课件|根据课件|基于课件)?\s*(?:出|生成|设计)\s*(\d+|[一二两三四五六七八九十]+)?\s*(?:道)?(?:练习|测试|选择)?题(?:目)?(?:[，,。！!\s]*(?:先预览|仅预览|不入库|先给我看))?[。！!\s]*$/i,
+  )
+  const library = /(?:查找?|检索|搜索|引用|按|根据|基于|参考|从).{0,26}(?:知识库|资料库|手册)/.test(
+    request,
+  )
+  const market =
+    /(?:行情|自选股|股票|股价)/.test(request) &&
+    /(?:整理|做|写|生成|撰写|制作|输出).*(?:周报|复盘报告|分析报告)/.test(request)
   const excluded = [
     /[?？]|能否|能不能|可不可以|怎么|如何|为什么|是否|哪些|吗[。！!\s]*$|是不是|可否|有没有|想了解|行不行|好不好|有办法|可行|的话|能做(?:到)?么/,
     /这句话|这段话|流程介绍|流程说明|操作方法|步骤说明|翻译|复述|模拟|看看|举个例|咨询|解释|分析一下|举例|比如|譬如|假如|假设|如果|提示词|讨论|只想|只要|[“「『"](?:小瓦|帮我|请|先|制作)/,
     /不做|不生成|不执行|别执行|别启动|别生成|暂时不|不要|无需|不用|别做|先别|暂不|不需要|请勿|禁止|取消|停止|等一下|稍后再|先不/,
     /(?:交给|让|用)(?:创作)?工作台|切换到|保存到|外发|转发|发给|发送给|上传|发布|付费|购买|覆盖|替换|删除|改稿|追加版本|入库|出题|原稿|附件|根据资料|视频|海报|https?:\/\//i,
   ]
-  if (excluded.some((re) => re.test(request))) return
+  if (!follow && /(?:再|然后|并|接着|最后).{0,10}(?:出|生成|设计).{0,8}题/.test(request)) return
+  const checked = follow
+    ? request
+        .replace(/不入库(?=[。！!\s]*$)/, '')
+        .replace(/出题(?=[，,。！!\s]*(?:仅预览|先预览|先给我看)?[。！!\s]*$)/, '命题')
+    : request
+  if (excluded.some((re) => re.test(checked))) return
   const imperative = request.replace(
     /^(?:小瓦[，,：:\s]*)?(?:请你?|麻烦你?)?(?:帮我|给我|替我|我要|我想要|我需要)?\s*/,
     '',
   )
   if (
-    !/^(?:先|从|选题|按|为|针对|面向|做|写|生成|制作|完成|设计|创作|策划|安排|组织|调度|让|用|启动|自动|全自动|一条龙|[＠@])/.test(
+    !/^(?:查|检索|搜索|参考|根据|基于|先|从|选题|按|为|针对|面向|做|写|生成|制作|完成|设计|创作|策划|安排|组织|调度|让|用|启动|自动|全自动|一条龙|[＠@])/.test(
       imperative,
     )
   )
     return
   const kind = /(?:PPTX?|幻灯片|课件)/i.test(goal)
     ? 'lesson'
-    : /文章|文稿|讲稿|文案|报告|脚本|正文|成稿/.test(goal)
+    : /文章|文稿|讲稿|文案|报告|脚本|正文|成稿|周报/.test(goal)
       ? 'writer'
       : null
   if (
     !kind ||
-    !/(?:帮我从|做|写|生成|制作|完成|设计|创作|交付|输出|产出|撰写|编写|一条龙|全自动|→|->)/i.test(
+    !/(?:帮我从|做|写|整理|生成|制作|完成|设计|创作|交付|输出|产出|撰写|编写|一条龙|全自动|→|->)/i.test(
       goal,
     )
   )
     return
+  if (
+    /不出题|不做题|别出|不再出|不需要出|请勿|勿做|勿写|不交付.*等我|无需生成|暂停|不要执行|先等/.test(
+      request,
+    )
+  )
+    return
+  if (
+    follow &&
+    !/(?:做|制作|生成|编写|设计|创作|完成|输出).{0,50}(?:课件|PPTX?|幻灯片)/i.test(goal)
+  )
+    return
+  const chain =
+    !!follow ||
+    (library && kind === 'lesson' && /查|检索|搜索/.test(request)) ||
+    (market && kind === 'writer')
   const first = goal.match(/先(.+?)(?:再|然后|接着)/s)?.[1]
   const stages = [
     ['选题', /选题|选一个主题|确定主题|策划主题|定主题/],
@@ -301,10 +344,11 @@ export function deliveryIntent(raw) {
     .sort(([, a], [, b]) => (first ? Number(b.test(first)) - Number(a.test(first)) : 0))
     .map(([name]) => name)
   if (
-    !stages.length ||
-    !/(先|接着|然后|最后|再|一条龙|自动|分工|依次|按顺序|到|→|->|之后|并且|并制作|并生成)/.test(
-      goal,
-    )
+    !chain &&
+    (!stages.length ||
+      !/(先|接着|然后|最后|再|一条龙|自动|分工|依次|按顺序|到|→|->|之后|并且|并制作|并生成)/.test(
+        goal,
+      ))
   )
     return
   if (
@@ -324,13 +368,14 @@ export function deliveryIntent(raw) {
   const pages = goal.match(/([0-9]+|[一二两三四五六七八九十]+)\s*页/)?.[1]
   const digit = (s) =>
     s.length === 1 ? '零一二三四五六七八九'.indexOf(s.replace('两', '二')) : s === '' ? 0 : -1
-  const pageCount = !pages
-    ? 5
-    : /^\d+$/.test(pages)
-      ? Number(pages)
-      : /^十[一二三四五六七八九]?$/.test(pages)
-        ? 10 + digit(pages.slice(1))
-        : digit(pages)
+  const number = (pages, fallback) =>
+    !pages
+      ? fallback
+      : /^\d+$/.test(pages)
+        ? Number(pages)
+        : /^十[一二三四五六七八九]?$/.test(pages)
+          ? 10 + digit(pages.slice(1))
+          : digit(pages)
   return {
     kind,
     goal,
@@ -339,6 +384,9 @@ export function deliveryIntent(raw) {
       /预览|等我|先看|确认后|先确认|只看|逐步确认|不写入|不保存|不交付|待确认|给我看|再确认|每步确认|先发我/.test(
         request,
       ),
-    pageCount: kind === 'lesson' ? pageCount : null,
+    pageCount: kind === 'lesson' ? number(pages, 5) : null,
+    ...(follow && { questions: number(follow[1], 10) }),
+    ...(library && { library: true }),
+    ...(market && { market: true }),
   }
 }

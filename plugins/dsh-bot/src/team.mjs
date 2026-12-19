@@ -614,6 +614,7 @@ export function team(ctx, db, sessions, services, settings, tasks) {
       }
       case 'team.list':
         return {
+          cards: tasks.cards?.(session, workspace) || [],
           invites: db
             .prepare('SELECT turn FROM bot_invite WHERE session=?')
             .all(session)

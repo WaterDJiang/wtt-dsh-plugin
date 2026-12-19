@@ -83,7 +83,23 @@ export function dispatcher(ctx, settings, services, rules) {
       final ||
       people.find((p) => p.id === kind && writable(p, kind)) ||
       people.find((p) => writable(p, kind))
-    if (!bot || !roster.length) throw Error('请在管理中启用创作和交付所需的机器人')
+    if (!bot || (stages.length && !roster.length))
+      throw Error('请在管理中启用创作和交付所需的机器人')
+    const optional = intent.library
+      ? bot.libraries
+          .filter((l) => l.mode === 'optional' && binding.libraries?.includes(l.id))
+          .map((l) => l.id)
+      : []
+    if (intent.library && !optional.length && !bot.libraries.some((l) => l.mode !== 'optional'))
+      throw Error('请在机器人管理中给' + bot.name + '绑定必查库，或在当前项目选择已绑定的可选库')
+    if (intent.questions !== undefined && !(intent.questions >= 1 && intent.questions <= 16))
+      throw Error('一次可出 1 至 16 道题，请调整题数')
+    if (intent.market && /自选股/.test(goal))
+      throw Error('目前周报只读取本次选定的一只证券，请先选择证券并指定该股')
+    const symbols = goal.match(/\b\d{6}\b/g)
+    if (intent.market && symbols?.some((code) => !binding.stock?.symbol.includes(code)))
+      throw Error('需求中的证券与当前选择不符，请先核对看盘任务')
+    if (intent.market && !binding.stock) throw Error('请在看盘任务中先选择证券和周期')
     const model = await routeFor(ctx, bot)
     const job = await rules.plan(
       {
@@ -95,6 +111,15 @@ export function dispatcher(ctx, settings, services, rules) {
         kind,
         goal,
         pageCount,
+        optional,
+        query: intent.library
+          ? goal.match(/(?:检索|搜索|查找?|根据|按|参考|基于)\s*([^，。、,；;]{1,30}?手册)/)?.[1]
+          : undefined,
+        useStock: !!intent.market,
+        options: {
+          ...(intent.library && { cite: true }),
+          ...(intent.market && { period: binding.stock.period }),
+        },
         model,
         confirmed: true,
         previewOnly: !binding.canvas,
@@ -104,6 +129,15 @@ export function dispatcher(ctx, settings, services, rules) {
       signal,
       () => null,
     )
+    if (intent.questions) {
+      const exam = people.find((p) => p.id === 'exam')
+      job.follow = {
+        count: intent.questions,
+        revision: exam?.revision,
+        course: binding.course?.name,
+      }
+    }
+    if (intent.library) job.requireLibrary = true
     job.team = {
       stages,
       named,
@@ -139,14 +173,15 @@ export function dispatcher(ctx, settings, services, rules) {
     if (!writable(lead, kind)) throw Error('交付机器人权限已变更')
     for (const step of job.team.steps) member(job, step.person)
   }
-  async function generate(job, signal, progress) {
+  async function generate(job, signal, progress, checkpoint) {
     const { team } = job
     const check = async () => {
+      await checkpoint()
       await rules.verifyEvidence(job, signal)
       signal.throwIfAborted()
     }
     await check()
-    if (!team.steps.length) {
+    if (team.stages.length && !team.steps.length) {
       const plan = await structured(
         ctx,
         await routeFor(ctx, {}),
@@ -210,6 +245,9 @@ export function dispatcher(ctx, settings, services, rules) {
           const part = {
             ...job,
             kind: 'writer',
+            optional: [],
+            requireLibrary: false,
+            stock: null,
             botId: actor.id,
             botRevision: actor.revision,
             botName: actor.name,
@@ -239,6 +277,7 @@ export function dispatcher(ctx, settings, services, rules) {
       }
       previous.push({ step: step.step, markdown: step.output })
     }
+    await check()
     const last = team.steps.length + 1
     const label = last + '/' + last + ' · ' + job.botName + ' · '
     job.assignment = {

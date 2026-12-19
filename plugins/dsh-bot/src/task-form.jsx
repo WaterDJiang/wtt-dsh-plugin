@@ -809,7 +809,7 @@ export function NewTask(props) {
                 <Glyph name="wtt-creation-workbench" size={19} />
               </span>
               <span>
-                <strong>交给工作台</strong>
+                <strong>在画布起草</strong>
                 <small>
                   {props.local.workbench?.goal
                     ? '草稿 · ' + props.local.workbench.goal

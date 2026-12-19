@@ -39,7 +39,7 @@ export function WorkbenchTask({ data, initial, local, call, jump, onNew, perform
   }
   return (
     <Block
-      title="交给工作台"
+      title="在画布起草"
       action={
         <Btn quiet run={() => onNew({})}>
           返回任务
@@ -101,7 +101,7 @@ export function WorkbenchTask({ data, initial, local, call, jump, onNew, perform
               </Btn>
             </div>
           )}
-          <small>带入画布的小瓦对话，确认发送后再执行。</small>
+          <small>只填入画布草稿，发送后才执行。</small>
           <div className="wb-row">
             <Btn primary disabled={busy || !canvasId} run={() => perform(transfer)}>
               在画布中继续

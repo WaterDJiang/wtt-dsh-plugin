@@ -1,3 +1,4 @@
+import { TurnTask } from './turn-task.jsx'
 import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   Button,
@@ -794,6 +795,8 @@ export const Invitations = React.createContext(null)
 
 export function TurnAnswers({ turn: { turn } }) {
   const scope = React.useContext(Invitations)
+  const job = scope?.data.cards?.find((j) => j.turn === turn)
+  if (job) return <TurnTask key={job.id} {...scope} job={job} />
   if (!scope?.data.invites?.includes(turn)) return null
   return <Answers key={scope.sessionId + ':' + turn} turn={turn} {...scope} />
 }

@@ -188,11 +188,12 @@ async function fixture(t) {
   }
   state.approve = ({ id, revision }, opts) =>
     api('approve', { id, revision, confirmed: true, ...opts })
-  state.send = (text, rpcId = randomUUID(), kind = 'user', sid = 'a') =>
+  state.send = (text, rpcId = randomUUID(), kind = 'user', sid = 'a', turn) =>
     hub.dispatch(
       sid,
       { source: { kind, rpcId }, content: [{ type: 'text', text }] },
       new AbortController().signal,
+      turn,
     )
   state.report = () => hub.report('a')
   return state
@@ -706,4 +707,97 @@ test('团队操作编号在不同会话和输入上始终符合工作台 UUID �
     ids.add(id)
   }
   assert.equal(ids.size, 256)
+})
+
+test('查资料、课件、题库一次派发，基于真实版本生成预览，重复进入不重复交付', async (t) => {
+  const s = await fixture(t)
+  const goal = '查知识库，按手册做 6 页课件，再出 10 道题'
+  const rpc = randomUUID()
+  const [a, b] = await Promise.all([
+    s.send(goal, rpc, 'user', 'a', 12),
+    s.send(goal, rpc, 'user', 'a', 12),
+  ])
+  assert.equal(a.id, b.id)
+  await s.until(a, 'completed')
+  await sleep()
+  const j = await s.api('job', { id: a.id })
+  assert.ok(j.follow.id, JSON.stringify(j.follow))
+  const exam = await s.until({ id: j.follow.id }, 'review')
+  assert.equal(exam.parentId, j.id)
+  assert.equal(exam.source.versionId, 'V3')
+  assert.equal(exam.draft.questions.length, 10)
+  assert.equal(j.draft.pages.length, 6)
+  assert.equal(s.count, 1)
+  assert.equal(s.calls.length, 2)
+  s.restart()
+  await s.send(goal, rpc)
+  assert.equal(s.calls.length, 2)
+  await s.approve(exam)
+  await s.until(exam, 'completed')
+  assert.equal(s.count, 2)
+})
+test('未命中资料、题数超限、无法取得指定版本不冒充交付', async (t) => {
+  const s = await fixture(t)
+  assert.match((await s.send('做 3 页课件再出 20 道题')).error, /16/)
+  s.host.wttKnowledgeV1.search = () => []
+  const job = await s.send('查知识库，按手册做 3 页课件，再出 5 道题')
+  const fail = await s.until(job, 'failed')
+  assert.match(fail.error, /命中/)
+  assert.equal(s.count, 0)
+  assert.equal(s.calls.length, 0)
+})
+test('暂停在当前步骤之后生效，其他会话不可恢复，继续只创建一份成果', async (t) => {
+  const s = await fixture(t)
+  s.wait = Promise.withResolvers()
+  const { id } = await s.send(commission)
+  await sleep()
+  await s.api('pause', { id })
+  s.wait.resolve()
+  await sleep()
+  assert.equal(s.count, 0)
+  assert.equal((await s.api('job', { id })).phase, 'generating')
+  await assert.rejects(s.api('resume', { sessionId: 'b', id }), /找不到/)
+  await s.api('resume', { id })
+  await s.until({ id }, 'completed')
+  assert.equal(s.count, 1)
+})
+test('知识库要求不可绕过，切换项目后命题不沿用旧授权', async (t) => {
+  const s = await fixture(t)
+  s.afterWrite = async () =>
+    s.api('space.permission', { revision: 1, readOnly: true, confirmed: true })
+  const parent = await s.send(
+    '查知识库，按会议手册做 3 页课件，再出 5 道题',
+    randomUUID(),
+    'user',
+    'a',
+    1,
+  )
+  const j = await s.until(parent, 'completed')
+  assert.equal(j.follow.id, undefined)
+  assert.match(j.follow.error, /授权/)
+  assert.equal(s.calls.length, 1)
+  assert.equal(s.count, 1)
+})
+test('周报只读取授权且选定的行情，指定其他代码时不得静默替代', async (t) => {
+  const s = await fixture(t)
+  s.host.wttStockV1 = {
+    api: 1,
+    id: 'wtt-wanalysis',
+    quote: (args) => ({
+      ...args,
+      snapshotId: 's1',
+      asOf: '2026-01-06',
+      bars: [{ date: '2026-01-06', open: 1, high: 1, low: 1, close: 1 }],
+    }),
+  }
+  const args = { symbol: '000001', databaseId: 'local', period: 'daily' }
+  await s.api('bind', { selection: { revision: 1, stock: args } })
+  assert.match((await s.send('按行情写一份周报')).error, /未获准/)
+  const writer = baseProfile('writer')
+  await s.api('saveProfile', { profile: { ...writer, rights: [...writer.rights, 'quote'] } })
+  assert.match((await s.send('按 600000 行情写一份周报')).error, /不符/)
+  const report = await s.until(await s.send('按 000001 行情写一份周报，先预览'), 'review')
+  assert.equal(report.market.snapshotId, 's1')
+  assert.ok(s.calls.at(-1).sources.some((r) => r.id === 'S1'))
+  assert.equal(s.count, 0)
 })

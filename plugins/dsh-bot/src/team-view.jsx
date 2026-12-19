@@ -7,7 +7,7 @@ import {
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import { Glyph, Face, rememberWorkspace, recentConversation, Management } from './entry.jsx'
 import { chief, limit, membersFor, validateGroup } from './team-routing.mjs'
-import { taskPanel } from './routes.mjs'
+import { taskPanel, panels } from './routes.mjs'
 import { Conversations } from './conversations.jsx'
 import { Chat, Invitations } from './team-chat.jsx'
 
@@ -139,6 +139,9 @@ function Directory({
   manage,
   create,
   addBot,
+  records,
+  capabilities,
+  notify,
   disabled,
   read,
   channels,
@@ -193,6 +196,10 @@ function Directory({
           <Panel size={17} />
         </Button>
       </div>
+      <Button size="sm" variant="ghost" className="wt-records" onClick={records}>
+        <Glyph name="history" />
+        任务记录
+      </Button>
       <div className="wt-search">
         <Input
           aria-label="搜索对话和团队"
@@ -259,10 +266,6 @@ function Directory({
           {(!term || visible.length > 0) && (
             <div className="wt-section">
               <h3>私聊</h3>
-              <Button size="sm" variant="ghost" className="wt-add-bot" onClick={addBot}>
-                <Glyph name="add" size={14} />
-                新建机器人
-              </Button>
             </div>
           )}
           {visible.map((b) => {
@@ -278,7 +281,7 @@ function Directory({
         </div>
       )}
       <Conversations {...history} disabled={disabled} term={term} ids={data.conversations} />
-      <Management {...{ manage, channels }} />
+      <Management {...history} {...{ manage, channels, addBot, capabilities, notify }} />
     </>
   )
 }
@@ -302,6 +305,7 @@ function Team({
   const [data, set] = useState(() => directory.get(sessionId) || null)
   const [error, fail] = useState('')
   const [modal, show] = useState(null)
+  const [plugins, setPlugins] = useState(null)
   const [busy, lock] = useState(false)
   const [fold, collapse] = useState(() => {
     try {
@@ -470,6 +474,11 @@ function Team({
       show(null)
     } else await activate(result)
   }
+  useEffect(() => {
+    if (!data?.cards?.some((j) => j.busy)) return
+    const timer = setTimeout(reload, 900)
+    return () => clearTimeout(timer)
+  }, [data, reload])
   const dir = data && (
     <Directory
       history={{ ctx, api, sessionId, workspace, activate, dismiss: () => show(null) }}
@@ -480,6 +489,20 @@ function Team({
       addBot={() => {
         show(null)
         open(taskPanel, { view: 'manage', create: {} })
+      }}
+      notify={fail}
+      records={() => {
+        show(null)
+        open(taskPanel, { view: 'history' })
+      }}
+      capabilities={async () => {
+        show('capabilities')
+        setPlugins(null)
+        try {
+          setPlugins(await api('capabilities', { sessionId }))
+        } catch (e) {
+          setPlugins({ error: e.message })
+        }
       }}
       channels={() => show('channels')}
       manage={() => manage()}
@@ -546,7 +569,7 @@ function Team({
         ) : (
           <>
             {!sidebar && data && <div className="wt-opener">{trigger}</div>}
-            <Invitations.Provider value={{ sessionId, data, call }}>
+            <Invitations.Provider value={{ sessionId, data, call, open, api, reload }}>
               {children}
             </Invitations.Provider>
           </>
@@ -563,6 +586,47 @@ function Team({
           <nav aria-label="团队会话" className="wt-sidebar">
             {dir}
           </nav>
+        </Modal>
+      )}
+      {modal === 'capabilities' && (
+        <Modal open title="插件状态" className="wt-modal" onClose={() => show(null)}>
+          {panels
+            .filter(([key]) => ctx.slots.entries('main').some((e) => e.options.key === key))
+            .map(([key, , title]) => (
+              <div key={key} className="wt-extension">
+                <span>{title}</span>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  data-view={key}
+                  onClick={() => {
+                    show(null)
+                    open(key)
+                  }}
+                >
+                  右侧打开
+                </Button>
+              </div>
+            ))}
+          {!plugins ? (
+            '正在读取宿主注册信息…'
+          ) : plugins.error ? (
+            <p role="alert">{plugins.error}</p>
+          ) : !plugins.available ? (
+            '宿主未提供插件目录'
+          ) : (
+            <>
+              <p>当前助手可用的工具和技能由 DSH 按会话授权。仅提供界面的插件需手动打开。</p>
+              {plugins.entries
+                .filter((item) => !item.name.startsWith('@wtt/'))
+                .map((item, i) => (
+                  <div className="wt-extension" key={i}>
+                    <span>{item.name}</span>
+                    <small>{item.status}</small>
+                  </div>
+                ))}
+            </>
+          )}
         </Modal>
       )}
       {modal === 'channels' && <Channels sessionId={sessionId} close={() => show(null)} />}

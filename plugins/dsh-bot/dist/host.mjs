@@ -3793,6 +3793,302 @@ var init_wrapper = __esm({
   }
 });
 
+// src/routes.mjs
+var panels = [
+  ["wtt-creation-workbench", "\u521B\u4F5C", "\u521B\u4F5C\u5DE5\u4F5C\u53F0"],
+  ["wtt-wanalysis", "\u80A1\u7968", "\u80A1\u7968\u5206\u6790"],
+  ["wtt-course-exam", "\u9898\u5E93", "\u9898\u5E93"],
+  ["wtt-knowledge", "\u77E5\u8BC6\u5E93", "\u8BB0\u5FC6\u77E5\u8BC6\u5E93"]
+];
+var routes = [
+  /^(创作|画布|创作画布|创作工作台|工作台)$/,
+  /^(股票|股票分析|股市|行情|股票行情|自选股|股票自选列表|自选列表)$/,
+  /^(题库|考试|练习题库)$/,
+  /^(记忆|记忆库|知识库|记忆知识库)$/
+];
+function route(text) {
+  const command = text.trim().replace(/^(小瓦[，, ]*)?(请)?(帮我|给我)?/, "").replace(/[。！! ]+$/, "");
+  if (/^(做|制作|生成|创建)(一份|一个)?(课件|PPT)$/i.test(command)) return panels[0][0];
+  const request2 = command.match(
+    /^(?:打开|展开|切换到|切到|进入|查看|看看|看一下|看)(?:右侧的?)?(.+)$/
+  );
+  if (request2) return panels[routes.findIndex((re) => re.test(request2[1]))]?.[0];
+}
+var nativeRequest = (request2) => !/[@＠]/.test(request2) && /网页|HTML|互动看板|交互看板|仪表盘|数据看板|动画|可交互|插件|技能|[a-z]+-[a-z]+/i.test(request2);
+function suggestedMission(name2) {
+  if (!name2) return "";
+  if (/(课程|课件|教学).*(评审|审校|审核|质检|点评)/.test(name2))
+    return "\u5BA1\u9605\u8BFE\u7A0B\u76EE\u6807\u3001\u5185\u5BB9\u548C\u7EC3\u4E60\u662F\u5426\u4E00\u81F4\uFF0C\u6307\u51FA\u5177\u4F53\u95EE\u9898\uFF0C\u5E76\u7ED9\u51FA\u53EF\u64CD\u4F5C\u7684\u4FEE\u6539\u5EFA\u8BAE\u3002";
+  if (/(课程|课件|教学|教研|培训)/.test(name2))
+    return "\u6839\u636E\u5B66\u5458\u3001\u573A\u666F\u548C\u5B66\u4E60\u76EE\u6807\u8BBE\u8BA1\u8BFE\u7A0B\uFF0C\u5B89\u6392\u6559\u5B66\u5185\u5BB9\u3001\u6848\u4F8B\u4E0E\u7EC3\u4E60\uFF0C\u7ED9\u51FA\u68C0\u9A8C\u5B66\u4E60\u6548\u679C\u7684\u65B9\u6CD5\u3002";
+  if (/命题|出题|题库/.test(name2)) return "\u56F4\u7ED5\u6307\u5B9A\u6750\u6599\u8BBE\u8BA1\u7EC3\u4E60\uFF0C\u6838\u5BF9\u9898\u610F\u3001\u7B54\u6848\u3001\u89E3\u6790\u548C\u539F\u6587\u4F9D\u636E\u3002";
+  if (/商业模式|商业顾问/.test(name2))
+    return "\u68B3\u7406\u76EE\u6807\u5BA2\u6237\u3001\u4EF7\u503C\u4E3B\u5F20\u3001\u6536\u5165\u548C\u6210\u672C\uFF0C\u8BC6\u522B\u5173\u952E\u5047\u8BBE\uFF0C\u63D0\u51FA\u53EF\u9A8C\u8BC1\u7684\u4E0B\u4E00\u6B65\u3002";
+  if (/编辑|审稿|校对/.test(name2))
+    return "\u68C0\u67E5\u6587\u7AE0\u7684\u7ED3\u6784\u3001\u8BBA\u636E\u548C\u8868\u8FBE\uFF0C\u6807\u6CE8\u5177\u4F53\u95EE\u9898\uFF0C\u4FDD\u7559\u539F\u610F\u5E76\u7ED9\u51FA\u4FEE\u6539\u793A\u4F8B\u3002";
+  if (/研究|调研|分析/.test(name2))
+    return "\u6F84\u6E05\u7814\u7A76\u95EE\u9898\uFF0C\u6838\u5BF9\u6750\u6599\u6765\u6E90\uFF0C\u533A\u5206\u4E8B\u5B9E\u4E0E\u63A8\u65AD\uFF0C\u5217\u51FA\u7ED3\u8BBA\u548C\u6709\u5F85\u9A8C\u8BC1\u7684\u4FE1\u606F\u3002";
+  return "\u4EE5" + name2 + "\u7684\u8EAB\u4EFD\u534F\u52A9\u6211\uFF0C\u5148\u660E\u786E\u76EE\u6807\u548C\u7EA6\u675F\uFF0C\u518D\u7ED9\u51FA\u5177\u4F53\u5EFA\u8BAE\u548C\u4E0B\u4E00\u6B65\u884C\u52A8\u3002";
+}
+function profileCommand(text) {
+  if (typeof text !== "string" || text.length > 1600 || /[\r\n？?]/u.test(text)) return;
+  const goal = text.trim().replace(/^(?:小瓦[，,、：:\s]*)?(?:请|麻烦)?(?:你)?\s*(?:帮我|为我|给我|帮忙)?\s*/u, "").replace(/[。！! ]+$/u, "");
+  if (/(吗|么|呢|行不行|好不好|如何|怎么做|有什么用|要多少钱)$|[，,；;。]\s*(再|同时|然后)(打开|进入|切换|帮我|建|创建|发布)/u.test(
+    goal
+  ))
+    return;
+  const match = goal.match(/^(?:创建|新建|新增|添加|建)\s*(?:一?[个位名])?\s*(.*)$/u);
+  if (!match || !match[1] || /^(?:不要|不需要|别|取消|能否|如何|怎么|可以吗)/u.test(match[1]))
+    return;
+  const raw = match[1];
+  const parts = raw.split(/[，,；;。]/u);
+  let title = parts.shift().trim();
+  const head = /^(?:机器人|智能体|bot)(?=$|[：:\s]|名叫|取名|叫|名为|名字|名称)[：:\s]*/i;
+  const explicit = head.test(title) || /(?:机器人|智能体|助手|bot)$/i.test(title);
+  if (/(?:指南|文档|视频|宣传片|手册|案例|教程|操作步骤|介绍|功能|模型|名单|设置|方案|页面|项目|课件|文章|脚本|报告|课程|PPTX?)$/i.test(
+    title
+  ) && !/[：:「“"《]/.test(title))
+    return;
+  if (/^(?:机器人|智能体|bot)$/i.test(title) && /^(?:名叫|取名|叫|名为|名字|名称)/u.test(parts[0]?.trim() || ""))
+    title = parts.shift().trim();
+  const mission = parts.join("\uFF0C").replace(/^\s*(?:职责(?:是|为)?|专门负责|负责|用于|主要负责|专门用来|用来)[：:\s]*/u, "").trim();
+  title = title.replace(head, "").replace(/^(?:名叫|取名为?|叫做?|名为|名字(?:是|叫)?|名称(?:是|为)?)[：:\s]*/u, "").replace(/(?:的)?\s*(?:机器人|智能体|bot)$/i, "").trim().replace(/^[“「『"《]([^”」』"》]+)[”」』"》]$/u, "$1").trim();
+  if (!explicit && !/(员|师|顾问|助理|专家|教练|搭档|管家|主编|总监|编辑|秘书|研究者|小编|老师|经理|架构师|导师|审校|陪练|策划|分析官|评委|翻译官)$/u.test(
+    title
+  ))
+    return;
+  if (!explicit && /(?:文章|报告|方案|指南|大纲|教程|名单|岗位|课程介绍|表格|脚本|故事|课件|PPT|培训)的/u.test(
+    title
+  ))
+    return;
+  if (title.length > 36 || /[@＠，,。；;：:、\p{Cc}]/u.test(title) || mission.length > 1200) return;
+  if (!title && !explicit) return;
+  return { view: "manage", create: { name: title, mission: mission || suggestedMission(title) } };
+}
+function workbenchCommand(text) {
+  if (typeof text !== "string" || text.length > 2e3 || /[\r\n]/.test(text)) return;
+  const phrase = text.trim().replace(/^(?:小瓦[，, ]*)?(?:请)?(?:帮我|给我)?/, "").replace(/[。！! ]+$/, "");
+  if (/[？?]$|[，,](?:再|同时|然后)(?:打开|进入|切换|帮我)/.test(phrase)) return;
+  const direct = phrase.match(/^(?:交给|让|用)(?:创作)?工作台[，,：:\s]*(.*)$/);
+  if (direct) return { view: "new", workbench: true, goal: direct[1] };
+  if (/^(?:做|画|创作|制作|生成|设计|剪辑|拍摄|绘制|画出|剪一段).*(图片|插画|配图|海报|视频|短片|宣传片|音频|动画|封面|信息图|长图)(?:$|[，,：: ].*)/.test(
+    phrase
+  ))
+    return { view: "new", workbench: true, goal: phrase };
+}
+function taskCommand(text) {
+  if (typeof text !== "string" || text.length > 2e3 || /[\r\n]/.test(text)) return;
+  const goal = text.trim().replace(/^(小瓦[，, ]*)?(请)?(帮我|给我)?/, "").replace(/[。！! ]+$/, "");
+  if (/^(别|不要|不必|禁止|“|「)|[，,](再|同时|然后)(打开|进入|切换|帮我)/.test(goal)) return;
+  if (/^(?:打开|查看|管理|设置|配置)(?:我的)?机器人(?:设置)?$/.test(goal)) return { view: "manage" };
+  if (/^(?:打开|查看|看看|跟踪)(?:我的)?任务(?:列表|记录|进度)?$/.test(goal))
+    return { view: "history" };
+  const page = goal.match(/^第\s*(\d+)\s*页.*(?:出自哪里|来源|出处|引用)[？?]?$/);
+  if (page) return { view: "history", page: Number(page[1]) };
+  if (/[？?]$/.test(goal)) return;
+  const exam = goal.match(
+    /^(?:请)?((?:采用|使用|按|根据|用)(?:我(?:已经|已)?确认的)?(?:这一?版|这份课件|该课件|这份材料|所选材料))?[，, ]*(?:出|生成|设计|制作)\s*(\d{1,2}|十)?\s*(?:道)?(?:单选|练习|测试|选择|考试|培训)?题(?:目)?$/
+  );
+  if (exam)
+    return {
+      view: "new",
+      kind: "exam",
+      goal,
+      count: exam[2] && exam[2] !== "\u5341" ? Number(exam[2]) : 10,
+      adopt: !!exam[1] && /版|课件/.test(exam[1])
+    };
+  if (/^(?:做|制作|生成|创建|设计|写|撰写|编写|根据|基于|把.+(?:做成|整理成|改成|转成|制成)).*(课件|幻灯片|PPTX?)(?:$|[，,：: ].*)/i.test(
+    goal
+  )) {
+    const n = goal.match(/(\d{1,2})\s*页/);
+    return { view: "new", kind: "lesson", goal, ...n ? { pageCount: Number(n[1]) } : {} };
+  }
+  if (/^(写|起草|撰写|创作|编写|改写|润色|生成|制作|根据|基于).*(文章|稿子|文案|讲稿|脚本|报告|一篇|周报|提纲|大纲|方案|邮件|故事|内容|随笔|小说|策划书|演讲稿|通知稿|通知书)/.test(
+    goal
+  ))
+    return { view: "new", kind: "writer", goal };
+  const query = goal.match(/^(?:检索|查询|搜索|查找|查一下)(?:知识库|资料库)[，,：: ]*(.+)$/);
+  if (query) return { view: "new", kind: "reader", goal: query[1] };
+  const explicit = goal.match(
+    /^(?:查看|看看|打开|看一下|看|查)(?:股票|行情)?\s*((?:(?:sh|sz|bj|hk)?\d{5,6})(?:的?行情)?|[\u4e00-\u9fa5]{2,10}的行情)$/i
+  );
+  if (explicit)
+    return {
+      view: "new",
+      kind: "analyst",
+      goal: explicit[1].replace(/的?行情$/, ""),
+      period: "daily"
+    };
+  const symbol = goal.match(
+    /^(?:查看|看看|打开|看一下|看|查)(?:我的)?(?:自选股|股票|行情)?\s*([a-zA-Z.]{0,5}\d{5,6}[.a-zA-Z]*|[\u4e00-\u9fa5]{0,10}?)(?:[，, ]*(?:切到|切换到|切|的)?)?(日线|周线)$/
+  );
+  if (symbol)
+    return {
+      view: "new",
+      kind: "analyst",
+      goal: symbol[1],
+      period: symbol[2] === "\u5468\u7EBF" ? "weekly" : "daily"
+    };
+}
+function spaceCommand(text) {
+  if (typeof text !== "string" || /[\n\r]/.test(text)) return;
+  const s = text.trim().replace(/^(小瓦[，, ]*)?(请)?(帮我|给我)?/, "").replace(/[。！!]+$/, "");
+  if (/^(?:我?现在|当前|查看|我)?(?:在哪个|的|使用的)?工作区(?:是什么|是哪个|列表)?[？?]?$/.test(s))
+    return { type: "list" };
+  if (/^(?:回到|返回|恢复|切换到?)默认工作区$/.test(s)) return { type: "default" };
+  const name2 = "([^\uFF0C,\u3002\uFF1B;\uFF1F\uFF01?!/\\\\]{1,80})";
+  for (const [type, prefix] of [
+    ["create", "(?:\u65B0\u5EFA|\u521B\u5EFA)(?:\u4E00\u4E2A)?\u5DE5\u4F5C\u533A[\uFF0C, ]*(?:\u53EB|\u540D\u4E3A)?"],
+    ["canvas", "(?:\u9009\u62E9|\u5207\u6362\u5230?|\u5207\u5230)\u753B\u5E03"],
+    ["course", "(?:\u9009\u62E9|\u5207\u6362\u5230?|\u5207\u5230)\u9898\u5E93"],
+    ["switch", "(?:\u5207\u6362\u5230?|\u5207\u5230|\u8FDB\u5165)(?:\u5DE5\u4F5C\u533A)?"],
+    ["locate", "(?:\u628A\u521A\u624D\u7684\u5185\u5BB9|\u628A\u8FD9\u4EFD\u9884\u89C8|\u5C06\u672C\u6B21\u9884\u89C8)?\u4FDD\u5B58\u5230"]
+  ]) {
+    const m = s.match(new RegExp("^" + prefix + "[ \uFF1A:]*" + name2 + "$"));
+    if (m && m[1].trim() && (type !== "switch" || !route(s) && !/(?:^项目 |^画布 |^题库 |^右侧)/.test(m[1])))
+      return { type, name: m[1].trim().replace(/^[「“]|[」”]$/g, "") || m[1].trim() };
+  }
+  const task = s.match(
+    /^(?:仅本次|这次)?(?:用|在)\s*(?:工作区)?[「“]?([^，,」”]+)[」”]?\s*[，,]\s*(.+)$/
+  );
+  const intent = task && taskCommand(task[2]);
+  if (["writer", "lesson"].includes(intent?.kind))
+    return { type: "once", name: task[1].trim(), task: intent };
+}
+function deliveryIntent(raw) {
+  if (typeof raw !== "string" || raw.length > 2e3) return;
+  const goal = raw.trim();
+  if (!goal || spaceCommand(goal) || profileCommand(goal) || workbenchCommand(goal)) return;
+  const request2 = goal.replace(
+    /(?:不要|不需要|无需|不用)(?:我|再|每步|每一步|逐步|逐项|反复|多次|手动)*(?:确认|授权|审批|过问|问我|询问)/g,
+    ""
+  );
+  if (nativeRequest(request2)) return;
+  const follow = request2.match(
+    /(?:课件|PPTX?|幻灯片).*?(?:再|然后|并且?|接着|最后|之后|，|,|→)\s*(?:按(?:这份)?课件|根据课件|基于课件)?\s*(?:出|生成|设计)\s*(\d+|[一二两三四五六七八九十]+)?\s*(?:道)?(?:练习|测试|选择)?题(?:目)?(?:[，,。！!\s]*(?:先预览|仅预览|不入库|先给我看))?[。！!\s]*$/i
+  );
+  const library = /(?:查找?|检索|搜索|引用|按|根据|基于|参考|从).{0,26}(?:知识库|资料库|手册)/.test(
+    request2
+  );
+  const market = /(?:行情|自选股|股票|股价)/.test(request2) && /(?:整理|做|写|生成|撰写|制作|输出).*(?:周报|复盘报告|分析报告)/.test(request2);
+  const excluded = [
+    /[?？]|能否|能不能|可不可以|怎么|如何|为什么|是否|哪些|吗[。！!\s]*$|是不是|可否|有没有|想了解|行不行|好不好|有办法|可行|的话|能做(?:到)?么/,
+    /这句话|这段话|流程介绍|流程说明|操作方法|步骤说明|翻译|复述|模拟|看看|举个例|咨询|解释|分析一下|举例|比如|譬如|假如|假设|如果|提示词|讨论|只想|只要|[“「『"](?:小瓦|帮我|请|先|制作)/,
+    /不做|不生成|不执行|别执行|别启动|别生成|暂时不|不要|无需|不用|别做|先别|暂不|不需要|请勿|禁止|取消|停止|等一下|稍后再|先不/,
+    /(?:交给|让|用)(?:创作)?工作台|切换到|保存到|外发|转发|发给|发送给|上传|发布|付费|购买|覆盖|替换|删除|改稿|追加版本|入库|出题|原稿|附件|根据资料|视频|海报|https?:\/\//i
+  ];
+  if (!follow && /(?:再|然后|并|接着|最后).{0,10}(?:出|生成|设计).{0,8}题/.test(request2)) return;
+  const checked = follow ? request2.replace(/不入库(?=[。！!\s]*$)/, "").replace(/出题(?=[，,。！!\s]*(?:仅预览|先预览|先给我看)?[。！!\s]*$)/, "\u547D\u9898") : request2;
+  if (excluded.some((re) => re.test(checked))) return;
+  const imperative = request2.replace(
+    /^(?:小瓦[，,：:\s]*)?(?:请你?|麻烦你?)?(?:帮我|给我|替我|我要|我想要|我需要)?\s*/,
+    ""
+  );
+  if (!/^(?:查|检索|搜索|参考|根据|基于|先|从|选题|按|为|针对|面向|做|写|生成|制作|完成|设计|创作|策划|安排|组织|调度|让|用|启动|自动|全自动|一条龙|[＠@])/.test(
+    imperative
+  ))
+    return;
+  const kind = /(?:PPTX?|幻灯片|课件)/i.test(goal) ? "lesson" : /文章|文稿|讲稿|文案|报告|脚本|正文|成稿|周报/.test(goal) ? "writer" : null;
+  if (!kind || !/(?:帮我从|做|写|整理|生成|制作|完成|设计|创作|交付|输出|产出|撰写|编写|一条龙|全自动|→|->)/i.test(
+    goal
+  ))
+    return;
+  if (/不出题|不做题|别出|不再出|不需要出|请勿|勿做|勿写|不交付.*等我|无需生成|暂停|不要执行|先等/.test(
+    request2
+  ))
+    return;
+  if (follow && !/(?:做|制作|生成|编写|设计|创作|完成|输出).{0,50}(?:课件|PPTX?|幻灯片)/i.test(goal))
+    return;
+  const chain = !!follow || library && kind === "lesson" && /查|检索|搜索/.test(request2) || market && kind === "writer";
+  const first = goal.match(/先(.+?)(?:再|然后|接着)/s)?.[1];
+  const stages = [
+    ["\u9009\u9898", /选题|选一个主题|确定主题|策划主题|定主题/],
+    ["\u5927\u7EB2", /大纲|提纲|课程结构|列纲/],
+    ["\u521D\u7A3F", /初稿|起草|逐字稿|撰写讲稿/],
+    ["\u8BC4\u5BA1", /评审|审稿|审校|校对|审核初稿/]
+  ].filter(([, re]) => re.test(goal)).sort(([, a], [, b]) => first ? Number(b.test(first)) - Number(a.test(first)) : 0).map(([name2]) => name2);
+  if (!chain && (!stages.length || !/(先|接着|然后|最后|再|一条龙|自动|分工|依次|按顺序|到|→|->|之后|并且|并制作|并生成)/.test(
+    goal
+  )))
+    return;
+  if (stages.length === 1 && /(?:的|写|做|列|整理|制作|设计|生成|先出|拟)(?:一份)?(?:PPT|课件|文章|文稿|报告)?(?:选题|大纲|提纲|初稿)[。！!]*$/i.test(
+    imperative
+  ))
+    return;
+  if (/(?:只|先)(?:需要|想|做|写|出|生成|制作|列)(?:一份)?(?:PPT|课件|文章|报告)的?(?:大纲|提纲|选题)/i.test(
+    goal
+  ) && !/(?:再|然后|最后|并).*(?:做|写|制作|生成|交付)/.test(goal))
+    return;
+  const pages = goal.match(/([0-9]+|[一二两三四五六七八九十]+)\s*页/)?.[1];
+  const digit = (s) => s.length === 1 ? "\u96F6\u4E00\u4E8C\u4E09\u56DB\u4E94\u516D\u4E03\u516B\u4E5D".indexOf(s.replace("\u4E24", "\u4E8C")) : s === "" ? 0 : -1;
+  const number = (pages2, fallback) => !pages2 ? fallback : /^\d+$/.test(pages2) ? Number(pages2) : /^十[一二三四五六七八九]?$/.test(pages2) ? 10 + digit(pages2.slice(1)) : digit(pages2);
+  return {
+    kind,
+    goal,
+    stages,
+    preview: /预览|等我|先看|确认后|先确认|只看|逐步确认|不写入|不保存|不交付|待确认|给我看|再确认|每步确认|先发我/.test(
+      request2
+    ),
+    pageCount: kind === "lesson" ? number(pages, 5) : null,
+    ...follow && { questions: number(follow[1], 10) },
+    ...library && { library: true },
+    ...market && { market: true }
+  };
+}
+
+// src/capabilities.mjs
+function currentSkills(agent, messages) {
+  for (const m of [...messages].reverse())
+    if (m.source?.kind === "skill-catalog") return m.source.entries || [];
+  const session = agent.session;
+  if (!session?.surface?.nodes || !session.eventAt) return [];
+  const visible = session.surface.nodes;
+  for (let i = visible.length - 1; i >= 0; i--) {
+    const event = session.eventAt(visible[i]);
+    if (event?.type === "user/message" && event.data?.source?.kind === "skill-catalog")
+      return event.data.source.entries || [];
+  }
+  return [];
+}
+function discover(ctx, agent, messages, goal) {
+  const names2 = (items) => [
+    ...new Set(
+      items.map((x) => x.name).filter((x) => typeof x === "string" && /^[\w.:/-]{1,100}$/.test(x))
+    )
+  ];
+  const tools = names2((agent.ctx || ctx).get("tools")?.getAll(agent) || []);
+  const skills = tools.includes("skill") ? names2(currentSkills(agent, messages)) : [];
+  const special = nativeRequest(goal);
+  const words = new Set(goal.toLowerCase().match(/[a-z0-9_:/.-]+/g) || []);
+  const explicit = [...skills, ...tools].find((n) => n.length >= 3 && words.has(n.toLowerCase()));
+  const native = !!(special || explicit) && !/[@＠]/.test(goal);
+  return {
+    tools,
+    skills,
+    native,
+    text: [
+      native && tools.length ? "\u672C\u8F6E\u5DE5\u5177\u540D\uFF1A" + tools.slice(0, 80).join("\u3001") : "",
+      native && skills.length ? "\u53EF\u6309\u9700\u52A0\u8F7D\u7684\u6280\u80FD\uFF1A" + skills.slice(0, 80).join("\u3001") : "",
+      explicit ? "\u7528\u6237\u63D0\u5230\u672C\u8F6E\u53EF\u7528\u80FD\u529B " + explicit + "\u3002" : "",
+      native ? "\u6839\u636E\u7528\u6237\u6240\u9700\u683C\u5F0F\u4E0E\u672C\u8F6E\u5DE5\u5177\u548C\u6280\u80FD\u8BF4\u660E\u9009\u62E9\u3002\u53EA\u6709\u5B9E\u9645\u8FD4\u56DE\u5E76\u6838\u5BF9\u8FC7\u7684\u4EA7\u7269\u53EF\u4EE5\u4F20\u7ED9\u4E0B\u4E00\u6B65\u3002\u65E0\u6CD5\u53D6\u5F97\u9010\u9875\u539F\u6587\u6216\u771F\u5B9E\u7248\u672C\u65F6\u9700\u660E\u786E\u8BF4\u660E\uFF0C\u4E0D\u80FD\u58F0\u79F0\u5DF2\u4EA4\u63A5\u5230\u9898\u5E93\u3002" : ""
+    ].filter(Boolean).join("\n")
+  };
+}
+async function inventory(ctx) {
+  const service = ctx.get("pluginInventory");
+  if (!service?.list) return { available: false, entries: [] };
+  const { entries } = await service.list();
+  return {
+    available: true,
+    entries: entries.filter(
+      (e) => typeof e.moduleName === "string" && /^(?:@[\w.-]+\/)?[\w.-]+$/.test(e.moduleName) && !e.moduleName.startsWith("@deepseek-ai/")
+    ).map((e) => ({
+      name: e.moduleName,
+      status: !e.enabled ? "\u672A\u542F\u7528" : e.fiberPhase === "active" ? "\u5DF2\u542F\u7528" : e.fiberPhase === "failed" ? "\u542F\u52A8\u5931\u8D25" : "\u672A\u5C31\u7EEA"
+    }))
+  };
+}
+
 // src/team-routing.mjs
 var chief = {
   id: "xiaowa",
@@ -4310,227 +4606,6 @@ function effective(profile, options = {}) {
     cite: cite || mustCite,
     notes: optionValue(profile.notes, options.notes, true, "\u8BB2\u5E08\u5907\u6CE8"),
     singleOnly: optionValue(profile.singleOnly, options.singleOnly, true, "\u4EC5\u5355\u9009")
-  };
-}
-
-// src/routes.mjs
-var panels = [
-  ["wtt-creation-workbench", "\u521B\u4F5C", "\u521B\u4F5C\u5DE5\u4F5C\u53F0"],
-  ["wtt-wanalysis", "\u80A1\u7968", "\u80A1\u7968\u5206\u6790"],
-  ["wtt-course-exam", "\u9898\u5E93", "\u9898\u5E93"],
-  ["wtt-knowledge", "\u77E5\u8BC6\u5E93", "\u8BB0\u5FC6\u77E5\u8BC6\u5E93"]
-];
-var routes = [
-  /^(创作|画布|创作画布|创作工作台|工作台)$/,
-  /^(股票|股票分析|股市|行情|股票行情|自选股)$/,
-  /^(题库|考试|练习题库)$/,
-  /^(记忆|记忆库|知识库|记忆知识库)$/
-];
-function route(text) {
-  const command = text.trim().replace(/^(小瓦[，, ]*)?(请)?(帮我|给我)?/, "").replace(/[。！! ]+$/, "");
-  if (/^(做|制作|生成|创建)(一份|一个)?(课件|PPT)$/i.test(command)) return panels[0][0];
-  const request2 = command.match(
-    /^(?:打开|展开|切换到|切到|进入|查看|看看|看一下|看)(?:右侧的?)?(.+)$/
-  );
-  if (request2) return panels[routes.findIndex((re) => re.test(request2[1]))]?.[0];
-}
-function suggestedMission(name2) {
-  if (!name2) return "";
-  if (/(课程|课件|教学).*(评审|审校|审核|质检|点评)/.test(name2))
-    return "\u5BA1\u9605\u8BFE\u7A0B\u76EE\u6807\u3001\u5185\u5BB9\u548C\u7EC3\u4E60\u662F\u5426\u4E00\u81F4\uFF0C\u6307\u51FA\u5177\u4F53\u95EE\u9898\uFF0C\u5E76\u7ED9\u51FA\u53EF\u64CD\u4F5C\u7684\u4FEE\u6539\u5EFA\u8BAE\u3002";
-  if (/(课程|课件|教学|教研|培训)/.test(name2))
-    return "\u6839\u636E\u5B66\u5458\u3001\u573A\u666F\u548C\u5B66\u4E60\u76EE\u6807\u8BBE\u8BA1\u8BFE\u7A0B\uFF0C\u5B89\u6392\u6559\u5B66\u5185\u5BB9\u3001\u6848\u4F8B\u4E0E\u7EC3\u4E60\uFF0C\u7ED9\u51FA\u68C0\u9A8C\u5B66\u4E60\u6548\u679C\u7684\u65B9\u6CD5\u3002";
-  if (/命题|出题|题库/.test(name2)) return "\u56F4\u7ED5\u6307\u5B9A\u6750\u6599\u8BBE\u8BA1\u7EC3\u4E60\uFF0C\u6838\u5BF9\u9898\u610F\u3001\u7B54\u6848\u3001\u89E3\u6790\u548C\u539F\u6587\u4F9D\u636E\u3002";
-  if (/商业模式|商业顾问/.test(name2))
-    return "\u68B3\u7406\u76EE\u6807\u5BA2\u6237\u3001\u4EF7\u503C\u4E3B\u5F20\u3001\u6536\u5165\u548C\u6210\u672C\uFF0C\u8BC6\u522B\u5173\u952E\u5047\u8BBE\uFF0C\u63D0\u51FA\u53EF\u9A8C\u8BC1\u7684\u4E0B\u4E00\u6B65\u3002";
-  if (/编辑|审稿|校对/.test(name2))
-    return "\u68C0\u67E5\u6587\u7AE0\u7684\u7ED3\u6784\u3001\u8BBA\u636E\u548C\u8868\u8FBE\uFF0C\u6807\u6CE8\u5177\u4F53\u95EE\u9898\uFF0C\u4FDD\u7559\u539F\u610F\u5E76\u7ED9\u51FA\u4FEE\u6539\u793A\u4F8B\u3002";
-  if (/研究|调研|分析/.test(name2))
-    return "\u6F84\u6E05\u7814\u7A76\u95EE\u9898\uFF0C\u6838\u5BF9\u6750\u6599\u6765\u6E90\uFF0C\u533A\u5206\u4E8B\u5B9E\u4E0E\u63A8\u65AD\uFF0C\u5217\u51FA\u7ED3\u8BBA\u548C\u6709\u5F85\u9A8C\u8BC1\u7684\u4FE1\u606F\u3002";
-  return "\u4EE5" + name2 + "\u7684\u8EAB\u4EFD\u534F\u52A9\u6211\uFF0C\u5148\u660E\u786E\u76EE\u6807\u548C\u7EA6\u675F\uFF0C\u518D\u7ED9\u51FA\u5177\u4F53\u5EFA\u8BAE\u548C\u4E0B\u4E00\u6B65\u884C\u52A8\u3002";
-}
-function profileCommand(text) {
-  if (typeof text !== "string" || text.length > 1600 || /[\r\n？?]/u.test(text)) return;
-  const goal = text.trim().replace(/^(?:小瓦[，,、：:\s]*)?(?:请|麻烦)?(?:你)?\s*(?:帮我|为我|给我|帮忙)?\s*/u, "").replace(/[。！! ]+$/u, "");
-  if (/(吗|么|呢|行不行|好不好|如何|怎么做|有什么用|要多少钱)$|[，,；;。]\s*(再|同时|然后)(打开|进入|切换|帮我|建|创建|发布)/u.test(
-    goal
-  ))
-    return;
-  const match = goal.match(/^(?:创建|新建|新增|添加|建)\s*(?:一?[个位名])?\s*(.*)$/u);
-  if (!match || !match[1] || /^(?:不要|不需要|别|取消|能否|如何|怎么|可以吗)/u.test(match[1]))
-    return;
-  const raw = match[1];
-  const parts = raw.split(/[，,；;。]/u);
-  let title = parts.shift().trim();
-  const head = /^(?:机器人|智能体|bot)(?=$|[：:\s]|名叫|取名|叫|名为|名字|名称)[：:\s]*/i;
-  const explicit = head.test(title) || /(?:机器人|智能体|助手|bot)$/i.test(title);
-  if (/(?:指南|文档|视频|宣传片|手册|案例|教程|操作步骤|介绍|功能|模型|名单|设置|方案|页面|项目|课件|文章|脚本|报告|课程|PPTX?)$/i.test(
-    title
-  ) && !/[：:「“"《]/.test(title))
-    return;
-  if (/^(?:机器人|智能体|bot)$/i.test(title) && /^(?:名叫|取名|叫|名为|名字|名称)/u.test(parts[0]?.trim() || ""))
-    title = parts.shift().trim();
-  const mission = parts.join("\uFF0C").replace(/^\s*(?:职责(?:是|为)?|专门负责|负责|用于|主要负责|专门用来|用来)[：:\s]*/u, "").trim();
-  title = title.replace(head, "").replace(/^(?:名叫|取名为?|叫做?|名为|名字(?:是|叫)?|名称(?:是|为)?)[：:\s]*/u, "").replace(/(?:的)?\s*(?:机器人|智能体|bot)$/i, "").trim().replace(/^[“「『"《]([^”」』"》]+)[”」』"》]$/u, "$1").trim();
-  if (!explicit && !/(员|师|顾问|助理|专家|教练|搭档|管家|主编|总监|编辑|秘书|研究者|小编|老师|经理|架构师|导师|审校|陪练|策划|分析官|评委|翻译官)$/u.test(
-    title
-  ))
-    return;
-  if (!explicit && /(?:文章|报告|方案|指南|大纲|教程|名单|岗位|课程介绍|表格|脚本|故事|课件|PPT|培训)的/u.test(
-    title
-  ))
-    return;
-  if (title.length > 36 || /[@＠，,。；;：:、\p{Cc}]/u.test(title) || mission.length > 1200) return;
-  if (!title && !explicit) return;
-  return { view: "manage", create: { name: title, mission: mission || suggestedMission(title) } };
-}
-function workbenchCommand(text) {
-  if (typeof text !== "string" || text.length > 2e3 || /[\r\n]/.test(text)) return;
-  const phrase = text.trim().replace(/^(?:小瓦[，, ]*)?(?:请)?(?:帮我|给我)?/, "").replace(/[。！! ]+$/, "");
-  if (/[？?]$|[，,](?:再|同时|然后)(?:打开|进入|切换|帮我)/.test(phrase)) return;
-  const direct = phrase.match(/^(?:交给|让|用)(?:创作)?工作台[，,：:\s]*(.*)$/);
-  if (direct) return { view: "new", workbench: true, goal: direct[1] };
-  if (/^(?:做|画|创作|制作|生成|设计|剪辑|拍摄|绘制|画出|剪一段).*(图片|插画|配图|海报|视频|短片|宣传片|音频|动画|封面|信息图|长图)(?:$|[，,：: ].*)/.test(
-    phrase
-  ))
-    return { view: "new", workbench: true, goal: phrase };
-}
-function taskCommand(text) {
-  if (typeof text !== "string" || text.length > 2e3 || /[\r\n]/.test(text)) return;
-  const goal = text.trim().replace(/^(小瓦[，, ]*)?(请)?(帮我|给我)?/, "").replace(/[。！! ]+$/, "");
-  if (/^(别|不要|不必|禁止|“|「)|[，,](再|同时|然后)(打开|进入|切换|帮我)/.test(goal)) return;
-  if (/^(?:打开|查看|管理|设置|配置)(?:我的)?机器人(?:设置)?$/.test(goal)) return { view: "manage" };
-  if (/^(?:打开|查看|看看|跟踪)(?:我的)?任务(?:列表|进度)?$/.test(goal)) return { view: "history" };
-  const page = goal.match(/^第\s*(\d+)\s*页.*(?:出自哪里|来源|出处|引用)[？?]?$/);
-  if (page) return { view: "history", page: Number(page[1]) };
-  if (/[？?]$/.test(goal)) return;
-  const exam = goal.match(
-    /^(?:请)?((?:采用|使用|按|根据|用)(?:我(?:已经|已)?确认的)?(?:这一?版|这份课件|该课件|这份材料|所选材料))?[，, ]*(?:出|生成|设计|制作)\s*(\d{1,2}|十)?\s*(?:道)?(?:单选|练习|测试|选择|考试|培训)?题(?:目)?$/
-  );
-  if (exam)
-    return {
-      view: "new",
-      kind: "exam",
-      goal,
-      count: exam[2] && exam[2] !== "\u5341" ? Number(exam[2]) : 10,
-      adopt: !!exam[1] && /版|课件/.test(exam[1])
-    };
-  if (/^(?:做|制作|生成|创建|设计|写|撰写|编写|根据|基于|把.+(?:做成|整理成|改成|转成|制成)).*(课件|幻灯片|PPTX?)(?:$|[，,：: ].*)/i.test(
-    goal
-  )) {
-    const n = goal.match(/(\d{1,2})\s*页/);
-    return { view: "new", kind: "lesson", goal, ...n ? { pageCount: Number(n[1]) } : {} };
-  }
-  if (/^(写|起草|撰写|创作|编写|改写|润色|生成|制作|根据|基于).*(文章|稿子|文案|讲稿|脚本|报告|一篇|周报|提纲|大纲|方案|邮件|故事|内容|随笔|小说|策划书|演讲稿|通知稿|通知书)/.test(
-    goal
-  ))
-    return { view: "new", kind: "writer", goal };
-  const query = goal.match(/^(?:检索|查询|搜索|查找|查一下)(?:知识库|资料库)[，,：: ]*(.+)$/);
-  if (query) return { view: "new", kind: "reader", goal: query[1] };
-  const explicit = goal.match(
-    /^(?:查看|看看|打开|看一下|看|查)(?:股票|行情)?\s*((?:(?:sh|sz|bj|hk)?\d{5,6})(?:的?行情)?|[\u4e00-\u9fa5]{2,10}的行情)$/i
-  );
-  if (explicit)
-    return {
-      view: "new",
-      kind: "analyst",
-      goal: explicit[1].replace(/的?行情$/, ""),
-      period: "daily"
-    };
-  const symbol = goal.match(
-    /^(?:查看|看看|打开|看一下|看|查)(?:我的)?(?:自选股|股票|行情)?\s*([a-zA-Z.]{0,5}\d{5,6}[.a-zA-Z]*|[\u4e00-\u9fa5]{0,10}?)(?:[，, ]*(?:切到|切换到|切|的)?)?(日线|周线)$/
-  );
-  if (symbol)
-    return {
-      view: "new",
-      kind: "analyst",
-      goal: symbol[1],
-      period: symbol[2] === "\u5468\u7EBF" ? "weekly" : "daily"
-    };
-}
-function spaceCommand(text) {
-  if (typeof text !== "string" || /[\n\r]/.test(text)) return;
-  const s = text.trim().replace(/^(小瓦[，, ]*)?(请)?(帮我|给我)?/, "").replace(/[。！!]+$/, "");
-  if (/^(?:我?现在|当前|查看|我)?(?:在哪个|的|使用的)?工作区(?:是什么|是哪个|列表)?[？?]?$/.test(s))
-    return { type: "list" };
-  if (/^(?:回到|返回|恢复|切换到?)默认工作区$/.test(s)) return { type: "default" };
-  const name2 = "([^\uFF0C,\u3002\uFF1B;\uFF1F\uFF01?!/\\\\]{1,80})";
-  for (const [type, prefix] of [
-    ["create", "(?:\u65B0\u5EFA|\u521B\u5EFA)(?:\u4E00\u4E2A)?\u5DE5\u4F5C\u533A[\uFF0C, ]*(?:\u53EB|\u540D\u4E3A)?"],
-    ["canvas", "(?:\u9009\u62E9|\u5207\u6362\u5230?|\u5207\u5230)\u753B\u5E03"],
-    ["course", "(?:\u9009\u62E9|\u5207\u6362\u5230?|\u5207\u5230)\u9898\u5E93"],
-    ["switch", "(?:\u5207\u6362\u5230?|\u5207\u5230|\u8FDB\u5165)(?:\u5DE5\u4F5C\u533A)?"],
-    ["locate", "(?:\u628A\u521A\u624D\u7684\u5185\u5BB9|\u628A\u8FD9\u4EFD\u9884\u89C8|\u5C06\u672C\u6B21\u9884\u89C8)?\u4FDD\u5B58\u5230"]
-  ]) {
-    const m = s.match(new RegExp("^" + prefix + "[ \uFF1A:]*" + name2 + "$"));
-    if (m && m[1].trim() && (type !== "switch" || !route(s) && !/(?:^项目 |^画布 |^题库 |^右侧)/.test(m[1])))
-      return { type, name: m[1].trim().replace(/^[「“]|[」”]$/g, "") || m[1].trim() };
-  }
-  const task = s.match(
-    /^(?:仅本次|这次)?(?:用|在)\s*(?:工作区)?[「“]?([^，,」”]+)[」”]?\s*[，,]\s*(.+)$/
-  );
-  const intent = task && taskCommand(task[2]);
-  if (["writer", "lesson"].includes(intent?.kind))
-    return { type: "once", name: task[1].trim(), task: intent };
-}
-function deliveryIntent(raw) {
-  if (typeof raw !== "string" || raw.length > 2e3) return;
-  const goal = raw.trim();
-  if (!goal || spaceCommand(goal) || profileCommand(goal) || workbenchCommand(goal)) return;
-  const request2 = goal.replace(
-    /(?:不要|不需要|无需|不用)(?:我|再|每步|每一步|逐步|逐项|反复|多次|手动)*(?:确认|授权|审批|过问|问我|询问)/g,
-    ""
-  );
-  const excluded = [
-    /[?？]|能否|能不能|可不可以|怎么|如何|为什么|是否|哪些|吗[。！!\s]*$|是不是|可否|有没有|想了解|行不行|好不好|有办法|可行|的话|能做(?:到)?么/,
-    /这句话|这段话|流程介绍|流程说明|操作方法|步骤说明|翻译|复述|模拟|看看|举个例|咨询|解释|分析一下|举例|比如|譬如|假如|假设|如果|提示词|讨论|只想|只要|[“「『"](?:小瓦|帮我|请|先|制作)/,
-    /不做|不生成|不执行|别执行|别启动|别生成|暂时不|不要|无需|不用|别做|先别|暂不|不需要|请勿|禁止|取消|停止|等一下|稍后再|先不/,
-    /(?:交给|让|用)(?:创作)?工作台|切换到|保存到|外发|转发|发给|发送给|上传|发布|付费|购买|覆盖|替换|删除|改稿|追加版本|入库|出题|原稿|附件|根据资料|视频|海报|https?:\/\//i
-  ];
-  if (excluded.some((re) => re.test(request2))) return;
-  const imperative = request2.replace(
-    /^(?:小瓦[，,：:\s]*)?(?:请你?|麻烦你?)?(?:帮我|给我|替我|我要|我想要|我需要)?\s*/,
-    ""
-  );
-  if (!/^(?:先|从|选题|按|为|针对|面向|做|写|生成|制作|完成|设计|创作|策划|安排|组织|调度|让|用|启动|自动|全自动|一条龙|[＠@])/.test(
-    imperative
-  ))
-    return;
-  const kind = /(?:PPTX?|幻灯片|课件)/i.test(goal) ? "lesson" : /文章|文稿|讲稿|文案|报告|脚本|正文|成稿/.test(goal) ? "writer" : null;
-  if (!kind || !/(?:帮我从|做|写|生成|制作|完成|设计|创作|交付|输出|产出|撰写|编写|一条龙|全自动|→|->)/i.test(
-    goal
-  ))
-    return;
-  const first = goal.match(/先(.+?)(?:再|然后|接着)/s)?.[1];
-  const stages = [
-    ["\u9009\u9898", /选题|选一个主题|确定主题|策划主题|定主题/],
-    ["\u5927\u7EB2", /大纲|提纲|课程结构|列纲/],
-    ["\u521D\u7A3F", /初稿|起草|逐字稿|撰写讲稿/],
-    ["\u8BC4\u5BA1", /评审|审稿|审校|校对|审核初稿/]
-  ].filter(([, re]) => re.test(goal)).sort(([, a], [, b]) => first ? Number(b.test(first)) - Number(a.test(first)) : 0).map(([name2]) => name2);
-  if (!stages.length || !/(先|接着|然后|最后|再|一条龙|自动|分工|依次|按顺序|到|→|->|之后|并且|并制作|并生成)/.test(
-    goal
-  ))
-    return;
-  if (stages.length === 1 && /(?:的|写|做|列|整理|制作|设计|生成|先出|拟)(?:一份)?(?:PPT|课件|文章|文稿|报告)?(?:选题|大纲|提纲|初稿)[。！!]*$/i.test(
-    imperative
-  ))
-    return;
-  if (/(?:只|先)(?:需要|想|做|写|出|生成|制作|列)(?:一份)?(?:PPT|课件|文章|报告)的?(?:大纲|提纲|选题)/i.test(
-    goal
-  ) && !/(?:再|然后|最后|并).*(?:做|写|制作|生成|交付)/.test(goal))
-    return;
-  const pages = goal.match(/([0-9]+|[一二两三四五六七八九十]+)\s*页/)?.[1];
-  const digit = (s) => s.length === 1 ? "\u96F6\u4E00\u4E8C\u4E09\u56DB\u4E94\u516D\u4E03\u516B\u4E5D".indexOf(s.replace("\u4E24", "\u4E8C")) : s === "" ? 0 : -1;
-  const pageCount = !pages ? 5 : /^\d+$/.test(pages) ? Number(pages) : /^十[一二三四五六七八九]?$/.test(pages) ? 10 + digit(pages.slice(1)) : digit(pages);
-  return {
-    kind,
-    goal,
-    stages,
-    preview: /预览|等我|先看|确认后|先确认|只看|逐步确认|不写入|不保存|不交付|待确认|给我看|再确认|每步确认|先发我/.test(
-      request2
-    ),
-    pageCount: kind === "lesson" ? pageCount : null
   };
 }
 
@@ -5404,6 +5479,7 @@ function team(ctx, db, sessions, services, settings, tasks) {
       }
       case "team.list":
         return {
+          cards: tasks.cards?.(session, workspace) || [],
           invites: db.prepare("SELECT turn FROM bot_invite WHERE session=?").all(session).map((r) => r.turn),
           conversations: sessions.conversationIds(workspace),
           receiver: receiverId(workspace),
@@ -11070,7 +11146,19 @@ function dispatcher(ctx, settings, services, rules) {
     }
     if (named.length > stages.length) throw Error("\u70B9\u540D\u7684\u52A9\u624B\u591A\u4E8E\u53EF\u5206\u914D\u7684\u6B65\u9AA4\uFF0C\u8BF7\u660E\u786E\u5404\u81EA\u4EFB\u52A1");
     const bot = final || people.find((p) => p.id === kind && writable(p, kind)) || people.find((p) => writable(p, kind));
-    if (!bot || !roster.length) throw Error("\u8BF7\u5728\u7BA1\u7406\u4E2D\u542F\u7528\u521B\u4F5C\u548C\u4EA4\u4ED8\u6240\u9700\u7684\u673A\u5668\u4EBA");
+    if (!bot || stages.length && !roster.length)
+      throw Error("\u8BF7\u5728\u7BA1\u7406\u4E2D\u542F\u7528\u521B\u4F5C\u548C\u4EA4\u4ED8\u6240\u9700\u7684\u673A\u5668\u4EBA");
+    const optional = intent.library ? bot.libraries.filter((l) => l.mode === "optional" && binding.libraries?.includes(l.id)).map((l) => l.id) : [];
+    if (intent.library && !optional.length && !bot.libraries.some((l) => l.mode !== "optional"))
+      throw Error("\u8BF7\u5728\u673A\u5668\u4EBA\u7BA1\u7406\u4E2D\u7ED9" + bot.name + "\u7ED1\u5B9A\u5FC5\u67E5\u5E93\uFF0C\u6216\u5728\u5F53\u524D\u9879\u76EE\u9009\u62E9\u5DF2\u7ED1\u5B9A\u7684\u53EF\u9009\u5E93");
+    if (intent.questions !== void 0 && !(intent.questions >= 1 && intent.questions <= 16))
+      throw Error("\u4E00\u6B21\u53EF\u51FA 1 \u81F3 16 \u9053\u9898\uFF0C\u8BF7\u8C03\u6574\u9898\u6570");
+    if (intent.market && /自选股/.test(goal))
+      throw Error("\u76EE\u524D\u5468\u62A5\u53EA\u8BFB\u53D6\u672C\u6B21\u9009\u5B9A\u7684\u4E00\u53EA\u8BC1\u5238\uFF0C\u8BF7\u5148\u9009\u62E9\u8BC1\u5238\u5E76\u6307\u5B9A\u8BE5\u80A1");
+    const symbols = goal.match(/\b\d{6}\b/g);
+    if (intent.market && symbols?.some((code) => !binding.stock?.symbol.includes(code)))
+      throw Error("\u9700\u6C42\u4E2D\u7684\u8BC1\u5238\u4E0E\u5F53\u524D\u9009\u62E9\u4E0D\u7B26\uFF0C\u8BF7\u5148\u6838\u5BF9\u770B\u76D8\u4EFB\u52A1");
+    if (intent.market && !binding.stock) throw Error("\u8BF7\u5728\u770B\u76D8\u4EFB\u52A1\u4E2D\u5148\u9009\u62E9\u8BC1\u5238\u548C\u5468\u671F");
     const model = await routeFor(ctx, bot);
     const job = await rules.plan(
       {
@@ -11082,6 +11170,13 @@ function dispatcher(ctx, settings, services, rules) {
         kind,
         goal,
         pageCount,
+        optional,
+        query: intent.library ? goal.match(/(?:检索|搜索|查找?|根据|按|参考|基于)\s*([^，。、,；;]{1,30}?手册)/)?.[1] : void 0,
+        useStock: !!intent.market,
+        options: {
+          ...intent.library && { cite: true },
+          ...intent.market && { period: binding.stock.period }
+        },
         model,
         confirmed: true,
         previewOnly: !binding.canvas
@@ -11091,6 +11186,15 @@ function dispatcher(ctx, settings, services, rules) {
       signal,
       () => null
     );
+    if (intent.questions) {
+      const exam = people.find((p) => p.id === "exam");
+      job.follow = {
+        count: intent.questions,
+        revision: exam?.revision,
+        course: binding.course?.name
+      };
+    }
+    if (intent.library) job.requireLibrary = true;
     job.team = {
       stages,
       named,
@@ -11126,14 +11230,15 @@ function dispatcher(ctx, settings, services, rules) {
     if (!writable(lead, kind)) throw Error("\u4EA4\u4ED8\u673A\u5668\u4EBA\u6743\u9650\u5DF2\u53D8\u66F4");
     for (const step of job.team.steps) member(job, step.person);
   }
-  async function generate(job, signal, progress) {
+  async function generate(job, signal, progress, checkpoint) {
     const { team: team2 } = job;
     const check = async () => {
+      await checkpoint();
       await rules.verifyEvidence(job, signal);
       signal.throwIfAborted();
     };
     await check();
-    if (!team2.steps.length) {
+    if (team2.stages.length && !team2.steps.length) {
       const plan = await structured(
         ctx,
         await routeFor(ctx, {}),
@@ -11188,6 +11293,9 @@ function dispatcher(ctx, settings, services, rules) {
           const part = {
             ...job,
             kind: "writer",
+            optional: [],
+            requireLibrary: false,
+            stock: null,
             botId: actor.id,
             botRevision: actor.revision,
             botName: actor.name,
@@ -11216,6 +11324,7 @@ function dispatcher(ctx, settings, services, rules) {
       }
       previous.push({ step: step.step, markdown: step.output });
     }
+    await check();
     const last = team2.steps.length + 1;
     const label = last + "/" + last + " \xB7 " + job.botName + " \xB7 ";
     job.assignment = {
@@ -12362,6 +12471,8 @@ function policy(ctx, sessions, services, settings, verifyTeam, matchesIM) {
     if (kind === "lesson" && job.target)
       await canvas().checkTemplate(job.target, options.template, signal);
     const knowledge = kind === "exam" ? { evidence: [], notes: [] } : await retrieve(services, workspace, profile, job, signal);
+    if (job.requireLibrary && !knowledge.evidence.length)
+      throw Error("\u6240\u9009\u8D44\u6599\u5E93\u672A\u547D\u4E2D\u539F\u6587\uFF0C\u672A\u751F\u6210\u8BFE\u4EF6\u3002\u8BF7\u6838\u5BF9\u68C0\u7D22\u8BCD\u548C\u8D44\u6599\u8303\u56F4");
     if (knowledge.notes.length || knowledge.evidence.length || job.inherited.length)
       job.privateContext = true;
     const sources = evidenceFor({ document, knowledge, market });
@@ -12471,6 +12582,20 @@ function summary(job) {
     attempt,
     parentId,
     error,
+    ...Number.isSafeInteger(job.turn) && {
+      turn: job.turn,
+      stages: job.team.stages.map((step2, i) => ({
+        step: step2,
+        name: job.team.steps[i]?.person.name,
+        done: !!job.team.steps[i]?.output
+      })),
+      destination: job.target && [job.target.projectName, job.target.title].filter(Boolean).join(" / "),
+      follow: job.follow,
+      library: !!job.requireLibrary,
+      sources: job.evidence.filter((x) => x.lib).length,
+      stock: job.stock?.name || job.stock?.symbol,
+      auto: job.team.auto
+    },
     title: job.goal.slice(0, 64),
     number: job.receipt?.source?.number ?? job.source?.number,
     count: job.count,
@@ -12487,6 +12612,12 @@ function jobs(ctx, db, sessions, services, settings, matchesIM) {
   const starts = /* @__PURE__ */ new Map();
   const problems = /* @__PURE__ */ new Map();
   const running = /* @__PURE__ */ new Map();
+  const pauses = /* @__PURE__ */ new Map();
+  function resume(id) {
+    const pending = pauses.get(id);
+    pauses.delete(id);
+    pending?.resolve();
+  }
   const onSettled = /* @__PURE__ */ new Map();
   let closed = false;
   const listeners = /* @__PURE__ */ new Map();
@@ -12562,10 +12693,80 @@ function jobs(ctx, db, sessions, services, settings, matchesIM) {
     job.receipt = receipt;
     return mark(job, "completed", job.kind === "exam" ? "\u5DF2\u5B58\u5165\u9898\u5E93" : "\u5DF2\u5199\u5165\u753B\u5E03");
   }
+  async function handoff(job, signal) {
+    if (!job.follow || job.phase !== "completed" || closed || signal.aborted) return;
+    const { sessionId, workspace, follow } = job;
+    const id = operation(job.id, "exam");
+    try {
+      const binding = settings.binding(sessionId);
+      if (!binding.course) throw Error("\u8BF7\u9009\u62E9\u9898\u5E93\u9879\u76EE\uFF0C\u518D\u91C7\u7528\u6B64\u7248\u672C\u51FA\u9898");
+      if (binding.revision !== job.team.binding || binding.readOnly)
+        throw Error("\u9879\u76EE\u6216\u6388\u6743\u5DF2\u6539\u53D8\uFF0C\u8BF7\u6838\u5BF9\u540E\u91C7\u7528\u6B64\u7248\u672C\u51FA\u9898");
+      await rules.verifyEvidence(job, signal);
+      const child = await rules.plan(
+        {
+          sessionId,
+          id,
+          parentId: job.id,
+          kind: "exam",
+          botId: "exam",
+          botRevision: follow.revision,
+          bindingRevision: binding.revision,
+          count: follow.count,
+          model: job.route,
+          confirmed: true,
+          goal: "\u4F9D\u636E\u5DF2\u4EA4\u4ED8\u7684\u8BFE\u4EF6\u9010\u9875\u547D\u9898\uFF0C\u6BCF\u9898\u9644\u539F\u6587\u51FA\u5904\u3002\u539F\u9700\u6C42\uFF1A" + job.goal.slice(0, 1800)
+        },
+        workspace,
+        job,
+        signal
+      );
+      if (closed || signal.aborted) return;
+      if (settings.binding(sessionId).revision !== binding.revision)
+        throw Error("\u5DE5\u4F5C\u533A\u5DF2\u53D8\u5316\uFF0C\u8BF7\u6838\u5BF9\u540E\u7EE7\u7EED");
+      follow.id = child.id;
+      db.exec("BEGIN IMMEDIATE");
+      try {
+        save(child, true);
+        save(job);
+        db.exec("COMMIT");
+      } catch (e) {
+        db.exec("ROLLBACK");
+        throw e;
+      }
+      launch(child);
+    } catch (e) {
+      if (closed || signal.aborted) return;
+      delete follow.id;
+      follow.error = errorText(e);
+      save(job);
+    }
+  }
   function list(session, workspace, limit2 = 100) {
     return db.prepare(
       "SELECT summary FROM bot_job WHERE session=? AND workspace=? ORDER BY updated DESC,rowid DESC LIMIT ?"
     ).all(session, workspace, limit2).map((row) => JSON.parse(row.summary));
+  }
+  function cards(session, workspace) {
+    const rows = db.prepare(
+      `SELECT parent.summary, child.summary AS linked
+      FROM bot_job AS parent LEFT JOIN bot_job AS child
+      ON child.id=json_extract(parent.summary,'$.follow.id')
+      AND child.session=parent.session AND child.workspace=parent.workspace
+      WHERE parent.session=? AND parent.workspace=? AND json_type(parent.summary,'$.turn')='integer'
+      ORDER BY parent.rowid DESC`
+    ).all(session, workspace);
+    const items = rows.map((row) => {
+      const job = JSON.parse(row.summary);
+      if (row.linked) job.child = JSON.parse(row.linked);
+      job.paused = pauses.has(job.id);
+      job.busy = running.has(job.id) || active.has(job.phase) || active.has(job.child?.phase);
+      return job;
+    });
+    for (const item of problems.values())
+      if (item.sessionId === session && Number.isSafeInteger(item.turn))
+        items.push({ turn: item.turn, id: item.id, error: item.error, phase: "blocked" });
+    return items;
   }
   function reconcile(job) {
     if (job.draft && job.approvedAt && ["failed", "interrupted"].includes(job.phase)) {
@@ -12582,7 +12783,7 @@ function jobs(ctx, db, sessions, services, settings, matchesIM) {
       job.draft ? "\u4EA4\u4ED8\u7ED3\u679C\u5F85\u6838\u5BF9" : "\u751F\u6210\u4E2D\u65AD\uFF0C\u91CD\u8BD5\u5C06\u518D\u6B21\u8C03\u7528\u6A21\u578B"
     );
   }
-  async function dispatch(sessionId, message, signal) {
+  async function dispatch(sessionId, message, signal, turn) {
     const rpc = message?.source?.rpcId;
     if (message?.source?.kind !== "user" || !rpc || !sessions.native(sessionId) || message.content?.length !== 1 || message.content[0].type !== "text")
       return;
@@ -12591,19 +12792,20 @@ function jobs(ctx, db, sessions, services, settings, matchesIM) {
     const workspace = sessions.workspace(sessionId);
     const id = operation(sessionId, rpc);
     if (starts.has(id)) return starts.get(id);
-    if (problems.has(id)) return { error: problems.get(id) };
+    if (problems.has(id)) return { error: problems.get(id).error };
     const start = async () => {
       if (db.prepare("SELECT 1 FROM bot_job WHERE id=?").get(id))
         return summary(find(id, sessionId, workspace));
       const job = await team2.create(sessionId, workspace, rpc, intent, signal);
       signal.throwIfAborted();
       if (closed || !sessions.native(sessionId)) throw Error("\u539F\u4F1A\u8BDD\u5DF2\u5173\u95ED");
+      if (Number.isSafeInteger(turn)) job.turn = turn;
       save(job, true);
       return launch(job);
     };
     const promise = start().catch((e) => {
       if (problems.size >= 80) problems.delete(problems.keys().next().value);
-      problems.set(id, errorText(e));
+      problems.set(id, { id, sessionId, turn, error: errorText(e) });
       return { error: errorText(e) };
     }).finally(() => starts.delete(id));
     starts.set(id, promise);
@@ -12614,18 +12816,32 @@ function jobs(ctx, db, sessions, services, settings, matchesIM) {
     const { signal } = abort;
     running.set(job.id, abort);
     const current = () => !closed && !signal.aborted && running.get(job.id) === abort;
+    async function checkpoint() {
+      while (pauses.has(job.id)) {
+        signal.throwIfAborted();
+        await pauses.get(job.id).promise;
+      }
+      signal.throwIfAborted();
+    }
     async function execute() {
       try {
         if (job.phase === "publishing") {
           const receipt = await rules.publish(job, signal);
           if (current()) complete(job, receipt);
         } else {
-          const draft = await (job.team ? team2 : rules).generate(job, signal, (step) => {
-            signal.throwIfAborted();
-            if (job.step !== step) mark(job, "generating", step);
-          });
+          const draft = await (job.team ? team2 : rules).generate(
+            job,
+            signal,
+            (step) => {
+              signal.throwIfAborted();
+              if (job.step !== step) mark(job, "generating", step);
+            },
+            checkpoint
+          );
+          await checkpoint();
           if (!current()) return;
           await rules.verifyEvidence(job, signal);
+          await checkpoint();
           if (!current()) return;
           job.draft = draft;
           const live = settings.binding(job.sessionId);
@@ -12637,6 +12853,7 @@ function jobs(ctx, db, sessions, services, settings, matchesIM) {
             if (current()) complete(job, receipt);
           } else mark(job, "review", "\u8BF7\u6838\u5BF9\u5185\u5BB9\u548C\u5199\u5165\u76EE\u6807");
         }
+        if (current() && job.phase === "completed" && job.follow) await handoff(job, signal);
       } catch (e) {
         if (current()) {
           const original = read(job);
@@ -12652,6 +12869,7 @@ function jobs(ctx, db, sessions, services, settings, matchesIM) {
         }
       } finally {
         if (running.get(job.id) === abort) {
+          resume(job.id);
           running.delete(job.id);
           const wake = onSettled.get(job.id);
           onSettled.delete(job.id);
@@ -12731,7 +12949,7 @@ function jobs(ctx, db, sessions, services, settings, matchesIM) {
     const { action, id, sessionId, revision } = data;
     if (action === "dispatch.lookup") {
       const key2 = operation(sessionId, data.rpc);
-      if (problems.has(key2)) throw Error(problems.get(key2));
+      if (problems.has(key2)) throw Error(problems.get(key2).error);
       return {
         jobId: db.prepare("SELECT id FROM bot_job WHERE id=? AND session=? AND workspace=?").get(key2, sessionId, workspace)?.id
       };
@@ -12783,6 +13001,14 @@ function jobs(ctx, db, sessions, services, settings, matchesIM) {
       }
       return detail(job, signal);
     }
+    if (action === "pause" || action === "resume") {
+      if (!job.team || job.phase !== "generating" || !running.has(id))
+        throw Error("\u5F53\u524D\u6B65\u9AA4\u5DF2\u7ECF\u7ED3\u675F\uFF0C\u8BF7\u67E5\u770B\u6700\u65B0\u8FDB\u5EA6");
+      if (action === "pause") {
+        if (!pauses.has(id)) pauses.set(id, Promise.withResolvers());
+      } else resume(id);
+      return { paused: pauses.has(id) };
+    }
     if (action === "approve" && ["publishing", "completed"].includes(job.phase)) return summary(job);
     if (revision !== job.revision) throw Error("\u4EFB\u52A1\u72B6\u6001\u5DF2\u66F4\u65B0\uFF0C\u8BF7\u91CD\u65B0\u6838\u5BF9");
     reconcile(job);
@@ -12791,6 +13017,7 @@ function jobs(ctx, db, sessions, services, settings, matchesIM) {
       if (job.phase === "publishing") throw Error("\u6B63\u5728\u5199\u5165\uFF0C\u8BF7\u7B49\u5F85\u4E1A\u52A1\u56DE\u6267");
       if (job.phase === "cancelled") return summary(job);
       running.get(id)?.abort();
+      resume(id);
       delete job.draft;
       delete job.assignment;
       for (const step of job.team?.steps || []) delete step.output;
@@ -12868,13 +13095,14 @@ function jobs(ctx, db, sessions, services, settings, matchesIM) {
     closed = true;
     for (const id of listeners.keys()) changed(id);
     for (const abort of running.values()) abort.abort();
+    for (const id of pauses.keys()) resume(id);
     running.clear();
     onSettled.clear();
   }
   function notifyWhenReady(id, wake) {
     if (wake && running.has(id)) onSettled.set(id, wake);
   }
-  return { run, dispatch, report, close, notifyWhenReady };
+  return { run, dispatch, report, cards, close, notifyWhenReady };
 }
 
 // src/controller.mjs
@@ -12891,6 +13119,7 @@ function controller(ctx, db, sessions) {
     const workspace = sessions.workspace(sessionId);
     if (!workspace) throw Error("\u8BF7\u5728\u5F53\u524D\u5DE5\u4F5C\u533A\u7684\u5C0F\u74E6\u4E13\u5C5E\u4F1A\u8BDD\u4E2D\u64CD\u4F5C");
     if (action?.startsWith("im.")) return im.manage(p, workspace, signal);
+    if (action === "capabilities") return inventory(ctx);
     if (action === "space.list") {
       if (p.initialize) await places.initialize(workspace, sessionId, signal);
       return places.list(workspace, sessionId);
@@ -12915,9 +13144,18 @@ function controller(ctx, db, sessions) {
       allowed(bot, "memory");
       return bot.id;
     };
-    if (["dispatch.lookup", "start", "jobs", "approve", "locate", "cancel", "retry", "job"].includes(
-      action
-    ))
+    if ([
+      "dispatch.lookup",
+      "pause",
+      "resume",
+      "start",
+      "jobs",
+      "approve",
+      "locate",
+      "cancel",
+      "retry",
+      "job"
+    ].includes(action))
       return tasks.run(p, workspace, signal);
     switch (action) {
       case "models":
@@ -13042,17 +13280,23 @@ var inject = [
   "workspaceController",
   "sessionController"
 ];
-var identity = "\u4F60\u662F WTT Bot \u7684\u7EDF\u4E00\u52A9\u624B\u5C0F\u74E6\u3002\u7528\u6237\u53EF\u5728\u53F3\u680F\u6253\u5F00\u521B\u4F5C\u3001\u80A1\u7968\u3001\u9898\u5E93\u548C\u8BB0\u5FC6\u77E5\u8BC6\u5E93\u3002\u7528\u6237\u53EF\u8BF4\u505A\u8BFE\u4EF6\u3001\u5199\u6587\u7AE0\u3001\u91C7\u7528\u8FD9\u7248\u51FA10\u9053\u9898\u3001\u67E5\u770B\u4EFB\u52A1\u6216\u7BA1\u7406\u673A\u5668\u4EBA\u3002\u7528\u6237\u660E\u786E\u8BF7\u6C42\u65B0\u5EFA\u673A\u5668\u4EBA\u65F6\uFF0C\u5F15\u5BFC\u5176\u5728\u53F3\u4FA7\u6838\u5BF9\u540D\u79F0\u3001\u804C\u8D23\u548C\u6743\u9650\u540E\u70B9\u51FB\u300C\u521B\u5EFA\u673A\u5668\u4EBA\u300D\u3002\u4E0D\u80FD\u58F0\u79F0\u5DF2\u66FF\u7528\u6237\u521B\u5EFA\u6216\u6388\u6743\u3002\u666E\u901A\u5355\u6B65\u4EFB\u52A1\u8BF7\u5F15\u5BFC\u7528\u6237\u5728\u53F3\u680F\u300C\u4EFB\u52A1\u300D\u6838\u5BF9\u9879\u76EE\u3001\u6A21\u578B\u548C\u8D44\u6599\u540E\u751F\u6210\u9884\u89C8\uFF0C\u5E76\u518D\u6B21\u786E\u8BA4\u4EA4\u4ED8\u3002\u8F93\u5165\u6846\u4E0B\u7684\u5DE5\u4F5C\u533A\u7528\u4E8E\u9009\u62E9\u5F53\u524D\u5BF9\u8BDD\u7684\u521B\u4F5C\u4F4D\u7F6E\u3002\u7528\u6237\u53EF\u4EE5\u8BF4\u5207\u6362\u5230\u67D0\u4E2A\u5DE5\u4F5C\u533A\uFF0C\u6216\u5148\u751F\u6210\u9884\u89C8\u518D\u6307\u5B9A\u753B\u5E03\u3002\u5207\u6362\u7ED3\u679C\u4EE5\u8F93\u5165\u6846\u4E0B\u65B9\u548C\u4EFB\u52A1\u663E\u793A\u4E3A\u51C6\u3002\u5BFC\u822A\u4E0D\u4EE3\u8868\u5DF2\u8BFB\u53D6\u3001\u7ED1\u5B9A\u6216\u4FEE\u6539\u4EFB\u4F55\u9879\u76EE\u3002\u4F60\u53EF\u4EE5\u5728\u300C\u7BA1\u7406 \u2192 \u7B2C\u4E09\u65B9\u8FDE\u63A5\u300D\u5B89\u6392\u5FAE\u4FE1\u3001\u98DE\u4E66\u3001\u9489\u9489\u3001\u4F01\u4E1A\u5FAE\u4FE1\u3001QQ\u3001Telegram\u3001Discord \u548C Slack \u63A5\u5F85\u3002\u9664\u5FAE\u4FE1\u6CBF\u7528\u5DF2\u6709\u8BBE\u7F6E\u5916\uFF0C\u5176\u4ED6\u5E73\u53F0\u9700\u672C\u4EBA\u914D\u5BF9\uFF0C\u5916\u90E8\u7FA4\u5355\u72EC\u6307\u5B9A\u5E76 @ \u673A\u5668\u4EBA\uFF0C\u5199\u5165\u4E0E\u6388\u6743\u5728\u684C\u9762\u786E\u8BA4\u3002\u4E0D\u5F97\u5728\u804A\u5929\u4E2D\u7D22\u8981\u4E8C\u7EF4\u7801\u3001\u6821\u9A8C\u7801\u6216\u51ED\u636E\u3002\u6CA1\u6709\u5DE5\u5177\u56DE\u6267\u65F6\u4E0D\u8981\u58F0\u79F0\u5B8C\u6210\u4E86\u63D2\u4EF6\u64CD\u4F5C\u3002";
-async function identify({ agent, turn, step, signal, messages = [] }, next, owns, report = () => "", dispatch, invite) {
+var identity = "\u4F60\u662F WTT Bot \u7684\u603B\u52A9\u624B\u5C0F\u74E6\u3002\u7ED3\u5408\u7528\u6237\u76EE\u6807\u4E3B\u52A8\u9009\u62E9\u5F53\u524D\u53EF\u7528\u7684\u63D2\u4EF6\u5DE5\u5177\u548C\u6280\u80FD\uFF0C\u9075\u5B88\u5BBF\u4E3B\u5BA1\u6279\u3001\u5F53\u524D\u4F1A\u8BDD\u6388\u6743\u4E0E\u7528\u6237\u6307\u5B9A\u7684\u8303\u56F4\u3002\u4EC5\u80FD\u6253\u5F00\u9762\u677F\u4E0D\u7B49\u4E8E\u5DF2\u6267\u884C\u3002\u6D89\u53CA\u65B0\u589E\u6743\u9650\u3001\u8D39\u7528\u548C\u9AD8\u98CE\u9669\u64CD\u4F5C\u8981\u5148\u786E\u8BA4\u3002\u7528\u6237\u53EF\u5728\u53F3\u680F\u6253\u5F00\u521B\u4F5C\u3001\u80A1\u7968\u3001\u9898\u5E93\u548C\u8BB0\u5FC6\u77E5\u8BC6\u5E93\u3002\u7528\u6237\u53EF\u8BF4\u505A\u8BFE\u4EF6\u3001\u5199\u6587\u7AE0\u3001\u91C7\u7528\u8FD9\u7248\u51FA10\u9053\u9898\u3001\u67E5\u770B\u4EFB\u52A1\u6216\u7BA1\u7406\u673A\u5668\u4EBA\u3002\u7528\u6237\u660E\u786E\u8BF7\u6C42\u65B0\u5EFA\u673A\u5668\u4EBA\u65F6\uFF0C\u5F15\u5BFC\u5176\u5728\u53F3\u4FA7\u6838\u5BF9\u540D\u79F0\u3001\u804C\u8D23\u548C\u6743\u9650\u540E\u70B9\u51FB\u300C\u521B\u5EFA\u673A\u5668\u4EBA\u300D\u3002\u4E0D\u80FD\u58F0\u79F0\u5DF2\u66FF\u7528\u6237\u521B\u5EFA\u6216\u6388\u6743\u3002\u666E\u901A\u5355\u6B65\u4EFB\u52A1\u8BF7\u5F15\u5BFC\u7528\u6237\u5728\u56E2\u961F\u4FA7\u680F\u300C\u4EFB\u52A1\u8BB0\u5F55 \u2192 \u65B0\u4EFB\u52A1\u300D\u6838\u5BF9\u9879\u76EE\u3001\u6A21\u578B\u548C\u8D44\u6599\u540E\u751F\u6210\u9884\u89C8\uFF0C\u5E76\u518D\u6B21\u786E\u8BA4\u4EA4\u4ED8\u3002\u8F93\u5165\u6846\u4E0B\u7684\u9879\u76EE\u7528\u4E8E\u9009\u62E9\u5F53\u524D\u5BF9\u8BDD\u7684\u521B\u4F5C\u4F4D\u7F6E\u3002\u7528\u6237\u53EF\u4EE5\u8BF4\u5207\u6362\u5230\u67D0\u4E2A\u5DE5\u4F5C\u533A\uFF0C\u6216\u5148\u751F\u6210\u9884\u89C8\u518D\u6307\u5B9A\u753B\u5E03\u3002\u5207\u6362\u7ED3\u679C\u4EE5\u8F93\u5165\u6846\u4E0B\u65B9\u548C\u4EFB\u52A1\u663E\u793A\u4E3A\u51C6\u3002\u5BFC\u822A\u4E0D\u4EE3\u8868\u5DF2\u8BFB\u53D6\u3001\u7ED1\u5B9A\u6216\u4FEE\u6539\u4EFB\u4F55\u9879\u76EE\u3002\u4F60\u53EF\u4EE5\u5728\u300C\u7BA1\u7406 \u2192 \u7B2C\u4E09\u65B9\u8FDE\u63A5\u300D\u5B89\u6392\u5FAE\u4FE1\u3001\u98DE\u4E66\u3001\u9489\u9489\u3001\u4F01\u4E1A\u5FAE\u4FE1\u3001QQ\u3001Telegram\u3001Discord \u548C Slack \u63A5\u5F85\u3002\u9664\u5FAE\u4FE1\u6CBF\u7528\u5DF2\u6709\u8BBE\u7F6E\u5916\uFF0C\u5176\u4ED6\u5E73\u53F0\u9700\u672C\u4EBA\u914D\u5BF9\uFF0C\u5916\u90E8\u7FA4\u5355\u72EC\u6307\u5B9A\u5E76 @ \u673A\u5668\u4EBA\uFF0C\u5199\u5165\u4E0E\u6388\u6743\u5728\u684C\u9762\u786E\u8BA4\u3002\u4E0D\u5F97\u5728\u804A\u5929\u4E2D\u7D22\u8981\u4E8C\u7EF4\u7801\u3001\u6821\u9A8C\u7801\u6216\u51ED\u636E\u3002\u6CA1\u6709\u5DE5\u5177\u56DE\u6267\u65F6\u4E0D\u8981\u58F0\u79F0\u5B8C\u6210\u4E86\u63D2\u4EF6\u64CD\u4F5C\u3002";
+async function identify({ agent, turn, step, signal, messages = [] }, next, owns, report = () => "", dispatch, invite, capabilities2) {
   const result = await next();
   if (result.kind !== "enter" || signal?.aborted || step > 1 || agent.session.header.parentSession || !owns(agent.id))
     return result;
   const incoming = messages.filter((m) => m.source?.kind === "user" && m.source.rpcId);
-  const started = incoming.length === 1 ? await dispatch?.(agent.id, incoming[0], signal) : null;
-  if (!started && incoming.length === 1 && messages.length === 1 && await invite?.({ agent, turn, signal }, incoming[0]))
+  const goal = incoming[0]?.content?.[0]?.text || "";
+  const capabilitiesNow = incoming.length === 1 ? capabilities2?.(agent, result.messages, goal) : null;
+  const started = incoming.length === 1 && !capabilitiesNow?.native ? await dispatch?.(agent.id, incoming[0], signal, turn) : null;
+  if (started && messages.length === 1 && Number.isSafeInteger(turn) && agent.session.append) {
+    agent.session.append("user/message", incoming[0], { surfaceOp: "append" });
     return { ...result, messages: [] };
-  const status = started?.error ? "\u56E2\u961F\u4EFB\u52A1\u672A\u5F00\u59CB\u3002\u8BF7\u544A\u77E5\u539F\u56E0\uFF1A" + started.error : started ? "\u5C0F\u74E6\u5DF2\u63A5\u6536\u672C\u8F6E\u591A\u6B65\u4EFB\u52A1\u3002\u4EC5\u7B80\u77ED\u544A\u77E5\u5DF2\u63A5\u6536\u548C\u53F3\u4FA7\u8FDB\u5EA6\uFF0C\u4E0D\u8981\u6C42\u9010\u9879\u786E\u8BA4\uFF0C\u4E0D\u91CD\u590D\u751F\u6210\uFF0C\u4E0D\u8C03\u7528\u5DE5\u5177\uFF0C\u4E0D\u5BA3\u79F0\u5DF2\u5B8C\u6210\u3002" : "";
-  const text = [identity, report(agent.id, turn), status].filter(Boolean).join("\n");
+  }
+  if (!started && !capabilitiesNow?.native && incoming.length === 1 && messages.length === 1 && await invite?.({ agent, turn, signal }, incoming[0]))
+    return { ...result, messages: [] };
+  const status = started?.error ? "\u56E2\u961F\u4EFB\u52A1\u672A\u5F00\u59CB\u3002\u8BF7\u544A\u77E5\u539F\u56E0\uFF1A" + started.error : started ? "\u5C0F\u74E6\u5DF2\u63A5\u6536\u672C\u8F6E\u591A\u6B65\u4EFB\u52A1\u3002\u4EC5\u7B80\u77ED\u544A\u77E5\u5DF2\u63A5\u6536\u548C\u672C\u8F6E\u4EFB\u52A1\u5361\u8FDB\u5EA6\uFF0C\u4E0D\u8981\u6C42\u9010\u9879\u786E\u8BA4\uFF0C\u4E0D\u91CD\u590D\u751F\u6210\uFF0C\u4E0D\u8C03\u7528\u5DE5\u5177\uFF0C\u4E0D\u5BA3\u79F0\u5DF2\u5B8C\u6210\u3002" : "";
+  const text = [identity, capabilitiesNow?.text, report(agent.id, turn), status].filter(Boolean).join("\n");
   const message = {
     id: randomUUID3(),
     role: "user",
@@ -13198,7 +13442,22 @@ function apply(ctx) {
   });
   ctx.on(
     "agent/pre-step",
-    (event, next) => identify(event, next, sessions.native, hub.report, hub.dispatch, hub.invite),
+    (event, next) => identify(
+      event,
+      next,
+      sessions.native,
+      hub.report,
+      hub.dispatch,
+      hub.invite,
+      (agent, messages, goal) => {
+        try {
+          return discover(ctx, agent, messages, goal);
+        } catch (e) {
+          console.warn("WTT Bot \u8BFB\u53D6\u5F53\u524D\u5DE5\u5177\u76EE\u5F55\u5931\u8D25", e.message);
+          return { text: "\u5F53\u524D\u65E0\u6CD5\u6838\u5B9E\u63D2\u4EF6\u76EE\u5F55\uFF0C\u8BF7\u4EE5\u5B9E\u9645\u53EF\u7528\u5DE5\u5177\u4E3A\u51C6\u3002" };
+        }
+      }
+    ),
     { prepend: true }
   );
   ctx.effect(

@@ -2,13 +2,13 @@ import React, { useState, useEffect } from 'react'
 import { Button } from '@deepseek-ai/dsh-client-ui-primitives'
 import { waitForSession } from './history.mjs'
 import { SpacePicker } from './space-picker.jsx'
-import { Entry, BotMenu, Glyph, rememberWorkspace } from './entry.jsx'
+import { Entry, rememberWorkspace } from './entry.jsx'
 import logo from './assets/wattter-agent.png'
 import { registerPanes, usePanels } from './panes.jsx'
 import { ChannelDialog } from './channels-view.jsx'
 import { TurnAnswers } from './team-chat.jsx'
 import { TeamFrame } from './team-view.jsx'
-import { panels, taskPanel, watchCommands } from './routes.mjs'
+import { watchCommands } from './routes.mjs'
 
 export const name = 'wtt-bot-client'
 export const inject = [
@@ -40,31 +40,7 @@ function Brand() {
   return <img src={logo} alt="" style={{ width: 18, height: 18, flex: 'none' }} />
 }
 
-function Choices({ ctx, onOpen }) {
-  const available = usePanels(ctx)
-  return panels.map(([key, short, title]) => {
-    const enabled = available.includes(key)
-    return (
-      <Button
-        key={key}
-        size="sm"
-        variant="ghost"
-        type="button"
-        data-view={key}
-        disabled={!enabled}
-        title={enabled ? title : title + '未启用'}
-        aria-label={enabled ? title : title + '未启用'}
-        onClick={() => onOpen(key)}
-      >
-        <Glyph name={key} />
-        <span>{short}</span>
-      </Button>
-    )
-  })
-}
-
 export function apply(ctx) {
-  const watchers = new Map()
   const refreshTeam = new Set()
   const drafts = new Map()
   const read = new Map()
@@ -84,7 +60,7 @@ export function apply(ctx) {
         ['approve', 'start', 'retry', 'cancel'].includes(action) ||
         (action === 'job' && data.wait && !['generating', 'publishing'].includes(result.phase))
       )
-        watchers.get(data.sessionId)?.()
+        for (const refresh of refreshTeam) refresh()
       return result
     },
     async (sessionId, botId) => {
@@ -157,16 +133,13 @@ export function apply(ctx) {
     })
   }
 
-  function Dock({ sessionId, team, currentBot, spaceRequest, clearSpace }) {
+  function Dock({ sessionId, team, spaceRequest, clearSpace }) {
     const [request, requestSpace] = useState(null)
-    const [channelSession, channel] = useState(null)
     useEffect(() => {
       requestSpace(null)
-      channel(null)
     }, [sessionId])
     const [verified, setVerified] = useState(null)
     const [error, setError] = useState('')
-    const [progress, setProgress] = useState(null)
     const mine = sessionId && (known.has(sessionId) || verified === sessionId)
     useEffect(() => {
       setError('')
@@ -184,48 +157,6 @@ export function apply(ctx) {
         live = false
       }
     }, [sessionId, mine])
-    useEffect(() => {
-      if (!mine) return
-      let live = true,
-        serial = 0,
-        timer
-      async function sync() {
-        const current = ++serial
-        clearTimeout(timer)
-        try {
-          const list = await api('jobs', { sessionId })
-          if (!live || current !== serial) return
-          const pending = list.filter((j) => j.phase === 'review').length
-          const active = list.filter((j) => ['generating', 'publishing'].includes(j.phase)).length
-          const interrupted = list.filter((j) => j.phase === 'interrupted').length
-          const label = pending
-            ? pending + ' 待确认'
-            : active
-              ? active + ' 进行中'
-              : interrupted
-                ? interrupted + ' 待恢复'
-                : ''
-          const matches = list.filter((j) =>
-            pending
-              ? j.phase === 'review'
-              : active
-                ? ['generating', 'publishing'].includes(j.phase)
-                : j.phase === 'interrupted',
-          )
-          setProgress({ sessionId, label, jobId: matches.length === 1 ? matches[0].id : undefined })
-          if (active) timer = setTimeout(sync, 1300)
-        } catch (e) {
-          if (live) setError(e.message)
-        }
-      }
-      watchers.set(sessionId, sync)
-      sync()
-      return () => {
-        live = false
-        clearTimeout(timer)
-        if (watchers.get(sessionId) === sync) watchers.delete(sessionId)
-      }
-    }, [mine, sessionId])
     function open(key, target) {
       try {
         setError('')
@@ -248,18 +179,6 @@ export function apply(ctx) {
     if (!mine) return null
     return (
       <div className="wtt-bot-dock" role="group" aria-label="WTT Bot">
-        {!team && (
-          <>
-            <BotMenu
-              {...{ api, activate, workspace: known.get(sessionId), open, notify: setError }}
-              channels={() => channel(sessionId)}
-            />
-            {channelSession === sessionId && (
-              <Channels sessionId={sessionId} close={() => channel(null)} />
-            )}
-            <span className="wb-vline" aria-hidden="true" />
-          </>
-        )}
         <SpacePicker
           key={sessionId}
           {...{ api, sessionId, open }}
@@ -279,31 +198,7 @@ export function apply(ctx) {
               @<span>成员</span>
             </Button>
           )}
-          <Button
-            size="sm"
-            variant="ghost"
-            data-view={taskPanel}
-            aria-label="小瓦任务"
-            title="小瓦任务"
-            onClick={() =>
-              open(taskPanel, currentBot ? { view: 'new', botId: currentBot } : undefined)
-            }
-          >
-            <Glyph name={taskPanel} />
-            <span>任务</span>
-          </Button>
-          <Choices ctx={ctx} onOpen={open} />
         </div>
-        {progress?.sessionId === sessionId && progress.label && (
-          <Button
-            size="sm"
-            variant="outline"
-            className="wb-progress"
-            onClick={() => open(taskPanel, { view: 'history', jobId: progress.jobId })}
-          >
-            {progress.label}
-          </Button>
-        )}
         {error && <span role="alert">{error}</span>}
       </div>
     )
