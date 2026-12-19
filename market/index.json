@@ -1532,8 +1532,8 @@
         "en": "WTT Bot"
       },
       "description": {
-        "zh": "小瓦统筹团队创作文稿和可编辑课件。支持对话中点名、自动邀请机器人，以及微信、飞书等八个消息平台。",
-        "en": "Coordinate bots to draft documents and editable slides. Invite teammates by mention or automatically and connect eight messaging platforms including WeChat and Feishu."
+        "zh": "小瓦在对话中调度机器人和已授权插件，用一张任务卡跟进资料检索、课件制作和出题。支持微信、飞书等八个消息平台。",
+        "en": "Coordinate bots and authorized plugins in chat. Track research, slide creation and quiz previews in one task card. Connect eight messaging platforms including WeChat and Feishu."
       },
       "author": "Wattter (WTT)",
       "homepage": "https://github.com/WaterDJiang/wtt-dsh-plugin/tree/main/plugins/dsh-bot",
@@ -1578,7 +1578,9 @@
           "Telegram",
           "Discord",
           "Slack",
-          "机器人点名"
+          "机器人点名",
+          "任务卡",
+          "跨插件协作"
         ],
         "labels": [
           "wtt-bot"
@@ -1586,6 +1588,19 @@
         "sortKeys": {}
       },
       "versions": [
+        {
+          "version": "0.10.0",
+          "publishTimestamp": 1797677414,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/WaterDJiang/wtt-dsh-plugin",
+            "commit": "030084ceb026931cb0bf958c1bea6c412f34cda7",
+            "path": "plugins/dsh-bot"
+          },
+          "engines": {
+            "dsh": ">=0.3.0-rc.2"
+          }
+        },
         {
           "version": "0.9.0",
           "publishTimestamp": 1797652914,
