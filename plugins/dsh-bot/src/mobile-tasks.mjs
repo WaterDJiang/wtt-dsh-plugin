@@ -141,13 +141,14 @@ export function mobileTasks(ctx, db, services, settings, tasks, chats, places) {
   )
   return async function dispatch({ target, requestId, text, dialog, current, signal, wake }) {
     const { workspace, session: sessionId, id: channel } = target
+    const external = !!target.platform
     const guard = () => {
       signal.throwIfAborted()
       if (!current()) throw Error('接待已切换')
       chats.describe(target)
     }
     const call = (action, id, other = {}) =>
-      tasks.run({ action, id, sessionId, ...other }, workspace, signal, channel)
+      tasks.run({ action, id, sessionId, ...other }, workspace, signal, channel, target.platform)
     const phrase = text.trim().replace(/^小瓦[，, ]*/, '')
     const space = spaceCommand(phrase)
     const command = space?.task || taskCommand(phrase)
@@ -177,9 +178,38 @@ export function mobileTasks(ctx, db, services, settings, tasks, chats, places) {
         return { pending: true }
       }
       const job = await call('job', id)
+      if (external) {
+        const preview = mobilePreview({ ...job, readOnly: true }, channel)
+        return reply(
+          preview.text
+            .replaceAll('小瓦 · 微信', '小瓦 · ' + target.label)
+            .replace('当前对话仅允许预览。', '请在桌面 WTT Bot 的任务记录确认写入。'),
+          id,
+        )
+      }
       return reply(mobilePreview(job, channel), id)
     }
     try {
+      if (external) {
+        if (/^(菜单|帮助|你能做什么)[？?。]?$/.test(phrase))
+          return reply(
+            '发「做一份 5 页的入职培训课件」「起草一份会议通知稿」或「查看任务」。请在桌面选择工作区、授权和确认写入。',
+          )
+        if (
+          space ||
+          /^(确认|同意|批准|授权|写入|发布|保存到|切换|选择画布|选择题库|创建项目|新建项目)/.test(
+            phrase,
+          ) ||
+          workbenchCommand(phrase)?.goal
+        )
+          return reply('请在桌面 WTT Bot 核对工作区、权限并确认操作。')
+        if (
+          !['writer', 'lesson', 'exam'].includes(command?.kind) &&
+          command?.view !== 'history' &&
+          !/^(任务进度|查看预览|我的任务|最近任务|查看任务记录)$/.test(phrase)
+        )
+          return null
+      }
       if (/^(菜单|帮助|你能做什么)[？?。]?$/.test(phrase)) return reply(menu)
       if (
         dialog?.kind === 'bot-review' &&
@@ -316,7 +346,8 @@ export function mobileTasks(ctx, db, services, settings, tasks, chats, places) {
         return reply(answer)
       }
       const explicit = phrase.match(/^(?:交给|请|让|用)?(?:创作)?工作台[，,：:\s]+(.+)$/s)
-      if (explicit) return { project: true, text: explicit[1] }
+      if (explicit)
+        return external ? reply('请在桌面打开工作台。') : { project: true, text: explicit[1] }
       const media = workbenchCommand(phrase)
       if (media?.goal) {
         const picked = settings.binding(sessionId)
@@ -344,12 +375,16 @@ export function mobileTasks(ctx, db, services, settings, tasks, chats, places) {
         const binding = settings.binding(sessionId)
         if (!services.find('canvas')) return reply('请启用创作工作台的画布能力。')
         if (kind === 'exam' && !binding.course)
-          return reply('请发送「选择题库 名称」指定出题目标。')
+          return reply(
+            external ? '请在桌面选择题库项目。' : '请发送「选择题库 名称」指定出题目标。',
+          )
         const from = kind === 'exam' ? 'lesson' : revise ? kind : null
         const parentId = from ? latest.get(sessionId, channel, from, from)?.id : null
         if (from && !parentId)
           return reply(
-            '请先在本次微信接待中确认一份' +
+            '请先在本次' +
+              (target.label || '微信') +
+              '接待中确认一份' +
               (from === 'lesson' ? '课件' : '原稿') +
               '，或在桌面选定已有版本。',
           )

@@ -229,7 +229,7 @@ const Post = React.memo(function Post({ row, bot, quote, actions, group, canRetr
             ) : (
               <strong>{row.name}</strong>
             ))}
-          {mine && row.name === '我 · 微信' && <small>来自微信</small>}
+          {mine && row.name.startsWith('我 · ') && <small>来自{row.name.slice(4)}</small>}
           {stages[row.stage] && <small>{stages[row.stage]}</small>}
           {row.protected && <small>仅你可见</small>}
           <time dateTime={new Date(row.created).toISOString()} title={row.model}>
@@ -279,7 +279,7 @@ const Post = React.memo(function Post({ row, bot, quote, actions, group, canRetr
               查看来源
             </Button>
           )}
-          {ok && !row.protected && !row.notice && (
+          {ok && actions && !row.protected && !row.notice && (
             <Button
               size="sm"
               title="引用回复"
@@ -289,7 +289,7 @@ const Post = React.memo(function Post({ row, bot, quote, actions, group, canRetr
               <Quote size={15} />
             </Button>
           )}
-          {ok && !mine && !row.protected && taskLabel(bot) && bot.enabled && (
+          {ok && actions && !mine && !row.protected && taskLabel(bot) && bot.enabled && (
             <Button size="sm" onClick={() => actions.current.task(bot, row)}>
               {taskLabel(bot)}
             </Button>
@@ -308,7 +308,7 @@ const Post = React.memo(function Post({ row, bot, quote, actions, group, canRetr
 export function Chat({
   room,
   data,
-  members,
+  members: localMembers,
   owner,
   group,
   call,
@@ -340,14 +340,15 @@ export function Chat({
     session,
     reload,
     data.roster,
-    data.receiver === session ? room.last : null,
+    data.receiver === session || data.external?.includes(session) ? room.last : null,
   )
   const mobile = !group && owner?.id === chief.id
+  const members = group || mobile ? localMembers : data.roster
   const { list, active } = posts
   const name = group || mobile ? room.title : owner?.name || room.title
   const menu = useId()
   const match =
-    group &&
+    !mobile &&
     cursor >= 0 &&
     /(?:^|[^a-zA-Z0-9._%+\-\\])[@＠]([^@＠\s，。！？、,:：]{0,36})$/u.exec(text.slice(0, cursor))
   const choices = match
@@ -423,7 +424,9 @@ export function Chat({
     if (text.trim()) return fail('请先处理输入框里的草稿')
     const bot = members.find((b) => b.id === row.bot)
     const goal =
-      group && bot ? '@' + bot.name + ' ' + withoutMentions(question.text, members) : question.text
+      !mobile && bot
+        ? '@' + bot.name + ' ' + withoutMentions(question.text, members)
+        : question.text
     mode(false)
     reply(positions.get(question.quote) || null)
     fill(goal)
@@ -465,7 +468,7 @@ export function Chat({
       mode(undefined)
       request.current = null
       reload()
-      const plain = group ? withoutMentions(body.text, members) : body.text
+      const plain = !mobile ? withoutMentions(body.text, members) : body.text
       const target = taskCommand(plain)
       const view = route(plain)
       const single = !plan.together && plan.selected.length === 1 && plan.selected[0]
@@ -553,7 +556,7 @@ export function Chat({
         ? owner?.name + '主持 · ' + plan.calls + ' 次模型调用'
         : plan.calls > 1
           ? plan.calls + ' 位成员分别回复'
-          : group
+          : group || plan.invited
             ? (plan.selected[0]?.name || '群主') + '回复'
             : owner?.model || data.model || 'DSH 默认模型')
   const canSend = !!list && !busy && !pending && !!text.trim() && !plan.error && text.length <= 6000
@@ -684,7 +687,7 @@ export function Chat({
                 >
                   <Face bot={bot} size={24} />
                   {bot.name}
-                  {room.owner === bot.id && <small>群主</small>}
+                  {group && room.owner === bot.id && <small>群主</small>}
                 </button>
               ))}
             </div>
@@ -707,10 +710,10 @@ export function Chat({
               value={text}
               readOnly={busy}
               maxLength={6000}
-              aria-autocomplete={group ? 'list' : undefined}
+              aria-autocomplete={!mobile ? 'list' : undefined}
               aria-controls={selected ? menu : undefined}
               aria-activedescendant={selected ? menu + selected.id : undefined}
-              placeholder={group ? '发消息，输入 @ 点名成员…' : '和' + name + '聊聊…'}
+              placeholder={mobile ? '和' + name + '聊聊…' : '发消息，输入 @ 点名成员…'}
               onChange={(e) => {
                 input(e.target.value)
                 move(e.target.selectionStart)
@@ -722,27 +725,27 @@ export function Chat({
               onKeyDown={keydown}
             />
             <div className="wt-sendrow">
+              {!mobile && (
+                <Button
+                  size="sm"
+                  aria-label="点名成员"
+                  title="点名成员"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => tag()}
+                >
+                  @ 成员
+                </Button>
+              )}
               {group ? (
-                <>
-                  <Button
-                    size="sm"
-                    aria-label="点名成员"
-                    title="点名成员"
-                    onMouseDown={(e) => e.preventDefault()}
-                    onClick={() => tag()}
-                  >
-                    @ 成员
-                  </Button>
-                  <Button
-                    size="sm"
-                    aria-pressed={!!(plan.together ?? together)}
-                    className="wt-round"
-                    onClick={() => mode(!(plan.together ?? together))}
-                  >
-                    <Users size={16} />
-                    {shortcut}
-                  </Button>
-                </>
+                <Button
+                  size="sm"
+                  aria-pressed={!!(plan.together ?? together)}
+                  className="wt-round"
+                  onClick={() => mode(!(plan.together ?? together))}
+                >
+                  <Users size={16} />
+                  {shortcut}
+                </Button>
               ) : (
                 <Button
                   size="sm"
@@ -783,6 +786,51 @@ export function Chat({
           />
         </div>
       </div>
+    </section>
+  )
+}
+
+export const Invitations = React.createContext(null)
+
+export function TurnAnswers({ turn: { turn } }) {
+  const scope = React.useContext(Invitations)
+  if (!scope?.data.invites?.includes(turn)) return null
+  return <Answers key={scope.sessionId + ':' + turn} turn={turn} {...scope} />
+}
+
+function Answers({ turn, call, data }) {
+  const [rows, set] = useState([])
+  const [error, fail] = useState('')
+  useEffect(() => {
+    const request = new AbortController()
+    let timer
+    async function read() {
+      try {
+        const items = await call('answers', { turn }, request.signal)
+        if (request.signal.aborted) return
+        set(items)
+        fail(items.length ? '' : '本轮已中断，请重新提问')
+        if (items.some((row) => row.protected && row.status === 'done'))
+          timer = setTimeout(read, 10000)
+      } catch (e) {
+        if (!request.signal.aborted) {
+          set([])
+          fail(e.message)
+        }
+      }
+    }
+    read()
+    return () => {
+      request.abort()
+      clearTimeout(timer)
+    }
+  }, [call, turn])
+  return (
+    <section aria-label="机器人回复" className="wt-answers">
+      {error && <div role="alert">{error}</div>}
+      {rows.map((row, index) => (
+        <Post key={index} row={row} bot={data.roster.find((b) => b.id === row.bot)} />
+      ))}
     </section>
   )
 }

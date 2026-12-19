@@ -9,7 +9,7 @@ import { Glyph, Face, rememberWorkspace, recentConversation, Management } from '
 import { chief, limit, membersFor, validateGroup } from './team-routing.mjs'
 import { taskPanel } from './routes.mjs'
 import { Conversations } from './conversations.jsx'
-import { Chat } from './team-chat.jsx'
+import { Chat, Invitations } from './team-chat.jsx'
 
 function GroupForm({ initial, roster, submit, close }) {
   const [revision] = useState(initial?.revision)
@@ -143,7 +143,7 @@ function Directory({
   read,
   channels,
 }) {
-  const mobile = data.rooms.find((r) => r.type === 'dm' && r.owner === chief.id)
+  const mobiles = data.rooms.filter((r) => r.type === 'dm' && r.owner === chief.id)
   const [term, search] = useState('')
   const [teamOpen, expand] = useState(true)
   const groups = data.rooms.filter((r) => r.type === 'group')
@@ -221,13 +221,21 @@ function Directory({
       {(teamOpen || term) && (
         <div className="wt-directory">
           {matches(chief.name) && row(chief, null, '总助手', !current)}
-          {mobile &&
-            matches('小瓦 · 微信') &&
-            row(
-              { ...chief, id: 'wx-chief', name: '小瓦 · 微信' },
-              mobile,
-              data.receiver === mobile.session ? '接待中' : '',
-              current?.session === mobile.session,
+          {mobiles
+            .filter((m) => matches(m.title))
+            .map((mobile) =>
+              row(
+                {
+                  ...chief,
+                  id: mobile.title === '小瓦 · 微信' ? 'wx-chief' : 'im-' + mobile.session,
+                  name: mobile.title,
+                },
+                mobile,
+                data.receiver === mobile.session || data.external?.includes(mobile.session)
+                  ? '接待中'
+                  : '',
+                current?.session === mobile.session,
+              ),
             )}
           {(!term || groups.some((r) => matches(r.title))) && (
             <div className="wt-section">
@@ -289,6 +297,7 @@ function Team({
   Channels,
   read,
   directory,
+  memberMenus,
 }) {
   const [data, set] = useState(() => directory.get(sessionId) || null)
   const [error, fail] = useState('')
@@ -353,6 +362,23 @@ function Team({
   useEffect(() => {
     if (data && !room) rememberWorkspace(workspace, sessionId, true)
   }, [!!data, room, workspace, sessionId])
+  useEffect(() => {
+    if (room) return
+    const source = ctx.sessions.binding(sessionId)?.eventSource
+    return source?.subscribe(() => {
+      const { change } = source.getSnapshot()
+      if (
+        change.kind === 'append' &&
+        change.entries.some(({ event }) => event?.type === 'turn/end')
+      )
+        reload()
+    })
+  }, [ctx, sessionId, !!room, reload])
+  useLayoutEffect(() => {
+    if (room || !data) return
+    memberMenus.set(sessionId, data.roster)
+    return () => memberMenus.delete(sessionId)
+  }, [memberMenus, sessionId, data, room])
   const members = room ? membersFor(room, data.roster) : []
   const owner = members.find((b) => b.id === room?.owner)
   const group = room?.type === 'group'
@@ -361,19 +387,25 @@ function Team({
     const timer = setTimeout(reload, 1800)
     return () => clearTimeout(timer)
   }, [data, sessionId, reload])
-  // 只有本工作区确实接待微信时才检查新发言，后台或未连接时不轮询。
+  // 只有本工作区确实接待外部消息时才检查新发言，后台或未连接时不轮询。
   useEffect(() => {
-    if (!data?.receiver) return
+    if (!data?.receiver && !data?.external?.length) return
     const abort = new AbortController()
     let timer
     async function poll() {
       if (!document.hidden) {
         try {
-          const { last, session } = await call('activity', {}, abort.signal)
+          const { last, session, others = [] } = await call('activity', {}, abort.signal)
           const item = data.rooms.find((r) => r.session === data.receiver)
           if (
             !abort.signal.aborted &&
-            (session !== data.receiver || item?.last !== last || item?.running)
+            (session !== data.receiver ||
+              (item && (item.last !== last || item.running)) ||
+              others.some((other) =>
+                data.rooms.some(
+                  (r) => r.session === other.session && (r.last !== other.last || r.running),
+                ),
+              ))
           ) {
             await reload()
             if (session === sessionId && item?.last !== last)
@@ -514,7 +546,9 @@ function Team({
         ) : (
           <>
             {!sidebar && data && <div className="wt-opener">{trigger}</div>}
-            {children}
+            <Invitations.Provider value={{ sessionId, data, call }}>
+              {children}
+            </Invitations.Provider>
           </>
         )}
       </div>

@@ -1,3 +1,4 @@
+import { platforms, publicField } from './im-platforms.mjs'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Button,
@@ -161,7 +162,7 @@ function Settings({ state, busy, change, confirm }) {
   )
 }
 
-export function ChannelDialog({ api, sessionId, enabled, close, updated, visit }) {
+function WechatDialog({ tabs, api, sessionId, enabled, close, updated, visit }) {
   const [state, set] = useState(null)
   const [error, fail] = useState('')
   const [busy, lock] = useState(false)
@@ -282,6 +283,7 @@ export function ChannelDialog({ api, sessionId, enabled, close, updated, visit }
       onClose={close}
     >
       <div className="wt-form">
+        {tabs}
         <div className="wt-channel-title">
           <span className="wt-channel-icon">
             <Link size={21} />
@@ -376,5 +378,311 @@ export function ChannelDialog({ api, sessionId, enabled, close, updated, visit }
         )}
       </div>
     </Modal>
+  )
+}
+
+export function ChannelDialog(props) {
+  const [platform, choose] = useState('wechat')
+  const [data, set] = useState(null)
+  const [error, fail] = useState('')
+  const [busy, lock] = useState(false)
+  const request = useRef(null)
+  const { api, sessionId, updated } = props
+  const perform = useCallback(
+    async (action = 'list', fields = {}) => {
+      if (request.current?.writing) return
+      request.current?.controller.abort()
+      const controller = new AbortController()
+      const writing = action !== 'list'
+      request.current = { controller, writing }
+      if (writing) lock(true)
+      try {
+        const next = await api('im.' + action, { sessionId, ...fields }, controller.signal)
+        if (controller.signal.aborted) return
+        set(next)
+        fail('')
+        if (writing) updated()
+        return next
+      } catch (e) {
+        if (!controller.signal.aborted) fail(e.message || '无法读取连接状态')
+      } finally {
+        if (!controller.signal.aborted) {
+          request.current = null
+          lock(false)
+        }
+      }
+    },
+    [sessionId, api, updated],
+  )
+  const latest = useRef(perform)
+  latest.current = perform
+  useEffect(() => {
+    latest.current()
+    return () => {
+      request.current?.controller.abort()
+      request.current = null
+    }
+  }, [sessionId])
+  const connected = data?.connections[platform]
+  useEffect(() => {
+    if (!connected || connected.elsewhere || busy) return
+    const timer = setInterval(() => {
+      if (!document.hidden && !request.current) latest.current()
+    }, 2500)
+    return () => clearInterval(timer)
+  }, [connected, busy])
+  const tabs = (
+    <div className="wt-platforms" role="group" aria-label="消息平台">
+      {Object.entries({ wechat: { name: '微信' }, ...platforms }).map(([id, info]) => {
+        const row = data?.connections[id]
+        return (
+          <Button
+            key={id}
+            size="sm"
+            variant="ghost"
+            disabled={busy}
+            aria-pressed={id === platform}
+            onClick={() => {
+              choose(id)
+              fail('')
+            }}
+          >
+            {row?.phase === 'ready' && <StateDot state={row.paired ? 'success' : 'ongoing'} />}
+            {info.name}
+          </Button>
+        )
+      })}
+    </div>
+  )
+  if (platform === 'wechat') return <WechatDialog {...props} tabs={tabs} />
+  return (
+    <Modal
+      open
+      title="第三方连接"
+      closeLabel="关闭"
+      className="wt-modal wt-channels"
+      onClose={props.close}
+    >
+      <div className="wt-form">
+        {tabs}
+        {error && (
+          <div role="alert">
+            {error}{' '}
+            <Button size="sm" onClick={() => perform()}>
+              刷新
+            </Button>
+          </div>
+        )}
+        {!data ? (
+          !error && <span role="status">正在读取…</span>
+        ) : (
+          <External
+            key={platform}
+            {...{ platform, connected, data, busy, perform }}
+            visit={props.visit}
+          />
+        )}
+      </div>
+    </Modal>
+  )
+}
+
+function External({ platform, connected: row, data, busy, perform, visit }) {
+  const info = platforms[platform]
+  const [values, fill] = useState({})
+  const [confirm, ask] = useState(null)
+  const [pick, choose] = useState('')
+  const selected = pick || (row ? row.bot : 'xiaowa')
+  const option = data.options.find((o) => o.id === selected)
+  const phase = row?.phase
+  const status = row?.elsewhere
+    ? '其他工作区'
+    : !row
+      ? '未连接'
+      : phase === 'ready'
+        ? row.paired
+          ? '已连接'
+          : '待本人配对'
+        : phase === 'retrying'
+          ? '正在重连'
+          : phase === 'connecting'
+            ? '正在连接'
+            : '连接异常'
+  const submit = async (action, extra = {}) => {
+    const next = await perform(action, {
+      platform,
+      version: row?.version,
+      confirmed: true,
+      ...extra,
+    })
+    if (next) {
+      choose('')
+      ask(null)
+      fill({})
+    }
+  }
+  const receiver = (
+    <label>
+      接待对象
+      <select value={option?.id || ''} disabled={busy} onChange={(e) => choose(e.target.value)}>
+        {!option && (
+          <option value="" disabled>
+            请重新选择接待对象
+          </option>
+        )}
+        {data.options.map((o) => (
+          <option key={o.id} value={o.id}>
+            {o.name}
+          </option>
+        ))}
+      </select>
+    </label>
+  )
+  const ready = Object.keys(info.fields).every((k) => values[k]?.trim())
+  return (
+    <>
+      <div className="wt-channel-title">
+        <span className="wt-channel-icon">
+          <Link size={21} />
+        </span>
+        <div>
+          <strong>{info.name}</strong>
+          <small>文字消息 · 需保持 DSH 运行</small>
+        </div>
+        <span className="wt-channel-phase" role="status">
+          <StateDot
+            state={
+              phase === 'ready' && row.paired
+                ? 'success'
+                : phase === 'error'
+                  ? 'error'
+                  : row
+                    ? 'ongoing'
+                    : 'idle'
+            }
+          />
+          {status}
+        </span>
+      </div>
+      {row?.elsewhere ? (
+        <small>请在原工作区管理此平台的连接。</small>
+      ) : !data.writable && !row ? (
+        <div role="alert">请启用 DSH 凭据服务后重试。</div>
+      ) : !row ? (
+        <>
+          <small>
+            {info.help}{' '}
+            <a href={info.url} target="_blank" rel="noreferrer">
+              打开平台 ↗
+            </a>
+          </small>
+          {Object.entries(info.fields).map(([k, label]) => (
+            <label key={k}>
+              {label}
+              <Input
+                type={publicField(k) ? 'text' : 'password'}
+                autoComplete="off"
+                spellCheck={false}
+                maxLength={512}
+                disabled={busy}
+                value={values[k] || ''}
+                onChange={(e) => fill({ ...values, [k]: e.target.value })}
+              />
+            </label>
+          ))}
+          {receiver}
+          <div className="wt-channel-commit">
+            <small>凭据保存在本机 DSH。验证后需本人配对。</small>
+            <Button
+              variant="primary"
+              disabled={!ready || busy || !option}
+              onClick={() => submit('connect', { ...option, bot: option.id, fields: values })}
+            >
+              {busy ? '正在验证…' : '连接' + info.name}
+            </Button>
+          </div>
+        </>
+      ) : (
+        <>
+          {row.error && <div role="alert">{row.error}</div>}
+          {phase !== 'ready' && !row.disabled && (
+            <Button disabled={busy} onClick={() => submit('retry')}>
+              重新连接
+            </Button>
+          )}
+          {row.pin && (
+            <div className="wt-im-pin">
+              <small>
+                {row.pin.group
+                  ? platform === 'qq'
+                    ? 'QQ 单聊和群聊身份不同，请本人在指定群 @ 机器人并发送'
+                    : '用已配对的账号在指定群 @ 机器人并发送'
+                  : '本人私聊机器人，发送以下内容'}
+              </small>
+              <code>配对 {row.pin.code}</code>
+              <small>五分钟内有效，限本人使用。</small>
+            </div>
+          )}
+          {!row.disabled && !row.pin && !row.paired && (
+            <Button disabled={busy} onClick={() => submit('pin')}>
+              获取本人配对码
+            </Button>
+          )}
+          {!row.disabled && receiver}
+          {!row.disabled && option && option.id !== row.bot && (
+            <Button
+              disabled={busy}
+              variant="primary"
+              onClick={() =>
+                submit('route', { kind: option.kind, bot: option.id, revision: option.revision })
+              }
+            >
+              保存接待
+            </Button>
+          )}
+          {!row.disabled && row.paired && (
+            <div className="wt-channel-commit">
+              <small>
+                {row.group ? '已指定群聊，仅响应配对成员的 @ 消息。' : '默认仅本人私聊。'}
+              </small>
+              <Button
+                disabled={busy}
+                size="sm"
+                onClick={() => (row.group ? ask('ungroup') : submit('pin', { group: true }))}
+              >
+                {row.group ? '解除群聊' : row.pin ? '更新群配对码' : '指定群聊'}
+              </Button>
+            </div>
+          )}
+          <small>总助手可在本人私聊生成预览。写入和授权请在桌面确认。群内仅文字对话。</small>
+          {confirm ? (
+            <div className="wt-channel-commit">
+              <small>
+                {confirm === 'ungroup'
+                  ? '解除当前群聊？'
+                  : '断开后将删除凭据和配对，保留对话记录。'}
+              </small>
+              <Button size="sm" disabled={busy} onClick={() => ask(null)}>
+                取消
+              </Button>
+              <Button size="sm" disabled={busy} onClick={() => submit(confirm)}>
+                确认{confirm === 'ungroup' ? '解除' : '断开'}
+              </Button>
+            </div>
+          ) : (
+            <div className="wt-channel-commit">
+              <Button size="sm" variant="ghost" disabled={busy} onClick={() => ask('disconnect')}>
+                断开{info.name}
+              </Button>
+              {!row.unavailable && (
+                <Button size="sm" disabled={busy} onClick={() => visit(row.session)}>
+                  打开接待会话
+                </Button>
+              )}
+            </div>
+          )}
+        </>
+      )}
+    </>
   )
 }

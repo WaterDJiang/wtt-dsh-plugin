@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { DatabaseSync } from 'node:sqlite'
 import { randomUUID } from 'node:crypto'
 import { setImmediate as tick } from 'node:timers/promises'
-import { registry } from '../src/host.mjs'
+import { identify, registry } from '../src/host.mjs'
 import { controller } from '../src/controller.mjs'
 import { planTurn, mentions, validateGroup, chief, withoutMentions } from '../src/team-routing.mjs'
 import { baseProfile } from '../src/profiles.mjs'
@@ -159,6 +159,7 @@ async function fixture(t) {
   state.ctx = ctx
   const sessions = (state.sessions = registry(ctx, db))
   let hub = controller(ctx, db, sessions)
+  state.hub = () => hub
   state.bridge = () => hub.receiver
   state.restart = () => {
     hub.close()
@@ -607,4 +608,191 @@ test('微信总助手由手动选择创建，帮助、预览、拒绝错误码�
   assert.equal(f.calls.length, 0)
   assert.equal((await f.api('jobs', {}, id)).length, 0)
   assert.doesNotMatch(JSON.stringify(await f.done(id)), /1234ABCD/)
+})
+
+test('主对话仅按本轮正文指派，支持自建、多选和专业请求，保留原生引用及咨询', () => {
+  const bots = [
+    ...roster,
+    baseProfile('writer'),
+    baseProfile('reader'),
+    baseProfile('analyst'),
+    { ...baseProfile('custom', 'review'), name: '课程评审员' },
+  ]
+  const choose = (text) => planTurn({ type: 'chief', owner: chief.id }, bots, text)
+  for (const text of [
+    '聊天吧',
+    '如何出一道选择题？',
+    '小瓦，请不要让命题助手回答',
+    '命题助手回答得很棒',
+    '看看“@命题助手 出题”',
+    '> @命题助手 出题',
+    '`@命题助手`',
+    '能不能让命题助手参与？',
+    'test@domain.com',
+    '@[命题助手](plugin://@wtt/bot)',
+    '@命题助手.md',
+    '打开 @文件夹/说明.md',
+    '怎么 @课件设计师',
+    '关于选择题的想法',
+  ]) {
+    assert.equal(choose(text).invited, false, text)
+  }
+  for (const [text, ids] of [
+    ['＠课程评审员 @命题助手 @课程评审员 评论', ['review', 'exam']],
+    ['小瓦，请让课程评审员和课件设计师分别给建议', ['review', 'lesson']],
+    ['让命题助手回答', ['exam']],
+    ['帮我出三道关于时间管理的选择题', ['exam']],
+    ['给我一道关于时间管理的选择题', ['exam']],
+    ['帮我设计一份课程大纲', ['lesson']],
+    ['请写一篇演讲稿', ['writer']],
+    ['从知识库检索原文', ['reader']],
+    ['帮我分析近期股价走势', ['analyst']],
+    ['@课件设计师 帮我出一道选择题', ['lesson']],
+  ])
+    assert.deepEqual(
+      choose(text).selected.map((b) => b.id),
+      ids,
+      text,
+    )
+  assert.equal(choose('小瓦，请组织大家一起讨论培训开场。').calls, bots.length + 1)
+  assert.throws(() => choose('@不存在助手 出题'), /找不到/)
+  assert.equal(
+    planTurn(
+      { type: 'dm', owner: 'lesson', members: ['lesson'] },
+      bots,
+      '@命题助手 回答',
+      undefined,
+      true,
+    ).selected[0],
+    lesson,
+  )
+})
+
+test('桌面私聊外援只读本对话最近三轮，下一条回到私聊对象', async (t) => {
+  const f = await fixture(t)
+  const dm = await f.dm()
+  const other = await f.dm('exam')
+  await f.send(other, '另一个私聊')
+  await f.done(other)
+  for (const question of ['已过期', '练习一', '练习二', '练习三']) {
+    await f.send(dm, question)
+    await f.done(dm)
+  }
+  await f.send(dm, '@命题助手 出题')
+  assert.equal((await f.done(dm)).at(-1).bot, 'exam')
+  const last = f.calls.at(-1)
+  assert.equal(last.history.length, 6)
+  assert.deepEqual(
+    last.history.filter((r) => r.name === '我').map((r) => r.text),
+    ['练习一', '练习二', '练习三'],
+  )
+  assert.doesNotMatch(JSON.stringify(last), /另一个私聊|已过期/)
+  assert.deepEqual(last.preferences, [])
+  await f.send(dm, '谢谢')
+  assert.equal((await f.done(dm)).at(-1).bot, 'lesson')
+})
+
+function mainChat(f) {
+  const events = []
+  const session = {
+    header: {},
+    surface: { nodes: [] },
+    snapshotEvents: () => events,
+    append(type, data, options) {
+      const seq = events.length
+      events.push({ seq, type, data })
+      if (options?.surfaceOp === 'append') this.surface.nodes.push(seq)
+    },
+  }
+  const agent = { id: f.main, session }
+  const send = async (turn, text, rpcId = randomUUID(), signal = new AbortController().signal) => {
+    const messages = [
+      { role: 'user', source: { kind: 'user', rpcId }, content: [{ type: 'text', text }] },
+    ]
+    const hub = f.hub()
+    const result = await identify(
+      { agent, step: 1, turn, signal, messages },
+      async () => ({ kind: 'enter', messages }),
+      f.sessions.native,
+      hub.report,
+      hub.dispatch,
+      hub.invite,
+    )
+    session.append('turn/end', { turn })
+    return result
+  }
+  return { send, session, events, answers: (turn) => f.api('team.answers', { turn }) }
+}
+
+test('主对话独立请求、回执去重、真实身份、同一会话历史与重载后的受限正文', async (t) => {
+  const f = await fixture(t)
+  const chat = mainChat(f)
+  const custom = await f.api('saveProfile', {
+    profile: { ...baseProfile('custom'), name: '课程评审员', mission: '核对教学目标' },
+  })
+  await f.api('saveProfile', { profile: { ...lesson, libraries: [{ id: 1, mode: 'cite' }] } })
+  const rpc = randomUUID()
+  const first = await chat.send(1, '@课程评审员 @课件设计师 核对目标', rpc)
+  assert.deepEqual(first.messages, [])
+  await chat.send(1, '@课程评审员 @课件设计师 核对目标', rpc)
+  assert.equal(f.calls.length, 2)
+  assert.deepEqual(
+    (await chat.answers(1)).map((row) => row.bot),
+    [custom.id, 'lesson'],
+  )
+  assert.equal((await chat.answers(1))[1].protected, true)
+  assert.doesNotMatch(JSON.stringify(chat.events), /原始材料|不可转发的原文/)
+  chat.session.append(
+    'user/message',
+    { source: { kind: 'system' }, content: [{ type: 'text', text: '隐藏提示' }] },
+    { surfaceOp: 'append' },
+  )
+  await chat.send(2, '请让命题助手给建议')
+  const history = JSON.stringify(f.calls.at(-1).history)
+  assert.match(history, /课程评审员的answer/)
+  assert.doesNotMatch(history, /隐藏提示|课件设计师的answer|原始材料/)
+  const follow = await chat.send(3, '接着说')
+  assert.match(JSON.stringify(follow), /命题助手的answer/)
+  assert.doesNotMatch(JSON.stringify(follow), /课件设计师的answer|原始材料/)
+  const other = await f.sessions.run(
+    { action: 'new', workspace: 'a' },
+    new AbortController().signal,
+  )
+  assert.deepEqual(await f.api('team.answers', { turn: 1 }, other.sessionId), [])
+  f.restart()
+  f.block = true
+  const [plain, hidden] = await chat.answers(1)
+  assert.equal(plain.status, 'done')
+  assert.equal(hidden.status, 'restricted')
+  assert.equal(hidden.text, '')
+  assert.equal(f.calls.length, 3)
+})
+
+test('主对话成员调用失败、停止、停用时保留署名，不改派默认模型', async (t) => {
+  const f = await fixture(t)
+  const chat = mainChat(f)
+  f.fail = 'exam'
+  await chat.send(1, '@命题助手 @课件设计师 请讨论')
+  assert.deepEqual(
+    (await chat.answers(1)).map((row) => row.status),
+    ['error', 'done'],
+  )
+  await f.api('saveProfile', { profile: { ...exam, enabled: false } })
+  await chat.send(2, '@命题助手 继续')
+  assert.match((await chat.answers(2))[0].error, /停用/)
+  const abort = new AbortController()
+  let resume
+  f.pause = new Promise((resolve) => {
+    resume = resolve
+  })
+  const run = chat.send(3, '小瓦，请组织大家讨论课程开场', randomUUID(), abort.signal)
+  await tick()
+  abort.abort()
+  resume()
+  await run
+  assert.equal(f.calls.length, 3)
+  assert.deepEqual(
+    (await chat.answers(3)).map((r) => r.status),
+    ['interrupted'],
+  )
 })

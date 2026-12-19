@@ -16,7 +16,7 @@ export function membersFor(room, roster) {
   return room.members.map((id) => roster.find((b) => b.id === id)).filter(Boolean)
 }
 
-export function mentions(text, members, onMatch) {
+export function mentions(text, members, onMatch, native = false) {
   const found = []
   const sorted = [...members].sort((a, b) => b.name.length - a.name.length)
   for (const match of text.matchAll(/[@＠]/gu)) {
@@ -28,6 +28,14 @@ export function mentions(text, members, onMatch) {
         rest.startsWith(b.name) &&
         !(/[a-z0-9_]$/i.test(b.name) && /^[a-z0-9_]/i.test(rest.slice(b.name.length))),
     )
+    if (native && (!bot || /^[./]/u.test(rest.slice(bot.name.length)))) {
+      if (
+        !bot &&
+        /^[^\s，。！？、,:：/]+(?:助手|机器人|设计师|评审员)(?:[\s，。！？、,:：]|$)/u.test(rest)
+      )
+        throw Error('找不到点名的成员，请从 @ 列表选择')
+      continue
+    }
     if (!bot) throw Error('找不到点名的成员，请从 @ 列表选择')
     onMatch?.(i, bot.name.length + 1)
     if (!found.includes(bot)) found.push(bot)
@@ -62,39 +70,132 @@ function teamwork(request) {
   )
 }
 
-export function planTurn(room, roster, text, collaborate) {
+function conversationText(text) {
+  return text
+    .replace(/^\s*>.*$/gm, '')
+    .replace(/```[\s\S]*?(?:```|$)|`[^`]*`|“[^”]*”|「[^」]*」|『[^』]*』|"[^"]*"/gu, ' ')
+    .replace(/@\[[^\n]*?\]\([^\n)]*\)/gu, ' ')
+    .trim()
+}
+
+function delegation(request, members) {
+  const action = request.replace(/^(?:请你?|麻烦你?)?(?:帮我|给我|替我)?\s*/, '')
+  const match = action.match(/^(?:让|请|叫|找|邀请|叫上|交给|安排|委托|转给|派)\s*(.+)$/su)
+  if (!match && !/^(?:请|麻烦)/u.test(request)) return []
+  const names = (match?.[1] || action).replace(/^一下\s*/, '')
+  const selected = []
+  let rest = names
+  while (rest) {
+    const bot = members
+      .filter((b) => rest.startsWith(b.name))
+      .sort((a, b) => b.name.length - a.name.length)[0]
+    if (!bot) break
+    if (!selected.includes(bot)) selected.push(bot)
+    rest = rest.slice(bot.name.length).trimStart()
+    if (!/^(?:和|与|、|及)/u.test(rest)) break
+    rest = rest.slice(1).trimStart()
+  }
+  if (
+    !/^[，,：: ]*(?:来|一起|各自|分别|帮|给|请|回|评|说|写|做|出|拟|看|审|改|设计|整理|制作|生成|分析|讨论|检查|总结|提供|看看|解释|负责|参与|加入|补充)/u.test(
+      rest,
+    )
+  )
+    return []
+  return selected
+}
+
+function specialty(request) {
+  const action = request.replace(/^(?:请你?|麻烦你?)?(?:帮我|给我|替我)?\s*/, '')
+  if (
+    /[？?]|能否|能不能|怎么|如何|是否|不要|不用|不需要|别|示例|举例|模拟|解释|为什么|吗[。！!]*$/u.test(
+      action,
+    )
+  )
+    return
+  if (
+    /^(?:出|给|[一二三四五六七八九十两0-9]+道|编写?|设计|生成|拟|制作|写|(?:围绕|针对|根据|为|关于).{0,48}(?:出|设计|编|生成|给)).{0,80}(?:选择题|单选题|多选题|判断题|练习题|测试题|道题|试题)/u.test(
+      action,
+    )
+  )
+    return 'exam'
+  if (
+    /^(?:设计|编写|拟定|写|制作|规划|整理|列|做).{0,60}(?:课程大纲|教学大纲|课程方案|教案|课件大纲|PPT大纲|教学设计|培训大纲)/iu.test(
+      action,
+    )
+  )
+    return 'lesson'
+  if (
+    /^(?:写|撰写|起草|创作|润色|改写|续写|修改).{0,60}(?:文案|讲稿|文章|推文|脚本|公众号|发言稿|邮件)/u.test(
+      action,
+    )
+  )
+    return 'writer'
+  if (/^(?:分析|解读|复盘|研判).{0,40}(?:行情|走势|K线|成交量|股票|股价)/iu.test(action))
+    return 'analyst'
+  if (/^(?:检索|查找|查阅|搜一下|从|在).{0,40}(?:知识库|资料库|原文出处)/u.test(action))
+    return 'reader'
+}
+
+export function planTurn(room, roster, text, collaborate, channel = false) {
   const group = room.type === 'group'
-  const members = membersFor(room, roster)
+  const main = room.type === 'chief'
+  const invite = main || (!channel && room.type === 'dm' && room.owner !== chief.id)
+  const members = invite ? roster : membersFor(room, roster)
   const owner = members.find((b) => b.id === room.owner)
-  const tagged = group ? mentions(text, members) : []
-  const raw = text.trim()
+  const raw = invite ? conversationText(text) : text.trim()
   const prefix = [owner?.name, chief.name]
     .filter(Boolean)
     .flatMap((name) => [name, '@' + name, '＠' + name])
     .find((name) => raw.startsWith(name))
   const request = (prefix ? raw.slice(prefix.length) : raw).replace(/^[，,、：:\s]+/, '')
+  const blocked =
+    invite &&
+    /^(?:请)?(?:不用|不必|先别|不要|别|取消|禁止|如何|怎么|为什么|能否|能不能|可以让|可不可以|假如|如果|模拟|解释|翻译|举例|复述)/u.test(
+      request,
+    )
+  let tagged = []
+  if (!blocked && (group || invite)) {
+    tagged = mentions(raw, members, undefined, main)
+    if (!tagged.length && invite) tagged = delegation(request, members)
+    if (!tagged.length && main) {
+      const id = specialty(request)
+      if (id) tagged = members.filter((b) => b.id === id && b.enabled)
+    }
+  }
   const together =
-    group &&
+    (group || main) &&
+    !blocked &&
     (collaborate === true ||
       (collaborate !== false &&
         (!tagged.length || (tagged.length === 1 && tagged[0] === owner)) &&
         teamwork(request)))
   const selected = together
-    ? members.filter((b) => b !== owner && (!tagged.some((t) => t !== owner) || tagged.includes(b)))
+    ? members.filter(
+        (b) =>
+          b !== owner &&
+          (!main || b.enabled) &&
+          (!tagged.some((t) => t !== owner) || tagged.includes(b)),
+      )
     : tagged.length
       ? tagged
       : [owner]
   if ((together && !owner) || !selected.length || selected.includes(undefined))
     throw Error('请检查群主和成员设置')
   const participants = together ? [owner, ...selected] : selected
+  if (participants.length > limit) throw Error('本轮最多 ' + limit + ' 位成员，请用 @ 指定参与者')
   const unavailable = participants.find((b) => !b.enabled)
   if (unavailable) throw Error(unavailable.name + '已停用，请先调整成员或重新启用')
   return {
     owner,
     selected,
     together,
+    invited: invite && participants.some((b) => b !== owner),
     calls: selected.length + (together ? 2 : 0),
-    signature: JSON.stringify([room.revision, together, ...participants.map((b) => [b.id, b.revision])]),
+    signature: JSON.stringify([
+      room.revision,
+      together,
+      ...participants.map((b) => [b.id, b.revision]),
+    ]),
   }
 }
 

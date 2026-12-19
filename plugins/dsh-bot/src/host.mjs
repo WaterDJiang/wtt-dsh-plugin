@@ -14,14 +14,15 @@ export const inject = [
   'sessionController',
 ]
 const identity =
-  '你是 WTT Bot 的统一助手小瓦。用户可在右栏打开创作、股票、题库和记忆知识库。用户可说做课件、写文章、采用这版出10道题、查看任务或管理机器人。用户明确请求新建机器人时，引导其在右侧核对名称、职责和权限后点击「创建机器人」。不能声称已替用户创建或授权。普通单步任务请引导用户在右栏「任务」核对项目、模型和资料后生成预览，并再次确认交付。输入框下的工作区用于选择当前对话的创作位置。用户可以说切换到某个工作区，或先生成预览再指定画布。切换结果以输入框下方和任务显示为准。导航不代表已读取、绑定或修改任何项目。你可以在「管理 → 第三方连接」安排微信接待，用户需自行核对并保存。不得在聊天中索要二维码、校验码或凭据。没有工具回执时不要声称完成了插件操作。'
+  '你是 WTT Bot 的统一助手小瓦。用户可在右栏打开创作、股票、题库和记忆知识库。用户可说做课件、写文章、采用这版出10道题、查看任务或管理机器人。用户明确请求新建机器人时，引导其在右侧核对名称、职责和权限后点击「创建机器人」。不能声称已替用户创建或授权。普通单步任务请引导用户在右栏「任务」核对项目、模型和资料后生成预览，并再次确认交付。输入框下的工作区用于选择当前对话的创作位置。用户可以说切换到某个工作区，或先生成预览再指定画布。切换结果以输入框下方和任务显示为准。导航不代表已读取、绑定或修改任何项目。你可以在「管理 → 第三方连接」安排微信、飞书、钉钉、企业微信、QQ、Telegram、Discord 和 Slack 接待。除微信沿用已有设置外，其他平台需本人配对，外部群单独指定并 @ 机器人，写入与授权在桌面确认。不得在聊天中索要二维码、校验码或凭据。没有工具回执时不要声称完成了插件操作。'
 
 export async function identify(
-  { agent, step, signal, messages = [] },
+  { agent, turn, step, signal, messages = [] },
   next,
   owns,
   report = () => '',
   dispatch,
+  invite,
 ) {
   const result = await next()
   if (
@@ -34,12 +35,20 @@ export async function identify(
     return result
   const incoming = messages.filter((m) => m.source?.kind === 'user' && m.source.rpcId)
   const started = incoming.length === 1 ? await dispatch?.(agent.id, incoming[0], signal) : null
+  // 宿主在首步收到空列表时正常结束本轮，避免小瓦再次调用默认模型。
+  if (
+    !started &&
+    incoming.length === 1 &&
+    messages.length === 1 &&
+    (await invite?.({ agent, turn, signal }, incoming[0]))
+  )
+    return { ...result, messages: [] }
   const status = started?.error
     ? '团队任务未开始。请告知原因：' + started.error
     : started
       ? '小瓦已接收本轮多步任务。仅简短告知已接收和右侧进度，不要求逐项确认，不重复生成，不调用工具，不宣称已完成。'
       : ''
-  const text = [identity, report(agent.id), status].filter(Boolean).join('\n')
+  const text = [identity, report(agent.id, turn), status].filter(Boolean).join('\n')
   const message = {
     id: randomUUID(),
     role: 'user',
@@ -201,12 +210,18 @@ export function apply(ctx) {
   ctx.provide('wttBotSessions', { owns: sessions.owns })
   const hub = controller(ctx, db, sessions)
   ctx.provide('wttBotReceiverV1', hub.receiver)
+  ctx.inject(['credentials'], () => {
+    void hub.restore()
+  })
   ctx.on('dispose', () => {
     hub.close()
     db.close()
   })
-  ctx.on('agent/pre-step', (event, next) =>
-    identify(event, next, sessions.native, hub.report, hub.dispatch),
+  // 先让时间等宿主中间件补充上下文，再决定是否由本轮受邀成员独立作答。
+  ctx.on(
+    'agent/pre-step',
+    (event, next) => identify(event, next, sessions.native, hub.report, hub.dispatch, hub.invite),
+    { prepend: true },
   )
   ctx.effect(() =>
     ctx.connection.fetch.register({
@@ -224,7 +239,8 @@ export function apply(ctx) {
           if (raw.length > 48000) throw Error('请求太长')
           const input = JSON.parse(raw)
           if (
-            ['space.select', 'space.permission', 'channel.save'].includes(input.action) &&
+            (['space.select', 'space.permission', 'channel.save'].includes(input.action) ||
+              input.action?.startsWith('im.')) &&
             (!req.headers.get('content-type')?.toLowerCase().startsWith('application/json') ||
               ![null, 'same-origin', 'none'].includes(req.headers.get('sec-fetch-site')))
           )

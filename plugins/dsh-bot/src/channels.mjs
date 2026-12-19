@@ -97,5 +97,5 @@ export function channels(ctx, db, sessions, services, settings, tasks, chats, pl
       return chats.receive({ ...event, text: text.trim() })
     },
   }
-  return { manage, bridge }
+  return { manage, bridge, assistant }
 }

@@ -6,6 +6,7 @@ import { Entry, BotMenu, Glyph, rememberWorkspace } from './entry.jsx'
 import logo from './assets/wattter-agent.png'
 import { registerPanes, usePanels } from './panes.jsx'
 import { ChannelDialog } from './channels-view.jsx'
+import { TurnAnswers } from './team-chat.jsx'
 import { TeamFrame } from './team-view.jsx'
 import { panels, taskPanel, watchCommands } from './routes.mjs'
 
@@ -91,6 +92,7 @@ export function apply(ctx) {
       if (ctx.uiSession.adapter.current.getSnapshot().key === sessionId) await activate(target)
     },
   )
+  const memberMenus = new Map()
   const known = new Map()
   const directory = new Map()
   const pending = new Map()
@@ -138,6 +140,23 @@ export function apply(ctx) {
       />
     )
   }
+  function showMembers(sessionId) {
+    const input = ctx.get('conversation')?.input
+    const triggers = input?.inputTriggers?.(sessionId)
+    if (!triggers || !memberMenus.has(sessionId)) return
+    const keyboard = input.keyboard(sessionId)
+    keyboard.focus()
+    const { end } = keyboard.caretSpan()
+    const { draft, draftRev } = keyboard.snapshot
+    triggers.toggleSource('wtt-bot', {
+      trigger: '@',
+      query: '',
+      quoted: false,
+      position: draft.slice(0, end).trim() ? 'inline' : 'leading',
+      span: { start: end, end, draftRev },
+    })
+  }
+
   function Dock({ sessionId, team, currentBot, spaceRequest, clearSpace }) {
     const [request, requestSpace] = useState(null)
     const [channelSession, channel] = useState(null)
@@ -248,6 +267,18 @@ export function apply(ctx) {
           clear={team ? clearSpace : () => requestSpace(null)}
         />
         <div className="wb-tools">
+          {!team && ctx.get('conversation')?.input?.inputTriggers && (
+            <Button
+              size="sm"
+              variant="ghost"
+              aria-label="点名成员"
+              title="点名成员"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => showMembers(sessionId)}
+            >
+              @<span>成员</span>
+            </Button>
+          )}
           <Button
             size="sm"
             variant="ghost"
@@ -281,7 +312,18 @@ export function apply(ctx) {
   function Frame({ children }) {
     return (
       <TeamFrame
-        {...{ api, known, verify, activate, navigate, onChange, drafts, read, directory }}
+        {...{
+          api,
+          known,
+          verify,
+          activate,
+          navigate,
+          onChange,
+          drafts,
+          read,
+          directory,
+          memberMenus,
+        }}
         ctx={ctx}
         Channels={Channels}
         Tools={Dock}
@@ -290,6 +332,40 @@ export function apply(ctx) {
       </TeamFrame>
     )
   }
+  ctx.slots.inject('conversation.chat.turnTail', () =>
+    ctx.slots.register({ name: 'conversation.chat.turnTail', id }, TurnAnswers),
+  )
+  ctx.inject(['inputTriggers'], (scope) => {
+    scope.effect(
+      () =>
+        scope.inputTriggers.registerSource({
+          trigger: '@',
+          name: 'wtt-bot',
+          order: -10,
+          showGroupTitle: false,
+          async candidates({ sessionId }, { query, signal }) {
+            const roster = memberMenus.get(sessionId)
+            if (signal.aborted || !roster) return []
+            const needle = query.trim().toLowerCase()
+            return roster
+              .filter(
+                (b) => b.enabled && b.id !== 'xiaowa' && b.name.toLowerCase().includes(needle),
+              )
+              .map((b) => ({
+                name: b.name,
+                section: 'WTT Bot',
+                description: b.mission.slice(0, 50),
+                value: b.name,
+              }))
+          },
+          onPick({ candidate, position, span }) {
+            const gap = position === 'inline' && span.start === span.end ? ' ' : ''
+            return { text: gap + '@' + candidate.value + ' ' }
+          },
+        }),
+      'WTT Bot 成员点名',
+    )
+  })
   ctx.slots.inject('conversation.hero.frame', () =>
     ctx.slots.register({ name: 'conversation.hero.frame', id, order: -50 }, Frame),
   )

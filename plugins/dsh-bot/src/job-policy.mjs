@@ -32,7 +32,7 @@ export function requestFor(job) {
     : { target, source, revise, draft, operationId }
 }
 
-export function policy(ctx, sessions, services, settings, verifyTeam) {
+export function policy(ctx, sessions, services, settings, verifyTeam, matchesIM) {
   const canvas = () => services.get('canvas', 'read')
   const exam = () => services.get('exam', 'preview')
 
@@ -65,7 +65,9 @@ export function policy(ctx, sessions, services, settings, verifyTeam) {
       allowed(parent, 'delegate')
     }
     if (checkBinding) {
-      if (job.channel) {
+      if (job.platform) {
+        if (!matchesIM?.(job)) throw Error('第三方接待或本人配对已变化，请在桌面核对后另建任务')
+      } else if (job.channel) {
         const wx = ctx.get('wttWeChatV1')?.current?.()
         if (
           wx?.target?.id !== job.channel ||

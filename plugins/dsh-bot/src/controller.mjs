@@ -1,3 +1,4 @@
+import { messaging } from './im.mjs'
 import { spaces } from './spaces.mjs'
 import { channels } from './channels.mjs'
 import { team } from './team.mjs'
@@ -10,13 +11,15 @@ export function controller(ctx, db, sessions) {
   const services = directory(ctx)
   const settings = preferences(db, services)
   const places = spaces(db, services, settings, sessions)
-  const tasks = jobs(ctx, db, sessions, services, settings)
+  const tasks = jobs(ctx, db, sessions, services, settings, (job) => im.matches(job))
   const chats = team(ctx, db, sessions, services, settings, tasks)
   const channel = channels(ctx, db, sessions, services, settings, tasks, chats, places)
+  const im = messaging(ctx, db, sessions, settings, chats, channel.assistant)
   async function run(p, signal) {
     const { sessionId, action } = p
     const workspace = sessions.workspace(sessionId)
     if (!workspace) throw Error('请在当前工作区的小瓦专属会话中操作')
+    if (action?.startsWith('im.')) return im.manage(p, workspace, signal)
     if (action === 'space.list') {
       if (p.initialize) await places.initialize(workspace, sessionId, signal)
       return places.list(workspace, sessionId)
@@ -148,10 +151,13 @@ export function controller(ctx, db, sessions) {
     run,
     services,
     settings,
-    report: tasks.report,
+    report: (id, turn) => [tasks.report(id), chats.discussion(id, turn)].filter(Boolean).join('\n'),
     dispatch: tasks.dispatch,
+    invite: chats.invite,
     receiver: channel.bridge,
+    restore: im.restore,
     close() {
+      im.close()
       chats.close()
       tasks.close()
     },

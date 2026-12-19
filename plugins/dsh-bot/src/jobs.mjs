@@ -52,12 +52,12 @@ function summary(job) {
   }
 }
 
-export function jobs(ctx, db, sessions, services, settings) {
+export function jobs(ctx, db, sessions, services, settings, matchesIM) {
   db.exec(
     'CREATE TABLE IF NOT EXISTS bot_job(id TEXT PRIMARY KEY, session TEXT NOT NULL REFERENCES bot_session(id), workspace TEXT NOT NULL, revision INTEGER NOT NULL, phase TEXT NOT NULL, updated INTEGER NOT NULL, summary TEXT NOT NULL, data TEXT NOT NULL);' +
       'CREATE INDEX IF NOT EXISTS bot_job_history ON bot_job(session,workspace,updated DESC)',
   )
-  const rules = policy(ctx, sessions, services, settings, (job) => team.verify(job))
+  const rules = policy(ctx, sessions, services, settings, (job) => team.verify(job), matchesIM)
   const team = dispatcher(ctx, settings, services, rules)
   const starts = new Map()
   const problems = new Map()
@@ -188,12 +188,12 @@ export function jobs(ctx, db, sessions, services, settings) {
       message.content[0].type !== 'text'
     )
       return
-    const intent=deliveryIntent(message.content[0].text)
-    if(!intent)return
+    const intent = deliveryIntent(message.content[0].text)
+    if (!intent) return
     const workspace = sessions.workspace(sessionId)
     const id = operation(sessionId, rpc)
     if (starts.has(id)) return starts.get(id)
-    if(problems.has(id))return {error:problems.get(id)}
+    if (problems.has(id)) return { error: problems.get(id) }
     const start = async () => {
       if (db.prepare('SELECT 1 FROM bot_job WHERE id=?').get(id))
         return summary(find(id, sessionId, workspace))
@@ -341,7 +341,9 @@ export function jobs(ctx, db, sessions, services, settings) {
       ...(blocked ? { pointers } : { draft, evidence, receipt, query, preview: job.preview }),
     }
   }
-  async function run(data, workspace, signal, channel) {
+  async function run(data, workspace, signal, channel, platform) {
+    if (platform && (!channel || !['start', 'job'].includes(data.action)))
+      throw Error('请在桌面确认操作')
     const { action, id, sessionId, revision } = data
     if (action === 'dispatch.lookup') {
       const key = operation(sessionId, data.rpc)
@@ -381,6 +383,7 @@ export function jobs(ctx, db, sessions, services, settings) {
       if (closed) throw Error('服务已关闭')
       if (channel) {
         job.channel = channel
+        if (platform) job.platform = platform
         rules.check(job, signal)
       }
       save(job, true)
