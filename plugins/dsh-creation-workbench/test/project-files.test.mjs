@@ -1,8 +1,33 @@
 import {spawnSync} from 'node:child_process';
 import { projectVideoPreview } from '../src/project-video-preview.mjs';
+import { reviewMediaPath } from '../src/review-image.mjs';
 import test from 'node:test';import assert from 'node:assert/strict';
 import {mkdtempSync,mkdirSync,writeFileSync,readFileSync,statSync,existsSync,rmSync,symlinkSync} from 'node:fs';import path from 'node:path';import {tmpdir} from 'node:os';import {randomUUID,createHash} from 'node:crypto';import {WorkbenchService} from '../src/service.mjs';import {apply} from '../src/index.mjs';
 function fixture(t){const root=mkdtempSync(path.join(tmpdir(),'cw37-')),service=new WorkbenchService({workspaceRoot:root}),req=service.store.createRequirement({background:'文件树验收',operationId:randomUUID()});t.after(()=>{service.close();rmSync(root,{recursive:true,force:true})});return {root,service,req,files:service.projectFiles}}
+test('待审短路径只尝试当前任务，同名项目文件优先，变化和链接不回退', t => {
+  const {root,service,req,files} = fixture(t)
+  const task = service.createTask({requirementId:req.id, outputType:'text', selectedCardIds:[], selectedSkills:[],
+    generation:{mode:'new'}, instruction:'检查预览路径', operationId:randomUUID()}).task
+  const folder = `courses/${req.id}/tasks/${task.id}/working`
+  mkdirSync(path.join(root,folder),{recursive:true})
+  const hash = createHash('sha256').update('pinned').digest('hex')
+  for(const name of ['a.jpg','b.mp4']) {
+    const short = 'working/'+name
+    writeFileSync(path.join(root,folder,name),'pinned')
+    assert.equal(reviewMediaPath(service,short,hash,task.id),folder+'/'+name)
+    assert.equal(reviewMediaPath(service,short,null,task.id),short)
+    assert.equal(reviewMediaPath(service,short,hash,null),short)
+    assert.throws(()=>reviewMediaPath(service,short,hash,randomUUID()),/审核任务/)
+  }
+  mkdirSync(path.join(root,'working'))
+  writeFileSync(path.join(root,'working/a.jpg'),'changed')
+  const selected=reviewMediaPath(service,'working/a.jpg',hash,task.id)
+  assert.equal(selected,'working/a.jpg')
+  assert.throws(()=>files.read(selected,hash))
+  symlinkSync(path.join(root,folder,'b.mp4'),path.join(root,'working/b.mp4'))
+  assert.throws(()=>reviewMediaPath(service,'working/b.mp4',hash,task.id),/链接/)
+  assert.throws(()=>reviewMediaPath(service,'working/../a.jpg',hash,task.id))
+})
 test('project WebM ranges are bound to the checked file and exclude links and internal data', async t => {
   const { root, files } = fixture(t)
   const name = '候选.webm', file = path.join(root, name)

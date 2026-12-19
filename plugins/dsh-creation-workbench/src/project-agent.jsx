@@ -46,9 +46,18 @@ function ModeMenu({plan,act,busy}){
         {snapshot.mode===id&&<UiIcon name="check"/>}
       </UiButton>)}</CanvasPopover>}</>;
 }
+function SkippedSkills({steps}){
+  const names=[...new Set(steps.flatMap(step=>step.skippedSkills||[]))];
+  if(!names.length)return null;
+  const message='未找到技能，已跳过 '+names.join('、');
+  return <div role="status" className="wtt-agent-step-note wtt-skipped-skills">
+    {names.length>2?<details><summary>已跳过 {names.length} 个缺失技能</summary>{names.join('、')}</details>:message}
+  </div>;
+}
 function PlanStepDetails({step,locate,plan,act,models,busy,changeIndex,stepNumber,showCanvas=false,onPlanDialog}){
   const edit=skillsOnly=>onPlanDialog('step',plan,{step,changeIndex,skillsOnly});
-  const names=[...new Set([...(step.selectedSkills||[]),...extractSkillNames(step.instruction||'')])];
+  const names=[...new Set([...(step.selectedSkills||[]),...extractSkillNames(step.instruction||'')])]
+    .filter(name=>!step.skippedSkills?.includes(name));
   const labels=names.map(name=>skillLabel(models.skills?.skills?.find(item=>item.name===name)||{name}));
   const model=step.modelSelection;
   const executor=step.executor==='codex'?'Codex CLI':model?[model.model,model.provider,EFFORT_LABELS[model.reasoningEffort]||model.reasoningEffort].filter(Boolean).join(' · '):'DSH 默认模型';
@@ -143,6 +152,7 @@ function ChatReview({review,act,locate,busy,onPage,models,onPlanDialog}){
       <strong title={plan.title}>{plan.title}</strong>
       <small role="status">{base?'在原卡上生成新版':kind==='change'?(plan.change.summary||'范围变更 · 从第 '+plan.change.start+' 项起'):kind==='step'?waitReason(plan,steps[0])||'待确认步骤':'计划已写好，等你确认'}</small>
     </div>
+    <SkippedSkills steps={plan.steps}/>
     {plan.brief&&<p className="wtt-agent-step-note">本次要求 · {plan.brief}</p>}
     {!editing?<StepList label="计划分工" steps={steps} team={models.team}
       start={kind==='step'?plan.steps.indexOf(steps[0])+1:1}/>:<div className="wtt-agent-review-steps">
@@ -229,6 +239,7 @@ function ConversationWork({activity,plan,act,showTasks,locate,busy,onPlanDialog,
     <ChatActivity activity={activity} inlineDecision={decision} showTasks={showTasks} locate={locate}
       editOutput={!busy&&activity.canReviseCompleted&&activity.latestOutput?.requirementId===canvasId&&step
         ?()=>onRevise(plan,step):null}/>
+    {plan&&<SkippedSkills steps={plan.steps}/>}
     {plan&&!endedPlan(plan)&&<TaskControls plan={plan} step={step} act={act} busy={busy} onOpen={onPlanDialog} locate={target} compact/>}
     {plan&&<div className="wtt-work-detail">
       <UiButton className="wtt-work-toggle" size="compact" variant="ghost" onClick={()=>setExpanded(v=>!v)} aria-expanded={expanded}>
@@ -273,13 +284,20 @@ function TaskControls({plan,step,act,busy,onOpen,locate,compact=false}){
   const stopping=plan.state==='stopping';
   const target=stopping?plan.steps.find(s=>s.stopTarget):step;
   const waiting=!stopping&&nativeWait(target);
+  const failed=target?.state==='blocked'&&!waiting&&!stopping&&!target.handoff;
+  const retry=failed&&target.canRecheck&&plan.state==='running'&&target.authorized;
   const status=stopping?'后续步骤已拦截，等待卡片停止':waiting?waiting[0]:target?.budgetStopped?'已达到这项任务的预算上限':
-    target?.phase==='generating'?'卡片正在生成':target?.handoff?'等待你交回成果，后续步骤未启动':
+    failed&&target.error?target.error:target?.phase==='generating'?'卡片正在生成':target?.handoff?'等待你交回成果，后续步骤未启动':
     plan.state==='paused'?'已暂停后续步骤':waitReason(plan,target)||(target?.phase==='unknown'?'卡片状态待核对':taskStatus(plan,target));
   const start=!compact&&plan.state==='running'&&!plan.change&&target?.state==='ready'&&!target.authorized&&!target.handoff;
-  return <div className="wtt-task-controls" data-waiting={!!waiting||start||undefined}>
+  return <div className="wtt-task-controls" data-waiting={!!waiting||start||failed||undefined} data-blocked={failed||undefined}>
     <span role="status">{target&&`第 ${plan.steps.indexOf(target)+1} 步 · ${target.target} · `}{status}</span>
     {start&&<ReviewActions kind="step" plan={plan} stepId={target.id} act={act} busy={busy}/>}
+    {retry&&<UiButton size="compact" variant="primary" disabled={busy} onClick={()=>act(plan,'recheck',{stepId:target.id})}>重试这一步</UiButton>}
+    {retry&&target.canRepair&&<UiButton size="compact" disabled={busy} onClick={()=>onOpen('step',plan,{step:target})}>修改这一步</UiButton>}
+    {failed&&!retry&&target.taskId&&target.outputCardId&&target.executor!=='codex'&&<UiButton size="compact" onClick={()=>locate({
+      requirementId:target.requirementId,cardId:target.outputCardId,taskId:target.taskId,openChat:true,
+    })}>核对原任务</UiButton>}
     {waiting&&target.taskId&&target.outputCardId&&<UiButton variant="primary" size="compact" onClick={()=>locate({
       requirementId:target.requirementId,cardId:target.outputCardId,taskId:target.taskId,openChat:true,
     })}>{waiting[1]}</UiButton>}
@@ -372,13 +390,13 @@ function PlanBody({plan:p,next,showCanvas,act,locate,busy,models,onPlanDialog}){
             reviewPanel.current?.scrollIntoView({block:'nearest'});
           }}>去确认<UiIcon name="chevronRight" size={14}/></UiButton>
           :<small className="wtt-agent-step-status" role={s.id===next?.id?'status':undefined}>{s===next&&p.state==='running'&&s.state==='ready'&&!s.authorized?'等你确认开工':stepStatus(s)}</small>}
-          {s.error&&!here&&s.error!=='原任务待确认'&&(s.handoff&&s.error.length>100
+          {s.skippedSkills&&<SkippedSkills steps={[s]}/>}
+          {s.error&&!here&&s.error!=='原任务待确认'&&!(s===next&&s.state==='blocked'&&!s.handoff&&!ended)&&(s.handoff&&s.error.length>100
             ?<details className="wtt-agent-step-note"><summary>查看上次处理详情</summary>{s.error}</details>
             :<div className="wtt-agent-step-note">{s.error}</div>)}
           {!!receipts.length&&!here&&<div className="wtt-agent-step-results" aria-label={s.title+'成果'}>
             <ResultLinks receipts={receipts} locate={target}/>
           </div>}
-          {s.canRecheck&&<UiButton disabled={busy} size="compact" onClick={()=>act(p,'recheck',{stepId:s.id})}>重新核对</UiButton>}
           {s.taskId&&s.outputCardId&&!(s===next&&!ended&&p.state!=='stopping'&&nativeWait(s))&&(!receipts.length||s.handoff||s.choice||s.interaction||s.error||s.state==='review-waiting')&&
             <UiButton size="compact" onClick={()=>target({requirementId:s.requirementId,taskId:s.taskId,cardId:s.outputCardId,openChat:s.executor!=='codex'})}>{s.executor==='codex'?'查看执行卡':s.interaction||s.error==='原任务待确认'?'去卡片回复':'打开卡片对话'}</UiButton>}
           {!ended&&p.state!=='stopping'&&<StepHandoff step={context} busy={busy} call={models.call}

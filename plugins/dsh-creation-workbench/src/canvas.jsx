@@ -390,9 +390,10 @@ function CanvasContent({ botAsset, onBotVisit, fileRecycleSignal, fileOrganizati
   nativeModelSeat, modelCatalog, modelSelection, onModelChange, onRefreshModels, onOpenModelSettings, onOpenMediaSettings, onWatchMediaSettings, modelLoading, modelError, nativeSessionStatuses, onWatchTaskSessions, onPreviewProjectFile, onLocateProjectFile, onPinProjectFile, desktopTaskNotices, renderFactorySlot }) {
   const panelId = useId()
   const endpoint = query => apiEndpoint(query, projectId)
-  const reviewMediaHref = (item, preview) => endpoint({
+  const reviewMediaHref = (item, preview, taskId) => endpoint({
     [preview && item.kind !== 'video' ? 'reviewImage' : 'projectFileDownload']: item.path,
     hash: item.hash,
+    ...(taskId && item.path.startsWith('working/') ? { reviewTask: taskId } : {}),
     ...(preview && item.kind === 'video' ? { preview: '1' } : {}),
   }).href
   const flow = useReactFlow()
@@ -3590,7 +3591,7 @@ function CanvasContent({ botAsset, onBotVisit, fileRecycleSignal, fileOrganizati
       searchProjectReferences={searchCreationFiles} onReferenceProjectFile={referenceCreationFile}
       projectRoot={project.path} onOpenReviewDraft={onPreviewProjectFile}
       pendingInteraction={effectiveStatuses.get(creation?.sessionId)?.pendingInteraction}
-      getReviewMediaHref={reviewMediaHref}
+      getReviewMediaHref={(item, preview) => reviewMediaHref(item, preview, creationTask?.id)}
       acceptedFileTypes=".txt,.md,.csv,.json,.jsonl,.pdf,.docx,.pptx,.png,.jpg,.jpeg,.webp,.gif,.mp4,.webm"
       onLocateReference={r=>{
         if(r.requirementId!==requirement.id){onAssetNavigate?.(r.requirementId,r.outputCardId||r.cardId,r.versionId);return}
@@ -3733,7 +3734,7 @@ function CanvasContent({ botAsset, onBotVisit, fileRecycleSignal, fileOrganizati
         y: 76, maxHeight: Math.max(160, canvasSize.height - 88),
       }}
       loadOutputs={loadSkillReviewOutputs} verifyOutputs={verifySkillReviewOutputs} onClose={() => setSkillReview(null)} hidden={pickingReferences || Boolean(projectFileSelection?.fromConversation)}
-      projectRoot={project?.path} getReviewMediaHref={reviewMediaHref}
+      projectRoot={project?.path} getReviewMediaHref={(item, preview) => reviewMediaHref(item, preview, skillReview.entry.task.id)}
       renderConversation={renderEditorConversation ? task => renderEditorConversation({ identity: `review:${projectId}:${task.id}:${task.sessionId}`, sessionId: task.sessionId, label: '任务' }) : undefined}
       onOpenNative={() => { const sessionId = skillReview.entry.task.sessionId; setSkillReview(null); void openTaskSession(sessionId).then(() => { if (creationRef.current?.sessionId === sessionId) updateCreation(creationRef.current.key, { openExecutionRequest: crypto.randomUUID() }) }) }}
       loadDeckPreview={loadDeckPreview} getDeckPageHref={getDeckPageHref} onOpenOutput={output => { setSkillDeckPreview({ output, review: skillReview }); setSkillReview(null) }} />}

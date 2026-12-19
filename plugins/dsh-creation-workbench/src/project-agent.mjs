@@ -13,6 +13,7 @@ const supported = ['text','pptx','image','video'];
 const checkText = (v,n) => typeof v === 'string' && !!v.trim() && v.length <= n;
 const json = JSON.stringify;
 const parse = JSON.parse;
+const legacySkillFailure=/^技能「([a-z0-9-]+)」不存在或当前不可调用；原任务与文件保留，请重新选择本机技能创建任务。$/;
 const summary = ({cardId,requirementId,title,hash,versionId,outputCardId})=>({cardId,requirementId,title,hash,versionId,outputCardId});
 const openPlans = "('approval','running','paused')";
 // Read only card metadata. A late version that did not become the card head is not a new canvas result.
@@ -34,7 +35,7 @@ const maxConcurrentPlans = 3;
 const preferenceDefaults={autoAssign:false,useRequirements:true,recallHistory:true,suggestMemory:true};
 const relatedStopMessage='这张卡还有另一项任务，请核对执行范围后再停止。';
 const wakeCommands = new Set(['approve-plan','approve-step','confirm-versions','request-revision','accept-result','review-again',
-  'resume','mode','use-version','replace-result','keep-version','recheck','accept-change','reject-change']);
+  'resume','mode','use-version','replace-result','keep-version','recheck','repair-step','accept-change','reject-change']);
 
 function limitSourceContent(sources) {
   let remaining=60000;
@@ -141,6 +142,7 @@ export class ProjectAgent {
     if(!columns.has('interaction'))this.db.exec('ALTER TABLE pa_steps ADD COLUMN interaction TEXT');
     if(!columns.has('handoff'))this.db.exec('ALTER TABLE pa_steps ADD COLUMN handoff INTEGER NOT NULL DEFAULT 0');
     if(!columns.has('kept_version'))this.db.exec('ALTER TABLE pa_steps ADD COLUMN kept_version TEXT');
+    if(!columns.has('skipped_skills'))this.db.exec('ALTER TABLE pa_steps ADD COLUMN skipped_skills TEXT');
     this.db.exec('CREATE INDEX IF NOT EXISTS pa_step_task ON pa_steps(task_id); CREATE INDEX IF NOT EXISTS pa_task_session ON course_tasks(session_id) WHERE session_id IS NOT NULL');
     // Older versions marked a plan stopped before the host acknowledged cancellation.
     this.db.exec(`UPDATE pa_plans SET state='stopping' WHERE state='stopped' AND EXISTS
@@ -296,7 +298,7 @@ export class ProjectAgent {
       turn.assistant?'本轮使用用户点名的 assistant，保留其模型和技能。':turn.preferences?.autoAssign===false
         ?'本轮各步由小瓦自己完成，不指定 assistantId，不虚构分工或要求用户先创建助手。拆分步骤时直接说明做什么和交付什么。'
         :'按 assistants 的职责为合适的 DSH 步骤选择 assistantId，也可自己完成。沿用助手配置时省略 modelSelection 和 selectedSkills。',
-      '用户本轮调用的 skills 按需写进步骤 selectedSkills。'+(turn.preferences?.suggestMemory===false?'本轮禁止调用 suggest。':'')+
+      '用户本轮调用的 skills 按需写进步骤 selectedSkills。不要根据任务名称猜测技能名，未确认有对应技能时把创作要求写进提示词。'+(turn.preferences?.suggestMemory===false?'本轮禁止调用 suggest。':'')+
         (turn.preferences?.recallHistory===false?'仅在用户明确要求查阅记录时使用 search、evidence。':''),
       '执行以工具回执为准。smart 会直接开始简单的单步文字创作，其他任务先确认计划。plan 先确认计划，step 逐步确认，auto 按授权执行。需要先核对的步骤设置 review，审片或需采用版本时设 confirmVersion:true，明确的验收条件和最少成果数写入 acceptance。不得绕过授权或额外费用确认。',
       '默认在发送时的画布交付新卡。sources 仅含用户本轮主动引用的素材。除非用户明确要求使用某份旧成果，否则不得把历史任务、检索结果或画布上的其他卡片填入 refs。没有引用的独立创作要生成新卡。',
@@ -679,7 +681,7 @@ export class ProjectAgent {
       executor:d.executor||'dsh',modelSelection:d.modelSelection,selectedSkills:d.selectedSkills||[],review:!!d.review,confirmVersion:requiresVersionConfirmation(d),acceptance:d.acceptance});
     const change=this.change(plan.id);
     const steps=this.db.prepare(`SELECT s.id,s.plan_id,s.seq,s.state,s.receipt,s.artifact_set,s.task_id,s.authorized,
-        s.handoff,s.kept_version,s.revision_task,s.interaction,s.error,s.result_review_id,s.revision_count,
+        s.handoff,s.kept_version,s.revision_task,s.interaction,s.error,s.result_review_id,s.revision_count,s.skipped_skills,
         json_remove(s.data,${sourceBodyPaths}) AS data,o.id IS NOT NULL AS has_operation,b.card_id
       FROM pa_steps s LEFT JOIN operations o ON o.id=coalesce(s.operation_id,s.id) AND o.kind='create-task'
       LEFT JOIN output_card_tasks b ON b.task_id=s.task_id
@@ -701,6 +703,7 @@ export class ProjectAgent {
         const resultReview=this.results.view(s.result_review_id);
         const task=active&&s.task_id&&(s.handoff||s.state==='working'||(s.state==='blocked'&&s.error?.includes('预算')))?this.service.tasks.get(s.task_id):null;
         return {id:s.id,...describe(s.data),state:s.state,authorized:!!s.authorized,error:s.error,interaction:s.interaction,
+          ...(s.skipped_skills&&{skippedSkills:parse(s.skipped_skills)}),
           ...(s===next&&!choice&&canAdoptOnSwitch(plan,s,resultReview,change,steps)&&{canAdoptOnSwitch:true}),
           ...(stopPending&&{stopTarget:s.handoff&&s.error===relatedStopMessage?this.relatedExecution(s.task_id)||s.task_id:s.task_id}),
           ...(task&&{phase:task.runtimeState?.phase,budgetStopped:task.runtimeState?.budgetStopped,
@@ -710,7 +713,8 @@ export class ProjectAgent {
           resultReviewId:s.result_review_id,resultReview:resultReview&&{decision:resultReview.decision,reason:resultReview.reason},
           revisionCount:s.revision_count,revising:Boolean(s.revision_task),
           ...(active&&s.state!=='done'&&s.data.userRevision&&{revisionInstruction:s.data.userRevision.instruction,revisionCardId:s.data.userRevision.cardId}),
-          canRecheck:s.state==='blocked'&&(!s.task_id||Boolean(this.db.prepare("SELECT 1 FROM course_tasks WHERE id=? AND status='draft'").get(s.task_id)))};
+          canRecheck:s.state==='blocked'&&(!s.task_id?!s.has_operation:Boolean(this.db.prepare("SELECT 1 FROM course_tasks WHERE id=? AND status='draft'").get(s.task_id))),
+          canRepair:s===next&&this.canRepairStep(plan,s,change)};
       })};
   }
   normalizeSteps(data,turn,offset=0,manual=false) {
@@ -757,13 +761,19 @@ export class ProjectAgent {
     return row && {...row,data:parse(row.data)};
   }
   started(step){
-    if(step.revision_task)return true;
+    return step.revision_task||this.hasStepTask(step);
+  }
+  hasStepTask(step){
     if(step.has_operation!==undefined)return step.task_id||step.has_operation;
     return step.task_id||this.db.prepare("SELECT 1 FROM operations WHERE id=? AND kind='create-task'").get(step.operation_id||step.id);
   }
   canEditStep(step,change){
     return step.state==='ready'&&!step.authorized&&!step.handoff&&!step.revision_task
       &&(!change||step.seq<change.start)&&!this.started(step);
+  }
+  canRepairStep(plan,step,change){
+    return step?.state==='blocked'&&step.authorized&&!this.hasStepTask(step)&&!step.handoff&&!change
+      &&plan.state==='running'&&step.data.executor!=='codex';
   }
   async editStep(input){
     const {id,stepId,changeId,changeIndex,scopeToken}=input;
@@ -791,6 +801,17 @@ export class ProjectAgent {
     if(!plan||!['approval','running','paused'].includes(plan.state))throw Error('此委托已无法更换模型');
     const steps=this.steps(id),change=this.change(id);
     if(this.approvalToken(id,steps,change)!==scopeToken)throw Error('计划已更新，请刷新后重新核对步骤');
+    if(input.command==='repair-step'){
+      const step=steps.find(s=>s.state!=='done'||s.handoff);
+      if(!this.canRepairStep(plan,step,change)||step.id!==stepId||changeId)throw Error('步骤已变化，请重新查看任务进度');
+      const data=update(step.data);
+      if(data.confirmVersion!==requiresVersionConfirmation(step.data))throw Error('重试时请保留原确认方式');
+      // A user revision needs approval for this version only, not all future template runs.
+      data.confirmVersion=!!step.data.confirmVersion;
+      this.db.prepare("UPDATE pa_steps SET state='ready',data=?,error=NULL WHERE id=?").run(json(data),step.id);
+      this.memory.event(randomUUID(),'修改并重试',step.data.title,'保留原计划和确认方式',{planId:id,stepId});
+      return {saved:true};
+    }
     if(changeId){
       const proposed=Number.isInteger(changeIndex)&&change?.id===changeId&&change.data[changeIndex];
       if(!proposed)throw Error('变更步骤已失效');
@@ -1082,7 +1103,7 @@ export class ProjectAgent {
     if(['update-template','delete-template'].includes(command))return manageTemplate(this,input);
     if(command==='use-template')return useTemplate(this,input);
     if(command==='edit-order')return editPlanOrder(this,input);
-    if(command==='select-step-model'||command==='select-step-assistant'||command==='configure-step')return this.editStep(input);
+    if(['select-step-model','select-step-assistant','configure-step','repair-step'].includes(command))return this.editStep(input);
     const plan=this.db.prepare('SELECT * FROM pa_plans WHERE id=?').get(id);
     if(!plan||['done','stopped'].includes(plan.state))throw Error('委托已结束或不存在');
     if(plan.state==='stopping'&&command!=='stop')throw Error('正在核对原任务停止状态');
@@ -1139,10 +1160,12 @@ export class ProjectAgent {
     }
     if(command==='recheck'){
       const s=steps.find(s=>s.id===stepId);
-      if(!s||s.state!=='blocked')throw Error('当前步骤已变化');
+      if(!s||s.state!=='blocked'||s.handoff||s!==steps.find(item=>item.state!=='done'||item.handoff)||
+        (scopeToken!=null&&this.approvalToken(id,steps)!==scopeToken))throw Error('当前步骤已变化');
       const taskId=s.task_id||this.db.prepare("SELECT result_id FROM operations WHERE kind='create-task' AND id=?").get(s.operation_id||s.id)?.result_id;
       if(taskId&&this.service.tasks.get(taskId).dispatchStatus!=='draft')throw Error('已有发送记录，请核对原任务');
-      this.db.prepare("UPDATE pa_steps SET state='ready',error=NULL WHERE id=?").run(s.id);return response();
+      this.db.prepare(`UPDATE pa_steps SET state=CASE WHEN task_id IS NOT NULL AND authorized=1 THEN 'working' ELSE 'ready' END,
+        error=NULL,data=json_set(data,'$.configRevision',?) WHERE id=?`).run(randomUUID(),s.id);return response();
     }
     if(command==='accept-change'||command==='reject-change'){this.resolveChange(plan,changeId,command==='accept-change');return response();}
     if(command==='approve-plan' && plan.state==='approval' && plan.mode==='plan'){
@@ -1218,7 +1241,19 @@ export class ProjectAgent {
     }
     if(['review-waiting','awaiting-version'].includes(pending.state)||pending.handoff)return;
     const dispatch=plan.state==='running'&&pending.authorized&&(!change||pending.seq<change.start);
-    if(!pending.task_id&&!pending.recovered_task&&(!dispatch||pending.state==='blocked'))return;
+    if(!pending.task_id&&!pending.recovered_task){
+      if(!dispatch)return;
+      if(pending.state==='blocked'){
+        // 0.68.0 stopped before task creation. Re-resolve that one legacy error only.
+        const name=legacySkillFailure.exec(pending.error)?.[1];
+        if(!name)return;
+        const data=parse(pending.data);
+        const instruction=stepInstruction(data,pending.revision_task&&parse(pending.revision_task));
+        if(data.executor==='codex'||(!data.selectedSkills?.includes(name)&&!extractSkillNames(instruction).includes(name)))return;
+        if(!this.db.prepare("UPDATE pa_steps SET state='ready',error=NULL WHERE id=? AND state='blocked' AND task_id IS NULL AND error=?").run(pending.id,pending.error).changes)return;
+        pending.state='ready';pending.error=null;
+      }
+    }
     const step={...pending,data:parse(pending.data)};
     if(step.state==='checking'){
       if(dispatch)await this.results.deliver(step);
@@ -1254,8 +1289,19 @@ export class ProjectAgent {
       WHERE s.id=? AND s.task_id=? AND (s.state<>'done' OR s.handoff=1) AND p.state IN ${openPlans}`).get(s.id,task.id);
     const existingId=s.task_id||s.recovered_task;
     let task=existingId&&this.service.tasks.get(existingId);
-    if(task&&!s.task_id)this.db.prepare("UPDATE pa_steps SET task_id=?,state='working' WHERE id=?").run(task.id,s.id);
+    // Reconstruct the notice from the actual frozen input, including after a crash before binding.
+    const bind=task=>{
+      const requested=new Set([...(d.selectedSkills||[]),...extractSkillNames(stepInstruction(d,revision))]);
+      const skipped=[...requested].filter(name=>!task.input.selectedSkills?.includes(name));
+      return this.db.prepare(`UPDATE pa_steps SET task_id=?,state=CASE WHEN state='blocked' THEN state ELSE 'working' END,
+        error=CASE WHEN state='blocked' THEN error END,skipped_skills=?
+        WHERE id=? AND coalesce(operation_id,id)=? AND state IN ('ready','working','blocked') AND task_id IS NULL
+        AND EXISTS (SELECT 1 FROM pa_plans WHERE id=? AND state IN ${openPlans})`)
+        .run(task.id,skipped.length?json(skipped):null,s.id,s.operation_id||s.id,id).changes;
+    };
+    if(task&&!s.task_id&&!bind(task))return;
     if(task){
+      if(s.state==='blocked'&&task.dispatchStatus==='draft')return;
       if(external&&this.host.externalRunning(task.id))return;
       const saved=this.db.prepare(`SELECT v.id AS versionId,v.card_id AS cardId,c.requirement_id AS requirementId,v.number,v.task_id AS taskId
         FROM output_card_outputs o JOIN output_card_versions v ON v.id=o.version_id AND v.primary_ref=o.source_ref
@@ -1316,10 +1362,7 @@ export class ProjectAgent {
       if(!created||this.service.store.closed)return;
       task=created.task;
       // Stop may already have recovered the new task from its operation and closed the step.
-      const bound=this.db.prepare(`UPDATE pa_steps SET task_id=?,state='working',error=NULL
-        WHERE id=? AND coalesce(operation_id,id)=? AND state IN ('ready','working') AND EXISTS (SELECT 1 FROM pa_plans WHERE id=? AND state IN ${openPlans})`)
-        .run(task.id,s.id,s.operation_id||s.id,id);
-      if(!bound.changes)return;
+      if(!bind(task))return;
       // The creation transaction froze these dependencies. Later edits affect future steps only.
       receipts=undefined;
     }

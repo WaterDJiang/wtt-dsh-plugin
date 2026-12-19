@@ -61,6 +61,12 @@ test('native provider catalog respects Host winners, invocation policy and origi
   const loaded = await f.ctx.skills.get('user-only', { cwd: f.workspace });
   assert.deepEqual(loaded.resourceBase, { kind: 'directory', path: path.join(f.first, 'user-only') });
   await assert.rejects(catalog.resolve(f.workspace, ['model-only']), /不可调用/);
+  const missing=[];
+  const tolerant={onMissing:name=>missing.push(name)};
+  const available=await catalog.resolve(f.workspace,['shared-course','absent','user-only','absent'],undefined,tolerant);
+  assert.deepEqual(available,selected);
+  await assert.rejects(catalog.resolve(f.workspace,['model-only'],undefined,tolerant),/不可调用/);
+  assert.deepEqual(missing,['absent']);
   await assert.rejects(catalog.resolve(f.workspace, ['/home/any/SKILL.md']), /合法 Skill/);
 });
 

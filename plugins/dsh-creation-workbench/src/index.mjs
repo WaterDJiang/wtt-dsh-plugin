@@ -16,7 +16,7 @@ import { importedFileResponse } from './media-response.mjs';
 import { createNativeTaskStateTracker } from './native-task-state.mjs';
 import { isActiveTaskPhase } from './pending-card-state.mjs';
 import { createTaskControl } from './task-control.mjs';
-import { readReviewImage } from './review-image.mjs';
+import { readReviewImage, reviewMediaPath } from './review-image.mjs';
 import { projectVideoPreview } from './project-video-preview.mjs';
 import { editorParentOrigin } from './baoyu-runtime.mjs';
 import { createProductionObserver } from './production-control.mjs';
@@ -214,7 +214,9 @@ export function apply(ctx, config = {}) {
           if(url.searchParams.has('projectReferenceSearch')){if(!projectId)throw new Error('搜索文件必须指定项目');return Response.json(service.projectFiles.searchReferences(url.searchParams.get('projectReferenceSearch')),{headers})}
           if(url.searchParams.has('reviewImage')){
             if(!projectId)throw new Error('候选图片预览必须指定项目');
-            const file=await readReviewImage(service,url.searchParams.get('reviewImage'),url.searchParams.get('hash'));
+            const hash=url.searchParams.get('hash');
+            const relative=reviewMediaPath(service,url.searchParams.get('reviewImage'),hash,url.searchParams.get('reviewTask'));
+            const file=await readReviewImage(service,relative,hash);
             return importedFileResponse(file,{method:request.method,preview:true,headers});
           }
           if(url.searchParams.has('projectFilePreview')){if(!projectId)throw new Error('文件预览必须指定项目');return Response.json(await service.projectFiles.preview(url.searchParams.get('projectFilePreview')),{headers})}
@@ -222,7 +224,8 @@ export function apply(ctx, config = {}) {
           if(url.searchParams.has('projectFileStat')){if(!projectId)throw new Error('文件预览必须指定项目');return Response.json(service.projectFiles.stat(url.searchParams.get('projectFileStat')),{headers})}
           if(url.searchParams.has('projectFileDownload')){
             if(!projectId)throw new Error('文件下载必须指定项目');
-            const relative=url.searchParams.get('projectFileDownload'),hash=url.searchParams.get('hash');
+            const hash=url.searchParams.get('hash');
+            const relative=reviewMediaPath(service,url.searchParams.get('projectFileDownload'),hash,url.searchParams.get('reviewTask'));
             const inline=url.searchParams.get('preview')==='1';
             const video=await projectVideoPreview(service.projectFiles,relative,{hash,signal:request.signal,
               response:{method:request.method,range:request.headers.get('range'),preview:inline,headers}});

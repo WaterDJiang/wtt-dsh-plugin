@@ -102,6 +102,23 @@ test('plain-text media rows with a SHA-256 work beside Markdown without guessing
   ])
 })
 
+test('中文说明、行内路径和括号内指纹均保留原任务媒体，不把说明当成目录', () => {
+  const hash = 'ad'.repeat(32), base = 'courses/abc-123/tasks/task-1/working'
+  const rows = [
+    `剪辑已完成。样片：${base}/预览.mp4 — SHA-256: ${hash}（12 秒）`,
+    `角色图（第一版）${base}/预览.png — SHA-256: ${hash}`,
+    `请看 working/拼图.jpg（四帧拼图，SHA-256: ${hash}）再选。`,
+    `视频（竖版 / 字幕）：${base}/视频.mp4 — SHA-256: ${hash}`,
+    `请检查 working/封面.webp — SHA-256: ${hash}`,
+  ]
+  assert.deepEqual(reviewMediaFromQuestion('/project', rows.join('\n')).map(m => m.path),
+    [base+'/预览.mp4', base+'/预览.png', 'working/拼图.jpg', base+'/视频.mp4', 'working/封面.webp'])
+  for (const prefix of ['https://host/', '../', '.wtt-workbench/', '/other/', 'file:///']) {
+    assert.deepEqual(reviewMediaFromQuestion('/project', `视频：${prefix}${base}/test.mp4 — SHA-256: ${hash}`), [])
+  }
+  assert.deepEqual(reviewMediaFromQuestion('/project', `请看 working/a.jpg（working/b.png，SHA-256: ${hash}）`).filter(m=>m.path==='working/a.jpg'), [])
+})
+
 test('task reviews include candidates in detail and option descriptions without pairing hashes across fields or questions', () => {
   const root = '/tmp/项目', hash = 'ab'.repeat(32)
   const images = reviewMediaFromInteraction(root, { questions: [

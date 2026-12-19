@@ -1,7 +1,7 @@
 const KINDS = new Set(['question', 'plan-review', 'approval']);
 const answerLocks = new Set();
 const submittedAnswers = new Set();
-export const MEDIA_REVIEW_INSTRUCTION = '需要确认图片、四帧拼图或视频时，先生成项目内可打开的 PNG／JPEG／WebP／GIF 或 MP4／WebM，再调用 ask_user_question。在 question 正文中每项单列一行：Markdown 文件链接（项目相对路径） — SHA-256: 实际文件的 64 位校验值。写明本次审阅的版本；候选图留在本任务工作目录即可，获批前不登记为正式成果。';
+export const MEDIA_REVIEW_INSTRUCTION = '需要确认图片、四帧拼图或视频时，先生成项目内可打开的 PNG／JPEG／WebP／GIF 或 MP4／WebM，再调用 ask_user_question。在 question 正文中每项单列一行：Markdown 文件链接（项目相对路径） — SHA-256: 实际文件的 64 位校验值。路径从项目根目录写全，勿只写文件名或临时网址。写明本次审阅的版本，保留候选文件原路径和内容直到用户回答，获批前不登记为正式成果。';
 export const SKILL_CONFIRMATION_INSTRUCTIONS = [
   'Skill 沟通契约：默认遵循所选 Skill 的全部人工确认门。只有本任务用户指令明确授权、且 Skill 本身支持的自动模式才可采用；其他任务或历史对话授权不继承，硬门和执行权限不能绕过。',
   '需要补信息、审阅大纲／设计方案／PPT 样章时，先形成可审阅正文或真实文件，再调用 DSH 原生 ask_user_question；不要只在聊天里写“请确认”后结束。',
@@ -12,6 +12,20 @@ export const SKILL_CONFIRMATION_INSTRUCTIONS = [
 ];
 export const interactionLabel = interaction => ({ question: '等待你回答', 'plan-review': '等待你确认方案', approval: '等待你授权' }[interaction?.kind] || '需要你处理');
 export const questionFingerprint = interaction => JSON.stringify(interaction?.questions || []);
+
+// A retained session can rebuild its question object after returning to the canvas.
+// Only the native read-only preview may follow that replacement. Submission still
+// requires the live interaction object in answerTaskInteraction.
+export function sameReviewQuestion(entry, current) {
+  const before = entry?.interaction, live = current?.interaction;
+  if (!before || !live || entry.key !== current.key || entry.task.id !== current.task.id ||
+      before.sessionId !== entry.task.sessionId || before.sessionId !== current.task.sessionId ||
+      before.sessionId !== live.sessionId || live.getSnapshot?.()?.closed) return false;
+  if (before === live) return true;
+  return ['question', 'plan-review'].includes(before.kind) && before.kind === live.kind &&
+    !!before.callId && before.callId === live.callId && before.key === live.key &&
+    questionFingerprint(before) === questionFingerprint(live);
+}
 
 export function taskInteractions(tasks, statuses, requirementId) {
   return tasks.filter(task => task.kind === 'ai' && task.requirementId === requirementId && task.sessionId)

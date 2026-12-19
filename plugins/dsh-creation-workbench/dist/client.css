@@ -3648,6 +3648,14 @@ html:not([data-ds-theme-source]) body[data-ds-dark-theme] .wtt-project-workbench
   font-size: var(--wtt-text-xs);
   line-height: 1.5;
 }
+.wtt-agent-step-note.wtt-skipped-skills {
+  color: var(--wtt-ui-warning);
+  overflow-wrap: anywhere;
+}
+.wtt-task-controls[data-blocked] > span {
+  max-height: 6em;
+  overflow: auto;
+}
 .wtt-agent-step-note ul {
   margin-block: var(--wtt-space-1);
   padding-inline-start: var(--wtt-space-4);

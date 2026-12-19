@@ -1183,6 +1183,20 @@ try {
         await review.getByRole('button',{name:'执行此项',exact:true}).click();
         await panel.getByRole('button',{name:'收起小瓦'}).click();
       }
+      const repairMissing=process.env.WTT_AGENT_MISSING_SKILL==='repair';
+      if(repairMissing){
+        await launcher.click();
+        await panel.getByRole('button',{name:'重试这一步',exact:true}).waitFor({timeout:26000});
+        await panel.getByText(/未找到技能「wtt-qa-missing」。点「修改这一步」/).first().waitFor();
+        assert.equal(agentModel.calls.filter(c=>c.name==='course_save_outline').length,1);
+        if(process.env.WTT_SMOKE_ARTIFACTS)await panel.screenshot({path:path.join(process.env.WTT_SMOKE_ARTIFACTS,'补充步骤要求.png')});
+        await panel.getByRole('button',{name:'修改这一步',exact:true}).click();
+        const fix=page.getByRole('dialog',{name:'步骤设置'});
+        await fix.getByLabel('这一步怎么做').fill('从脚本写分镜');
+        await fix.getByRole('button',{name:'保存并重试'}).click();
+        await fix.waitFor({state:'hidden'});
+        await panel.getByRole('button',{name:'收起小瓦'}).click();
+      }
       const deadline=Date.now()+40000;
       let live=await state();
       while(live.plans[0]?.state!=='done'&&Date.now()<deadline&&!live.plans[0]?.steps.some(s=>s.state==='blocked')){
@@ -1197,6 +1211,17 @@ try {
         assert.ok(agentModel.skillInvocations.includes('supervisor')&&agentModel.skillInvocations.includes('task'),'DSH 应向助手和委托子任务都注入实际技能正文');
       }else assert.ok(sources.every(s=>s.requirementId===fixture.id));
       const receipts=(await state()).plans[0].steps.map(s=>s.receipt);assert(receipts.every(r=>r.requirementId===fixture.other&&r.versionId));
+      const missingSkill=process.env.WTT_AGENT_MISSING_SKILL==='1'||repairMissing;
+      if(missingSkill){
+        const second=live.plans[0].steps[1];
+        assert.deepEqual(second.skippedSkills,['wtt-qa-missing']);
+        const url=new URL(api.href);url.searchParams.set('task',second.taskId);
+        const {input}=await (await page.request.get(url.href)).json();
+        assert.deepEqual(input.selectedSkills,[]);
+        assert.equal(input.instruction,'从脚本写分镜');
+        assert.equal(input.sources[0].versionId,receipts[0].versionId);
+        assert.equal(input.sources[0].hash,receipts[0].hash);
+      }
       if(adoptedVersion){
         assert.equal(receipts[0].versionId,adoptedVersion);
         const taskURL=new URL(api.href);taskURL.searchParams.set('task',live.plans[0].steps[1].taskId);
@@ -1206,6 +1231,10 @@ try {
         console.log('PASS 暂停同步、卡片接管与'+(process.env.WTT_AGENT_REPLACE==='1'?'换卡确认':'交回')+' V2、继续后仅派发一次并冻结对应版本和哈希');
       }
       await launcher.click();
+      if(missingSkill){
+        await panel.getByText('未找到技能，已跳过 wtt-qa-missing',{exact:true}).waitFor();
+        if(process.env.WTT_SMOKE_ARTIFACTS)await panel.screenshot({path:path.join(process.env.WTT_SMOKE_ARTIFACTS,'聊天跳过缺失技能.png')});
+      }
       await plansTab.click();await panel.getByText('已完成 · 共 2 步',{exact:true}).waitFor();
       await panel.getByRole('heading',{name:'历史任务',exact:true}).waitFor();
       const historyPlan=panel.locator('.wtt-agent-plan').filter({hasText:'已完成 · 共 2 步'}).first();
@@ -1213,6 +1242,10 @@ try {
       await historyPlan.locator('.wtt-agent-step-number').first().waitFor();
       assert.deepEqual(await historyPlan.locator('.wtt-agent-step-number').allTextContents(),['1','2']);
       const historySteps=historyPlan.getByRole('list',{name:'任务步骤'});
+      if(missingSkill){
+        await historySteps.getByText('未找到技能，已跳过 wtt-qa-missing',{exact:true}).waitFor();
+        console.log('PASS 第二步缺失技能自动跳过，沿用首步版本与哈希，聊天与历史均有提示');
+      }
       assert.equal(await historySteps.getByRole('listitem').count(),2);
       const taskHeading=await historyPlan.locator(':scope > summary strong').boundingBox();
       const stepBadge=await historySteps.locator('.wtt-agent-step-number').first().boundingBox();

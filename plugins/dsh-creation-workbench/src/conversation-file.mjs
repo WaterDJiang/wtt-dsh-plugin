@@ -52,8 +52,21 @@ export function reviewMediaFromQuestion(root, question) {
   }
   // Native review questions may list a plain path and its checksum as a text row.
   const plain = /^[ \t]*(?:(?:[-*+]|\d+[.)])[ \t]+)?(?:([\p{L}\p{N}][\p{L}\p{N} _-]{0,39})(?:：[ \t]*|:[ \t]+))?(?=\S)([^\x00-\x1f\u2028\u2029`<>\[\]|:：;；]+?\.(?:mp4|webm|png|jpe?g|webp|gif))(?=[ \t—–;；,:：-]*(?:\r?\n[ \t]*)?(?:sha[- ]?256|哈希|校验值)(?=[\s:：=]))/gimu
+  // A caption before a task path is not part of the filename. Only accept explicit
+  // path starts, never a suffix of another directory, a URL or a Markdown link.
+  const inline = /(?:^|[\t ：，。！？；）】])((?:courses\/[\w-]+\/tasks\/[\w-]+\/|working\/)[^\s`<>\[\]|:：;；，（）]{1,1024}?\.(?:mp4|webm|png|jpe?g|webp|gif))(?=[ \t—–;；,:：-]*(?:\r?\n[ \t]*)?(?:[（(][^\/\\\r\n()（）.，,]{0,36}[，,]\s*)?(?:sha[- ]?256|哈希|校验值)(?=[\s:：=]))/gimu
+  const inlineEnds = new Set()
+  for (const match of text.matchAll(inline)) {
+    const end = match.index + match[0].length
+    const start = end - match[1].length
+    if (references.some(ref => ref.start <= start && ref.end > start)) continue
+    references.push({ file: match[1], start, end })
+    inlineEnds.add(end)
+    if (inlineEnds.size >= 200) break
+  }
   let plainCount = 0
   for (const match of text.matchAll(plain)) {
+    if (inlineEnds.has(match.index + match[0].length)) continue
     const file = match[2].trim()
     if (match[1] || /[\\/]/.test(file) || !/\s/.test(file)) {
       references.push({ file, start: match.index, end: match.index + match[0].length })
@@ -68,7 +81,7 @@ export function reviewMediaFromQuestion(root, question) {
       : /\.(png|jpe?g|webp|gif)$/i.test(reference.file) ? 'image' : null
     if (!kind) continue
     const tail = text.slice(reference.end, references[index + 1]?.start ?? text.length)
-    const checksum = tail.match(/^[\s—–:：;；,-]*(?:(?:草稿\s*)?(?:sha[- ]?256|哈希|校验值)\s*[:：=]?\s*)?(?:`([a-f\d]{64})`|([a-f\d]{64})(?![a-f\d]))/iu)
+    const checksum = tail.match(/^[\s—–:：;；,-]*(?:[（(][^\/\\\r\n()（）.，,]{0,36}[，,]\s*(?=sha[- ]?256|哈希|校验值))?(?:(?:草稿\s*)?(?:sha[- ]?256|哈希|校验值)\s*[:：=]?\s*)?(?:`([a-f\d]{64})`|([a-f\d]{64})(?![a-f\d]))/iu)
     if (!checksum) continue
     try {
       const selection = conversationFileSelection(root, reference.file)

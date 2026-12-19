@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { taskInteractions, buildQuestionAnswer, answerTaskInteraction, queuedQuestionCalls, SKILL_CONFIRMATION_INSTRUCTIONS } from '../src/skill-interactions.mjs';
+import { taskInteractions, buildQuestionAnswer, answerTaskInteraction, queuedQuestionCalls, sameReviewQuestion, SKILL_CONFIRMATION_INSTRUCTIONS } from '../src/skill-interactions.mjs';
 import { watchCourseTaskSessions } from '../src/session.mjs';
 
 const question = (id = 'q') => ({ kind: 'question', key: id, sessionId: 'session-a', questions: [{ id, question: '选择范围', options: [{ label: '半天' }, { label: '一天' }] }] });
@@ -30,6 +30,16 @@ test('方案修改永不携带批准标签，权限不可用问题回答替代',
   assert.deepEqual(buildQuestionAnswer(pending, { p: { selected: ['确认继续'], custom: '增加案例' } }, 'modify').answers[0], { id: 'p', selected: ['修改方案'], custom: '增加案例' });
   assert.throws(() => buildQuestionAnswer(pending, {}, 'modify'), /修改意见/);
   assert.throws(() => buildQuestionAnswer({ kind: 'approval' }, {}), /原生任务/);
+});
+
+test('返回画布时仅恢复同一问题的只读预览，不复用旧对象提交',async()=>{
+  const original=entry({...question(),callId:'call-1'});
+  const restored=entry(structuredClone(original.interaction));
+  assert(sameReviewQuestion(original,restored));
+  await assert.rejects(answerTaskInteraction(original,{},()=>restored),/已结束或发生变化/);
+  for(const change of [{callId:'call-2'},{sessionId:'other'},{kind:'approval'},{questions:[]},{getSnapshot:()=>({closed:true})}])
+    assert.equal(sameReviewQuestion(original,entry({...restored.interaction,...change})),false);
+  assert.equal(sameReviewQuestion(original,undefined),false);
 });
 
 test('当前请求身份、重复点击和已回答请求均受保护', async () => {

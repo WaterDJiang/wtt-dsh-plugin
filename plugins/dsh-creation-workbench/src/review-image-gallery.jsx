@@ -46,7 +46,7 @@ export function ReviewMediaGallery({ items, getHref, onOpen }) {
         aria-label={`播放候选视频 ${index + 1}：${image.name}`} title={image.name} onClick={() => open(image, index)}>
         <UiIcon name="video" /><span>{image.name}</span>
       </UiButton>
-      : <CandidateImage key={`${image.path}:${image.hash}`} image={image} number={index + 1} href={getHref(image, true)}
+      : <CandidateImage key={getHref(image, true)} image={image} number={index + 1} href={getHref(image, true)}
         onOpen={() => open(image, index)} />)}</div>
     {items.length > 3 && <UiButton variant="ghost" size="compact" onClick={() => setAll(value => !value)}>{all ? '收起' : `展开其余 ${items.length - 3} ${videos ? '项' : '张'}`}</UiButton>}
     {opened !== null && <CandidateDialog image={items[opened]} number={opened + 1} getHref={getHref} onClose={() => setOpened(null)} />}

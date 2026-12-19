@@ -26,6 +26,12 @@ export async function projectAgentModel(fixture){
       if(skill)skillInvocations.push(task?'task':'supervisor');
       let name,input;
       if(!ended&&turn){name='workbench_project';input={action:'plan',turnId:turn[1],data:JSON.stringify({title:'浏览器跨画布委托',steps:[{title:'脚本',type:'text',instruction:skill&&text.includes('"skills":["wtt-qa-layout"]')?'/wtt-qa-layout 写验收脚本':'写验收脚本',requirementId:fixture.other},{title:'分镜',type:'text',instruction:'从脚本写分镜',requirementId:fixture.other,useSelection:false,dependsOn:[1]}]})};}
+      const missing=process.env.WTT_AGENT_MISSING_SKILL;
+      if(['1','repair'].includes(missing)&&input?.action==='plan'){
+        const plan=JSON.parse(input.data);
+        Object.assign(plan.steps[1],{instruction:missing==='repair'?'/wtt-qa-missing':'/wtt-qa-missing 从脚本写分镜',selectedSkills:['wtt-qa-missing']});
+        input.data=JSON.stringify(plan);
+      }
       if(!ended&&task&&canvas){name='course_save_outline';input={requirementId:canvas[1],taskId:task[1],primary:true,markdown:'# '+(text.includes('从脚本写分镜')?'验收分镜':'验收脚本'),operationId:randomUUID()};}
       if(!ended&&turn&&text.includes('回忆验收')){name='workbench_project';input={action:'context',turnId:turn[1],data:'{"query":"脚本"}'};}
       const gate=process.env.WTT_AGENT_SMOKE_QUESTION==='1'&&task&&canvas&&text.includes('写验收脚本');

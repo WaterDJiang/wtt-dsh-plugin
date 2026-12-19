@@ -39,7 +39,7 @@ export function StepSettings({step,plan,act,changeIndex,skillsOnly,catalog,catal
   useEffect(()=>{ref.current?.showModal();},[]);
   async function save(event){
     event.preventDefault();
-    const result=await act(plan,'configure-step',{scopeToken,instruction,selectedSkills:skills,confirmVersion:manual,
+    const result=await act(plan,step.canRepair?'repair-step':'configure-step',{scopeToken,instruction,selectedSkills:skills,confirmVersion:manual,
       ...(changeIndex===undefined?{stepId:step.id}:{changeId:plan.change.id,changeIndex})});
     if(result===true)onClose();
     else setError(typeof result==='string'?result:'步骤正在更新，请稍后重试');
@@ -75,12 +75,12 @@ export function StepSettings({step,plan,act,changeIndex,skillsOnly,catalog,catal
           {!catalogLoading&&(catalogError||!candidates.length)&&<UiButton size="compact" onClick={()=>void onRefreshSkills().catch(()=>{})}>刷新技能列表</UiButton>}
         </div>}
         {skillsOnly&&!instruction.trim()&&<p role="alert">移除后提示词为空，请在「步骤设置」里补充这一步的要求。</p>}
-        {!skillsOnly&&<label>成果完成后<select value={manual?'manual':'auto'} onChange={e=>setManual(e.target.value==='manual')}>
+        {!skillsOnly&&<label>成果完成后<select disabled={step.canRepair} value={manual?'manual':'auto'} onChange={e=>setManual(e.target.value==='manual')}>
           <option value="auto">检查通过后自动继续</option><option value="manual">等我确认成果版本</option>
         </select></label>}
         {error&&<p role="alert">{error}</p>}
       </DialogBody>
-      <DialogFooter><UiButton disabled={busy} onClick={onClose}>取消</UiButton><UiButton variant="primary" type="submit" disabled={busy||!instruction.trim()}>{skillsOnly?'保存技能':'保存步骤'}</UiButton></DialogFooter>
+      <DialogFooter><UiButton disabled={busy} onClick={onClose}>取消</UiButton><UiButton variant="primary" type="submit" disabled={busy||!instruction.trim()}>{step.canRepair?'保存并重试':skillsOnly?'保存技能':'保存步骤'}</UiButton></DialogFooter>
     </form>
   </dialog>;
 }

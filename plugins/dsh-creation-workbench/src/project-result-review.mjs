@@ -211,7 +211,7 @@ export class ProjectResultReview {
     const next = requested ? {...data,userRevision:revision,configRevision:operationId} : data;
     this.db.prepare(`UPDATE pa_steps SET state='ready',task_id=NULL,operation_id=?,revision_task=?,data=?,
       revision_count=revision_count+?,result_review_id=CASE WHEN ? THEN NULL ELSE result_review_id END,
-      kept_version=CASE WHEN ? THEN kept_version ELSE NULL END,interaction=NULL,error=NULL WHERE id=?`)
+      kept_version=CASE WHEN ? THEN kept_version ELSE NULL END,interaction=NULL,error=NULL,skipped_skills=NULL WHERE id=?`)
       .run(operationId,JSON.stringify(revision),JSON.stringify(next),Number(!requested),Number(requested),Number(requested),stepId);
   }
 

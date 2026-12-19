@@ -9,7 +9,7 @@ import { ProjectAgent } from './project-agent.mjs';
 import { resultReviewSource } from './project-result-review.mjs';
 import { findCodex, ProjectCodexExecutor } from './project-codex-executor.mjs';
 import { readHostModelCatalog } from './model-selection.mjs';
-import { extractSkillNames } from './skill-commands.mjs';
+import { extractSkillNames, removeSkillCommand } from './skill-commands.mjs';
 
 // 只给用户提示原因。是否允许执行始终由原生请求决定。
 export function interactionKind(event,request){
@@ -138,9 +138,16 @@ export function projectAgents(ctx,projects,{catalogReady,verifyTaskSkills,taskCo
     async createTask(service,input,sources,settings,authorized,title,sessionId,executor){
       const names=[...new Set([...(input.selectedSkills||[]),...extractSkillNames(input.instruction)])];
       const scope=names.length&&sessionId?await skillScope(sessionId):undefined;
-      const skillRefs=names.length?await (await catalogReady).resolve(service.workspaceRoot,names,scope):[];
+      // Only a new project step may omit an absent skill. Frozen task verification stays strict.
+      const missing=[];
+      const skillRefs=names.length?await (await catalogReady).resolve(service.workspaceRoot,names,scope,{
+        onMissing:name=>missing.push(name),
+      }):[];
       if(!authorized())return null;
-      return service.createTask({...input,selectedSkills:names},{skillRefs,projectInputs:{sources,settings,title,...(executor==='codex'?{executor}:{})}});
+      const instruction=missing.reduce(removeSkillCommand,input.instruction);
+      if(!instruction.trim())throw Error(`未找到技能「${missing.join('、')}」。点「修改这一步」补充创作要求，或安装技能后重试。`);
+      return service.createTask({...input,instruction,selectedSkills:names.filter(name=>!missing.includes(name))},
+        {skillRefs,projectInputs:{sources,settings,title,...(executor==='codex'?{executor}:{})}});
     },
     async prompt(service,sessionId,prepared) {
       const args={sessionId,requestId:prepared.requestId,mode:'queue',content:[{type:'text',text:projects.prepared(service,prepared).prompt}]};

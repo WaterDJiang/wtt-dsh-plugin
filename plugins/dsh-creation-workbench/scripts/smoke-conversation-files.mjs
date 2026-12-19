@@ -3,7 +3,7 @@ import { seedProjectImages, checkProjectImages, checkProjectFileNavigation, chec
 import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { appendFile, mkdir, mkdtemp, open, readFile, stat, truncate, writeFile, rm, realpath } from 'node:fs/promises';
+import { appendFile, copyFile, mkdir, mkdtemp, open, readFile, rename, stat, truncate, writeFile, rm, realpath } from 'node:fs/promises';
 import { createReadStream, existsSync } from 'node:fs';
 import { createHash, randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
@@ -22,7 +22,8 @@ const referenceMode = process.argv[2] === 'references' || stressMode;
 const reviewMode = !process.argv[2];
 assert(!process.argv[2] || referenceMode || fileMode || mediaMode || navigationMode || organizeMode || budgetMode, '用法：node scripts/smoke-conversation-files.mjs [references|stress|files|media|navigation|organize|budget]');
 const run = promisify(execFile), repo = fileURLToPath(new URL('../', import.meta.url));
-const cli = path.join(repo, '.runtime/host/node_modules/@deepseek-ai/dsh/lib/bin.js');
+const cli = process.env.WTT_SMOKE_DSH_BIN || path.join(repo, '.runtime/host/node_modules/@deepseek-ai/dsh/lib/bin.js');
+const [hostCommand,...hostArguments] = process.env.WTT_SMOKE_DSH_BIN ? [cli] : [process.execPath,cli];
 const playwright = ['.runtime/canvas-smoke', '.runtime/jimeng-backend'].map(dir => path.join(repo, dir, 'node_modules/playwright-core/index.mjs')).find(existsSync);
 assert(playwright && existsSync(cli), '按README准备隔离DSH和Playwright运行时');
 const { chromium } = await import(pathToFileURL(playwright).href);
@@ -34,9 +35,15 @@ async function fixture(ctx) {
   const { readFileSync } = await import('node:fs');
   const { createAssistantMessage, createUserMessage, createToolResultMessage } = await import(process.env.WTT_SMOKE_LLM_URL);
   const root = process.env.WTT_COURSE_WORKSPACE, f = JSON.parse(readFileSync(root + '/fixture.json', 'utf8'));
+  async function createSession(sessionId) {
+    if (!f.conversationReferences && typeof ctx.sessions.create === 'function') return ctx.sessions.create(sessionId, { meta: { cwd: root } });
+    const handle = await ctx.agents.create({ sessionId, meta: { cwd: root } });
+    ctx.effect(() => () => handle.dispose());
+    return handle.agent.session;
+  }
   if (f.media) {
     for (const { sessionId, marker } of f.media.sessions) {
-      const s = ctx.sessions.create(sessionId, { meta: { cwd: root } }), turn = 1, step = 0;
+      const s = await createSession(sessionId), turn = 1, step = 0;
       s.append('turn/start', { turn }); s.append('step/start', { turn, step });
       s.append('request/header', { reason: 'initial', header: { config: { provider: 'manual-fixture', model: 'none' } } });
       s.append('user/message', createUserMessage({ content: [{ type: 'text', text: '合成媒体任务，未调用模型。' }], source: { kind: 'user' } }), { surfaceOp: 'append' });
@@ -45,9 +52,7 @@ async function fixture(ctx) {
     }
     return;
   }
-  const handle = f.conversationReferences ? await ctx.agents.create({ sessionId: f.sessionId, meta: { cwd: root } }) : null;
-  if (handle) ctx.effect(() => () => handle.dispose());
-  const s = handle?.agent.session || ctx.sessions.create(f.sessionId, { meta: { cwd: root } }), turn = 1, step = 0;
+  const s = await createSession(f.sessionId), turn = 1, step = 0;
   const text = '仅合成验收，无模型调用。\n\n| 文件 | 审核 |\n| --- | --- |\n| [V2 双人中全景](working/image.png) | 合成图片 |\n| [视频片段](working/video.mp4) | 合成视频 |\n| [导演文档](working/document.md) | 合成文档 |';
   if (f.conversationReferences || f.budget) {
     s.append('turn/start', {turn});s.append('step/start',{turn,step});
@@ -58,7 +63,7 @@ async function fixture(ctx) {
     ctx.effect(()=>ctx.connection.fetch.register({path:'/api/wtt-chat-file-fixture',methods:['GET'],requestBody:'buffered',fetch:async()=>Response.json({sessionId:s.id,seq:s.seq,callId:f.callId})}));return;
   }
   const question = f.imageHash
-    ? `是否采用这份合成内容？\n\n四帧拼图： working/review-grid.png — SHA-256: ${f.imageHash}\n视频： working/video.mp4 — SHA-256: ${f.videoHash}`
+    ? `是否采用这份合成内容？\n\n请看 working/review-grid.png（四帧拼图，SHA-256: ${f.imageHash}）\n样片（视频）：courses/${f.requirementId}/tasks/${f.taskId}/working/video.mp4 — SHA-256: ${f.videoHash}`
     : '是否采用这份合成内容？';
   const args = JSON.stringify({ questions: [{ id: 'review', header: '合成审核', question,
     options: [{ label: '采用', description: '仅明确提交才采用。' }, { label: '保留候选', description: '保留未提交选择。' }] }], timeout: 600 });
@@ -66,8 +71,9 @@ async function fixture(ctx) {
   s.append('request/header', { reason: 'initial', header: { config: { provider: 'manual-fixture', model: 'none' },
     tools: [{ name: 'ask_user_question', description: '合成问题', parameters: { type: 'object', properties: { questions: { type: 'array' }, timeout: { type: 'number' } } } }] } });
   s.append('user/message', createUserMessage({ content: [{ type: 'text', text: '仅查看合成文件。' }], source: { kind: 'user' } }), { surfaceOp: 'append' });
-  s.append('assistant/message', { turn, step, message: createAssistantMessage({ content: [{ type: 'text', text }, { type: 'tool-call', id: f.callId, name: 'ask_user_question', arguments: args }], source: { provider: 'manual-fixture', model: 'none' } }),
-    stream: [{ type: 'text-chunks', time0: Date.now(), index: 0, dt: [], texts: [text] }, { type: 'tool-call-chunks', time0: Date.now(), index: 1, dt: [], id: f.callId, name: 'ask_user_question', args: [args] }] }, { surfaceOp: 'append' });
+  const introText = '已准备审核文件。';
+  s.append('assistant/message', { turn, step, message: createAssistantMessage({ content: [{ type: 'text', text: introText }, { type: 'tool-call', id: f.callId, name: 'ask_user_question', arguments: args }], source: { provider: 'manual-fixture', model: 'none' } }),
+    stream: [{ type: 'text-chunks', time0: Date.now(), index: 0, dt: [], texts: [introText] }, { type: 'tool-call-chunks', time0: Date.now(), index: 1, dt: [], id: f.callId, name: 'ask_user_question', args: [args] }] }, { surfaceOp: 'append' });
   const call = s.append('tool/call', { turn, step, callId: f.callId, name: 'ask_user_question', arguments: args });
   s.append('tool/result', { turn, step, message: createToolResultMessage({ callId: f.callId, content: [{ type: 'text', text: JSON.stringify({ pending: true }) }], isError: false }) }, { surfaceOp: 'append', sourceEventSeqs: [call.seq] });
   s.append('step/end', { turn, step }); s.append('step/start', { turn, step: 1 });
@@ -421,6 +427,11 @@ image.save(sys.argv[1])`, reviewImage]);
         const digest = createHash('sha256');
         for await (const chunk of createReadStream(videoFile)) digest.update(chunk);
         f.videoHash = digest.digest('hex');
+        f.taskId = task.id;
+        const working = path.join(workspace, 'courses', canvas.id, 'tasks', task.id, 'working');
+        await mkdir(working, {recursive:true});
+        await rename(reviewImage, path.join(working, 'review-grid.png'));
+        await copyFile(videoFile, path.join(working, 'video.mp4'));
       }
       service.tasks.bindSession({ taskId: task.id, sessionId: f.sessionId });
       if (budgetMode) {
@@ -444,17 +455,18 @@ image.save(sys.argv[1])`, reviewImage]);
     PATH: path.dirname(process.execPath) + ':' + process.env.PATH, npm_config_offline: 'true' };
   await run(process.execPath, ['scripts/build.mjs'], { cwd: repo, timeout: 30000 });
   const candidate = process.env.WTT_SMOKE_PACKAGE || repo;
-  await run(process.execPath, [cli, 'plugin', '--profile', 'web', 'add', candidate], { cwd: workspace, env, timeout: 30000 });
-  await run(process.execPath, [cli, 'plugin', '--profile', 'web', 'add', plugin], { cwd: workspace, env, timeout: 30000 });
+  await run(hostCommand, [...hostArguments, 'plugin', '--profile', 'web', 'add', candidate], { cwd: workspace, env, timeout: 30000 });
+  await run(hostCommand, [...hostArguments, 'plugin', '--profile', 'web', 'add', plugin], { cwd: workspace, env, timeout: 30000 });
   for (const file of ['src/embedded-conversation.jsx', 'src/client.jsx', 'src/outcome-viewer.jsx', 'src/canvas.jsx', 'dist/client.js']) assert.deepEqual(await readFile(path.join(candidate, file)), await readFile(path.join(env.DSH_HOME, 'profiles/web/node_modules/@wtt/dsh-creation-workbench', file)));
-  host = spawn(process.execPath, [cli, 'web', '--port', '0', '--no-open'], { cwd: workspace, env, stdio: ['ignore', 'pipe', 'pipe'] });
+  host = spawn(hostCommand, [...hostArguments, 'web', '--port', '0', '--no-open'], { cwd: workspace, env, stdio: ['ignore', 'pipe', 'pipe'] });
   const login = await loginUrl(host);
-  browser = await chromium.launch({ executablePath: process.env.WTT_SMOKE_CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true });
-  const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } }); page.setDefaultTimeout(10000);
+  browser = await chromium.launch({ headless: true });
+  const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 1440, height: 1000 } }); page.setDefaultTimeout(10000);
   const errors = [], logs = [];
   page.on('pageerror', error => errors.push(error.message)); page.on('console', message => { if (['error', 'warning'].includes(message.type())) logs.push(message.text()); });
   try {
     await page.goto(login);
+    if(reviewMode)assert.equal((await page.request.get(new URL('/api/wtt-chat-file-fixture',login).href)).status(),200,'确认问题夹具未加载');
     const intro = page.getByRole('button', { name: '继续', exact: true }); if (await intro.waitFor({ timeout: 1800 }).then(() => true, () => false)) await intro.click();
     const account = page.getByRole('dialog').filter({ hasText: '开始使用' }).getByRole('button', { name: '关闭', exact: true }); if (await account.waitFor({ timeout: 1800 }).then(() => true, () => false)) await account.click();
     await page.getByRole('button', { name: 'WTT 创作工作台', exact: true }).click(); await page.getByRole('combobox', { name: '当前画布', exact: true }).selectOption(f.requirementId);
@@ -591,6 +603,23 @@ image.save(sys.argv[1])`, reviewImage]);
     await main.getByRole('button', { name: 'V2 双人中全景', exact: true }).click(); await image.waitFor();
     await canvas.getByRole('button', { name: '关闭成果预览', exact: true }).click();
     assert.equal(await page.getByRole('dialog', { name: '无法打开文件' }).count(), 0);
+    await page.reload();
+    if (await account.waitFor({timeout:1800}).then(() => true, () => false)) await account.click();
+    const selectCanvas = page.getByRole('combobox', { name: '当前画布', exact: true });
+    await page.getByRole('button', { name: 'WTT 创作工作台', exact: true }).waitFor();
+    if (!await selectCanvas.isVisible()) await page.getByRole('button', { name: 'WTT 创作工作台', exact: true }).click();
+    await selectCanvas.selectOption(f.requirementId);
+    await taskButton.locator('.wcc-studio-task-badge').filter({hasText:/^1$/}).waitFor();
+    const resume = canvas.getByRole('button', { name: '处理待确认', exact: true });
+    if (!await resume.isVisible()) await taskButton.click();
+    await resume.click();
+    await thumbnail.locator('img').evaluate(img => img.decode());
+    await playCandidate.click();
+    await checkVideoRange(page, reviewVideo);
+    await videoDialog.getByRole('button',{name:'关闭候选视频',exact:true}).click();
+    await review.screenshot({path:path.join(artifacts,'review-after-reload.png')});
+    assert.deepEqual(await readState(),before,'刷新并查看媒体不应改变原会话或提交回答');
+    console.log('PASS 整页刷新后恢复原待办、图片和视频');
     assert.deepEqual(errors, []);
     const layoutWarning = '[React Flow]: The parent container needs a width and a height to render the graph. Help: https://reactflow.dev/error#004';
     assert.equal(logs.filter(message => message === layoutWarning).length, 2, '窄视口切换的既有画布尺寸警告不可增加');

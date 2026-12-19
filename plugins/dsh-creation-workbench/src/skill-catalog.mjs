@@ -206,7 +206,7 @@ export async function createWorkbenchSkillCatalog(ctx, config = {}) {
   }
   return {
     list(cwd) { return run(() => observe(cwd || initialCwd, active, settings, [...startupWarnings])); },
-    resolve(cwd, names, scope) {
+    resolve(cwd, names, scope, { onMissing } = {}) {
       return run(async () => {
         const requested = skillNames(names, '调用的 Skill');
         const result = [];
@@ -216,7 +216,11 @@ export async function createWorkbenchSkillCatalog(ctx, config = {}) {
         const workspace = workingDirectory ? await workingDirectory.ensure(scope) : cwd;
         for (const name of requested) {
           const skill = await registry.get(name, { cwd: workspace || cwd || initialCwd, ...(scope ? { scope } : {}) });
-          if (!skill?.invocation.userInvocable) throw new Error(`技能「${name}」不存在或当前不可调用；原任务与文件保留，请重新选择本机技能创建任务。`);
+          if (skill == null && onMissing) {
+            onMissing(name);
+            continue;
+          }
+          if (!skill?.invocation.userInvocable) throw new Error(`技能「${name}」${skill ? '当前不可调用，请核对技能权限' : '不存在，请重新选择本机技能'}。`);
           result.push({ name: skill.name, description: skill.description, path: skill.path ?? null, hash: hash(skill.content) });
         }
         return result;

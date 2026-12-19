@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import {WorkbenchService} from '../src/service.mjs';
 import {ProjectAgent} from '../src/project-agent.mjs';
+import {projectAgents} from '../src/project-agent-host.mjs';
 import {planTemplates,readTemplate} from '../src/project-plan-templates.mjs';
 import {splicePlanSteps} from '../src/plan-step-order.mjs';
 import {projectAssistants} from '../src/project-assistants.mjs';
@@ -46,6 +47,99 @@ async function fixture(t,mode='plan',assistantId){
   }
   return {get agent(){return agent},get service(){return service},host,sent,a,b,root,session,turn,plan,propose,restart,publish};
 }
+
+function useSkillHost(f,resolve){
+  const api=projectAgents({sessionController:{resolveAgent:async id=>({agent:{id}})}},
+    {records:new Map()},{catalogReady:Promise.resolve({resolve})});
+  f.host.createTask=api.get(f.service).host.createTask;
+  api.close(); // Use the fixture's manual clock, never a second scheduler.
+}
+
+test('旧计划第二步因技能缺失卡住，恢复时只跳过缺失项，保留版本、来源、其他技能和手动确认',async t=>{
+  const f=await fixture(t,'auto');
+  const original='/absent 从脚本写分镜 /real-skill 参考 https://example.org/absent';
+  Object.assign(f.plan.steps[1],{selectedSkills:['absent','real-skill'],instruction:original,confirmVersion:true});
+  f.propose();await f.agent.tick();await f.publish(0,{primary:true});await f.agent.tick();
+  const plan=f.agent.plans()[0], [first,second]=plan.steps;
+  assert.equal(first.state,'done');
+  const old='技能「absent」不存在或当前不可调用；原任务与文件保留，请重新选择本机技能创建任务。';
+  f.agent.db.prepare("UPDATE pa_steps SET state='blocked',error=? WHERE id=?").run(old,second.id);
+  let calls=0;
+  useSkillHost(f,async(_cwd,names,scope,{onMissing})=>{
+    calls++;assert.deepEqual(names,['absent','real-skill']);assert.equal(scope.id,f.session);
+    onMissing('absent');return [{name:'real-skill',hash:'f'.repeat(64)}];
+  });
+  await f.agent.control({id:plan.id,command:'pause'});
+  f.restart();await f.agent.tick();assert.equal(calls,0);
+  await f.agent.control({id:plan.id,command:'resume'});await f.agent.tick();await f.agent.tick();
+  assert.equal(calls,1);assert.equal(f.sent.length,2);
+  const {input}=f.service.tasks.get(f.sent[1].prepared.taskId);
+  assert.deepEqual(input.selectedSkills,['real-skill']);
+  assert.equal(input.instruction,'从脚本写分镜 /real-skill 参考 https://example.org/absent');
+  assert.equal(input.sources[0].versionId,first.receipt.versionId);
+  await f.publish(1,{primary:true});await f.agent.tick();f.restart();await f.agent.tick();
+  const step=f.agent.plans()[0].steps[1];
+  assert.equal(step.state,'awaiting-version');assert.equal(step.instruction,original);
+  assert.deepEqual(step.skippedSkills,['absent']);assert.deepEqual(step.selectedSkills,['absent','real-skill']);
+  assert.equal(f.sent.length,2);
+});
+
+test('技能目录临时故障不自动重发，手动重试可恢复，旧点击不可复用',async t=>{
+  const f=await fixture(t,'auto');
+  f.plan.steps[0].selectedSkills=['retry-skill'];
+  let calls=0;
+  useSkillHost(f,async()=>{if(++calls<3)throw Error('读取技能目录超时');return [{name:'retry-skill',hash:'e'.repeat(64)}];});
+  f.propose();await f.agent.tick();f.restart();await f.agent.tick();await f.agent.tick();
+  assert.equal(calls,1);assert.equal(f.sent.length,0);
+  const {id,scopeToken,steps:[step]}=f.agent.plans()[0];
+  assert(step.canRepair&&step.canRecheck);assert.equal(step.skippedSkills,undefined);
+  const retry={id,stepId:step.id,scopeToken,command:'recheck'};
+  await f.agent.control(retry);await f.agent.tick();await f.agent.tick();
+  await assert.rejects(f.agent.control(retry),/已变化/);assert.equal(calls,2);
+  await f.agent.control({...retry,scopeToken:f.agent.plans()[0].scopeToken});await f.agent.tick();await f.agent.tick();
+  assert.equal(calls,3);assert.equal(f.sent.length,1);
+});
+
+test('创建会话超时后保留草稿，手动重试复用原任务，成功发送后显示执行中',async t=>{
+  const f=await fixture(t,'auto');
+  let calls=0;
+  f.host.createSession=async()=>{if(++calls===1)throw Error('创建会话超时');return randomUUID();};
+  f.propose();await f.agent.tick();f.restart();await f.agent.tick();await f.agent.tick();
+  const {id,scopeToken,steps:[step]}=f.agent.plans()[0];
+  assert(step.taskId&&step.canRecheck&&!step.canRepair);
+  assert.equal(calls,1);assert.equal(f.sent.length,0);
+  await f.agent.control({id,stepId:step.id,scopeToken,command:'recheck'});
+  await f.agent.tick();await f.agent.tick();
+  assert.equal(calls,2);assert.equal(f.sent.length,1);
+  assert.equal(f.sent[0].prepared.taskId,step.taskId);
+  assert.equal(f.agent.plans()[0].steps[0].state,'working');
+});
+
+test('只有缺失命令时不发送空提示，手动补充当前步后继续，不能改动确认方式或重复提交',async t=>{
+  const f=await fixture(t,'auto');
+  Object.assign(f.plan.steps[0],{instruction:'/absent',confirmVersion:true});
+  useSkillHost(f,async(_cwd,names,scope,{onMissing})=>{onMissing('absent');return [];});
+  f.propose();await f.agent.tick();
+  const {id,scopeToken,steps:[step]}=f.agent.plans()[0];
+  assert.match(step.error,/未找到技能「absent」。.*补充创作要求/);assert.equal(f.sent.length,0);
+  const fix={id,stepId:step.id,scopeToken,command:'repair-step',instruction:'写一份脚本',selectedSkills:[],confirmVersion:true};
+  await assert.rejects(f.agent.control({...fix,confirmVersion:false}),/确认方式/);
+  await f.agent.control(fix);await assert.rejects(f.agent.control(fix),/计划已更新/);
+  await f.agent.tick();await f.publish(0,{primary:true});await f.agent.tick();await f.agent.tick();
+  assert.equal(f.sent.length,1);assert.equal(f.agent.plans()[0].steps[0].state,'awaiting-version');
+});
+
+test('回执不明禁止重试或修改步骤，重开项目不重复发出',async t=>{
+  const f=await fixture(t,'auto');
+  let sends=0;
+  f.host.prompt=async()=>{sends++;throw Error('受理回执超时');};
+  f.propose();await f.agent.tick();f.restart();await f.agent.tick();
+  const {id,scopeToken,steps:[step]}=f.agent.plans()[0];
+  assert(!step.canRepair&&!step.canRecheck);
+  await assert.rejects(f.agent.control({id,scopeToken,stepId:step.id,command:'recheck'}),/已有发送记录/);
+  await assert.rejects(f.agent.control({id,scopeToken,stepId:step.id,command:'repair-step'}),/步骤已变化/);
+  assert.equal(sends,1);
+});
 
 test('独立计划最多三路派发，慢回执和失败不阻塞其他计划，排队时仍可暂停和停止',async t=>{
   const f=await fixture(t,'auto');
@@ -1079,6 +1173,23 @@ async function chatDelivery(t,options={},more=[],second=false){
   await f.agent.tick();await f.agent.tick();
   return {f,message,plan,initial:f.agent.plans()[0]};
 }
+
+test('原对话修订中断后修改当前步，沿用原卡和本次修订的确认要求',async t=>{
+  const {f,message,initial}=await chatDelivery(t);
+  const create=f.host.createTask;
+  f.host.createTask=async()=>{throw Error('读取技能目录超时');};
+  await message().revise();await f.agent.tick();
+  const {id,scopeToken,steps:[step]}=f.agent.plans()[0];
+  assert(step.canRepair&&step.confirmVersion);
+  f.host.createTask=create;
+  await f.agent.control({command:'repair-step',id,scopeToken,stepId:step.id,instruction:'写简短开场',selectedSkills:[],confirmVersion:step.confirmVersion});
+  await f.agent.tick();await f.publish(1,{primary:true});await f.agent.tick();
+  const revised=f.agent.plans()[0].steps[0];
+  assert.equal(revised.state,'awaiting-version');
+  assert.equal(revised.receipt.cardId,initial.steps[0].receipt.cardId);
+  assert.equal(revised.receipt.number,2);
+  assert.equal(f.sent.length,2);
+});
 
 test('原对话直接说修改意见，同卡连续出 V2 和 V3，重放不重派，问答与另写独立作品无隐式引用',async t=>{
   const {f,message,plan,initial}=await chatDelivery(t);

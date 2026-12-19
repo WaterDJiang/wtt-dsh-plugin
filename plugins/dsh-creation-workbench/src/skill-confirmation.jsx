@@ -1,7 +1,7 @@
 import { PanelHeader, UiButton } from './ui/controls.jsx'
 import { UserError } from './user-feedback.jsx'
 import React, { useEffect, useRef, useState } from 'react'
-import { answerTaskInteraction, buildQuestionAnswer, interactionLabel, questionFingerprint } from './skill-interactions.mjs'
+import { answerTaskInteraction, buildQuestionAnswer, interactionLabel, questionFingerprint, sameReviewQuestion } from './skill-interactions.mjs'
 import { OutputPreview } from './output-preview.jsx'
 import { reviewMediaFromInteraction } from './conversation-file.mjs'
 import { ReviewMediaGallery } from './review-image-gallery.jsx'
@@ -18,10 +18,10 @@ export function SkillConfirmation({ entry, currentEntry, position, draftCache, l
   const mounted = useRef(true)
   const pending = entry.interaction
   const current = currentEntry()
-  const stale = current?.key !== entry.key || current?.interaction !== pending || questionFingerprint(current?.interaction) !== questionFingerprint(pending)
+  const nativeChat = Boolean(renderConversation && entry.task.sessionId)
+  const stale = !sameReviewQuestion(entry, current) || (!nativeChat && current.interaction !== pending)
   const permission = pending.kind === 'approval'
   const reviewMedia = !stale && !sent ? reviewMediaFromInteraction(projectRoot, pending) : []
-  const nativeChat = Boolean(renderConversation && entry.task.sessionId)
   useEffect(() => {
     mounted.current = true
     let cancelled = false
@@ -57,7 +57,7 @@ export function SkillConfirmation({ entry, currentEntry, position, draftCache, l
       {reviewMedia.length > 0 && getReviewMediaHref && <ReviewMediaGallery key={`${entry.key}:${questionFingerprint(pending)}`}
         items={reviewMedia} getHref={getReviewMediaHref} onOpen={item => {
           const latest = currentEntry()
-          return latest?.key === entry.key && questionFingerprint(latest.interaction) === questionFingerprint(pending)
+          return sameReviewQuestion(entry, latest)
             && reviewMediaFromInteraction(projectRoot, latest.interaction).some(value => value.path === item.path && value.hash === item.hash)
         }} />}
       {nativeChat ? <section className="wcc-skill-chat" aria-label="当前任务原始对话">{renderConversation(entry.task)}</section>
