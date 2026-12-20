@@ -56,8 +56,8 @@
       },
       "project-assistant": {
         "title": {
-          "zh": "小瓦 · WTT 项目助手",
-          "en": "Xiaowa · WTT Project Assistant"
+          "zh": "小小瓦 · WTT 项目助手",
+          "en": "Xiaoxiaowa · WTT Project Assistant"
         }
       },
       "wechat-bot": {
@@ -98,8 +98,8 @@
       },
       "wtt-bot": {
         "title": {
-          "zh": "小瓦对话",
-          "en": "Xiaowa chat"
+          "zh": "小小瓦对话",
+          "en": "Xiaoxiaowa chat"
         }
       }
     },
@@ -113,8 +113,8 @@
         "en": "WTT Creation Workbench"
       },
       "description": {
-        "zh": "在画布上连接卡片，或与小瓦对话，制作 PPT、视频和文案。小瓦默认自己执行，可按步骤指定助手、复用任务模板、在聊天中改稿和确认版本。成果保存在画布上。",
-        "en": "Create slides, videos and copy on the canvas or in chat. Xiaowa handles tasks by default. Assign specialists per step, reuse templates, request edits and approve versions in chat. Results stay on the canvas."
+        "zh": "在画布上连接卡片，或与小小瓦对话，制作 PPT、视频和文案。可接收 WTT Bot 的创作委托，按项目角色和技能分步交付到画布。",
+        "en": "Create slides, videos and copy on the canvas or in chat with Xiaoxiaowa. Accept writing tasks from WTT Bot and use project roles and skills to deliver each step as a card."
       },
       "author": "Wattter (WTT)",
       "homepage": "https://github.com/WaterDJiang/wtt-dsh-plugin",
@@ -158,8 +158,8 @@
           "任务验收",
           "跨画布",
           "Codex CLI",
-          "小瓦",
-          "Xiaowa",
+          "小小瓦",
+          "Xiaoxiaowa",
           "WTT Bot",
           "微信接待",
           "工作区"
@@ -173,6 +173,19 @@
         "sortKeys": {}
       },
       "versions": [
+        {
+          "version": "0.72.0",
+          "publishTimestamp": 1797750025,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/WaterDJiang/wtt-dsh-plugin",
+            "commit": "35118730707c265c6ab1e979f22fe3f7b0bb03ed",
+            "path": "plugins/dsh-creation-workbench"
+          },
+          "engines": {
+            "dsh": ">=0.2.1-rc.5 || >=0.2.2-rc.0"
+          }
+        },
         {
           "version": "0.71.1",
           "publishTimestamp": 1797703292,
@@ -1511,6 +1524,19 @@
       },
       "versions": [
         {
+          "version": "0.2.0",
+          "publishTimestamp": 1797750025,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/WaterDJiang/wtt-dsh-plugin",
+            "commit": "35118730707c265c6ab1e979f22fe3f7b0bb03ed",
+            "path": "plugins/dsh-knowledge"
+          },
+          "engines": {
+            "dsh": ">=0.3.0-rc.2"
+          }
+        },
+        {
           "version": "0.1.1",
           "publishTimestamp": 1797447700,
           "source": {
@@ -1545,8 +1571,8 @@
         "en": "WTT Bot"
       },
       "description": {
-        "zh": "小瓦在对话中调度机器人和已授权插件，用一张任务卡跟进资料检索、课件制作和出题。支持微信、飞书等八个消息平台。",
-        "en": "Coordinate bots and authorized plugins in chat. Track research, slide creation and quiz previews in one task card. Connect eight messaging platforms including WeChat and Feishu."
+        "zh": "小瓦在对话中调度机器人和已授权的插件。可委托小小瓦分步创作，跟进资料、画布版本、课件和出题。支持微信、飞书等八个消息平台。",
+        "en": "Coordinate bots and authorized plugins in chat. Delegate writing to Xiaoxiaowa and track sources, canvas versions, slides and quizzes. Supports eight messaging platforms."
       },
       "author": "Wattter (WTT)",
       "homepage": "https://github.com/WaterDJiang/wtt-dsh-plugin/tree/main/plugins/dsh-bot",
@@ -1601,6 +1627,19 @@
         "sortKeys": {}
       },
       "versions": [
+        {
+          "version": "0.11.0",
+          "publishTimestamp": 1797750025,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/WaterDJiang/wtt-dsh-plugin",
+            "commit": "35118730707c265c6ab1e979f22fe3f7b0bb03ed",
+            "path": "plugins/dsh-bot"
+          },
+          "engines": {
+            "dsh": ">=0.3.0-rc.2"
+          }
+        },
         {
           "version": "0.10.0",
           "publishTimestamp": 1797677414,
