@@ -1,15 +1,7 @@
 import React, { useState, useEffect, useCallback, useMemo, useSyncExternalStore } from 'react'
 const slot = 'conversation.input.model'
 const noop = () => () => {}
-export function ModelControl({
-  ctx,
-  useMobile,
-  useDocumentPortal,
-  selection,
-  defaultModel,
-  choose,
-  load,
-}) {
+export function ModelControl({ ctx, useMobile, useDocumentPortal, selection, choose, load }) {
   const Menu = useSyncExternalStore(
     (fn) => ctx.slots.subscribe(slot, fn),
     () => ctx.slots.entriesOfSlot(slot)[0]?.component ?? null,
@@ -32,13 +24,15 @@ export function ModelControl({
   useEffect(() => {
     reload()
   }, [reload])
-  const current = selection ?? catalog?.default ?? null
+  const current = selection?.model ? selection : null
   const directory = useMemo(() => {
     const groups = catalog?.groups ?? []
     const snap = {
       current,
       routable: catalog
-        ? !!groups.find((g) => g.id === current?.provider)?.models.some((m) => m.id === current?.model)
+        ? !!groups
+            .find((g) => g.id === current?.provider)
+            ?.models.some((m) => m.id === current?.model)
         : null,
       groups,
       failures: catalog?.failures ?? [],
@@ -67,12 +61,34 @@ export function ModelControl({
           renderSlot={(_, __, opts) => opts?.fallback ?? null}
         />
       ) : (
-        <small>{selection?.model || defaultModel || '需配置 DSH 默认文本模型'}</small>
+        <select
+          aria-label="固定生成模型"
+          value={JSON.stringify([current?.provider, current?.model])}
+          onChange={(event) => {
+            const [provider, model] = JSON.parse(event.target.value)
+            choose({ provider, model })
+          }}
+        >
+          {!directory.getSnapshot().routable && (
+            <option disabled value={JSON.stringify([current?.provider, current?.model])}>
+              {current?.model || '选择生成模型'}
+            </option>
+          )}
+          {catalog?.groups.flatMap((g) =>
+            g.models.map((m) => {
+              const value = JSON.stringify([g.id, m.id])
+              return (
+                <option key={value} value={value}>
+                  {g.id} / {m.name || m.id}
+                </option>
+              )
+            }),
+          )}
+        </select>
       )}
-      {selection && (
-        <button type="button" className="wb-link" onClick={() => choose(null)}>
-          跟随默认模型
-        </button>
+      {current && <small>{current.provider} · 已固定</small>}
+      {current && catalog && !directory.getSnapshot().routable && (
+        <small role="alert">指定模型不可用，请重新选择</small>
       )}
       {error && <small>{error}</small>}
     </div>

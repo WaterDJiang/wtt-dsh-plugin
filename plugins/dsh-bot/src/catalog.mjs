@@ -45,16 +45,33 @@ export function preferences(db, services) {
     CREATE TABLE IF NOT EXISTS bot_profile (
       workspace TEXT NOT NULL, id TEXT NOT NULL, revision INTEGER NOT NULL, config TEXT NOT NULL,
       PRIMARY KEY(workspace,id));
+    CREATE TABLE IF NOT EXISTS bot_skill_defaults (
+      workspace TEXT PRIMARY KEY, revision INTEGER NOT NULL, skills TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS bot_binding (
       session TEXT PRIMARY KEY REFERENCES bot_session(id), revision INTEGER NOT NULL, target TEXT NOT NULL);
   `)
-  function profiles(workspace) {
+  function defaults(workspace) {
+    const row = db.prepare('SELECT * FROM bot_skill_defaults WHERE workspace=?').get(workspace)
+    return row
+      ? { revision: row.revision, ...JSON.parse(row.skills) }
+      : { revision: 0, skills: [], recall: false }
+  }
+  function saveDefaults(workspace, revision, skills, recall) {
+    if (defaults(workspace).revision !== revision) throw Error('小瓦的技能设置已变化，请刷新')
+    db.prepare('INSERT OR REPLACE INTO bot_skill_defaults VALUES(?,?,?)').run(
+      workspace,
+      revision + 1,
+      JSON.stringify({ skills, recall }),
+    )
+    return defaults(workspace)
+  }
+  function profiles(workspace, deleted = false) {
     const index = new Map(Object.keys(roles).map((kind) => [kind, baseProfile(kind)]))
     for (const { id, config } of db
       .prepare('SELECT id,config FROM bot_profile WHERE workspace=? ORDER BY rowid')
       .all(workspace))
       index.set(id, JSON.parse(config))
-    return [...index.values()]
+    return [...index.values()].filter((p) => !!p.deleted === deleted)
   }
   function profile(workspace, id, revision) {
     const p = profiles(workspace).find((item) => item.id === id)
@@ -93,6 +110,28 @@ export function preferences(db, services) {
       )
       .run(workspace, p.id, next.revision, JSON.stringify(next))
     if (!result.changes) throw Error('配置已更新，请刷新')
+    return next
+  }
+  function archive(workspace, id, revision, restore) {
+    const bot = profiles(workspace, restore).find((p) => p.id === id)
+    if (!bot || bot.revision !== revision) throw Error('机器人已变化，请刷新')
+    if (id === 'xiaowa') throw Error('小瓦不可删除')
+    if (restore) {
+      const active = profiles(workspace)
+      if (active.length >= 50) throw Error('每个工作区最多 50 个机器人')
+      if (active.some((p) => p.name === bot.name)) throw Error('已有同名机器人，请先更名')
+    }
+    const next = { ...bot, enabled: false, revision: revision + 1 }
+    if (restore) delete next.deleted
+    else next.deleted = true
+    const result = db
+      .prepare(
+        `INSERT INTO bot_profile VALUES(?,?,?,?)
+      ON CONFLICT(workspace,id) DO UPDATE SET revision=excluded.revision,config=excluded.config
+      WHERE bot_profile.revision=excluded.revision-1`,
+      )
+      .run(workspace, id, next.revision, JSON.stringify(next))
+    if (!result.changes) throw Error('机器人已变化，请刷新')
     return next
   }
   function binding(session) {
@@ -162,7 +201,7 @@ export function preferences(db, services) {
     if (!changes) throw Error('其他窗口已更改项目，请刷新')
     return { ...next, revision: revision + 1 }
   }
-  return { profiles, profile, save, binding, bind }
+  return { profiles, profile, save, binding, bind, defaults, saveDefaults, archive }
 }
 
 export async function retrieve(services, workspace, profile, { query, optional = [] }, signal) {

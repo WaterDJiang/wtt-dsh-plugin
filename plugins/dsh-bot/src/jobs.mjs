@@ -1,3 +1,4 @@
+import { routeFor } from './generation.mjs'
 import { dispatcher, operation } from './dispatch.mjs'
 import { orchestrator } from './orchestrator.mjs'
 import { deliveryIntent, projectCandidate } from './routes.mjs'
@@ -196,6 +197,13 @@ export function jobs(ctx, db, sessions, services, settings, matchesIM) {
       if (binding.revision !== job.team.binding || binding.readOnly)
         throw Error('项目或授权已改变，请核对后采用此版本出题')
       await rules.verifyEvidence(job, signal)
+      const exam = settings.profile(workspace, 'exam', follow.revision)
+      const model = await routeFor(ctx, exam)
+      if (
+        job.privateContext &&
+        (model.provider !== job.route.provider || model.model !== job.route.model)
+      )
+        throw Error('课件含专属资料，请先核对命题模型和资料授权')
       const child = await rules.plan(
         {
           sessionId,
@@ -206,7 +214,7 @@ export function jobs(ctx, db, sessions, services, settings, matchesIM) {
           botRevision: follow.revision,
           bindingRevision: binding.revision,
           count: follow.count,
-          model: job.route,
+          model,
           confirmed: true,
           goal: '依据已交付的课件逐页命题，每题附原文出处。原需求：' + job.goal.slice(0, 1800),
         },
@@ -588,6 +596,9 @@ export function jobs(ctx, db, sessions, services, settings, matchesIM) {
       botRevision,
       revise,
       market: job.market,
+      skillIssue: job.skillIssue,
+      usedSkills: job.usedSkills,
+      skippedSkills: job.skippedSkills,
       blocked,
       readOnly: !!settings.binding(job.sessionId).readOnly,
       headVersionId,

@@ -98,6 +98,16 @@
 
 **一个人可以做几类任务。** 例如给空白的课程评审员开启「创作文本」和「制作课件」。保存后点「新建任务」，在「任务类型」切换写作和课件。需要核对原稿时另开「读取指定画布卡片」。从原稿出题只使用选定的画布版本。若该机器人还必须检索或引用资料库，改由独立的命题助手出题。写入画布和题库都需要你确认。
 
+## 设置模型、优先技能和记忆
+
+打开「管理 → 机器人管理」。选小瓦设置工作区的优先技能，选成员分别调整模型和技能。修改后点「保存配置」。
+
+- **生成模型**　「跟随小瓦」随 DSH 当前默认文本模型变化。「单独设置」可以直接固定当前同款模型，也可在 DSH 模型菜单中另选。保存后保留提供方、模型及选定的推理档位。模型下线会提示重新选择。小瓦的调度判断仍使用主模型，创作工作台的项目执行者仍使用各自的工作台配置。
+- **优先技能**　按名称、来源或用途搜索，最多选 12 个。跟随小瓦的成员共享其优先项，单独设置可以留空。所有成员都可匹配完整可用目录，在指令中写出技能名（如 `$review-course`）可以优先指定。系统按名称和描述、优先项与本轮需求匹配，通常最多注入 3 项，显式点名时最多 6 项，正文合计不超过 64000 字。加载记录表示模型收到指令，实际执行以工具或业务插件回执为准。
+- **本机来源**　使用 DSH 当前工作区技能目录，并补充用户目录下 `.codex/skills` 和 `.claude/skills` 的本地技能。同名优先 DSH。安装新技能后可点「重新扫描」。技能文本可能发送给当前提供方，请勿在技能中写入密钥。此设置不授予脚本执行、写入或外发权限。题库原有命题指令限 1200 字，超限时保留原任务并在详情列出未加载项。
+- **记忆**　点「管理专属记忆」直接添加、修改或遗忘。更改立即保存。自动读取单独授权，关闭后仍能管理。群聊和跨成员邀请不会自动带入私聊偏好。记忆由 WTT 记忆知识库保存在 `DSH_HOME/wtt-knowledge/knowledge.sqlite`，以工作区和机器人编号隔离。缺少知识库时仍可设置模型和技能。
+- **删除与恢复**　除小瓦外均可在设置底部点「删除机器人」，确认后移到「已删除」。已绑定的群或接待需要先调整，未完成的任务需先处理。历史和记忆保留。恢复后先核对配置，再启用。已隐藏的敏感回复仍受原授权和版本检查约束。
+
 ## 和团队一起做课
 
 - 点「新建群聊 → 预选课程研发组」，选中小瓦、课件设计师和命题助手。可以改名、增减成员或换群主，每群 2 至 8 位机器人。群建好后，在「群设置」里继续调整。
@@ -148,7 +158,7 @@
 
 ## 安装和更新
 
-`@wtt/dsh-bot` 0.11.0，DSH 0.3.0-rc.2 起，Node.js 24.19 起。可单独安装，无需 DS Bot。跨插件功能需要在同一个宿主启用相应插件。未安装或版本不支持的功能会提示缺少的能力。制作课件还需要工作台使用的 Python 环境可导入 `python-pptx`。
+`@wtt/dsh-bot` 0.12.0，DSH 0.3.0-rc.2 起，Node.js 24.19 起。可单独安装，无需 DS Bot。跨插件功能需要在同一个宿主启用相应插件。未安装或版本不支持的功能会提示缺少的能力。制作课件还需要工作台使用的 Python 环境可导入 `python-pptx`。
 
 退出桌面应用后执行对应命令，再打开 DSH。更新时使用同一分支。也可以在 DSH「发现」中添加 [WTT 市场索引](https://raw.githubusercontent.com/WaterDJiang/wtt-dsh-plugin/main/market/index.json)，按版本安装。
 
@@ -158,7 +168,7 @@ dsh plugin --profile desktop add 'github:WaterDJiang/wtt-dsh-plugin#bot-stable&p
 
 | 按需安装 | 支持联动的版本 | 正式分支 |
 | --- | --- | --- |
-| [创作工作台](https://github.com/WaterDJiang/wtt-dsh-plugin/tree/main/plugins/dsh-creation-workbench) | 0.72.0 | workbench-stable |
+| [创作工作台](https://github.com/WaterDJiang/wtt-dsh-plugin/tree/main/plugins/dsh-creation-workbench) | 0.72.1 | workbench-stable |
 | [股票分析](https://github.com/WaterDJiang/wtt-dsh-plugin/tree/main/plugins/dsh-wanalysis) | 0.5.29 | stock-stable |
 | [题库](https://github.com/WaterDJiang/wtt-dsh-plugin/tree/main/plugins/dsh-course-exam) | 0.9.0 | exam-stable |
 | [记忆知识库](https://github.com/WaterDJiang/wtt-dsh-plugin/tree/main/plugins/dsh-knowledge) | 0.2.0 | knowledge-stable |

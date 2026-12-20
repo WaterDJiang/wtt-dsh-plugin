@@ -255,6 +255,11 @@ export function Detail({
           {exam ? ' → ' + job.course.name : ''}
         </p>
         {source && <Source source={source} jump={jump} examJobId={done && exam ? id : null} />}
+        {!!job.skippedSkills?.length && (
+          <small role="status">
+            {job.skillIssue || '技能不可用或超出限制'} · 未加载 {job.skippedSkills.join('、')}
+          </small>
+        )}
         <details className="wb-info">
           <summary>任务详情</summary>
           <div className="wb-stack">
@@ -262,6 +267,7 @@ export function Detail({
             <small>
               {modelLabel(job.route)} · 第 {job.attempt} 次 · {id.slice(0, 8)}
             </small>
+            {!!job.usedSkills?.length && <small>已加载技能 · {job.usedSkills.join('、')}</small>}
             {lesson && (
               <small>
                 {labelFor(templates, options.template)} · 可编辑

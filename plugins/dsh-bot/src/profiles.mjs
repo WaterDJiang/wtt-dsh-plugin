@@ -23,7 +23,7 @@ export const avatars = {
 export const rights = {
   source: ['读取指定画布卡片', ['lesson', 'writer', 'exam', 'custom']],
   library: ['检索绑定资料库', ['lesson', 'writer', 'reader', 'custom']],
-  memory: ['读取获准的偏好', ['lesson', 'writer', 'custom']],
+  memory: ['自动读取记忆', ['lesson', 'writer', 'custom', 'analyst', 'reader', 'exam']],
   write: ['确认后写入画布', ['lesson', 'writer']],
   delegate: ['委托命题助手', ['lesson', 'custom']],
   receive: ['接收课件委托', ['exam', 'custom']],
@@ -55,13 +55,17 @@ export function baseProfile(kind, id = kind === 'custom' ? null : kind) {
     enabled: true,
     revision: 0,
     model: null,
+    skills: null,
     libraries: [],
     rights:
       kind === 'custom'
         ? []
         : Object.entries(rights)
             .filter(
-              ([key, [, types]]) => types.includes(kind) && (key !== 'quote' || kind === 'analyst'),
+              ([key, [, types]]) =>
+                types.includes(kind) &&
+                (key !== 'quote' || kind === 'analyst') &&
+                (key !== 'memory' || ['lesson', 'writer'].includes(kind)),
             )
             .map(([key]) => key),
     memory: ['bot'],
@@ -73,6 +77,21 @@ export function baseProfile(kind, id = kind === 'custom' ? null : kind) {
     notes: 'on',
     singleOnly: 'on',
   }
+}
+
+export function validateSkills(value) {
+  if (
+    !Array.isArray(value) ||
+    value.length > 12 ||
+    new Set(value).size !== value.length ||
+    value.some(
+      (id) =>
+        typeof id !== 'string' ||
+        !/^(?:codex|claude|dsh:[a-f0-9]{16}):[\p{L}\p{N}_-][\p{L}\p{N}_.-]{0,127}$/u.test(id),
+    )
+  )
+    throw Error('请选择本机可用技能，最多 12 个且不能重复')
+  return value
 }
 
 export function validateProfile(p) {
@@ -137,7 +156,18 @@ export function validateProfile(p) {
     libraries,
     rights: [...new Set(p.rights)],
     memory: [...new Set(p.memory)],
-    model: p.model ? { provider: p.model.provider, model: p.model.model } : null,
+    skills: p.skills == null ? null : validateSkills(p.skills),
+    model: p.model
+      ? {
+          provider: p.model.provider,
+          model: p.model.model,
+          ...(typeof p.model.reasoningEffort === 'string' &&
+          p.model.reasoningEffort.length <= 64 &&
+          p.model.reasoningEffort
+            ? { reasoningEffort: p.model.reasoningEffort }
+            : {}),
+        }
+      : null,
   }
 }
 
@@ -185,7 +215,8 @@ export function optionValue(mode, specified, fallback, name) {
   if (specified !== undefined && typeof specified !== 'boolean') throw Error(name + '必须为开关')
   if (mode === 'require' || mode === 'forbid') {
     const required = mode === 'require'
-    if (specified !== undefined && specified !== required) throw Error(name + '与机器人强制设置冲突')
+    if (specified !== undefined && specified !== required)
+      throw Error(name + '与机器人强制设置冲突')
     return required
   }
   return specified ?? (mode === 'inherit' ? fallback : mode === 'on')

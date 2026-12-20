@@ -26,6 +26,7 @@ export async function identify(
   dispatch,
   invite,
   capabilities,
+  support,
 ) {
   const result = await next()
   if (
@@ -63,7 +64,8 @@ export async function identify(
     : started
       ? '小瓦已接收本轮多步任务。仅简短告知已接收和本轮任务卡进度，不要求逐项确认，不重复生成，不调用工具，不宣称已完成。'
       : ''
-  const text = [identity, capabilitiesNow?.text, report(agent.id, turn), status]
+  const guidance = incoming.length === 1 && !started ? await support?.(agent.id, goal, signal) : ''
+  const text = [identity, capabilitiesNow?.text, report(agent.id, turn), status, guidance]
     .filter(Boolean)
     .join('\n')
   const message = {
@@ -253,6 +255,7 @@ export function apply(ctx) {
             return { text: '当前无法核实插件目录，请以实际可用工具为准。' }
           }
         },
+        hub.support,
       ),
     { prepend: true },
   )
@@ -272,7 +275,19 @@ export function apply(ctx) {
           if (raw.length > 48000) throw Error('请求太长')
           const input = JSON.parse(raw)
           if (
-            (['space.select', 'space.permission', 'channel.save'].includes(input.action) ||
+            ([
+              'space.select',
+              'space.permission',
+              'channel.save',
+              'skills',
+              'saveDefaults',
+              'saveProfile',
+              'deleteProfile',
+              'restoreProfile',
+              'manageMemories',
+              'saveMemory',
+              'forgetMemory',
+            ].includes(input.action) ||
               input.action?.startsWith('im.')) &&
             (!req.headers.get('content-type')?.toLowerCase().startsWith('application/json') ||
               ![null, 'same-origin', 'none'].includes(req.headers.get('sec-fetch-site')))

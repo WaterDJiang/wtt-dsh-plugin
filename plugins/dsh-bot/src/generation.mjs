@@ -4,7 +4,7 @@ export async function models(ctx) {
   if (!cat) throw Error('宿主暂未提供可用模型列表')
   return {
     groups: cat.groups.filter((g) => cat.routableProviders.includes(g.id)),
-    default: cat.default,
+    default: ctx.get('agentDefaultModel')?.currentSelection() ?? cat.default,
     failures: cat.failures || [],
   }
 }
@@ -138,7 +138,13 @@ export function validateDraft(raw, { kind, options, pageCount }, sources) {
   return draft
 }
 
-export async function compose(ctx, route, job, { sources, notes, profile, beforeSend }, signal) {
+export async function compose(
+  ctx,
+  route,
+  job,
+  { sources, notes, profile, beforeSend, guidance },
+  signal,
+) {
   const { options, goal, kind, pageCount } = job
   if (options.cite && !sources.length) throw Error('必须引用，请先指定材料或授权资料库')
   const instructions = [
@@ -178,7 +184,15 @@ export async function compose(ctx, route, job, { sources, notes, profile, before
   }
   const abort = AbortSignal.any([signal, AbortSignal.timeout(180000)])
   const maxTokens = kind === 'lesson' ? Math.min(16000, 1400 + pageCount * 1050) : 10000
-  const result = await structured(ctx, route, maxTokens, instructions, payload, beforeSend, abort)
+  const result = await structured(
+    ctx,
+    route,
+    maxTokens,
+    [instructions, guidance].filter(Boolean).join('\n'),
+    payload,
+    beforeSend,
+    abort,
+  )
   return validateDraft(result, job, sources)
 }
 export async function structured(ctx, route, maxTokens, instructions, payload, beforeSend, abort) {

@@ -24,25 +24,29 @@ import {
   useLoad,
   ErrorText,
 } from './task-common.jsx'
-import { ModelControl } from './model-control.jsx'
+import { Generation, SkillPicker, DeleteProfile } from './profile-tools.jsx'
 import { Glyph, Face } from './entry.jsx'
 import { suggestedMission } from './routes.mjs'
 
 function Notes({ bot, call, perform, busy }) {
   const [draft, set] = useState({ body: '' })
   const [number, refresh] = useState(0)
+  const [notice, notify] = useState('')
   const [confirm, ask] = useState('')
   const { value, error } = useLoad(bot.id + ':' + bot.revision + ':' + number, () =>
-    call('botMemories', botArgs(bot)),
+    call('manageMemories', botArgs(bot)),
   )
   const update = async (action, id) => {
-    await call(action, { ...botArgs(bot), ...(id ? { id } : draft) })
+    await call(action, { ...botArgs(bot), confirmed: true, ...(id ? { id } : draft) })
+    notify(id ? '已遗忘' : draft.id ? '记忆已更新' : '已记住')
     set({ body: '' })
     ask('')
     refresh((n) => n + 1)
   }
   return (
-    <Block title="本机器人记忆">
+    <Block>
+      <small>保存在本机「WTT 记忆知识库」，仅属于当前工作区的{bot.name}。群聊不自动读取。</small>
+      {value?.length === 0 && <small>还没有专属记忆</small>}
       <ErrorText>{error}</ErrorText>
       {value?.map((n) => (
         <div key={n.id} className="wb-row">
@@ -50,7 +54,7 @@ function Notes({ bot, call, perform, busy }) {
           <div className="wb-actions">
             {confirm === n.id ? (
               <>
-                <Btn disabled={busy} run={() => perform(() => update('forget', n.id))}>
+                <Btn disabled={busy} run={() => perform(() => update('forgetMemory', n.id))}>
                   确认遗忘
                 </Btn>
                 <Btn quiet run={() => ask('')}>
@@ -75,13 +79,17 @@ function Notes({ bot, call, perform, busy }) {
           value={draft.body}
           maxLength={500}
           placeholder="例：讨论前先给学员一分钟思考"
-          onChange={(e) => set({ ...draft, body: e.target.value })}
+          onChange={(e) => {
+            notify('')
+            set({ ...draft, body: e.target.value })
+          }}
         />
       </Field>
       <div className="wb-actions">
-        <Btn disabled={busy || !draft.body.trim()} run={() => perform(() => update('remember'))}>
+        <Btn disabled={busy || !draft.body.trim()} run={() => perform(() => update('saveMemory'))}>
           {draft.id ? '保存修改' : '记住偏好'}
         </Btn>
+        {notice && <small role="status">{notice}</small>}
         {draft.id && (
           <Btn quiet run={() => set({ body: '' })}>
             取消
@@ -91,10 +99,10 @@ function Notes({ bot, call, perform, busy }) {
     </Block>
   )
 }
-function Roster({ data, local, open, create, chat, busy, perform }) {
+function Roster({ data, local, open, create, chat, busy, perform, restore }) {
   const [query, search] = useState('')
   const term = query.trim().toLowerCase()
-  const matches = (b) => !term || (b.name + ' ' + b.mission).toLowerCase().includes(term)
+  const matches = (b) => !term || (b.name + ' ' + (b.mission || '')).toLowerCase().includes(term)
   const list = data.profiles.filter(matches)
   const drafts = [...local.profiles].filter(([id, b]) => id.startsWith('+') && matches(b))
   const rows = (enabled) =>
@@ -150,6 +158,21 @@ function Roster({ data, local, open, create, chat, busy, perform }) {
         value={query}
         onChange={(e) => search(e.target.value)}
       />
+      {(!term || '小瓦 总助手'.includes(term)) && (
+        <button
+          type="button"
+          className="wb-person-open"
+          aria-label="设置小瓦"
+          onClick={() => open({ id: 'xiaowa', name: '小瓦', ...data.defaults })}
+        >
+          <Face bot={{ id: 'xiaowa' }} size={36} />
+          <span>
+            <strong>小瓦</strong>
+            <small className="wb-ellip">总助手 · 优先技能与记忆</small>
+          </span>
+          <Glyph name="next" />
+        </button>
+      )}
       {drafts.length > 0 && (
         <>
           <h4>未创建</h4>
@@ -177,7 +200,25 @@ function Roster({ data, local, open, create, chat, busy, perform }) {
           {paused}
         </>
       )}
-      {!active.length && !paused.length && !drafts.length && <p>没有找到匹配的机器人</p>}
+      {data.deleted?.length > 0 && (
+        <details className="wb-status">
+          <summary>已删除 · {data.deleted.length}</summary>
+          {data.deleted.filter(matches).map((bot) => (
+            <div className="wb-row" key={bot.id}>
+              <span>{bot.name}</span>
+              <Btn disabled={busy} run={() => restore(bot)} aria-label={'恢复' + bot.name}>
+                恢复
+              </Btn>
+            </div>
+          ))}
+        </details>
+      )}
+      {term &&
+        !'小瓦 总助手'.includes(term) &&
+        !active.length &&
+        !paused.length &&
+        !drafts.length &&
+        !data.deleted?.some(matches) && <p>没有找到匹配的机器人</p>}
     </div>
   )
 }
@@ -207,12 +248,15 @@ export function Manage(props) {
     onMove,
   } = props
   const { profiles, libraries, capabilities } = data
+  const chief = { id: 'xiaowa', name: '小瓦', ...data.defaults }
+  const find = (id) => (id === chief.id ? chief : profiles.find((p) => p.id === id))
   const [key, choose] = useState(() => (create ? newKey() : initial))
   const [bot, set] = useState(() =>
-    create ? blank(create) : local.profiles.get(initial) || profiles.find((b) => b.id === initial),
+    create ? blank(create) : local.profiles.get(initial) || find(initial),
   )
   const [saved, setSaved] = useState('')
   const [picking, pick] = useState(false)
+  const [reading, readNotes] = useState(false)
   const [changed, dirty] = useState(() =>
     initial ? local.profiles.has(initial) : !!create?.name || !!create?.mission,
   )
@@ -222,12 +266,13 @@ export function Manage(props) {
   }, [key, bot, changed, local])
   useEffect(() => {
     if (!bot?.id || changed) return
-    const current = profiles.find((x) => x.id === bot.id)
+    const current = find(bot.id)
     if (current && current.revision > bot.revision) set(current)
   }, [profiles, bot, changed])
   function show(next, id = next?.id, edit = false) {
     onMove()
     pick(false)
+    if (id !== key) readNotes(false)
     templatesCache.clear()
     setSaved('')
     choose(id)
@@ -235,12 +280,109 @@ export function Manage(props) {
     set(local.profiles.get(id) || next)
   }
   const start = (seed) => show(seed || blank(), newKey(), !!seed)
-  if (!bot) return <Roster {...{ data, local, busy, perform, chat }} create={start} open={show} />
+  function archive(target, restore = false) {
+    return perform(async () => {
+      const next = await call(restore ? 'restoreProfile' : 'deleteProfile', {
+        ...botArgs(target),
+        confirmed: true,
+      })
+      local.profiles.delete(target.id)
+      await reload()
+      show(restore ? next : null)
+      if (restore) setSaved('已恢复，启用后可继续使用')
+    })
+  }
+  if (!bot)
+    return (
+      <Roster
+        restore={(target) => archive(target, true)}
+        {...{ data, local, busy, perform, chat }}
+        create={start}
+        open={show}
+      />
+    )
   function patch(changes) {
     dirty(true)
     setSaved('')
     set({ ...bot, ...changes })
   }
+  const skills = (
+    <SkillPicker
+      key={'skills-' + key}
+      selected={bot.skills}
+      defaults={data.defaults.skills}
+      chief={bot.id === chief.id}
+      change={(skills) => patch({ skills })}
+      {...{ call, busy }}
+    />
+  )
+  const notes = (
+    <details
+      className="wb-notes"
+      key={'memory-' + key}
+      onToggle={(e) => {
+        if (e.currentTarget.open) readNotes(true)
+      }}
+    >
+      <summary>管理专属记忆</summary>
+      {!bot.id ? (
+        <small>创建机器人后可添加记忆</small>
+      ) : capabilities.some((c) => c.key === 'knowledge' && c.version) ? (
+        reading && <Notes key={bot.id} {...{ bot, call, perform, busy }} />
+      ) : (
+        <small>请安装并启用 WTT 记忆知识库</small>
+      )}
+    </details>
+  )
+  if (bot.id === chief.id)
+    return (
+      <>
+        <div className="wb-row">
+          <Btn quiet disabled={busy} run={() => show(null)}>
+            机器人列表
+          </Btn>
+          <h3>小瓦 · 总助手</h3>
+        </div>
+        {skills}
+        <Block title="记忆">
+          <Toggle
+            label="主对话自动读取专属记忆"
+            value={bot.recall}
+            on={(recall) => patch({ recall })}
+          />
+          {notes}
+        </Block>
+        <div className="wb-foot">
+          {changed && (
+            <Btn
+              primary
+              disabled={busy}
+              run={() =>
+                perform(async () => {
+                  const next = await call('saveDefaults', {
+                    revision: bot.revision,
+                    skills: bot.skills,
+                    recall: bot.recall,
+                  })
+                  local.profiles.delete(key)
+                  show({ ...chief, ...next })
+                  setSaved('已保存')
+                  await reload()
+                })
+              }
+            >
+              保存配置
+            </Btn>
+          )}
+          {changed && (
+            <Btn quiet disabled={busy} run={undo}>
+              撤销修改
+            </Btn>
+          )}
+          {saved && <span role="status">{saved}</span>}
+        </div>
+      </>
+    )
   function applyTemplate(kind) {
     if (kind === bot.kind) return
     templatesCache.set(bot.kind, bot)
@@ -253,6 +395,7 @@ export function Manage(props) {
       mission: mission || next.mission,
       avatar,
       model: bot.model,
+      skills: bot.skills,
       enabled: bot.enabled,
     })
     pick(false)
@@ -286,7 +429,7 @@ export function Manage(props) {
     })
   function undo() {
     local.profiles.delete(key)
-    show(profiles.find((p) => p.id === bot.id))
+    show(find(bot.id))
   }
   function copy() {
     start({
@@ -319,11 +462,10 @@ export function Manage(props) {
         'publish',
         'quote',
         'library',
-        'memory',
         ...(lesson ? ['delegate'] : []),
         ...(exam ? ['receive'] : []),
       ]
-    : Object.keys(rights).filter((k) => rights[k][1].includes(bot.kind))
+    : Object.keys(rights).filter((k) => k !== 'memory' && rights[k][1].includes(bot.kind))
   return (
     <>
       <div className="wb-row wb-profile-title">
@@ -421,19 +563,25 @@ export function Manage(props) {
           value={bot.mission}
           onChange={(e) => patch({ mission: e.target.value })}
         />
-        <div className="wb-row">
-          <span>生成模型</span>
-          <ModelControl
-            ctx={ctx}
-            useMobile={useMobile}
-            useDocumentPortal={useDocumentPortal}
-            selection={bot.model}
-            defaultModel={data.defaultModel?.model}
-            load={() => call('models')}
-            choose={(model) => patch({ model })}
-          />
-        </div>
         <Toggle label="启用机器人" value={bot.enabled} on={(enabled) => patch({ enabled })} />
+      </Block>
+      <Generation
+        key={'model-' + key}
+        {...{ bot, patch, data, ctx, call, busy, useMobile, useDocumentPortal }}
+      />
+      {skills}
+      <Block title="记忆">
+        <Toggle label="自动读取记忆" value={enabled('memory')} on={() => flip('memory')} />
+        {enabled('memory') &&
+          Object.entries(memoryScopes).map(([k, name]) => (
+            <Toggle
+              key={k}
+              label={name}
+              value={bot.memory.includes(k)}
+              on={() => patch({ memory: toggle(bot.memory, k) })}
+            />
+          ))}
+        {notes}
       </Block>
       <Block title="能力权限" action={custom && !bot.rights.length ? <small>仅对话</small> : null}>
         <div className="wb-permissions">
@@ -522,21 +670,16 @@ export function Manage(props) {
           ))}
         </Block>
       )}
-      {enabled('memory') && (
-        <Block title="记忆 · 表达偏好">
-          {Object.entries(memoryScopes).map(([k, name]) => (
-            <Toggle
-              key={k}
-              label={name}
-              value={bot.memory.includes(k)}
-              on={() => patch({ memory: toggle(bot.memory, k) })}
-            />
-          ))}
-        </Block>
+      {bot.id && (
+        <DeleteProfile key={'delete-' + bot.id} bot={bot} busy={busy} remove={() => archive(bot)} />
       )}
       <div className="wb-actions wb-foot">
         {(!bot.id || changed) && (
-          <Btn primary disabled={busy || !bot.name.trim() || !bot.mission.trim() || !!error} run={save}>
+          <Btn
+            primary
+            disabled={busy || !bot.name.trim() || !bot.mission.trim() || !!error}
+            run={save}
+          >
             {bot.id ? '保存配置' : '创建机器人'}
           </Btn>
         )}
@@ -568,13 +711,6 @@ export function Manage(props) {
           <small>停用后保留已有对话和设置</small>
         ) : null}
       </div>
-      {bot.id &&
-        bot.enabled &&
-        !changed &&
-        enabled('memory') &&
-        capabilities.some((c) => c.key === 'knowledge' && c.version) && (
-          <Notes key={bot.id} {...{ bot, call, perform, busy }} />
-        )}
       <details className="wb-status">
         <summary>插件状态</summary>
         {capabilities.map((c) => (

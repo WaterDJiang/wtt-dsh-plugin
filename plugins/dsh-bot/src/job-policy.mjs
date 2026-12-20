@@ -314,7 +314,23 @@ export function policy(ctx, sessions, services, settings, verifyTeam, matchesIM)
       if (job.source && currentHead(job) !== job.seenHead) throw Error('原稿已有新版本，需重新核对')
       progress('正在生成')
     }
+    const skills = await services.skills?.instructions(
+      workspace,
+      profile,
+      signal,
+      job.goal + ' ' + (job.assignment?.instruction || ''),
+    )
+    const guidance = skills?.text || ''
+    job.usedSkills = skills?.used
+    job.skippedSkills = skills?.skipped
     if (kind === 'exam') {
+      const mission = profile.mission.slice(0, 600) + '\n' + job.goal.slice(0, 600)
+      const fits = mission.length + guidance.length + 1 <= 1200
+      if (guidance && !fits) {
+        job.skippedSkills = [...job.skippedSkills, ...job.usedSkills]
+        job.usedSkills = []
+        job.skillIssue = '题库附加指令超过 1200 字，已保留原命题要求'
+      }
       const questions = await exam().preview(
         {
           target: job.course,
@@ -323,7 +339,7 @@ export function policy(ctx, sessions, services, settings, verifyTeam, matchesIM)
           singleOnly: options.singleOnly,
           selection: route,
           beforeSend,
-          mission: profile.mission.slice(0, 600) + '\n' + job.goal.slice(0, 600),
+          mission: fits && guidance ? mission + '\n' + guidance : mission,
         },
         signal,
       )
@@ -332,13 +348,18 @@ export function policy(ctx, sessions, services, settings, verifyTeam, matchesIM)
     if (job.project) {
       await verifyEvidence(job, signal, true, knowledge.epoch)
       job.project.epoch = knowledge.epoch
-      return { mission: profile.mission, sources }
+      return {
+        mission: profile.mission,
+        sources,
+        guidance,
+        preferences: knowledge.notes.map((n) => n.body),
+      }
     }
     const draft = await compose(
       ctx,
       route,
       job,
-      { sources, notes: knowledge.notes, profile, beforeSend },
+      { sources, notes: knowledge.notes, profile, beforeSend, guidance },
       signal,
     )
     if (kind === 'lesson' && job.target && canvas().prepareDeck) {

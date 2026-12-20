@@ -51,7 +51,9 @@ export function orchestrator(ctx, db, settings, services, rules, team) {
       ctx,
       route,
       600,
-      instruction,
+      [instruction, (await services.skills?.instructions(workspace, null, signal, goal))?.text]
+        .filter(Boolean)
+        .join('\n'),
       {
         task: 'wtt-orchestrate',
         writers: writers.map(({ id, name }) => ({ id, name })),
@@ -154,8 +156,14 @@ export function orchestrator(ctx, db, settings, services, rules, team) {
         ctx,
         job.route,
         4600,
-        prompt,
-        { ...payload, outputs: job.project.outputs, mission: scope.mission, sources },
+        [prompt, scope.guidance].filter(Boolean).join('\n'),
+        {
+          ...payload,
+          preferences: scope.preferences,
+          outputs: job.project.outputs,
+          mission: scope.mission,
+          sources,
+        },
         check,
         signal,
       )

@@ -158,12 +158,12 @@ async function fixture(t) {
   }
   state.ctx = ctx
   const sessions = (state.sessions = registry(ctx, db))
-  let hub = controller(ctx, db, sessions)
+  let hub = controller(ctx, db, sessions, null)
   state.hub = () => hub
   state.bridge = () => hub.receiver
   state.restart = () => {
     hub.close()
-    hub = controller(ctx, db, sessions)
+    hub = controller(ctx, db, sessions, null)
   }
   t.after(() => {
     hub.close()
@@ -795,4 +795,142 @@ test('主对话成员调用失败、停止、停用时保留署名，不改派�
     (await chat.answers(3)).map((r) => r.status),
     ['interrupted'],
   )
+})
+
+test('固定当前同款模型后切换主模型，私聊和群聊仍走固定模型，缺失时不回退', async (t) => {
+  const f = await fixture(t)
+  const fixed = { provider: 'local', model: 'custom', reasoningEffort: 'high' }
+  f.ctx.agentDefaultModel.currentSelection = () => fixed
+  const saved = await f.api('saveProfile', { profile: { ...lesson, model: fixed } })
+  f.ctx.agentDefaultModel.currentSelection = () => ({ provider: 'local', model: 'second' })
+  f.restart()
+  const context = await f.api('context')
+  assert.deepEqual(context.profiles.find((p) => p.id === lesson.id).model, fixed)
+  const dm = await f.dm()
+  await f.send(dm, '核对模型')
+  await f.done(dm)
+  const groupId = await f.create()
+  await f.send(groupId, '@课件设计师 说明你的做法')
+  await f.done(groupId)
+  assert.deepEqual(
+    f.calls.map((r) => r.model),
+    ['custom', 'custom'],
+  )
+  f.ctx.modelController.catalog = () => ({ groups: [], routableProviders: [] })
+  await f.send(dm, '再次核对')
+  assert.match((await f.done(dm)).at(-1).error, /指定模型不可用/)
+  assert.equal(f.calls.length, 2)
+  await f.api('saveProfile', { profile: { ...saved, model: null } })
+  await f.send(dm, '改回跟随')
+  await f.done(dm)
+  assert.equal(f.calls.at(-1).model, 'second')
+})
+
+test('删除内置及自建机器人跨重启生效，恢复保留旧记录，拒绝未确认、群成员和小瓦', async (t) => {
+  const f = await fixture(t)
+  const custom = await f.api('saveProfile', {
+    profile: { ...baseProfile('custom'), name: '编辑', mission: '润色' },
+  })
+  for (const bot of [custom, lesson]) {
+    const session = await f.dm(bot.id)
+    await f.send(session, '保存这条历史')
+    await f.done(session)
+    const ref = { botId: bot.id, botRevision: bot.revision }
+    await assert.rejects(f.api('deleteProfile', ref), /确认/)
+    const archived = await f.api('deleteProfile', { ...ref, confirmed: true })
+    f.restart()
+    assert.ok(!(await f.api('team.list')).roster.some((b) => b.id === bot.id))
+    assert.ok((await f.api('context')).deleted.some((b) => b.id === bot.id))
+    await assert.rejects(f.api('saveProfile', { profile: bot }), /找不到/)
+    await assert.rejects(f.api('restoreProfile', { ...ref, confirmed: true }), /已变化/)
+    const restored = await f.api('restoreProfile', {
+      ...ref,
+      botRevision: archived.revision,
+      confirmed: true,
+    })
+    assert.equal(restored.enabled, false)
+    await f.api('saveProfile', { profile: { ...restored, enabled: true } })
+    assert.equal(await f.dm(bot.id), session)
+    assert.match((await f.history(session)).items[0].text, /保存这条历史/)
+  }
+  await f.create()
+  await assert.rejects(
+    f.api('deleteProfile', { botId: 'exam', botRevision: 0, confirmed: true }),
+    /群设置/,
+  )
+  await assert.rejects(
+    f.api('deleteProfile', { botId: 'xiaowa', botRevision: 0, confirmed: true }),
+    /确认/,
+  )
+})
+
+test('优先技能可独立、跟随、清空，私聊能点名其他技能，禁止越权和跨工作区读取', async (t) => {
+  const f = await fixture(t)
+  const available = ['memo', 'visual', 'local-only'].map((name) => ({
+    name,
+    path: '/a/' + name + '/SKILL.md',
+    invocation: { modelInvocable: name !== 'local-only', userInvocable: true },
+    description: name,
+    content: '方法-' + name,
+  }))
+  f.ctx.skills = {
+    list: async ({ cwd }) => (cwd === '/a' ? available : []),
+    get: async (name) => available.find((s) => s.name === name),
+  }
+  const { items } = await f.api('skills')
+  assert.deepEqual(
+    items.map((s) => s.name),
+    ['memo', 'visual'],
+  )
+  assert.doesNotMatch(JSON.stringify(items), /SKILL.md|方法-/)
+  const [memo, visual] = items.map((s) => s.id)
+  const save = (skills, revision = 0) => f.api('saveDefaults', { revision, skills, recall: false })
+  await assert.rejects(save(['codex:../../tmp']), /技能/)
+  await assert.rejects(save(['codex:unknown']), /不可用/)
+  await save([memo])
+  await assert.rejects(save([]), /已变化/)
+  const dm = await f.dm()
+  const reply = async (text) => {
+    await f.send(dm, text)
+    return (await f.done(dm)).at(-1)
+  }
+  assert.deepEqual((await reply('请帮我梳理材料')).skills, ['memo'])
+  const independent = await f.api('saveProfile', { profile: { ...lesson, skills: [visual] } })
+  f.restart()
+  assert.deepEqual((await reply('请帮我梳理材料')).skills, ['visual'])
+  assert.deepEqual((await reply('请用 $memo')).skills.slice(0, 1), ['memo'])
+  assert.match(
+    await f.hub().support(f.main, '请帮我梳理材料', new AbortController().signal),
+    /方法-memo/,
+  )
+  const other = (
+    await f.sessions.run({ action: 'open', workspace: 'b' }, new AbortController().signal)
+  ).sessionId
+  assert.deepEqual((await f.api('context', {}, other)).defaults.skills, [])
+  assert.deepEqual((await f.api('skills', {}, other)).items, [])
+  available[1].invocation.modelInvocable = false
+  assert.deepEqual((await reply('再次核对材料')).skippedSkills, ['visual'])
+  await f.api('saveProfile', { profile: { ...independent, skills: [] } })
+  assert.deepEqual((await reply('再写一条')).skills, [])
+  assert.deepEqual((await reply('请用 $memo')).skills, ['memo'])
+})
+
+test('管理专属记忆不自动打开读取权限，小瓦仅在本人主对话授权后读取', async (t) => {
+  const f = await fixture(t)
+  const notes = []
+  const kb = f.ctx.wttKnowledgeV1
+  kb.remember = ({ workspace, botId, body }) => notes.push({ workspace, botId, body })
+  kb.memories = ({ workspace, botId }) =>
+    notes.filter((n) => n.workspace === workspace && n.botId === botId)
+  const ref = { botId: 'xiaowa', botRevision: 0 }
+  await assert.rejects(f.api('saveMemory', { ...ref, body: '文字' }), /确认/)
+  await f.api('saveMemory', { ...ref, body: '先结论', confirmed: true })
+  const signal = new AbortController().signal
+  assert.equal(await f.hub().support(f.main, '测试', signal), '')
+  assert.equal((await f.api('manageMemories', { ...ref, botId: 'reader' })).length, 0)
+  const b = (await f.sessions.run({ action: 'open', workspace: 'b' }, signal)).sessionId
+  assert.equal((await f.api('manageMemories', ref, b)).length, 0)
+  await f.api('saveDefaults', { revision: 0, skills: [], recall: true })
+  assert.match(await f.hub().support(f.main, '测试', signal), /先结论/)
+  assert.equal(await f.hub().support(b, '测试', signal), '')
 })

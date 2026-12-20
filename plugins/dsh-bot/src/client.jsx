@@ -54,7 +54,8 @@ export function apply(ctx) {
       const result = await api(action, data, signal)
       if (action === 'bind')
         window.dispatchEvent(new CustomEvent('wtt-space-bound', { detail: data.sessionId }))
-      if (action === 'saveProfile') for (const refresh of refreshTeam) refresh()
+      if (['saveProfile', 'deleteProfile', 'restoreProfile', 'saveDefaults'].includes(action))
+        for (const refresh of refreshTeam) refresh()
       if (
         (action === 'dispatch.lookup' && result.jobId) ||
         ['approve', 'start', 'retry', 'cancel'].includes(action) ||

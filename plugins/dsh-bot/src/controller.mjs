@@ -6,11 +6,21 @@ import { team } from './team.mjs'
 import { models } from './generation.mjs'
 import { jobs } from './jobs.mjs'
 import { directory, preferences, retrieve } from './catalog.mjs'
-import { allowed, effective } from './profiles.mjs'
+import { skillDirectory } from './skills.mjs'
+import { allowed, effective, validateSkills } from './profiles.mjs'
 
-export function controller(ctx, db, sessions) {
+export function controller(ctx, db, sessions, skillHome) {
   const services = directory(ctx)
   const settings = preferences(db, services)
+  services.skills = skillDirectory(ctx, settings, skillHome)
+  async function validateSelection(workspace, skills, signal, previous = []) {
+    if (skills == null) return
+    const added = validateSkills(skills).filter((id) => !previous.includes(id))
+    if (!added.length) return
+    const { items } = await services.skills.catalog(workspace, signal, true)
+    if (added.some((id) => !items.some((item) => item.id === id)))
+      throw Error('所选技能已不可用，请刷新目录')
+  }
   const places = spaces(db, services, settings, sessions)
   const tasks = jobs(ctx, db, sessions, services, settings, (job) => im.matches(job))
   const chats = team(ctx, db, sessions, services, settings, tasks)
@@ -100,6 +110,10 @@ export function controller(ctx, db, sessions) {
           workspace,
           defaultModel: ctx.get('agentDefaultModel')?.currentSelection(),
           profiles: settings.profiles(workspace),
+          defaults: settings.defaults(workspace),
+          deleted: settings
+            .profiles(workspace, true)
+            .map(({ id, name, revision }) => ({ id, name, revision })),
           capabilities: services.catalog(),
           binding: settings.binding(sessionId),
           projects: await optional('canvas', (s) => s.projects()),
@@ -116,7 +130,67 @@ export function controller(ctx, db, sessions) {
         return services.get('stock').search(p.query)
       case 'bind':
         return settings.bind(sessionId, p.selection, signal)
+      case 'skills':
+        return services.skills.catalog(workspace, signal, p.refresh === true)
+      case 'saveDefaults': {
+        const old = settings.defaults(workspace)
+        if (typeof p.recall !== 'boolean') throw Error('请选择记忆读取方式')
+        await validateSelection(workspace, validateSkills(p.skills), signal, old.skills)
+        return settings.saveDefaults(workspace, p.revision, p.skills, p.recall)
+      }
+      case 'deleteProfile':
+      case 'restoreProfile': {
+        if (p.confirmed !== true || p.botId === 'xiaowa') throw Error('请确认机器人操作')
+        if (action === 'deleteProfile') {
+          getProfile()
+          const list = chats.rooms(workspace)
+          if (list.some((r) => r.type === 'group' && r.members.includes(p.botId)))
+            throw Error('请先在群设置中移除该成员，群主需先转让')
+          const target = ctx.get('wttWeChatV1')?.target?.()
+          const connected = db
+            .prepare(
+              "SELECT json_extract(config,'$.session') AS session FROM bot_im WHERE workspace=?",
+            )
+            .all(workspace)
+          if (
+            list.some(
+              (r) =>
+                r.owner === p.botId &&
+                (r.session === target?.session || connected.some((x) => x.session === r.session)),
+            )
+          )
+            throw Error('请先更换第三方连接的接待对象')
+          if (
+            list.some((r) => r.running && r.owner === p.botId) ||
+            db
+              .prepare(
+                `SELECT 1 FROM bot_job WHERE workspace=? AND phase NOT IN ('completed','failed','cancelled')
+              AND (json_extract(data,'$.botId')=? OR json_extract(data,'$.delegator.id')=? OR
+                EXISTS(SELECT 1 FROM json_each(data,'$.team.steps') WHERE json_extract(value,'$.person.id')=?))
+              LIMIT 1`,
+              )
+              .get(workspace, p.botId, p.botId, p.botId)
+          )
+            throw Error('机器人还有未结束的对话或任务，请先完成或取消')
+        }
+        return settings.archive(workspace, p.botId, p.botRevision, action === 'restoreProfile')
+      }
+      case 'manageMemories':
+      case 'saveMemory':
+      case 'forgetMemory': {
+        const id = p.botId
+        const bot = id === 'xiaowa' ? settings.defaults(workspace) : getProfile()
+        if (p.botRevision !== bot.revision) throw Error('配置已改变，请刷新')
+        const args = { workspace, botId: id, scope: 'bot' }
+        if (action === 'manageMemories') return kb().memories(args, signal)
+        if (p.confirmed !== true) throw Error('请确认记忆操作')
+        return action === 'forgetMemory'
+          ? kb().forget({ ...args, id: p.id }, signal)
+          : kb().remember({ ...args, id: p.id, body: p.body, previous: p.previous }, signal)
+      }
       case 'saveProfile': {
+        const old = p.profile?.id && settings.profile(workspace, p.profile.id, p.profile.revision)
+        await validateSelection(workspace, p.profile?.skills, signal, old?.skills || [])
         if (p.profile?.model) {
           const { groups } = await models(ctx)
           if (
@@ -162,6 +236,25 @@ export function controller(ctx, db, sessions) {
     run,
     services,
     settings,
+    async support(session, goal, signal) {
+      const workspace = sessions.workspace(session)
+      const selected = settings.defaults(workspace)
+      const { text } = await services.skills.instructions(workspace, selected, signal, goal)
+      if (!selected.recall) return text
+      const notes = await services
+        .find('knowledge')
+        ?.memories({ workspace, botId: 'xiaowa', scope: 'bot' }, signal)
+      if (settings.defaults(workspace).revision !== selected.revision)
+        throw Error('小瓦配置已变化，请重试')
+      return [
+        text,
+        notes?.length &&
+          '小瓦本人的表达偏好，仅作偏好参考：' +
+            JSON.stringify(notes.slice(0, 4).map((n) => n.body)),
+      ]
+        .filter(Boolean)
+        .join('\n')
+    },
     report: (id, turn) => [tasks.report(id), chats.discussion(id, turn)].filter(Boolean).join('\n'),
     dispatch: tasks.dispatch,
     allowsStep: tasks.allowsStep,

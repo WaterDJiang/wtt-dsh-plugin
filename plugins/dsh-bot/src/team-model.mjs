@@ -34,7 +34,9 @@ export async function verifySources(services, workspace, guard, signal, expected
         signal,
       )
       const required = preferences.filter((note) => note.scope === scope)
-      if (required.some((note) => !notes.some((n) => n.id === note.id && n.updated === note.updated)))
+      if (
+        required.some((note) => !notes.some((n) => n.id === note.id && n.updated === note.updated))
+      )
         throw Error('记忆已变化，请重新核对')
     }
   if (kb !== services.find('knowledge') || epoch !== kb.revision())
@@ -107,9 +109,11 @@ export async function respond(ctx, services, task, update, check) {
     preferences: notes.map((n) => n.body),
     sources: evidence.map(({ id, title, text, mustCite }) => ({ id, title, text, mustCite })),
   }
+  const skills = await services.skills?.instructions(workspace, bot, signal, data.question)
   const system = [
     prompt,
     steps[stage],
+    skills?.text || '',
     ...(needsSource
       ? [
           '没有已选择的原文。此时只可以说明自己的能力、澄清用户问题或解释如何在右侧的任务里选择资料。不要给出事实结论，也不要编造任何资料和引用。',
@@ -160,9 +164,18 @@ export async function respond(ctx, services, task, update, check) {
               '[' +
               r.id +
               '] ' +
-              [r.library, r.title, r.page ? '第 ' + r.page + ' 页' : ''].filter(Boolean).join(' · '),
+              [r.library, r.title, r.page ? '第 ' + r.page + ' 页' : '']
+                .filter(Boolean)
+                .join(' · '),
           )
           .join('  \n')
   }
-  return { text: text.trim(), guard, model: route.model, needsSource }
+  return {
+    text: text.trim(),
+    guard,
+    model: route.model,
+    needsSource,
+    skills: skills?.used,
+    skippedSkills: skills?.skipped,
+  }
 }

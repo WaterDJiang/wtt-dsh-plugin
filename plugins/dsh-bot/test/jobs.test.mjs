@@ -160,7 +160,7 @@ async function fixture(t) {
     native: (id) => id === 'a',
     workspace: (id) => (['a', 'b'].includes(id) ? 'workspace' : null),
   }
-  const open = () => controller({ get: (key) => host[key] }, db, sessions)
+  const open = () => controller({ get: (key) => host[key] }, db, sessions, null)
   let hub = open()
   state.allowed = (...a) => hub.allowsStep(...a)
   state.restart = () => {
@@ -924,4 +924,44 @@ test('未选项目时先询问，选好后继续，切换画布停止放行旧�
   assert.equal(s.allowed(job.id, 'C'), true)
   await s.api('bind', { selection: { canvas: { projectId: 'P', canvasId: 'D' }, revision: 3 } })
   assert.equal(s.allowed(job.id, 'C'), false)
+})
+
+test('命题接续使用命题助手固定模型，超长技能不覆盖题库原指令，也不阻止出题', async (t) => {
+  const s = await fixture(t)
+  const examModel = { provider: 'local', model: 'quiz' }
+  s.host.modelController = {
+    catalog: () => ({
+      groups: [{ id: 'local', models: [{ id: 'quiz' }] }],
+      routableProviders: ['local'],
+    }),
+  }
+  s.host.wttKnowledgeV1.memories = () => []
+  await s.api('saveProfile', { profile: { ...s.profile, libraries: [] } })
+  const entry = {
+    name: 'test-quiz',
+    path: '/isolated/test-quiz/SKILL.md',
+    invocation: { modelInvocable: true, userInvocable: true },
+  }
+  s.host.skills = { list: () => [entry], get: () => ({ ...entry, content: '题'.repeat(3000) }) }
+  const item = (await s.api('skills')).items[0]
+  await s.api('saveProfile', {
+    profile: { ...baseProfile('exam'), model: examModel, skills: [item.id] },
+  })
+  const preview = s.host.wttExamV1.preview
+  let call
+  s.host.wttExamV1.preview = (args) => {
+    call = args
+    return preview(args)
+  }
+  const parent = await s.send('做 3 页课件，再出 5 道题', randomUUID(), 'user', 'a', 1)
+  await s.until(parent, 'completed')
+  await sleep()
+  const job = await s.api('job', { id: parent.id })
+  assert.ok(job.follow.id, JSON.stringify(job.follow))
+  const child = await s.until({ id: job.follow.id })
+  assert.deepEqual(call.selection, examModel)
+  assert.ok(call.mission.includes('逐页命题'))
+  assert.match(child.skillIssue, /1200/)
+  assert.deepEqual(child.skippedSkills, ['test-quiz'])
+  assert.equal(child.draft.questions.length, 5)
 })

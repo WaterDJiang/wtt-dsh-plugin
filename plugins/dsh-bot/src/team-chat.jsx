@@ -237,6 +237,8 @@ const Post = React.memo(function Post({ row, bot, quote, actions, group, canRetr
             {time}
           </time>
         </div>
+        {!!row.skills?.length && <small>已加载技能 · {row.skills.join('、')}</small>}
+        {!!row.skippedSkills?.length && <small>未加载 · {row.skippedSkills.join('、')}</small>}
         {quote && (
           <blockquote>
             {quote.name} · {summary(quote.text || '不可用')}
