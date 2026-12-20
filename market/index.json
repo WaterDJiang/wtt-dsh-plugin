@@ -1584,8 +1584,8 @@
         "en": "WTT Bot"
       },
       "description": {
-        "zh": "小瓦在对话中调度机器人和已授权插件，串联创作、资料检索和出题。可为成员固定模型、选择优先技能、管理专属记忆，支持八个消息平台。",
-        "en": "Coordinate bots and authorized plugins for writing, research and quizzes. Pin models, prioritize skills and manage memory per bot. Supports eight messaging platforms."
+        "zh": "小瓦在对话和群聊中调度机器人与已授权插件，串联创作、资料检索和出题。群内任务卡可查看分工和画布版本，邀请群外成员须先确认。",
+        "en": "Coordinate bots and authorized plugins in chat and groups. Track assignments and canvas versions in task cards. Inviting a guest requires confirmation."
       },
       "author": "Wattter (WTT)",
       "homepage": "https://github.com/WaterDJiang/wtt-dsh-plugin/tree/main/plugins/dsh-bot",
@@ -1640,6 +1640,19 @@
         "sortKeys": {}
       },
       "versions": [
+        {
+          "version": "0.13.0",
+          "publishTimestamp": 1797781008,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/WaterDJiang/wtt-dsh-plugin",
+            "commit": "d8ef26a385b1f07b917a6141e4b9c56ff93698ad",
+            "path": "plugins/dsh-bot"
+          },
+          "engines": {
+            "dsh": ">=0.3.0-rc.2"
+          }
+        },
         {
           "version": "0.12.0",
           "publishTimestamp": 1797779418,
