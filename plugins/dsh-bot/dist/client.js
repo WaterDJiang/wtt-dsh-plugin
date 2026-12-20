@@ -7017,10 +7017,12 @@ function validateGroup(group, roster) {
 // src/group-work.mjs
 function groupIntent(text, plan) {
   if (!plan || plan.error || text.length > 2e3) return;
-  const goal = withoutMentions(
+  let goal = withoutMentions(
     text.replace(/[@＠]小小瓦(?=[，,:：\s]|$)/gu, "\u5C0F\u5C0F\u74E6"),
     plan.tagged
   ).replace(/^小瓦[，,：:\s]*/, "");
+  if (/短视频/.test(goal) && /(?:帮我|给我|先|负责|担任|当|做)(?:做|当)?编剧/.test(goal) && !/剧本|脚本|生成视频|制作成片/.test(goal))
+    goal += "\n\u53EA\u4EA4\u4ED8\u6587\u5B57\u5267\u672C\u3002";
   const directive = goal.replace(/“[^”]*”|「[^」]*」|『[^』]*』|"[^"]*"|（[^）]*）|\([^)]*\)/gu, " ").trim();
   if (!directive || /[?？]|吗[。！!]*$|能否|可否|如何|为什么|怎么|是不是|能不能|是否|可不可以|有没有|什么意思|只聊|讨论|建议|举例|假设|比如|譬如|翻译|解释|复述|模拟|看看|如果|取消|暂停|先别|不必|不用|不需要|不要|暂不|别(?:做|写|执行|生成)|停止|不执行|不做|先不|不生成|禁止|发布|付费|上传|外发|购买|删除|覆盖|替换原|别再|别发|勿|仅聊天|不准|别改|不许|不能|不想|没让|还没|只是问|刚刚|刚才写的|^\s*[>\x60]/mu.test(
     directive

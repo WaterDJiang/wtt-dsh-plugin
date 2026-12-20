@@ -164,7 +164,7 @@
 
 ## 安装和更新
 
-`@wtt/dsh-bot` 0.13.0，DSH 0.3.0-rc.2 起，Node.js 24.19 起。可单独安装，无需 DS Bot。跨插件功能需要在同一个宿主启用相应插件。未安装或版本不支持的功能会提示缺少的能力。制作课件还需要工作台使用的 Python 环境可导入 `python-pptx`。
+`@wtt/dsh-bot` 0.13.1，DSH 0.3.0-rc.2 起，Node.js 24.19 起。可单独安装，无需 DS Bot。跨插件功能需要在同一个宿主启用相应插件。未安装或版本不支持的功能会提示缺少的能力。制作课件还需要工作台使用的 Python 环境可导入 `python-pptx`。
 
 退出桌面应用后执行对应命令，再打开 DSH。更新时使用同一分支。也可以在 DSH「发现」中添加 [WTT 市场索引](https://raw.githubusercontent.com/WaterDJiang/wtt-dsh-plugin/main/market/index.json)，按版本安装。
 

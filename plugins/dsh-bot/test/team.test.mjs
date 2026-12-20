@@ -944,6 +944,8 @@ test('群主识别成员分工，问句、示例、讨论、否定和引用不�
   assert.deepEqual(plan(text).selected, [writer])
   assert.equal(groupIntent(text, plan(text)).kind, 'writer')
   assert.equal(plan('让创作助手回答').selected[0].id, 'writer')
+  const film = '开发一批短视频，先帮我做编剧，创作 6 条反转故事。'
+  assert.match(groupIntent(film, plan(film)).goal, /文字剧本/)
   for (const q of [
     '不要让创作助手生成剧本',
     '能不能写一份剧本？',

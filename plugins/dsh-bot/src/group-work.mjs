@@ -5,10 +5,17 @@ import { taskKinds, forTask } from './profiles.mjs'
 // 只有当前桌面用户的交付意图能进入任务管线。群消息里的模型发言不作为指令。
 export function groupIntent(text, plan) {
   if (!plan || plan.error || text.length > 2000) return
-  const goal = withoutMentions(
+  let goal = withoutMentions(
     text.replace(/[@＠]小小瓦(?=[，,:：\s]|$)/gu, '小小瓦'),
     plan.tagged,
   ).replace(/^小瓦[，,：:\s]*/, '')
+  // 只在明确要求编剧时将交付物限定为文字，不能据此启动视频生成。
+  if (
+    /短视频/.test(goal) &&
+    /(?:帮我|给我|先|负责|担任|当|做)(?:做|当)?编剧/.test(goal) &&
+    !/剧本|脚本|生成视频|制作成片/.test(goal)
+  )
+    goal += '\n只交付文字剧本。'
   const directive = goal
     .replace(/“[^”]*”|「[^」]*」|『[^』]*』|"[^"]*"|（[^）]*）|\([^)]*\)/gu, ' ')
     .trim()

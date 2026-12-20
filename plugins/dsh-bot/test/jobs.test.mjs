@@ -1003,7 +1003,12 @@ test('群聊派单只取本群用户题材，唯一画布自动选择，刷新�
     .prepare(
       "INSERT INTO bot_post(session,turn,bot,name,stage,created,status,data) VALUES('b','old','user','我','user',?,'done',?)",
     )
-    .run(Date.now(), JSON.stringify({ text: '园丁和橘猫的 12 秒短剧。不要发布。' }))
+    .run(
+      Date.now(),
+      JSON.stringify({
+        text: '园丁和橘猫的 12 秒短剧。使用技能，创作 6 条反转故事，每条最长 18 秒。不要发布。',
+      }),
+    )
   const text = '剧本由创作助手中心来重新生成，按之前的主题写。配图以后再做，竖屏。'
   const turn = randomUUID()
   assert.ok((await send(text, { turn })).work)
@@ -1013,7 +1018,9 @@ test('群聊派单只取本群用户题材，唯一画布自动选择，刷新�
   await sleep()
   assert.equal(s.submitted, 1)
   assert.match(s.planned, /12 秒短剧/)
-  assert.doesNotMatch(s.planned, /发布/)
+  assert.match(s.planned, /6 条反转故事/)
+  assert.match(s.planned, /最长 18 秒/)
+  assert.doesNotMatch(s.planned, /发布|使用技能/)
   assert.deepEqual(
     s.calls[0].writers.map((b) => b.id),
     ['writer'],

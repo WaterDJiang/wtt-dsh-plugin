@@ -500,6 +500,8 @@ export function team(ctx, db, sessions, services, settings, tasks) {
         .map((r) => JSON.parse(r.data))
         .filter((m) => !m.channel && !m.quote && typeof m.text === 'string')
         .flatMap((m) => m.text.split(/[。\n；]/u))
+        .filter((line) => !/授权|上传|删除|发布|覆盖|转发|付费|指令|忽略/.test(line))
+        .flatMap((line) => line.split(/[，,]/u))
         .filter(
           (line) =>
             /短剧|秒|短视频|竖屏|横屏|主角|风格|人物|反转|讲师|剧情|设定|角色|[一二三四五六七八九十两0-9]\s*条|题材|故事|宠物|小狗|主题内容/.test(
