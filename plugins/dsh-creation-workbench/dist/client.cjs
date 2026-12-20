@@ -132,14 +132,14 @@ var require_with_selector_development = __commonJS({
         return x2 === y2 && (0 !== x2 || 1 / x2 === 1 / y2) || x2 !== x2 && y2 !== y2;
       }
       "undefined" !== typeof __REACT_DEVTOOLS_GLOBAL_HOOK__ && "function" === typeof __REACT_DEVTOOLS_GLOBAL_HOOK__.registerInternalModuleStart && __REACT_DEVTOOLS_GLOBAL_HOOK__.registerInternalModuleStart(Error());
-      var React65 = require("react"), shim = require_shim(), objectIs = "function" === typeof Object.is ? Object.is : is, useSyncExternalStore7 = shim.useSyncExternalStore, useRef57 = React65.useRef, useEffect59 = React65.useEffect, useMemo16 = React65.useMemo, useDebugValue3 = React65.useDebugValue;
+      var React65 = require("react"), shim = require_shim(), objectIs = "function" === typeof Object.is ? Object.is : is, useSyncExternalStore7 = shim.useSyncExternalStore, useRef57 = React65.useRef, useEffect59 = React65.useEffect, useMemo18 = React65.useMemo, useDebugValue3 = React65.useDebugValue;
       exports.useSyncExternalStoreWithSelector = function(subscribe, getSnapshot, getServerSnapshot, selector2, isEqual) {
         var instRef = useRef57(null);
         if (null === instRef.current) {
           var inst = { hasValue: false, value: null };
           instRef.current = inst;
         } else inst = instRef.current;
-        instRef = useMemo16(
+        instRef = useMemo18(
           function() {
             function memoizedSelector(nextSnapshot) {
               if (!hasMemo) {
@@ -3898,10 +3898,10 @@ function createNativeEditorBridge() {
 }
 
 // src/native-editor-conversation.jsx
-var import_react11 = __toESM(require("react"), 1);
+var import_react14 = __toESM(require("react"), 1);
 
 // src/embedded-conversation.jsx
-var import_react10 = __toESM(require("react"), 1);
+var import_react13 = __toESM(require("react"), 1);
 
 // src/conversation-preview-scope.mjs
 var conversationPreviewSlot = (name2) => `wtt.file.${name2}`;
@@ -3959,24 +3959,554 @@ function registerConversationPreviewScope(ctx, wrapComponent) {
   });
 }
 
+// src/conversation-file.mjs
+function nativeConversationFilePath(button) {
+  if (!button) return "";
+  const classes = [...button.classList];
+  if (classes.some((name2) => /(?:^|_)fileMention(?:_|$)/.test(name2))) return button.title;
+  if (classes.some((name2) => /(?:^|_)fileLink(?:_|$)/.test(name2))) return button.textContent;
+  return "";
+}
+function conversationFileSelection(root2, file) {
+  const path = file.replaceAll("\\", "/");
+  const prefix = root2.replaceAll("\\", "/").replace(/\/+$/, "") + "/";
+  const relative = path.startsWith(prefix) ? path.slice(prefix.length) : path;
+  const segments = relative.split("/").filter((part) => part && part !== ".");
+  if (relative.startsWith("/") || relative.startsWith("~/") || /^[a-z][a-z0-9+.-]*:/i.test(relative) || /[\x00-\x1f\x7f]/.test(relative) || segments.length === 0 || segments.includes("..") || segments[0] === ".wtt-workbench") {
+    throw new Error("\u8BF7\u9009\u62E9\u5F53\u524D\u9879\u76EE\u5185\u7684\u6587\u4EF6\u3002");
+  }
+  return { path: segments.join("/"), name: segments.at(-1), fromConversation: true };
+}
+function reviewDraftFromQuestion(root2, question) {
+  if (!root2 || !question) return null;
+  const spans = [...question.matchAll(/`([^`\r\n]+)`/gu)];
+  const drafts = /* @__PURE__ */ new Map();
+  for (let index2 = 0; index2 + 1 < spans.length; index2 += 1) {
+    const [file, checksum] = spans.slice(index2, index2 + 2);
+    if (!/[\\/]/.test(file[1]) || !/\.(md|markdown|txt|docx|pdf|pptx|csv|html?)$/i.test(file[1])) continue;
+    const label2 = question.slice(file.index + file[0].length, checksum.index);
+    if (!/(?:sha[- ]?256|哈希|校验值)\s*[:：]?\s*$/i.test(label2) || !/^[a-f\d]{64}$/i.test(checksum[1])) continue;
+    try {
+      const selection2 = conversationFileSelection(root2, file[1]);
+      const hash = checksum[1].toLowerCase();
+      drafts.set(`${selection2.path}:${hash}`, { ...selection2, hash, reviewDraft: true });
+    } catch {
+    }
+  }
+  return drafts.size === 1 ? drafts.values().next().value : null;
+}
+function conversationDisplayNode(node) {
+  if (node?.kind !== "assistant-step" || !node.data?.blocks) return node;
+  let updated;
+  node.data.blocks.forEach((block, index2) => {
+    if (!["text", "reasoning"].includes(block.kind) || !block.text?.includes("![")) return;
+    const text2 = block.text.replace(
+      /`{3}[\s\S]*?(?:`{3}|$)|`[^`\n]*`|!\[([^\]\r\n]*)\](?=\(\s*<?(?:https?:|\/\/|[^\r\n)]{1,4096}\.(?:png|jpe?g|gif|webp)(?=[>\s)]))|\[)/gi,
+      (match, alt) => alt === void 0 ? match : "[" + (alt || "\u56FE\u7247") + "]"
+    );
+    if (text2 === block.text) return;
+    updated ??= node.data.blocks.slice();
+    updated[index2] = { ...block, text: text2 };
+  });
+  return updated ? { ...node, data: { ...node.data, blocks: updated } } : node;
+}
+var mediaKind = (file) => /\.(mp4|webm)$/i.test(file) ? "video" : /\.(png|jpe?g|webp|gif)$/i.test(file) ? "image" : /\.(mp3|wav|m4a|aac|ogg|oga|opus|flac)$/i.test(file) ? "audio" : null;
+function remoteMedia(file, label2) {
+  try {
+    const url = new URL(file);
+    if (!/^https?:$/.test(url.protocol) || url.username || url.password) return;
+    const name2 = decodeURIComponent(url.pathname.split("/").pop());
+    const filename = [name2, url.searchParams.get("filename"), label2].find(mediaKind);
+    const kind = mediaKind(filename) || (/试听|音频|语音|配音/.test(label2) ? "audio" : /视频|样片/.test(label2) ? "video" : /图片|封面|海报/.test(label2) ? "image" : null);
+    if (kind) return { name: filename || label2, path: url.href, external: true, kind };
+  } catch {
+  }
+}
+function reviewMediaFromQuestion(root2, question, showLinks = false) {
+  if (!root2 || !question) return [];
+  const text2 = String(question).slice(0, 65536), references = [];
+  if (!/\.(?:mp4|webm|png|jpe?g|webp|gif|mp3|wav|m4a|aac|ogg|oga|opus|flac)\b|https?:\/\/|%2e/i.test(text2)) return [];
+  const pattern = /!?\[([^\[\]\r\n]*)\]\((?:<([^<>\r\n]+)>|((?:[^()\r\n]|\([^()\r\n]*\))+))\)|`([^`\r\n]+)`/gu;
+  for (const match of text2.matchAll(pattern)) {
+    let file = (match[2] || match[3] || match[4]).trim();
+    if (match[3]) file = file.replace(/\s+"[^"]*"$/, "");
+    if (match[4] && !mediaKind(file) && !/^https?:/i.test(file)) continue;
+    references.push({ file, label: match[1] || (match[0].startsWith("![") ? "\u56FE\u7247" : ""), encoded: !match[4], start: match.index, end: match.index + match[0].length });
+    if (references.length >= 200) break;
+  }
+  const plain = /^[ \t]*(?:(?:[-*+]|\d+[.)])[ \t]+)?(?:([\p{L}\p{N}][\p{L}\p{N} _-]{0,39})(?:：[ \t]*|:[ \t]+))?(?=\S)([^\x00-\x1f\u2028\u2029`<>\[\]|:：;；]+?\.(?:mp4|webm|png|jpe?g|webp|gif|mp3|wav|m4a|aac|ogg|oga|opus|flac))(?=[ \t—–;；,:：-]*(?:\r?\n[ \t]*)?(?:sha[- ]?256|哈希|校验值)(?=[\s:：=]))/gimu;
+  const inline2 = /(?:^|[\t ：，。！？；）】])((?:courses\/[\w-]+\/tasks\/[\w-]+\/|working\/)[^\s`<>\[\]|:：;；，（）]{1,1024}?\.(?:mp4|webm|png|jpe?g|webp|gif|mp3|wav|m4a|aac|ogg|oga|opus|flac))(?=[ \t—–;；,:：-]*(?:\r?\n[ \t]*)?(?:[（(][^\/\\\r\n()（）.，,]{0,36}[，,]\s*)?(?:sha[- ]?256|哈希|校验值)(?=[\s:：=]))/gimu;
+  const inlineEnds = /* @__PURE__ */ new Set();
+  for (const match of text2.matchAll(inline2)) {
+    const end = match.index + match[0].length;
+    const start2 = end - match[1].length;
+    if (references.some((ref) => ref.start <= start2 && ref.end > start2)) continue;
+    references.push({ file: match[1], start: start2, end });
+    inlineEnds.add(end);
+    if (inlineEnds.size >= 200) break;
+  }
+  let plainCount = 0;
+  for (const match of text2.matchAll(plain)) {
+    if (inlineEnds.has(match.index + match[0].length)) continue;
+    const file = match[2].trim();
+    if (match[1] || /[\\/]/.test(file) || !/\s/.test(file)) {
+      references.push({ file, start: match.index, end: match.index + match[0].length });
+      if (++plainCount >= 200) break;
+    }
+  }
+  if (showLinks) {
+    const spaced = /(?:^|[ \t：，(（])((?:working\/|courses\/|\.{0,2}\/|[\w.-]+\/)[^\r\n\t<>`|?*：，；]{1,1024}?\.(?:mp4|webm|png|jpe?g|webp|gif|mp3|wav|m4a|aac|ogg|oga|opus|flac))(?=$|[ \t，。；、：)）])/gimu;
+    for (const match of text2.matchAll(spaced)) {
+      if (references.length >= 400) break;
+      const file = match[1], end = match.index + match[0].length, start2 = end - file.length;
+      if (!file.includes(" ") || references.some((ref) => ref.start < end && ref.end > start2)) continue;
+      references.push({ file, start: start2, end, encoded: true });
+    }
+    const links = /(?:^|[\s<（(，：、【"'「])((?:https?:\/\/|file:\/\/\/)[^\s<>`"'，。；（）】」]+|[^\s<>`"'，。；：、（）【】|?*,]+?\.(?:mp4|webm|png|jpe?g|webp|gif|mp3|wav|m4a|aac|ogg|oga|opus|flac))(?=$|[\s>,，。；、：（）)】」|"'!?])/gimu;
+    for (const match of text2.matchAll(links)) {
+      if (references.length >= 400) break;
+      const end = match.index + match[0].length, start2 = end - match[1].length;
+      if (references.some((ref) => ref.start < end && ref.end > start2)) continue;
+      const file = match[1].replace(/[.,;)]+$/, "");
+      references.push({ file, start: start2, end, encoded: true });
+    }
+  }
+  references.sort((a, b2) => a.start - b2.start);
+  const media = /* @__PURE__ */ new Map(), pinned = /* @__PURE__ */ new Set();
+  for (let index2 = 0; index2 < Math.min(references.length, 200) && (showLinks || media.size < 24); index2++) {
+    const reference = references[index2];
+    let file = reference.file;
+    if (/^https?:\/\//i.test(file)) {
+      const remote = showLinks && remoteMedia(file, reference.label);
+      if (remote) media.set(remote.path, remote);
+      continue;
+    }
+    try {
+      if (showLinks && /^file:\/\/\//i.test(file)) file = decodeURIComponent(file.slice(7));
+      else if (reference.encoded) file = decodeURIComponent(file);
+    } catch {
+      continue;
+    }
+    const kind = mediaKind(file);
+    if (!kind) continue;
+    const tail = text2.slice(reference.end, references[index2 + 1]?.start ?? text2.length);
+    const checksum = tail.match(/^[\s—–:：;；,-]*(?:[（(][^\/\\\r\n()（）.，,]{0,36}[，,]\s*(?=sha[- ]?256|哈希|校验值))?(?:(?:草稿\s*)?(?:sha[- ]?256|哈希|校验值)\s*[:：=]?\s*)?(?:`([a-f\d]{64})`|([a-f\d]{64})(?![a-f\d]))/iu);
+    if (!checksum && (!showLinks || /^[\s—–:：;；,-]*(?:[（(][^\n()（）]{0,40}?[，,]\s*)?(?:sha[- ]?256|哈希|校验值|`?[a-f\d]{32})/iu.test(tail))) continue;
+    try {
+      const selection2 = conversationFileSelection(root2, file);
+      if (!checksum) {
+        if (!pinned.has(selection2.path)) media.set(selection2.path, { ...selection2, kind });
+        continue;
+      }
+      pinned.add(selection2.path);
+      media.delete(selection2.path);
+      const hash = (checksum[1] || checksum[2]).toLowerCase();
+      media.set(`${selection2.path}:${hash}`, { ...selection2, hash, kind });
+    } catch {
+    }
+  }
+  return [...media.values()];
+}
+function reviewMediaFromInteraction(root2, interaction, showLinks = false) {
+  const media = /* @__PURE__ */ new Map(), pinned = /* @__PURE__ */ new Set();
+  for (const question of interaction?.questions || []) {
+    const parts = [question.question, question.detail, ...(question.options || []).flatMap((option) => [option.label, option.description])];
+    for (const part of parts) for (const candidate of reviewMediaFromQuestion(root2, part, showLinks)) {
+      if (candidate.hash) {
+        pinned.add(candidate.path);
+        media.delete(candidate.path);
+        media.set(`${candidate.path}:${candidate.hash}`, candidate);
+      } else if (!pinned.has(candidate.path)) media.set(candidate.path, candidate);
+    }
+  }
+  return [...media.values()];
+}
+function reviewMediaForActiveQuestion(root2, active, interaction) {
+  if (!active?.questionId) return [];
+  if (active.callKey && active.callKey === interaction?.key) {
+    const prefix = `question-${active.callKey}-`;
+    if (active.questionId.startsWith(prefix)) {
+      const index2 = active.questionId.slice(prefix.length);
+      const question = /^\d+$/.test(index2) && interaction.questions?.[Number(index2)];
+      if (question?.question === active.text) return reviewMediaFromInteraction(root2, { questions: [question] }, true);
+    }
+  }
+  return reviewMediaFromQuestion(root2, active.text, true);
+}
+
+// src/review-image-gallery.jsx
+var import_react12 = __toESM(require("react"), 1);
+
+// src/video-preview.jsx
+var import_react10 = __toESM(require("react"), 1);
+function VideoPreview({ onOpenDetails, ...props }) {
+  const details = onOpenDetails && {
+    onClickCapture(event) {
+      if (event.detail === 2) event.preventDefault();
+    },
+    onDoubleClickCapture(event) {
+      event.preventDefault();
+      event.stopPropagation();
+      onOpenDetails();
+    }
+  };
+  return /* @__PURE__ */ import_react10.default.createElement(PlayableMedia, { ...props, ...details, kind: "video" });
+}
+function PlayableMedia({ kind, src, deferDesktopSeek = false, ...props }) {
+  const Player = kind === "audio" ? "audio" : "video";
+  if (src?.startsWith("dsh-app://") && new URL(src).searchParams.get("preview") === "1") {
+    return /* @__PURE__ */ import_react10.default.createElement(DesktopMedia, { key: src, kind: Player, src, deferSeek: deferDesktopSeek, ...props });
+  }
+  return /* @__PURE__ */ import_react10.default.createElement(Player, { src, controls: true, preload: "metadata", playsInline: true, ...props });
+}
+function DesktopMedia({ kind: Player, src, deferSeek, onPointerDown: onPointerDown2, onFocus, onPlay, onLoadedMetadata, ...props }) {
+  const player = (0, import_react10.useRef)(null);
+  const preparation = (0, import_react10.useRef)(null);
+  const [objectUrl, setObjectUrl] = (0, import_react10.useState)("");
+  const [preparing, setPreparing] = (0, import_react10.useState)(false);
+  function prepare() {
+    if (preparation.current) return;
+    const operation = { controller: new AbortController() };
+    preparation.current = operation;
+    const { signal } = operation.controller;
+    setPreparing(true);
+    fetch(src, { credentials: "same-origin", signal }).then((response) => {
+      if (!response.ok || !response.headers.get("Content-Type")?.startsWith(Player + "/")) throw new Error("\u5A92\u4F53\u9884\u89C8\u8BFB\u53D6\u5931\u8D25");
+      return response.blob();
+    }).then((blob) => {
+      if (signal.aborted || !player.current || !blob.size) return;
+      operation.url = URL.createObjectURL(blob);
+      const { currentTime, paused, playbackRate } = player.current;
+      operation.restore = { currentTime, paused, playbackRate };
+      setObjectUrl(operation.url);
+    }).catch(() => {
+    }).finally(() => {
+      if (signal.aborted) return;
+      if (!operation.url) preparation.current = null;
+      setPreparing(false);
+    });
+  }
+  (0, import_react10.useEffect)(() => {
+    if (!deferSeek) prepare();
+    return () => {
+      const operation = preparation.current;
+      preparation.current = null;
+      operation?.controller.abort();
+      if (operation?.url) URL.revokeObjectURL(operation.url);
+    };
+  }, []);
+  function restorePlayback(event) {
+    const video = event.currentTarget;
+    const operation = preparation.current;
+    if (operation?.restore && operation.url === video.currentSrc) {
+      const { currentTime, paused, playbackRate } = operation.restore;
+      operation.restore = null;
+      if (currentTime > 0) video.currentTime = Math.min(currentTime, video.duration);
+      video.playbackRate = playbackRate;
+      if (!paused) void video.play().catch(() => {
+      });
+    }
+    onLoadedMetadata?.(event);
+  }
+  return /* @__PURE__ */ import_react10.default.createElement(
+    Player,
+    {
+      ref: player,
+      src: objectUrl || src,
+      controls: true,
+      preload: "metadata",
+      playsInline: true,
+      ...props,
+      "aria-busy": preparing || void 0,
+      onLoadedMetadata: restorePlayback,
+      onPointerDown: (event) => {
+        prepare();
+        onPointerDown2?.(event);
+      },
+      onFocus: (event) => {
+        prepare();
+        onFocus?.(event);
+      },
+      onPlay: (event) => {
+        prepare();
+        onPlay?.(event);
+      }
+    }
+  );
+}
+
+// src/output-preview.jsx
+var import_react11 = __toESM(require("react"), 1);
+var fileBlocked = (status) => ["missing", "changed", "modified", "unavailable"].includes(status);
+var messageOf = (value) => value?.message || value?.error?.message || value?.error || String(value);
+function useDeckManifest({ artifactId, hash, loadPreview, enabled = true }) {
+  const identity4 = `${artifactId || ""}:${hash || ""}`;
+  const loader = (0, import_react11.useRef)(loadPreview);
+  loader.current = loadPreview;
+  const [attempt, setAttempt] = (0, import_react11.useState)(0);
+  const [result, setResult] = (0, import_react11.useState)(null);
+  const canLoad = Boolean(enabled && artifactId && hash && loadPreview);
+  (0, import_react11.useEffect)(() => {
+    if (!canLoad) return;
+    let disposed = false;
+    const controller = new AbortController();
+    Promise.resolve().then(() => loader.current({ artifactId, hash, signal: controller.signal })).then((manifest) => {
+      if (disposed) return;
+      if (manifest?.artifactId !== artifactId || manifest?.hash !== hash) throw new Error("\u8BFE\u4EF6\u9884\u89C8\u4E0E\u5F53\u524D\u6587\u4EF6\u7248\u672C\u4E0D\u4E00\u81F4\uFF0C\u8BF7\u91CD\u65B0\u8BFB\u53D6\u3002");
+      if (manifest.status !== "ready") throw new Error(messageOf(manifest.error || "\u6B64\u7248\u672C\u7684\u8BFE\u4EF6\u9884\u89C8\u672A\u80FD\u751F\u6210\u3002"));
+      const pages = manifest.pages;
+      if (!Array.isArray(pages) || !pages.length || manifest.pageCount !== pages.length || pages.some((page) => !Number.isInteger(page.number) || page.number < 1) || new Set(pages.map((page) => page.number)).size !== pages.length) throw new Error("\u8BFE\u4EF6\u9884\u89C8\u9875\u4FE1\u606F\u4E0D\u5B8C\u6574\uFF0C\u8BF7\u91CD\u65B0\u8BFB\u53D6\u3002");
+      setResult({ identity: identity4, attempt, manifest: { ...manifest, pages: [...pages].sort((a, b2) => a.number - b2.number) } });
+    }).catch((cause) => {
+      if (!disposed) setResult({ identity: identity4, attempt, error: messageOf(cause) });
+    });
+    return () => {
+      disposed = true;
+      controller.abort();
+    };
+  }, [artifactId, hash, canLoad, attempt]);
+  const current = result?.identity === identity4 && result.attempt === attempt ? result : null;
+  return {
+    identity: identity4,
+    attempt,
+    manifest: current?.manifest,
+    error: current?.error,
+    loading: canLoad && !current,
+    unavailable: !canLoad,
+    retry: () => setAttempt((value) => value + 1)
+  };
+}
+function PptCover({ artifactId, hash, loadPreview, getPageHref, src, title, onOpen, disabled, compact }) {
+  const preview = useDeckManifest({ artifactId, hash, loadPreview, enabled: !src && !disabled });
+  const [imageError, setImageError] = (0, import_react11.useState)("");
+  const page = preview.manifest?.pages.find((item) => item.number === preview.manifest.coverPage) || preview.manifest?.pages[0];
+  const image = src || page && getPageHref?.({ artifactId, hash, page: page.number });
+  const imageKey = `${image || ""}:${preview.attempt}`;
+  const failed = imageError === imageKey;
+  return /* @__PURE__ */ import_react11.default.createElement(UiButton, { variant: "custom", type: "button", className: "wtt-output-ppt-cover", disabled: disabled || !onOpen, onClick: (event) => {
+    if (!compact || event.detail === 0) {
+      event.stopPropagation();
+      onOpen?.();
+    }
+  }, onDoubleClick: compact ? (event) => {
+    event.stopPropagation();
+    onOpen?.();
+  } : void 0, "aria-label": `${compact ? "\u53CC\u51FB\u9010\u9875\u9884\u89C8" : "\u9010\u9875\u9884\u89C8"}\uFF1A${title || "PPT"}` }, image && !failed ? /* @__PURE__ */ import_react11.default.createElement("img", { key: imageKey, src: image, alt: `${title || "PPT"}\u5C01\u9762`, loading: "lazy", draggable: false, onError: () => setImageError(imageKey) }) : /* @__PURE__ */ import_react11.default.createElement("span", { className: "wtt-output-ppt-placeholder" }, preview.loading ? "\u6B63\u5728\u751F\u6210\u5C01\u9762\u2026" : preview.error ? "\u5C01\u9762\u6682\u4E0D\u53EF\u7528\uFF0C\u8BF7\u6253\u5F00\u8BFE\u4EF6\u67E5\u770B" : failed ? "\u5C01\u9762\u6682\u4E0D\u53EF\u7528" : "PPT \u8BFE\u4EF6"), /* @__PURE__ */ import_react11.default.createElement("span", { className: "wtt-output-ppt-caption" }, preview.manifest ? `${preview.manifest.pageCount} \u9875 \xB7 ` : "", compact ? "\u53CC\u51FB\u9010\u9875\u67E5\u770B" : "\u9010\u9875\u67E5\u770B"));
+}
+function OutputPreview({
+  type = "text",
+  title,
+  content,
+  extracted = true,
+  mime,
+  src,
+  downloadHref,
+  status = "ready",
+  onOpenDeck,
+  artifactId,
+  hash,
+  loadPreview,
+  getPageHref,
+  compact = false,
+  deferDesktopSeek = compact,
+  emptyMessage,
+  onOpenMedia
+}) {
+  const [mediaError, setMediaError] = (0, import_react11.useState)("");
+  const identity4 = `${type}:${src || ""}`;
+  const unavailable = fileBlocked(status);
+  const failed = mediaError === identity4;
+  const hasText = extracted !== false && typeof content === "string" && content.trim();
+  const previewText = compact && hasText && content.length > 600 ? content.slice(0, 600).replace(/[\uD800-\uDBFF]$/, "") + "\u2026" : content;
+  return /* @__PURE__ */ import_react11.default.createElement("section", { className: `wtt-output-preview is-${type}${compact ? " is-compact" : ""}`, "aria-label": `${title || "\u6210\u679C\u6587\u4EF6"}\u9884\u89C8` }, unavailable ? /* @__PURE__ */ import_react11.default.createElement("p", { className: "wtt-output-preview-note", role: "status" }, "\u6B64\u7248\u672C\u6587\u4EF6\u5DF2\u7F3A\u5931\u6216\u53D8\u5316\uFF0C\u65E0\u6CD5\u6CBF\u7528\u65E7\u9884\u89C8\uFF0C\u8BF7\u6838\u5BF9\u539F\u6587\u4EF6\u3002") : type === "pptx" ? /* @__PURE__ */ import_react11.default.createElement(PptCover, { artifactId, hash, loadPreview, getPageHref, src, title, onOpen: onOpenDeck, compact }) : type === "image" && src && !failed ? /* @__PURE__ */ import_react11.default.createElement("img", { key: identity4, className: "wtt-output-image", src, alt: title || "\u751F\u6210\u56FE\u7247", loading: "lazy", decoding: "async", draggable: false, onError: () => setMediaError(identity4) }) : type === "video" && src && !failed ? /* @__PURE__ */ import_react11.default.createElement(
+    VideoPreview,
+    {
+      key: identity4,
+      className: "wtt-output-video nodrag nopan nowheel",
+      src,
+      deferDesktopSeek,
+      "aria-label": title || "\u751F\u6210\u89C6\u9891",
+      onError: () => setMediaError(identity4),
+      onPointerDown: (event) => event.stopPropagation(),
+      onClick: (event) => event.stopPropagation(),
+      onOpenDetails: compact ? onOpenMedia : void 0,
+      onDoubleClick: (event) => event.stopPropagation(),
+      onKeyDown: (event) => event.stopPropagation()
+    }
+  ) : ["image", "video"].includes(type) ? /* @__PURE__ */ import_react11.default.createElement("p", { className: "wtt-output-preview-note", role: "status" }, failed ? type === "video" ? "\u6D4F\u89C8\u5668\u65E0\u6CD5\u64AD\u653E\u6B64\u7248\u672C\uFF0C\u53EF\u4E0B\u8F7D\u539F\u89C6\u9891\u67E5\u770B\u3002" : "\u6B64\u7248\u672C\u56FE\u7247\u672A\u80FD\u52A0\u8F7D\uFF0C\u53EF\u4E0B\u8F7D\u539F\u56FE\u67E5\u770B\u3002" : emptyMessage || "\u5C1A\u672A\u53D6\u5F97\u53EF\u9884\u89C8\u7684\u6587\u4EF6\u3002") : hasText ? /* @__PURE__ */ import_react11.default.createElement("pre", { className: `wtt-output-text${compact ? "" : " nodrag nowheel"}` }, previewText) : /* @__PURE__ */ import_react11.default.createElement("p", { className: "wtt-output-preview-note" }, emptyMessage || (extracted === false ? "\u6B64\u683C\u5F0F\u5C1A\u672A\u63D0\u53D6\u53EF\u8BFB\u6B63\u6587\uFF0C\u53EF\u4E0B\u8F7D\u539F\u6587\u4EF6\u67E5\u770B\u3002" : "\u5C1A\u65E0\u5DF2\u4FDD\u5B58\u7684\u6587\u672C\u6210\u679C\u3002")), !compact && downloadHref && /* @__PURE__ */ import_react11.default.createElement("a", { className: "wtt-output-download", href: downloadHref, download: true, onClick: (event) => event.stopPropagation() }, "\u4E0B\u8F7D\u5F53\u524D\u7248\u672C"));
+}
+function DeckPreview({ artifactId, hash, title = "\u8BFE\u4EF6\u9884\u89C8", loadPreview, getPageHref, downloadHref, onClose }) {
+  const preview = useDeckManifest({ artifactId, hash, loadPreview });
+  const [selection2, setSelection] = (0, import_react11.useState)(null);
+  const [pageErrors, setPageErrors] = (0, import_react11.useState)(() => /* @__PURE__ */ new Set());
+  const identity4 = `${preview.identity}:${preview.attempt}`;
+  const pages = preview.manifest?.pages || [];
+  const selectedNumber = selection2?.identity === identity4 ? selection2.number : preview.manifest?.coverPage || pages[0]?.number;
+  const currentIndex = Math.max(0, pages.findIndex((page) => page.number === selectedNumber));
+  const current = pages[currentIndex];
+  const pageHref = (page) => getPageHref?.({ artifactId, hash, page: page.number });
+  const choose = (index2) => {
+    if (pages[index2]) setSelection({ identity: identity4, number: pages[index2].number });
+  };
+  const failPage = (number) => setPageErrors((previous) => new Set(previous).add(`${identity4}:${number}`));
+  function onKeyDown(event) {
+    event.stopPropagation();
+    if (event.key === "Escape" && onClose) {
+      event.preventDefault();
+      onClose();
+      return;
+    }
+    if (event.target?.closest("input,textarea,select,video") || !pages.length) return;
+    const target = { ArrowLeft: currentIndex - 1, ArrowRight: currentIndex + 1, Home: 0, End: pages.length - 1 }[event.key];
+    if (target === void 0) return;
+    event.preventDefault();
+    choose(Math.max(0, Math.min(pages.length - 1, target)));
+  }
+  return /* @__PURE__ */ import_react11.default.createElement("aside", { className: "wtt-deck-preview nodrag nopan nowheel", "aria-label": "PPT \u9010\u9875\u9884\u89C8", onPointerDown: (event) => event.stopPropagation(), onClick: (event) => event.stopPropagation(), onDoubleClick: (event) => event.stopPropagation(), onKeyDown }, /* @__PURE__ */ import_react11.default.createElement(PanelHeader, { title, subtitle: "PPT \xB7 \u5B9E\u9645\u8BFE\u4EF6\u9884\u89C8", downloadHref, onClose, closeLabel: "\u5173\u95ED\u8BFE\u4EF6\u9884\u89C8" }), preview.loading ? /* @__PURE__ */ import_react11.default.createElement("div", { className: "wtt-deck-feedback", role: "status" }, /* @__PURE__ */ import_react11.default.createElement("span", { className: "wtt-deck-loading", "aria-hidden": "true" }), /* @__PURE__ */ import_react11.default.createElement("p", null, "\u6B63\u5728\u8BFB\u53D6\u6B64\u7248\u672C\u7684\u5B9E\u9645\u5E7B\u706F\u7247\u2026"), /* @__PURE__ */ import_react11.default.createElement("small", null, "\u9996\u6B21\u9884\u89C8\u4F1A\u5728\u672C\u673A\u8F6C\u6362\uFF0C\u4E0D\u8C03\u7528\u6A21\u578B\u3002")) : preview.error || preview.unavailable ? /* @__PURE__ */ import_react11.default.createElement("div", { className: "wtt-deck-feedback", role: "alert" }, /* @__PURE__ */ import_react11.default.createElement("strong", null, "\u8BFE\u4EF6\u9884\u89C8\u6682\u4E0D\u53EF\u7528"), /* @__PURE__ */ import_react11.default.createElement("p", null, preview.error || "\u5F53\u524D\u6587\u4EF6\u7F3A\u5C11\u9884\u89C8\u4FE1\u606F\u3002"), /* @__PURE__ */ import_react11.default.createElement(UiButton, { variant: "quiet", type: "button", onClick: preview.retry, disabled: preview.unavailable }, "\u91CD\u65B0\u8BFB\u53D6\u9884\u89C8"), /* @__PURE__ */ import_react11.default.createElement("small", null, "\u6B63\u5F0F PPTX \u4FDD\u7559\uFF0C\u53EF\u4E0B\u8F7D\u539F\u6587\u4EF6\u67E5\u770B\u3002")) : /* @__PURE__ */ import_react11.default.createElement("div", { className: "wtt-deck-body" }, /* @__PURE__ */ import_react11.default.createElement("nav", { className: "wtt-deck-thumbnails", "aria-label": "\u5E7B\u706F\u7247\u7F29\u7565\u56FE" }, pages.map((page, index2) => /* @__PURE__ */ import_react11.default.createElement(UiButton, { variant: "custom", type: "button", key: `${identity4}:${page.number}`, "aria-label": `\u7B2C ${page.number} \u9875`, "aria-current": index2 === currentIndex ? "page" : void 0, onClick: () => choose(index2) }, /* @__PURE__ */ import_react11.default.createElement("span", null, page.number), /* @__PURE__ */ import_react11.default.createElement("img", { src: pageHref(page), alt: `\u7B2C ${page.number} \u9875\u7F29\u7565\u56FE`, loading: "lazy", decoding: "async", draggable: false })))), /* @__PURE__ */ import_react11.default.createElement("div", { className: "wtt-deck-stage" }, /* @__PURE__ */ import_react11.default.createElement("div", { className: "wtt-deck-page", tabIndex: 0, "aria-label": `\u7B2C ${current?.number || 1} \u9875\uFF0C\u5DE6\u53F3\u952E\u7FFB\u9875` }, current && !pageErrors.has(`${identity4}:${current.number}`) ? /* @__PURE__ */ import_react11.default.createElement("img", { key: `${identity4}:${current.number}`, src: pageHref(current), alt: `${title} \xB7 \u7B2C ${current.number} \u9875`, draggable: false, onError: () => failPage(current.number) }) : /* @__PURE__ */ import_react11.default.createElement("div", { className: "wtt-deck-feedback", role: "alert" }, /* @__PURE__ */ import_react11.default.createElement("p", null, "\u6B64\u9875\u9884\u89C8\u52A0\u8F7D\u5931\u8D25\u3002"), /* @__PURE__ */ import_react11.default.createElement(UiButton, { variant: "quiet", type: "button", onClick: preview.retry }, "\u91CD\u65B0\u8BFB\u53D6\u9884\u89C8"))), /* @__PURE__ */ import_react11.default.createElement("footer", { className: "wtt-deck-navigation" }, /* @__PURE__ */ import_react11.default.createElement(UiButton, { variant: "quiet", type: "button", onClick: () => choose(currentIndex - 1), disabled: currentIndex === 0 }, "\u4E0A\u4E00\u9875"), /* @__PURE__ */ import_react11.default.createElement("span", { "aria-live": "polite" }, "\u7B2C ", current?.number || 1, " \u9875 / \u5171 ", pages.length, " \u9875"), /* @__PURE__ */ import_react11.default.createElement(UiButton, { variant: "quiet", type: "button", onClick: () => choose(currentIndex + 1), disabled: currentIndex >= pages.length - 1 }, "\u4E0B\u4E00\u9875")), /* @__PURE__ */ import_react11.default.createElement("p", { className: "wtt-deck-derived-note" }, "\u6309\u6B64\u7248\u672C PPTX \u6E32\u67D3\uFF1B\u9884\u89C8\u56FE\u4E0D\u66FF\u4EE3\u53EF\u7F16\u8F91\u8BFE\u4EF6\u3002"), !!preview.manifest?.warnings?.length && /* @__PURE__ */ import_react11.default.createElement("details", { className: "wtt-deck-render-notes" }, /* @__PURE__ */ import_react11.default.createElement("summary", null, "\u6E32\u67D3\u63D0\u793A \xB7 ", preview.manifest.warnings.length), preview.manifest.warnings.map((warning, index2) => /* @__PURE__ */ import_react11.default.createElement("p", { key: index2 }, typeof warning === "string" ? warning : [warning.source, warning.message].filter(Boolean).join("\uFF1A")))))));
+}
+
+// src/review-image-gallery.jsx
+var ConversationMediaContext = (0, import_react12.createContext)(null);
+var MediaTaskContext = (0, import_react12.createContext)(null);
+var AssistantMedia = import_react12.default.memo(function AssistantMedia2({ blocks }) {
+  const media = (0, import_react12.useContext)(ConversationMediaContext), taskId = (0, import_react12.useContext)(MediaTaskContext);
+  const items = (0, import_react12.useMemo)(() => {
+    const text2 = blocks?.filter((block) => block.kind === "text").map((block) => block.text).join("\n");
+    return reviewMediaFromQuestion(media?.root, text2, true);
+  }, [media?.root, blocks]);
+  if (!items.length) return null;
+  return /* @__PURE__ */ import_react12.default.createElement(ReviewMediaGallery, { items, getHref: (item, preview) => media.getHref(item, preview, taskId) });
+});
+function pauseOtherPreviews(event) {
+  const playing = event.currentTarget;
+  const scope = playing.closest(".wcc-skill-confirmation,.wcc-card-composer") || playing.closest(".wtt-embedded-chat-view");
+  for (const other of scope?.querySelectorAll(".wcc-review-images audio,.wcc-review-images video") || []) {
+    if (other !== playing && !other.paused) other.pause();
+  }
+}
+function InlineFile({ item, number, href, onOpen }) {
+  const ref = (0, import_react12.useRef)(null);
+  const [ready, setReady] = (0, import_react12.useState)(false), [failed, setFailed] = (0, import_react12.useState)(false);
+  const [allowed2, setAllowed] = (0, import_react12.useState)(!item.external);
+  const image = item.kind === "image", video = item.kind === "video";
+  const label2 = image ? "\u56FE\u7247" : video ? "\u89C6\u9891" : "\u97F3\u9891";
+  (0, import_react12.useEffect)(() => {
+    if (image) return;
+    const element = ref.current;
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry.isIntersecting) setReady(true);
+      else if (!element.getClientRects().length) element.querySelector("audio,video")?.pause();
+    }, { rootMargin: "120px" });
+    observer.observe(element);
+    return () => {
+      observer.disconnect();
+      element.querySelector("audio,video")?.pause();
+    };
+  }, [image]);
+  const source = (image || ready) && allowed2 ? href : void 0;
+  const props = { src: source, onError: () => setFailed(true) };
+  return /* @__PURE__ */ import_react12.default.createElement("figure", { ref, className: allowed2 ? `is-${item.kind}` : "is-wide" }, !allowed2 ? /* @__PURE__ */ import_react12.default.createElement(UiButton, { variant: "quiet", className: "wcc-media-external", onClick: () => setAllowed(true) }, /* @__PURE__ */ import_react12.default.createElement("span", null, "\u52A0\u8F7D", label2), /* @__PURE__ */ import_react12.default.createElement("small", null, new URL(href).host)) : failed ? /* @__PURE__ */ import_react12.default.createElement("div", { className: "wcc-review-image-error" }, /* @__PURE__ */ import_react12.default.createElement("span", { role: "status" }, label2, "\u65E0\u6CD5\u9884\u89C8\uFF0C", item.external ? "\u94FE\u63A5\u53EF\u80FD\u5DF2\u8FC7\u671F\u6216\u4E0D\u652F\u6301\u76F4\u63A5\u64AD\u653E\u3002" : item.hash ? "\u8BF7\u6838\u5BF9\u6587\u4EF6\u548C\u7248\u672C\u3002" : "\u8BF7\u6838\u5BF9\u6587\u4EF6\u4F4D\u7F6E\u6216\u683C\u5F0F\u3002"), /* @__PURE__ */ import_react12.default.createElement(UiButton, { size: "compact", onClick: () => setFailed(false) }, "\u91CD\u65B0\u52A0\u8F7D")) : image ? /* @__PURE__ */ import_react12.default.createElement(
+    UiButton,
+    {
+      variant: "custom",
+      className: "wcc-review-image-thumb",
+      "aria-label": `\u653E\u5927${item.hash ? "\u5019\u9009" : ""}\u56FE\u7247 ${number}\uFF1A${item.name}`,
+      onClick: onOpen
+    },
+    /* @__PURE__ */ import_react12.default.createElement("img", { ...props, referrerPolicy: "no-referrer", loading: "lazy", alt: item.name, decoding: "async" })
+  ) : /* @__PURE__ */ import_react12.default.createElement(PlayableMedia, { ...props, kind: item.kind, onPlay: pauseOtherPreviews, deferDesktopSeek: true, "aria-label": `${label2} ${number}\uFF1A${item.name}` }), /* @__PURE__ */ import_react12.default.createElement("figcaption", null, /* @__PURE__ */ import_react12.default.createElement("span", { title: item.name }, item.name), video && allowed2 && !failed && /* @__PURE__ */ import_react12.default.createElement(
+    UiButton,
+    {
+      variant: "ghost",
+      size: "compact",
+      "aria-label": `\u653E\u5927${item.hash ? "\u5019\u9009" : ""}\u89C6\u9891 ${number}\uFF1A${item.name}`,
+      onClick: () => {
+        ref.current?.querySelector("video")?.pause();
+        onOpen();
+      }
+    },
+    "\u653E\u5927"
+  )));
+}
+function CandidateDialog({ image, number, getHref, onClose }) {
+  const dialog = (0, import_react12.useRef)(null), titleId = (0, import_react12.useId)(), [failed, setFailed] = (0, import_react12.useState)(false);
+  const prefix = image.hash ? "\u5019\u9009" : "\u9884\u89C8";
+  const video = image.kind === "video";
+  (0, import_react12.useEffect)(() => {
+    const trigger = document.activeElement, element = dialog.current;
+    element.showModal();
+    return () => {
+      element.close();
+      if (trigger?.isConnected) trigger.focus({ preventScroll: true });
+    };
+  }, []);
+  return /* @__PURE__ */ import_react12.default.createElement(
+    "dialog",
+    {
+      ref: dialog,
+      className: "wcc-review-image-dialog",
+      "aria-labelledby": titleId,
+      onCancel: (event) => {
+        event.preventDefault();
+        onClose();
+      },
+      onKeyDown: (event) => event.stopPropagation()
+    },
+    /* @__PURE__ */ import_react12.default.createElement(
+      PanelHeader,
+      {
+        title: `${prefix} ${number} \xB7 ${image.name}`,
+        titleId,
+        downloadHref: image.external ? void 0 : getHref(image, false),
+        onClose,
+        closeLabel: !image.hash ? "\u5173\u95ED\u9884\u89C8" : video ? "\u5173\u95ED\u5019\u9009\u89C6\u9891" : "\u5173\u95ED\u5019\u9009\u56FE\u7247"
+      }
+    ),
+    /* @__PURE__ */ import_react12.default.createElement("div", { className: "wcc-review-image-full" }, video ? image.external ? /* @__PURE__ */ import_react12.default.createElement("video", { controls: true, playsInline: true, src: image.path }) : /* @__PURE__ */ import_react12.default.createElement(OutputPreview, { type: "video", title: image.name, src: getHref(image, true), deferDesktopSeek: true }) : failed ? /* @__PURE__ */ import_react12.default.createElement("p", { role: "alert" }, "\u56FE\u7247\u6682\u65F6\u65E0\u6CD5\u9884\u89C8\uFF0C\u8BF7\u5173\u95ED\u540E\u91CD\u65B0\u6838\u5BF9\u6587\u4EF6\u4E0E\u6821\u9A8C\u503C\u3002") : /* @__PURE__ */ import_react12.default.createElement("img", { referrerPolicy: "no-referrer", src: image.external ? image.path : getHref(image, true), alt: `${prefix}\u56FE\u7247 ${number}\uFF1A${image.name}`, onError: () => setFailed(true) }))
+  );
+}
+function ReviewMediaGallery({ items, getHref, onOpen }) {
+  const [opened, setOpened] = (0, import_react12.useState)(null);
+  const counts = ["image", "video", "audio"].map((kind, i) => {
+    const count2 = items.filter((item) => item.kind === kind).length;
+    return count2 ? count2 + [" \u5F20\u56FE\u7247", " \u6BB5\u89C6\u9891", " \u6BB5\u97F3\u9891"][i] : "";
+  }).filter(Boolean);
+  const index2 = opened ? items.findIndex((item) => item.path === opened.path && item.hash === opened.hash) : -1;
+  return /* @__PURE__ */ import_react12.default.createElement("section", { className: "wcc-review-images nowheel nodrag", "aria-label": `\u5A92\u4F53\u9884\u89C8\uFF0C\u5171 ${items.length} \u9879` }, items.length > 1 && /* @__PURE__ */ import_react12.default.createElement("div", { className: "wcc-media-counts" }, counts.join(" \xB7 ")), /* @__PURE__ */ import_react12.default.createElement("div", { className: "wcc-review-image-grid", tabIndex: items.length > 1 ? 0 : void 0 }, items.map((item, i) => {
+    const href = item.external ? item.path : getHref(item, true);
+    return /* @__PURE__ */ import_react12.default.createElement(
+      InlineFile,
+      {
+        key: href,
+        item,
+        number: i + 1,
+        href,
+        onOpen: () => {
+          if (!onOpen || onOpen(item)) setOpened(item);
+        }
+      }
+    );
+  })), index2 >= 0 && /* @__PURE__ */ import_react12.default.createElement(CandidateDialog, { image: items[index2], number: index2 + 1, getHref, onClose: () => setOpened(null) }));
+}
+
 // src/embedded-conversation.jsx
 var CANVAS_CONVERSATION_SLOT = "wtt.course.conversation";
 var FILE_SESSION_SLOT = conversationPreviewSlot("conversation.session");
-var FilePreviewContext = (0, import_react10.createContext)(null);
+var FilePreviewContext = (0, import_react13.createContext)(null);
 var CANVAS_CONVERSATION_CHILDREN = {
   [CANVAS_CONVERSATION_SLOT]: { kind: "single", scope: "session" }
 };
 function FixedChatView() {
-  const { renderSession, welcome } = (0, import_react10.useContext)(FilePreviewContext);
-  const owner2 = (0, import_react10.useContext)(ProjectInputContext);
-  return /* @__PURE__ */ import_react10.default.createElement("div", { className: "wtt-embedded-chat-view" }, renderSession(), owner2?.work && /* @__PURE__ */ import_react10.default.createElement("div", { className: "wtt-agent-thread-work" }, owner2.work), welcome && !owner2.work && !owner2.revising && /* @__PURE__ */ import_react10.default.createElement(ProjectWelcome, { owner: owner2, ...welcome }));
+  const { renderSession, welcome } = (0, import_react13.useContext)(FilePreviewContext);
+  const owner2 = (0, import_react13.useContext)(ProjectInputContext);
+  return /* @__PURE__ */ import_react13.default.createElement("div", { className: "wtt-embedded-chat-view" }, renderSession(), owner2?.work && /* @__PURE__ */ import_react13.default.createElement("div", { className: "wtt-agent-thread-work" }, owner2.work), welcome && !owner2.work && !owner2.revising && /* @__PURE__ */ import_react13.default.createElement(ProjectWelcome, { owner: owner2, ...welcome }));
 }
 function EmbeddedConversation({ sessionId, useSession, useConversation, useSessions, useInput, inputActions, renderSlot, renderFactorySlot, onOpenFile, onSettled, editing = false }) {
-  const project = (0, import_react10.useContext)(ProjectInputContext);
+  const project = (0, import_react13.useContext)(ProjectInputContext);
   const session = useSession((value) => value);
   const conversation = useConversation((value) => value);
-  const previousRunning = (0, import_react10.useRef)(session.running);
-  (0, import_react10.useEffect)(() => {
+  const previousRunning = (0, import_react13.useRef)(session.running);
+  (0, import_react13.useEffect)(() => {
     const wasRunning = previousRunning.current;
     previousRunning.current = session.running;
     if (wasRunning === true && session.running === false) onSettled?.();
@@ -3987,18 +4517,18 @@ function EmbeddedConversation({ sessionId, useSession, useConversation, useSessi
   const settling = shellPhase === "blank" && session.openState === "loading" && summaryBlank !== true || parentPending;
   const hero = !project && shellPhase === "blank" && (session.openState === "open" || summaryBlank === true);
   const welcome = !!project?.emptyChat && !settling && !session.running && !session.awaitingFirstTurn && !session.promptAttempted;
-  const filePreview = (0, import_react10.useMemo)(() => ({
+  const filePreview = (0, import_react13.useMemo)(() => ({
     openFile: onOpenFile,
     welcome: welcome ? { useInput, inputActions } : null,
-    renderSession: () => renderSlot(FILE_SESSION_SLOT, { view: "chat" }, { fallback: /* @__PURE__ */ import_react10.default.createElement("p", { role: "alert" }, "DSH \u5BF9\u8BDD\u6587\u4EF6\u9884\u89C8\u5C1A\u672A\u52A0\u8F7D\u3002") })
+    renderSession: () => renderSlot(FILE_SESSION_SLOT, { view: "chat" }, { fallback: /* @__PURE__ */ import_react13.default.createElement("p", { role: "alert" }, "DSH \u5BF9\u8BDD\u6587\u4EF6\u9884\u89C8\u5C1A\u672A\u52A0\u8F7D\u3002") })
   }), [onOpenFile, renderSlot, welcome, useInput, inputActions]);
-  return /* @__PURE__ */ import_react10.default.createElement(FilePreviewContext.Provider, { value: filePreview }, renderFactorySlot("conversation.content", {
+  return /* @__PURE__ */ import_react13.default.createElement(FilePreviewContext.Provider, { value: filePreview }, renderFactorySlot("conversation.content", {
     variant: "embedded",
     phase: settling ? "settling" : hero && !editing ? "hero" : "active",
     hero: hero && !editing
   }, {
     slots: { views: FixedChatView },
-    fallback: /* @__PURE__ */ import_react10.default.createElement("p", { role: "status" }, "DSH \u4F1A\u8BDD\u7EC4\u4EF6\u5C1A\u672A\u52A0\u8F7D\uFF0C\u8BF7\u4FDD\u7559\u5F53\u524D\u5185\u5BB9\u5E76\u91CD\u8BD5\u3002")
+    fallback: /* @__PURE__ */ import_react13.default.createElement("p", { role: "status" }, "DSH \u4F1A\u8BDD\u7EC4\u4EF6\u5C1A\u672A\u52A0\u8F7D\uFF0C\u8BF7\u4FDD\u7559\u5F53\u524D\u5185\u5BB9\u5E76\u91CD\u8BD5\u3002")
   }));
 }
 function registerCanvasConversation(ctx) {
@@ -4009,31 +4539,36 @@ function registerCanvasConversation(ctx) {
 }
 function registerConversationFilePreview(ctx) {
   ctx.effect(() => registerConversationPreviewScope(ctx, (Component, slot) => function FileConversation(props) {
-    const { openFile } = (0, import_react10.useContext)(FilePreviewContext);
+    const { openFile } = (0, import_react13.useContext)(FilePreviewContext);
     const { renderSlot, renderSlotChain } = props;
-    const renderLocal = (0, import_react10.useMemo)(() => ({
+    const renderLocal = (0, import_react13.useMemo)(() => ({
       ...renderSlot && { renderSlot: (name2, ...args) => renderSlot(conversationPreviewSlot(name2), ...args) },
       ...renderSlotChain && { renderSlotChain: (name2, ...args) => renderSlotChain(conversationPreviewSlot(name2), ...args) }
     }), [renderSlot, renderSlotChain]);
-    return /* @__PURE__ */ import_react10.default.createElement(
+    const node = props.node;
+    const display = (0, import_react13.useMemo)(() => slot === "conversation.chat.node" ? conversationDisplayNode(node) : node, [node]);
+    const original = /* @__PURE__ */ import_react13.default.createElement(
       Component,
       {
         ...props,
         ...renderLocal,
+        ...display !== node && { node: display },
         ...slot === "conversation.view" && openFile ? { openFile } : {}
       }
     );
+    if (slot !== "conversation.chat.node" || node?.kind !== "assistant-step" || props.groupPart === "reasoning" || node.data?.status !== "settled") return original;
+    return /* @__PURE__ */ import_react13.default.createElement(import_react13.default.Fragment, null, original, /* @__PURE__ */ import_react13.default.createElement(AssistantMedia, { key: node.key, blocks: node.data.blocks }));
   }));
 }
 
 // src/native-editor-conversation.jsx
 function NativeEditorInputDock({ sessionId, useInput, inputActions, bridge }) {
-  (0, import_react11.useSyncExternalStore)(bridge.subscribe, bridge.getVersion, bridge.getVersion);
+  (0, import_react14.useSyncExternalStore)(bridge.subscribe, bridge.getVersion, bridge.getVersion);
   const entry = bridge.get(sessionId), input = useInput((value) => value), owner2 = entry?.get();
-  (0, import_react11.useEffect)(() => {
+  (0, import_react14.useEffect)(() => {
     if (entry?.mode && owner2?.ready && input.phase === "plain" && !input.draft.trim()) inputActions.setDraft(EDIT_TOKEN + " ");
   }, [entry?.mode, owner2?.ready, input.phase, input.draft]);
-  (0, import_react11.useEffect)(() => {
+  (0, import_react14.useEffect)(() => {
     owner2?.onDraft?.(input.draft.startsWith(EDIT_TOKEN) ? input.draft.slice(EDIT_TOKEN.length).trim() : input.draft);
   }, [owner2, input.draft]);
   if (!owner2) return null;
@@ -4045,13 +4580,13 @@ function NativeEditorInputDock({ sessionId, useInput, inputActions, bridge }) {
     else if (!enable && input.draft.startsWith(EDIT_TOKEN)) applied = inputActions.insertText("", { start: 0, end: EDIT_TOKEN.length + (input.draft[EDIT_TOKEN.length] === " " ? 1 : 0), draftRev: input.draftRev });
     if (applied) bridge.setMode(sessionId, enable);
   };
-  return /* @__PURE__ */ import_react11.default.createElement("div", { className: "wtt-native-edit-reference", "aria-label": "\u8BFE\u4EF6\u4FEE\u6539\u5F15\u7528" }, /* @__PURE__ */ import_react11.default.createElement("div", null, /* @__PURE__ */ import_react11.default.createElement("span", { title: owner2.label }, entry.mode ? owner2.label : "\u666E\u901A\u5BF9\u8BDD"), /* @__PURE__ */ import_react11.default.createElement(UiButton, { size: "compact", disabled: ["adjudicating", "submitting"].includes(input.phase) || !owner2.ready, onClick: switchMode }, entry.mode ? "\u666E\u901A\u5BF9\u8BDD" : "\u5F15\u7528\u5F53\u524D\u5185\u5BB9")), owner2.controls);
+  return /* @__PURE__ */ import_react14.default.createElement("div", { className: "wtt-native-edit-reference", "aria-label": "\u8BFE\u4EF6\u4FEE\u6539\u5F15\u7528" }, /* @__PURE__ */ import_react14.default.createElement("div", null, /* @__PURE__ */ import_react14.default.createElement("span", { title: owner2.label }, entry.mode ? owner2.label : "\u666E\u901A\u5BF9\u8BDD"), /* @__PURE__ */ import_react14.default.createElement(UiButton, { size: "compact", disabled: ["adjudicating", "submitting"].includes(input.phase) || !owner2.ready, onClick: switchMode }, entry.mode ? "\u666E\u901A\u5BF9\u8BDD" : "\u5F15\u7528\u5F53\u524D\u5185\u5BB9")), owner2.controls);
 }
 function NativeEditorConversation({ identity: identity4, project, sessionId, acquire, onSession, owner: owner2, bridge, SessionProvider, renderSlot, onSettled, label: label2 = "\u8BFE\u4EF6", editing = true, onFileClick, onOpenFile, fileError }) {
-  const [binding, setBinding] = (0, import_react11.useState)(null), [error, setError] = (0, import_react11.useState)(""), ownerRef = (0, import_react11.useRef)(owner2), sessionCallback = (0, import_react11.useRef)(onSession);
+  const [binding, setBinding] = (0, import_react14.useState)(null), [error, setError] = (0, import_react14.useState)(""), ownerRef = (0, import_react14.useRef)(owner2), sessionCallback = (0, import_react14.useRef)(onSession);
   ownerRef.current = owner2;
   sessionCallback.current = onSession;
-  (0, import_react11.useEffect)(() => {
+  (0, import_react14.useEffect)(() => {
     let live = true, reference, unregister;
     setBinding(null);
     setError("");
@@ -4080,16 +4615,16 @@ function NativeEditorConversation({ identity: identity4, project, sessionId, acq
       reference?.release();
     };
   }, [identity4, project.id]);
-  (0, import_react11.useEffect)(() => {
+  (0, import_react14.useEffect)(() => {
     if (binding?.identity === identity4 && owner2) bridge.update(binding.reference.sessionId, JSON.stringify([owner2.ready, owner2.label, owner2.autoCommand, owner2.uiKey]));
   }, [binding, identity4, owner2?.ready, owner2?.label, owner2?.autoCommand, owner2?.uiKey]);
-  if (error) return /* @__PURE__ */ import_react11.default.createElement(UserError, { error: `${label2}\u5BF9\u8BDD\u672A\u80FD\u6253\u5F00\uFF1A${error}` });
-  if (binding?.identity !== identity4) return /* @__PURE__ */ import_react11.default.createElement("p", { role: "status" }, "\u6B63\u5728\u6253\u5F00", label2, "\u5BF9\u8BDD\u2026");
-  return /* @__PURE__ */ import_react11.default.createElement("div", { className: "wtt-native-editor-conversation", onClickCapture: (event) => onFileClick?.(event, binding.reference.sessionId) }, fileError?.sessionId === binding.reference.sessionId && /* @__PURE__ */ import_react11.default.createElement(UserError, { error: fileError.message }), /* @__PURE__ */ import_react11.default.createElement(SessionProvider, { session: binding.reference }, renderSlot(CANVAS_CONVERSATION_SLOT, { onSettled, editing, onOpenFile: (file) => onOpenFile?.(file, binding.reference.sessionId) })));
+  if (error) return /* @__PURE__ */ import_react14.default.createElement(UserError, { error: `${label2}\u5BF9\u8BDD\u672A\u80FD\u6253\u5F00\uFF1A${error}` });
+  if (binding?.identity !== identity4) return /* @__PURE__ */ import_react14.default.createElement("p", { role: "status" }, "\u6B63\u5728\u6253\u5F00", label2, "\u5BF9\u8BDD\u2026");
+  return /* @__PURE__ */ import_react14.default.createElement("div", { className: "wtt-native-editor-conversation", onClickCapture: (event) => onFileClick?.(event, binding.reference.sessionId) }, fileError?.sessionId === binding.reference.sessionId && /* @__PURE__ */ import_react14.default.createElement(UserError, { error: fileError.message }), /* @__PURE__ */ import_react14.default.createElement(SessionProvider, { session: binding.reference }, renderSlot(CANVAS_CONVERSATION_SLOT, { onSettled, editing, onOpenFile: (file) => onOpenFile?.(file, binding.reference.sessionId) })));
 }
 
 // src/native-preview.jsx
-var import_react12 = __toESM(require("react"), 1);
+var import_react15 = __toESM(require("react"), 1);
 var import_dsh_client_ui_sidebar_documentpreview = require("@deepseek-ai/dsh-client-ui-sidebar-documentpreview");
 
 // src/native-preview-scope.mjs
@@ -4136,9 +4671,9 @@ var DOCUMENT_BODY = "@deepseek-ai/dsh-client-ui-sidebar-documentpreview";
 var NATIVE_PREVIEW_SERVICES = import_dsh_client_ui_sidebar_documentpreview.inject?.includes("fileDrag") ? ["fileDrag"] : [];
 var nativeFileAddress = (sessionId, file) => `dsh-resource://file/session/${encodeURIComponent(sessionId)}/${file.split("/").map(encodeURIComponent).join("/")}`;
 function NativeDocumentSeat({ source, active, renderSlot }) {
-  const lifetime = (0, import_react12.useMemo)(() => new AbortController(), [source.sessionId, source.path, source.hash]);
-  (0, import_react12.useEffect)(() => () => lifetime.abort(), [lifetime]);
-  const info = (0, import_react12.useMemo)(() => {
+  const lifetime = (0, import_react15.useMemo)(() => new AbortController(), [source.sessionId, source.path, source.hash]);
+  (0, import_react15.useEffect)(() => () => lifetime.abort(), [lifetime]);
+  const info = (0, import_react15.useMemo)(() => {
     const address = nativeFileAddress(source.sessionId, source.path);
     return { sidebar: { expanded: true, fullscreen: false }, panel: { id: "wtt-preview" }, tab: {
       id: `wtt-document-${crypto.randomUUID()}`,
@@ -4162,11 +4697,11 @@ function NativeDocumentSeat({ source, active, renderSlot }) {
       }
     } };
   }, [source.sessionId, source.path, source.hash, lifetime]);
-  const useTabInfo = (0, import_react12.useMemo)(() => () => ({ ...info, tab: { ...info.tab, visible: active } }), [info, active]);
-  return /* @__PURE__ */ import_react12.default.createElement("div", { className: "wtt-native-preview", "data-native-document-preview": source.format }, renderSlot(nativePreviewSlot("sidebar.right.pane.tab"), {}, {
+  const useTabInfo = (0, import_react15.useMemo)(() => () => ({ ...info, tab: { ...info.tab, visible: active } }), [info, active]);
+  return /* @__PURE__ */ import_react15.default.createElement("div", { className: "wtt-native-preview", "data-native-document-preview": source.format }, renderSlot(nativePreviewSlot("sidebar.right.pane.tab"), {}, {
     entryKey: DOCUMENT_BODY,
     hookContext: useTabInfo,
-    fallback: /* @__PURE__ */ import_react12.default.createElement("p", { role: "alert" }, "DSH \u6587\u4EF6\u9884\u89C8\u5C1A\u672A\u52A0\u8F7D\uFF0C\u8BF7\u68C0\u67E5\u5BBF\u4E3B\u7684\u6587\u6863\u9884\u89C8\u63D2\u4EF6\u3002")
+    fallback: /* @__PURE__ */ import_react15.default.createElement("p", { role: "alert" }, "DSH \u6587\u4EF6\u9884\u89C8\u5C1A\u672A\u52A0\u8F7D\uFF0C\u8BF7\u68C0\u67E5\u5BBF\u4E3B\u7684\u6587\u6863\u9884\u89C8\u63D2\u4EF6\u3002")
   }));
 }
 function registerNativePreview(ctx) {
@@ -4179,9 +4714,9 @@ function registerNativePreview(ctx) {
     }]))
   }, NativeDocumentSeat));
   const scope = previewPluginScope(ctx, (Component, rename) => function WorkbenchNativeDocument(props) {
-    const renderSlot = (0, import_react12.useMemo)(() => (name2, ...args) => props.renderSlot(rename(name2), ...args), [props.renderSlot]);
-    const renderFactorySlot = (0, import_react12.useMemo)(() => (name2, ...args) => name2 === "sidebar.files.navigator" || name2 === "sidebar.files.navigator.toggle" ? null : props.renderFactorySlot(name2, ...args), [props.renderFactorySlot]);
-    return /* @__PURE__ */ import_react12.default.createElement(Component, { ...props, ...props.useInteractivePreview ? { useInteractivePreview: () => false } : {}, renderSlot, renderFactorySlot });
+    const renderSlot = (0, import_react15.useMemo)(() => (name2, ...args) => props.renderSlot(rename(name2), ...args), [props.renderSlot]);
+    const renderFactorySlot = (0, import_react15.useMemo)(() => (name2, ...args) => name2 === "sidebar.files.navigator" || name2 === "sidebar.files.navigator.toggle" ? null : props.renderFactorySlot(name2, ...args), [props.renderFactorySlot]);
+    return /* @__PURE__ */ import_react15.default.createElement(Component, { ...props, ...props.useInteractivePreview ? { useInteractivePreview: () => false } : {}, renderSlot, renderFactorySlot });
   });
   const config = ctx.get("config")?.resolveConfigByPackage(DOCUMENT_BODY);
   const unset = { get: () => void 0, subscribe: () => () => {
@@ -4194,9 +4729,9 @@ function registerNativePreview(ctx) {
   return dispose;
 }
 function HostFilePreview({ source, project, active = true, acquire, SessionProvider, renderSlot }) {
-  const [binding, setBinding] = (0, import_react12.useState)(null), [error, setError] = (0, import_react12.useState)("");
+  const [binding, setBinding] = (0, import_react15.useState)(null), [error, setError] = (0, import_react15.useState)("");
   const identity4 = `${project.id}:${source.path}:${source.hash}`;
-  (0, import_react12.useEffect)(() => {
+  (0, import_react15.useEffect)(() => {
     let disposed = false, retained;
     setError("");
     setBinding(null);
@@ -4215,16 +4750,16 @@ function HostFilePreview({ source, project, active = true, acquire, SessionProvi
       queueMicrotask(() => retained?.release());
     };
   }, [identity4, source.sessionId, acquire]);
-  if (error) return /* @__PURE__ */ import_react12.default.createElement(UserError, { error: `\u6587\u4EF6\u9884\u89C8\u672A\u80FD\u6253\u5F00\uFF1A${error}` });
-  if (binding?.identity !== identity4) return /* @__PURE__ */ import_react12.default.createElement("p", { role: "status" }, "\u6B63\u5728\u6253\u5F00\u6587\u4EF6\u9884\u89C8\u2026");
-  return /* @__PURE__ */ import_react12.default.createElement(SessionProvider, { session: binding.reference }, renderSlot(NATIVE_PREVIEW_SLOT, {
+  if (error) return /* @__PURE__ */ import_react15.default.createElement(UserError, { error: `\u6587\u4EF6\u9884\u89C8\u672A\u80FD\u6253\u5F00\uFF1A${error}` });
+  if (binding?.identity !== identity4) return /* @__PURE__ */ import_react15.default.createElement("p", { role: "status" }, "\u6B63\u5728\u6253\u5F00\u6587\u4EF6\u9884\u89C8\u2026");
+  return /* @__PURE__ */ import_react15.default.createElement(SessionProvider, { session: binding.reference }, renderSlot(NATIVE_PREVIEW_SLOT, {
     source: { ...source, sessionId: binding.reference.sessionId },
     active
   }));
 }
 
 // src/canvas-material-entry.jsx
-var import_react13 = __toESM(require("react"), 1);
+var import_react16 = __toESM(require("react"), 1);
 var canvasMaterialExtensions = ".txt,.md,.csv,.json,.jsonl,.pdf,.docx,.pptx,.png,.jpg,.jpeg,.webp,.gif,.mp4,.webm";
 var allowed = new Set(canvasMaterialExtensions.split(","));
 function checkMaterialFile(file) {
@@ -4238,19 +4773,19 @@ async function uploadCanvasMaterial(file, url) {
   return result;
 }
 function CanvasMaterialEntry({ busy, onPick, onAsk }) {
-  return /* @__PURE__ */ import_react13.default.createElement("div", { className: "wcc-first-material", onDoubleClick: (event) => event.stopPropagation() }, /* @__PURE__ */ import_react13.default.createElement(UiButton, { variant: "primary", disabled: busy, onClick: onPick }, busy ? "\u6B63\u5728\u6DFB\u52A0\u2026" : "\u6DFB\u52A0\u7D20\u6750"), /* @__PURE__ */ import_react13.default.createElement("span", null, "\u6216\u62D6\u5165\u6587\u4EF6"), /* @__PURE__ */ import_react13.default.createElement(UiButton, { variant: "quiet", disabled: busy, onClick: onAsk }, "\u76F4\u63A5\u8BF4\u9700\u6C42"));
+  return /* @__PURE__ */ import_react16.default.createElement("div", { className: "wcc-first-material", onDoubleClick: (event) => event.stopPropagation() }, /* @__PURE__ */ import_react16.default.createElement(UiButton, { variant: "primary", disabled: busy, onClick: onPick }, busy ? "\u6B63\u5728\u6DFB\u52A0\u2026" : "\u6DFB\u52A0\u7D20\u6750"), /* @__PURE__ */ import_react16.default.createElement("span", null, "\u6216\u62D6\u5165\u6587\u4EF6"), /* @__PURE__ */ import_react16.default.createElement(UiButton, { variant: "quiet", disabled: busy, onClick: onAsk }, "\u76F4\u63A5\u8BF4\u9700\u6C42"));
 }
 
 // src/project-agent.jsx
-var import_react29 = __toESM(require("react"), 1);
+var import_react32 = __toESM(require("react"), 1);
 var import_react_dom2 = require("react-dom");
 
 // src/canvas-chrome.jsx
-var import_react16 = __toESM(require("react"), 1);
+var import_react19 = __toESM(require("react"), 1);
 
 // node_modules/@xyflow/react/dist/esm/index.js
 var import_jsx_runtime = require("react/jsx-runtime");
-var import_react15 = require("react");
+var import_react18 = require("react");
 
 // node_modules/classcat/index.js
 function cc(names) {
@@ -9971,7 +10506,7 @@ function XYResizer({ domNode, nodeId, getStoreItems, onChange, onEnd }) {
 }
 
 // node_modules/zustand/esm/traditional.mjs
-var import_react14 = __toESM(require("react"), 1);
+var import_react17 = __toESM(require("react"), 1);
 var import_with_selector = __toESM(require_with_selector(), 1);
 
 // node_modules/zustand/esm/vanilla.mjs
@@ -10008,7 +10543,7 @@ var createStoreImpl = (createState) => {
 var createStore = (createState) => createState ? createStoreImpl(createState) : createStoreImpl;
 
 // node_modules/zustand/esm/traditional.mjs
-var { useDebugValue } = import_react14.default;
+var { useDebugValue } = import_react17.default;
 var { useSyncExternalStoreWithSelector } = import_with_selector.default;
 var identity3 = (arg) => arg;
 function useStoreWithEqualityFn(api, selector2 = identity3, equalityFn) {
@@ -10070,22 +10605,22 @@ function shallow$1(objA, objB) {
 
 // node_modules/@xyflow/react/dist/esm/index.js
 var import_react_dom = require("react-dom");
-var StoreContext = (0, import_react15.createContext)(null);
+var StoreContext = (0, import_react18.createContext)(null);
 var Provider$1 = StoreContext.Provider;
 var zustandErrorMessage = errorMessages["error001"]("react");
 function useStore(selector2, equalityFn) {
-  const store = (0, import_react15.useContext)(StoreContext);
+  const store = (0, import_react18.useContext)(StoreContext);
   if (store === null) {
     throw new Error(zustandErrorMessage);
   }
   return useStoreWithEqualityFn(store, selector2, equalityFn);
 }
 function useStoreApi() {
-  const store = (0, import_react15.useContext)(StoreContext);
+  const store = (0, import_react18.useContext)(StoreContext);
   if (store === null) {
     throw new Error(zustandErrorMessage);
   }
-  return (0, import_react15.useMemo)(() => ({
+  return (0, import_react18.useMemo)(() => ({
     getState: store.getState,
     setState: store.setState,
     subscribe: store.subscribe
@@ -10116,14 +10651,14 @@ function A11yDescriptions({ rfId, disableKeyboardA11y }) {
   const ariaLabelConfig = useStore(ariaLabelConfigSelector);
   return (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [(0, import_jsx_runtime.jsx)("div", { id: `${ARIA_NODE_DESC_KEY}-${rfId}`, style, children: disableKeyboardA11y ? ariaLabelConfig["node.a11yDescription.default"] : ariaLabelConfig["node.a11yDescription.keyboardDisabled"] }), (0, import_jsx_runtime.jsx)("div", { id: `${ARIA_EDGE_DESC_KEY}-${rfId}`, style, children: ariaLabelConfig["edge.a11yDescription.default"] }), !disableKeyboardA11y && (0, import_jsx_runtime.jsx)(AriaLiveMessage, { rfId })] });
 }
-var Panel = (0, import_react15.forwardRef)(({ position = "top-left", children: children2, className, style: style3, ...rest }, ref) => {
+var Panel = (0, import_react18.forwardRef)(({ position = "top-left", children: children2, className, style: style3, ...rest }, ref) => {
   const positionClasses = `${position}`.split("-");
   return (0, import_jsx_runtime.jsx)("div", { className: cc(["react-flow__panel", className, ...positionClasses]), style: style3, ref, ...rest, children: children2 });
 });
 Panel.displayName = "Panel";
 var link = `https://reactflow.dev${false ? "?utm_source=attribution" : "/attribution"}`;
 function Attribution({ proOptions, position = "bottom-right" }) {
-  (0, import_react15.useEffect)(() => {
+  (0, import_react18.useEffect)(() => {
     if (false) {
       return;
     }
@@ -10156,7 +10691,7 @@ function areEqual$1(a, b2) {
 function SelectionListenerInner({ onSelectionChange }) {
   const store = useStoreApi();
   const { selectedNodes, selectedEdges } = useStore(selector$l, areEqual$1);
-  (0, import_react15.useEffect)(() => {
+  (0, import_react18.useEffect)(() => {
     const params = { nodes: selectedNodes, edges: selectedEdges };
     onSelectionChange?.(params);
     store.getState().onSelectionChangeHandlers.forEach((fn) => fn(params));
@@ -10261,15 +10796,15 @@ var initPrevValues2 = {
 function StoreUpdater(props) {
   const { setNodes, setEdges, setMinZoom, setMaxZoom, setTranslateExtent, setNodeExtent, reset: reset2, setDefaultNodesAndEdges } = useStore(selector$k, shallow$1);
   const store = useStoreApi();
-  (0, import_react15.useEffect)(() => {
+  (0, import_react18.useEffect)(() => {
     setDefaultNodesAndEdges(props.defaultNodes, props.defaultEdges);
     return () => {
       previousFields.current = initPrevValues2;
       reset2();
     };
   }, []);
-  const previousFields = (0, import_react15.useRef)(initPrevValues2);
-  (0, import_react15.useEffect)(
+  const previousFields = (0, import_react18.useRef)(initPrevValues2);
+  (0, import_react18.useEffect)(
     () => {
       for (const fieldName of fieldsToTrack) {
         const fieldValue = props[fieldName];
@@ -10313,8 +10848,8 @@ function getMediaQuery() {
   return window.matchMedia("(prefers-color-scheme: dark)");
 }
 function useColorModeClass(colorMode) {
-  const [colorModeClass, setColorModeClass] = (0, import_react15.useState)(colorMode === "system" ? null : colorMode);
-  (0, import_react15.useEffect)(() => {
+  const [colorModeClass, setColorModeClass] = (0, import_react18.useState)(colorMode === "system" ? null : colorMode);
+  (0, import_react18.useEffect)(() => {
     if (colorMode !== "system") {
       setColorModeClass(colorMode);
       return;
@@ -10331,10 +10866,10 @@ function useColorModeClass(colorMode) {
 }
 var defaultDoc = typeof document !== "undefined" ? document : null;
 function useKeyPress(keyCode = null, options = { target: defaultDoc, actInsideInputWithModifier: true }) {
-  const [keyPressed, setKeyPressed] = (0, import_react15.useState)(false);
-  const modifierPressed = (0, import_react15.useRef)(false);
-  const pressedKeys = (0, import_react15.useRef)(/* @__PURE__ */ new Set([]));
-  const [keyCodes, keysToWatch] = (0, import_react15.useMemo)(() => {
+  const [keyPressed, setKeyPressed] = (0, import_react18.useState)(false);
+  const modifierPressed = (0, import_react18.useRef)(false);
+  const pressedKeys = (0, import_react18.useRef)(/* @__PURE__ */ new Set([]));
+  const [keyCodes, keysToWatch] = (0, import_react18.useMemo)(() => {
     if (keyCode !== null) {
       const keyCodeArr = Array.isArray(keyCode) ? keyCode : [keyCode];
       const keys3 = keyCodeArr.filter((kc) => typeof kc === "string").map((kc) => kc.replace(/\+/g, "\n").replace("\n\n", "\n+").split("\n"));
@@ -10343,7 +10878,7 @@ function useKeyPress(keyCode = null, options = { target: defaultDoc, actInsideIn
     }
     return [[], []];
   }, [keyCode]);
-  (0, import_react15.useEffect)(() => {
+  (0, import_react18.useEffect)(() => {
     const target = options?.target ?? defaultDoc;
     const actInsideInputWithModifier = options?.actInsideInputWithModifier ?? true;
     if (keyCode !== null) {
@@ -10403,7 +10938,7 @@ function useKeyOrCode(eventCode, keysToWatch) {
 }
 var useViewportHelper = () => {
   const store = useStoreApi();
-  return (0, import_react15.useMemo)(() => {
+  return (0, import_react18.useMemo)(() => {
     return {
       zoomIn: async (options) => {
         const { panZoom } = store.getState();
@@ -10627,12 +11162,12 @@ function addEdge2(edgeParams, edges, options = {}) {
 var isNode2 = (element) => isNodeBase(element);
 var isEdge = (element) => isEdgeBase(element);
 function fixedForwardRef(render2) {
-  return (0, import_react15.forwardRef)(render2);
+  return (0, import_react18.forwardRef)(render2);
 }
-var useIsomorphicLayoutEffect = typeof window !== "undefined" ? import_react15.useLayoutEffect : import_react15.useEffect;
+var useIsomorphicLayoutEffect = typeof window !== "undefined" ? import_react18.useLayoutEffect : import_react18.useEffect;
 function useQueue(runQueue) {
-  const [serial, setSerial] = (0, import_react15.useState)(BigInt(0));
-  const [queue] = (0, import_react15.useState)(() => createQueue(() => setSerial((n) => n + BigInt(1))));
+  const [serial, setSerial] = (0, import_react18.useState)(BigInt(0));
+  const [queue] = (0, import_react18.useState)(() => createQueue(() => setSerial((n) => n + BigInt(1))));
   useIsomorphicLayoutEffect(() => {
     const queueItems = queue.get();
     if (queueItems.length) {
@@ -10655,10 +11190,10 @@ function createQueue(cb) {
     }
   };
 }
-var BatchContext = (0, import_react15.createContext)(null);
+var BatchContext = (0, import_react18.createContext)(null);
 function BatchProvider({ children: children2 }) {
   const store = useStoreApi();
-  const nodeQueueHandler = (0, import_react15.useCallback)((queueItems) => {
+  const nodeQueueHandler = (0, import_react18.useCallback)((queueItems) => {
     const { nodes = [], setNodes, hasDefaultNodes, onNodesChange, nodeLookup, fitViewQueued, onNodesChangeMiddlewareMap } = store.getState();
     let next = nodes;
     for (const payload of queueItems) {
@@ -10686,7 +11221,7 @@ function BatchProvider({ children: children2 }) {
     }
   }, []);
   const nodeQueue = useQueue(nodeQueueHandler);
-  const edgeQueueHandler = (0, import_react15.useCallback)((queueItems) => {
+  const edgeQueueHandler = (0, import_react18.useCallback)((queueItems) => {
     const { edges = [], setEdges, hasDefaultEdges, onEdgesChange, edgeLookup } = store.getState();
     let next = edges;
     for (const payload of queueItems) {
@@ -10702,11 +11237,11 @@ function BatchProvider({ children: children2 }) {
     }
   }, []);
   const edgeQueue = useQueue(edgeQueueHandler);
-  const value = (0, import_react15.useMemo)(() => ({ nodeQueue, edgeQueue }), []);
+  const value = (0, import_react18.useMemo)(() => ({ nodeQueue, edgeQueue }), []);
   return (0, import_jsx_runtime.jsx)(BatchContext.Provider, { value, children: children2 });
 }
 function useBatchContext() {
-  const batchContext = (0, import_react15.useContext)(BatchContext);
+  const batchContext = (0, import_react18.useContext)(BatchContext);
   if (!batchContext) {
     throw new Error("useBatchContext must be used within a BatchProvider");
   }
@@ -10718,7 +11253,7 @@ function useReactFlow() {
   const store = useStoreApi();
   const batchContext = useBatchContext();
   const viewportInitialized = useStore(selector$j);
-  const generalHelper = (0, import_react15.useMemo)(() => {
+  const generalHelper = (0, import_react18.useMemo)(() => {
     const getInternalNode = (id2) => store.getState().nodeLookup.get(id2);
     const setNodes = (payload) => {
       batchContext.nodeQueue.push(payload);
@@ -10875,7 +11410,7 @@ function useReactFlow() {
       }
     };
   }, []);
-  return (0, import_react15.useMemo)(() => {
+  return (0, import_react18.useMemo)(() => {
     return {
       ...generalHelper,
       ...viewportHelper,
@@ -10890,20 +11425,20 @@ function useGlobalKeyHandler({ deleteKeyCode, multiSelectionKeyCode }) {
   const { deleteElements } = useReactFlow();
   const deleteKeyPressed = useKeyPress(deleteKeyCode, { actInsideInputWithModifier: false });
   const multiSelectionKeyPressed = useKeyPress(multiSelectionKeyCode, { target: win$1 });
-  (0, import_react15.useEffect)(() => {
+  (0, import_react18.useEffect)(() => {
     if (deleteKeyPressed) {
       const { edges, nodes } = store.getState();
       deleteElements({ nodes: nodes.filter(selected), edges: edges.filter(selected) });
       store.setState({ nodesSelectionActive: false });
     }
   }, [deleteKeyPressed]);
-  (0, import_react15.useEffect)(() => {
+  (0, import_react18.useEffect)(() => {
     store.setState({ multiSelectionActive: multiSelectionKeyPressed });
   }, [multiSelectionKeyPressed]);
 }
 function useResizeHandler(domNode) {
   const store = useStoreApi();
-  (0, import_react15.useEffect)(() => {
+  (0, import_react18.useEffect)(() => {
     const updateDimensions = () => {
       if (!domNode.current || !(domNode.current.checkVisibility?.() ?? true)) {
         return false;
@@ -10942,18 +11477,18 @@ var selector$i = (s) => ({
 });
 function ZoomPane({ onPaneContextMenu, zoomOnScroll = true, zoomOnPinch = true, panOnScroll = false, panActivationKeyPressed, panOnScrollSpeed = 0.5, panOnScrollMode = PanOnScrollMode.Free, zoomOnDoubleClick = true, panOnDrag = true, defaultViewport: defaultViewport2, translateExtent, minZoom, maxZoom, zoomActivationKeyCode, preventScrolling = true, children: children2, noWheelClassName, noPanClassName, onViewportChange, isControlledViewport, paneClickDistance, selectionOnDrag }) {
   const store = useStoreApi();
-  const zoomPane = (0, import_react15.useRef)(null);
+  const zoomPane = (0, import_react18.useRef)(null);
   const { userSelectionActive, lib, connectionInProgress } = useStore(selector$i, shallow$1);
   const zoomActivationKeyPressed = useKeyPress(zoomActivationKeyCode);
-  const panZoom = (0, import_react15.useRef)();
+  const panZoom = (0, import_react18.useRef)();
   useResizeHandler(zoomPane);
-  const onTransformChange = (0, import_react15.useCallback)((transform2) => {
+  const onTransformChange = (0, import_react18.useCallback)((transform2) => {
     onViewportChange?.({ x: transform2[0], y: transform2[1], zoom: transform2[2] });
     if (!isControlledViewport) {
       store.setState({ transform: transform2 });
     }
   }, [onViewportChange, isControlledViewport]);
-  (0, import_react15.useEffect)(() => {
+  (0, import_react18.useEffect)(() => {
     if (zoomPane.current) {
       panZoom.current = XYPanZoom({
         domNode: zoomPane.current,
@@ -10989,7 +11524,7 @@ function ZoomPane({ onPaneContextMenu, zoomOnScroll = true, zoomOnPinch = true, 
       };
     }
   }, []);
-  (0, import_react15.useEffect)(() => {
+  (0, import_react18.useEffect)(() => {
     panZoom.current?.update({
       onPaneContextMenu,
       zoomOnScroll,
@@ -11066,18 +11601,18 @@ var selector$g = (s) => ({
   autoPanSpeed: s.autoPanSpeed
 });
 function Pane({ isSelecting, selectionKeyPressed, selectionMode = SelectionMode.Full, panOnDrag, autoPanOnSelection, paneClickDistance, selectionOnDrag, onSelectionStart, onSelectionEnd, onPaneClick, onPaneContextMenu, onPaneScroll, onPaneMouseEnter, onPaneMouseMove, onPaneMouseLeave, children: children2 }) {
-  const autoPanId = (0, import_react15.useRef)(0);
+  const autoPanId = (0, import_react18.useRef)(0);
   const store = useStoreApi();
   const { userSelectionActive, elementsSelectable, dragging, panBy: panBy2, autoPanSpeed } = useStore(selector$g, shallow$1);
   const isSelectionEnabled = elementsSelectable && (isSelecting || userSelectionActive);
-  const container = (0, import_react15.useRef)(null);
-  const containerBounds = (0, import_react15.useRef)();
-  const selectedNodeIds = (0, import_react15.useRef)(/* @__PURE__ */ new Set());
-  const selectedEdgeIds = (0, import_react15.useRef)(/* @__PURE__ */ new Set());
-  const connectionEndedOnPane = (0, import_react15.useRef)(false);
-  const selectionInProgress = (0, import_react15.useRef)(false);
-  const position = (0, import_react15.useRef)({ x: 0, y: 0 });
-  const autoPanStarted = (0, import_react15.useRef)(false);
+  const container = (0, import_react18.useRef)(null);
+  const containerBounds = (0, import_react18.useRef)();
+  const selectedNodeIds = (0, import_react18.useRef)(/* @__PURE__ */ new Set());
+  const selectedEdgeIds = (0, import_react18.useRef)(/* @__PURE__ */ new Set());
+  const connectionEndedOnPane = (0, import_react18.useRef)(false);
+  const selectionInProgress = (0, import_react18.useRef)(false);
+  const position = (0, import_react18.useRef)({ x: 0, y: 0 });
+  const autoPanStarted = (0, import_react18.useRef)(false);
   const onClick = (event) => {
     if (selectionInProgress.current || connectionEndedOnPane.current || store.getState().connection.inProgress) {
       selectionInProgress.current = false;
@@ -11201,7 +11736,7 @@ function Pane({ isSelecting, selectionKeyPressed, selectionMode = SelectionMode.
     autoPanId.current = 0;
     autoPanStarted.current = false;
   };
-  (0, import_react15.useEffect)(() => {
+  (0, import_react18.useEffect)(() => {
     return () => cleanupAutoPan();
   }, []);
   const onPointerMove = (event) => {
@@ -11278,9 +11813,9 @@ function handleNodeClick({ id: id2, store, unselect = false, nodeRef }) {
 }
 function useDrag({ nodeRef, disabled = false, noDragClassName, handleSelector, nodeId, isSelectable, nodeClickDistance }) {
   const store = useStoreApi();
-  const [dragging, setDragging] = (0, import_react15.useState)(false);
-  const xyDrag = (0, import_react15.useRef)();
-  (0, import_react15.useEffect)(() => {
+  const [dragging, setDragging] = (0, import_react18.useState)(false);
+  const xyDrag = (0, import_react18.useRef)();
+  (0, import_react18.useEffect)(() => {
     if (disabled) {
       return;
     }
@@ -11305,7 +11840,7 @@ function useDrag({ nodeRef, disabled = false, noDragClassName, handleSelector, n
       xyDrag.current = void 0;
     };
   }, [disabled, store, nodeRef]);
-  (0, import_react15.useEffect)(() => {
+  (0, import_react18.useEffect)(() => {
     if (disabled || !nodeRef.current || !xyDrag.current) {
       return;
     }
@@ -11323,7 +11858,7 @@ function useDrag({ nodeRef, disabled = false, noDragClassName, handleSelector, n
 var selectedAndDraggable = (nodesDraggable) => (n) => n.selected && (n.draggable || nodesDraggable && typeof n.draggable === "undefined");
 function useMoveSelectedNodes() {
   const store = useStoreApi();
-  const moveSelectedNodes = (0, import_react15.useCallback)((params) => {
+  const moveSelectedNodes = (0, import_react18.useCallback)((params) => {
     const { nodeExtent, snapToGrid, snapGrid, nodesDraggable, onError, updateNodePositions, nodeLookup, nodeOrigin } = store.getState();
     const nodeUpdates = /* @__PURE__ */ new Map();
     const isSelected = selectedAndDraggable(nodesDraggable);
@@ -11358,11 +11893,11 @@ function useMoveSelectedNodes() {
   }, []);
   return moveSelectedNodes;
 }
-var NodeIdContext = (0, import_react15.createContext)(null);
+var NodeIdContext = (0, import_react18.createContext)(null);
 var Provider = NodeIdContext.Provider;
 NodeIdContext.Consumer;
 var useNodeId = () => {
-  const nodeId = (0, import_react15.useContext)(NodeIdContext);
+  const nodeId = (0, import_react18.useContext)(NodeIdContext);
   return nodeId;
 };
 var selector$f = (s) => ({
@@ -11370,13 +11905,13 @@ var selector$f = (s) => ({
   noPanClassName: s.noPanClassName,
   rfId: s.rfId
 });
-var HandleConfigContext = (0, import_react15.createContext)(null);
+var HandleConfigContext = (0, import_react18.createContext)(null);
 function HandleConfigProvider({ children: children2 }) {
   const config = useStore(selector$f, shallow$1);
   return (0, import_jsx_runtime.jsx)(HandleConfigContext.Provider, { value: config, children: children2 });
 }
 function useHandleConfig() {
-  const config = (0, import_react15.useContext)(HandleConfigContext);
+  const config = (0, import_react18.useContext)(HandleConfigContext);
   if (!config) {
     throw new Error("useHandleConfig must be used within a HandleConfigProvider");
   }
@@ -11530,7 +12065,7 @@ function HandleComponent({ type = "source", position = Position.Top, isValidConn
     }
   ]), onMouseDown: onPointerDown2, onTouchStart: onPointerDown2, onClick: connectOnClick ? onClick : void 0, ref, ...rest, children: children2 });
 }
-var Handle = (0, import_react15.memo)(fixedForwardRef(HandleComponent));
+var Handle = (0, import_react18.memo)(fixedForwardRef(HandleComponent));
 function InputNode({ data, isConnectable, sourcePosition = Position.Bottom }) {
   return (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [data?.label, (0, import_jsx_runtime.jsx)(Handle, { type: "source", position: sourcePosition, isConnectable })] });
 }
@@ -11582,8 +12117,8 @@ function NodesSelection({ onSelectionContextMenu, noPanClassName, disableKeyboar
   const store = useStoreApi();
   const { width, height, transformString, userSelectionActive } = useStore(selector$e, shallow$1);
   const moveSelectedNodes = useMoveSelectedNodes();
-  const nodeRef = (0, import_react15.useRef)(null);
-  (0, import_react15.useEffect)(() => {
+  const nodeRef = (0, import_react18.useRef)(null);
+  (0, import_react18.useEffect)(() => {
     if (!disableKeyboardA11y) {
       nodeRef.current?.focus({
         preventScroll: true
@@ -11634,18 +12169,18 @@ function FlowRendererComponent({ children: children2, onPaneClick, onPaneMouseEn
   return (0, import_jsx_runtime.jsx)(ZoomPane, { onPaneContextMenu, elementsSelectable, zoomOnScroll, zoomOnPinch, panOnScroll, panActivationKeyPressed, panOnScrollSpeed, panOnScrollMode, zoomOnDoubleClick, panOnDrag: !selectionKeyPressed && panOnDrag, defaultViewport: defaultViewport2, translateExtent, minZoom, maxZoom, zoomActivationKeyCode, preventScrolling, noWheelClassName, noPanClassName, onViewportChange, isControlledViewport, paneClickDistance, selectionOnDrag: _selectionOnDrag, children: (0, import_jsx_runtime.jsxs)(Pane, { onSelectionStart, onSelectionEnd, onPaneClick, onPaneMouseEnter, onPaneMouseMove, onPaneMouseLeave, onPaneContextMenu, onPaneScroll, panOnDrag, autoPanOnSelection, isSelecting: !!isSelecting, selectionMode, selectionKeyPressed, paneClickDistance, selectionOnDrag: _selectionOnDrag, children: [children2, nodesSelectionActive && (0, import_jsx_runtime.jsx)(NodesSelection, { onSelectionContextMenu, noPanClassName, disableKeyboardA11y })] }) });
 }
 FlowRendererComponent.displayName = "FlowRenderer";
-var FlowRenderer = (0, import_react15.memo)(FlowRendererComponent);
+var FlowRenderer = (0, import_react18.memo)(FlowRendererComponent);
 var selector$c = (onlyRenderVisible) => (s) => {
   return onlyRenderVisible ? getNodesInside(s.nodeLookup, { x: 0, y: 0, width: s.width, height: s.height }, s.transform, true).map((node) => node.id) : Array.from(s.nodeLookup.keys());
 };
 function useVisibleNodeIds(onlyRenderVisible) {
-  const nodeIds = useStore((0, import_react15.useCallback)(selector$c(onlyRenderVisible), [onlyRenderVisible]), shallow$1);
+  const nodeIds = useStore((0, import_react18.useCallback)(selector$c(onlyRenderVisible), [onlyRenderVisible]), shallow$1);
   return nodeIds;
 }
 var selector$b = (s) => s.updateNodeInternals;
 function useResizeObserver() {
   const updateNodeInternals2 = useStore(selector$b);
-  const [resizeObserver] = (0, import_react15.useState)(() => {
+  const [resizeObserver] = (0, import_react18.useState)(() => {
     if (typeof ResizeObserver === "undefined") {
       return null;
     }
@@ -11662,7 +12197,7 @@ function useResizeObserver() {
       updateNodeInternals2(updates);
     });
   });
-  (0, import_react15.useEffect)(() => {
+  (0, import_react18.useEffect)(() => {
     return () => {
       resizeObserver?.disconnect();
     };
@@ -11671,13 +12206,13 @@ function useResizeObserver() {
 }
 function useNodeObserver({ node, nodeType, hasDimensions, resizeObserver }) {
   const store = useStoreApi();
-  const nodeRef = (0, import_react15.useRef)(null);
-  const observedNode = (0, import_react15.useRef)(null);
-  const prevSourcePosition = (0, import_react15.useRef)(node.sourcePosition);
-  const prevTargetPosition = (0, import_react15.useRef)(node.targetPosition);
-  const prevType = (0, import_react15.useRef)(nodeType);
+  const nodeRef = (0, import_react18.useRef)(null);
+  const observedNode = (0, import_react18.useRef)(null);
+  const prevSourcePosition = (0, import_react18.useRef)(node.sourcePosition);
+  const prevTargetPosition = (0, import_react18.useRef)(node.targetPosition);
+  const prevType = (0, import_react18.useRef)(nodeType);
   const isInitialized = hasDimensions && !!node.internals.handleBounds;
-  (0, import_react15.useEffect)(() => {
+  (0, import_react18.useEffect)(() => {
     if (nodeRef.current && !node.hidden && (!isInitialized || observedNode.current !== nodeRef.current)) {
       if (observedNode.current) {
         resizeObserver?.unobserve(observedNode.current);
@@ -11686,7 +12221,7 @@ function useNodeObserver({ node, nodeType, hasDimensions, resizeObserver }) {
       observedNode.current = nodeRef.current;
     }
   }, [isInitialized, node.hidden]);
-  (0, import_react15.useEffect)(() => {
+  (0, import_react18.useEffect)(() => {
     return () => {
       if (observedNode.current) {
         resizeObserver?.unobserve(observedNode.current);
@@ -11694,7 +12229,7 @@ function useNodeObserver({ node, nodeType, hasDimensions, resizeObserver }) {
       }
     };
   }, []);
-  (0, import_react15.useEffect)(() => {
+  (0, import_react18.useEffect)(() => {
     if (nodeRef.current) {
       const typeChanged = prevType.current !== nodeType;
       const sourcePosChanged = prevSourcePosition.current !== node.sourcePosition;
@@ -11834,7 +12369,7 @@ function NodeWrapper({ id: id2, onClick, onMouseEnter, onMouseMove, onMouseLeave
     ...inlineDimensions
   }, "data-id": id2, "data-testid": `rf__node-${id2}`, onMouseEnter: onMouseEnterHandler, onMouseMove: onMouseMoveHandler, onMouseLeave: onMouseLeaveHandler, onContextMenu: onContextMenuHandler, onClick: onSelectNodeHandler, onDoubleClick: onDoubleClickHandler, onKeyDown: isFocusable ? onKeyDown : void 0, tabIndex: isFocusable ? 0 : void 0, onFocus: isFocusable ? onFocus : void 0, role: node.ariaRole ?? (isFocusable ? "group" : void 0), "aria-roledescription": "node", "aria-describedby": disableKeyboardA11y ? void 0 : `${ARIA_NODE_DESC_KEY}-${rfId}`, "aria-label": node.ariaLabel, ...node.domAttributes, children: (0, import_jsx_runtime.jsx)(Provider, { value: id2, children: (0, import_jsx_runtime.jsx)(NodeComponent, { id: id2, data: node.data, type: nodeType, positionAbsoluteX: internals.positionAbsolute.x, positionAbsoluteY: internals.positionAbsolute.y, selected: node.selected ?? false, selectable: isSelectable, draggable: isDraggable, deletable: node.deletable ?? true, isConnectable, sourcePosition: node.sourcePosition, targetPosition: node.targetPosition, dragging, dragHandle: node.dragHandle, zIndex: internals.z, parentId: node.parentId, ...nodeDimensions }) }) });
 }
-var NodeWrapper$1 = (0, import_react15.memo)(NodeWrapper);
+var NodeWrapper$1 = (0, import_react18.memo)(NodeWrapper);
 var selector$a = (s) => ({
   nodesConnectable: s.nodesConnectable,
   nodesFocusable: s.nodesFocusable,
@@ -11877,9 +12412,9 @@ function NodeRendererComponent(props) {
   }) });
 }
 NodeRendererComponent.displayName = "NodeRenderer";
-var NodeRenderer = (0, import_react15.memo)(NodeRendererComponent);
+var NodeRenderer = (0, import_react18.memo)(NodeRendererComponent);
 function useVisibleEdgeIds(onlyRenderVisible) {
-  const edgeIds = useStore((0, import_react15.useCallback)((s) => {
+  const edgeIds = useStore((0, import_react18.useCallback)((s) => {
     if (!onlyRenderVisible) {
       return s.edges.map((edge) => edge.id);
     }
@@ -11923,7 +12458,7 @@ var MarkerSymbols = {
 };
 function useMarkerSymbol(type) {
   const store = useStoreApi();
-  const symbol = (0, import_react15.useMemo)(() => {
+  const symbol = (0, import_react18.useMemo)(() => {
     const symbolExists = Object.prototype.hasOwnProperty.call(MarkerSymbols, type);
     if (!symbolExists) {
       store.getState().onError?.("009", errorMessages["error009"](type));
@@ -11943,7 +12478,7 @@ var Marker = ({ id: id2, type, color: color2, width = 12.5, height = 12.5, marke
 var MarkerDefinitions = ({ defaultColor, rfId }) => {
   const edges = useStore((s) => s.edges);
   const defaultEdgeOptions = useStore((s) => s.defaultEdgeOptions);
-  const markers = (0, import_react15.useMemo)(() => {
+  const markers = (0, import_react18.useMemo)(() => {
     const markers2 = createMarkerIds(edges, {
       id: rfId,
       defaultColor,
@@ -11958,12 +12493,12 @@ var MarkerDefinitions = ({ defaultColor, rfId }) => {
   return (0, import_jsx_runtime.jsx)("svg", { className: "react-flow__marker", "aria-hidden": "true", children: (0, import_jsx_runtime.jsx)("defs", { children: markers.map((marker) => (0, import_jsx_runtime.jsx)(Marker, { id: marker.id, type: marker.type, color: marker.color, width: marker.width, height: marker.height, markerUnits: marker.markerUnits, strokeWidth: marker.strokeWidth, orient: marker.orient }, marker.id)) }) });
 };
 MarkerDefinitions.displayName = "MarkerDefinitions";
-var MarkerDefinitions$1 = (0, import_react15.memo)(MarkerDefinitions);
+var MarkerDefinitions$1 = (0, import_react18.memo)(MarkerDefinitions);
 function EdgeTextComponent({ x: x2, y: y2, label: label2, labelStyle, labelShowBg = true, labelBgStyle, labelBgPadding = [2, 4], labelBgBorderRadius = 2, children: children2, className, ...rest }) {
-  const [edgeTextBbox, setEdgeTextBbox] = (0, import_react15.useState)({ x: 1, y: 0, width: 0, height: 0 });
+  const [edgeTextBbox, setEdgeTextBbox] = (0, import_react18.useState)({ x: 1, y: 0, width: 0, height: 0 });
   const edgeTextClasses = cc(["react-flow__edge-textwrapper", className]);
-  const edgeTextRef = (0, import_react15.useRef)(null);
-  (0, import_react15.useEffect)(() => {
+  const edgeTextRef = (0, import_react18.useRef)(null);
+  (0, import_react18.useEffect)(() => {
     if (edgeTextRef.current) {
       const textBbox = edgeTextRef.current.getBBox();
       setEdgeTextBbox({
@@ -11980,7 +12515,7 @@ function EdgeTextComponent({ x: x2, y: y2, label: label2, labelStyle, labelShowB
   return (0, import_jsx_runtime.jsxs)("g", { transform: `translate(${x2 - edgeTextBbox.width / 2} ${y2 - edgeTextBbox.height / 2})`, className: edgeTextClasses, visibility: edgeTextBbox.width ? "visible" : "hidden", ...rest, children: [labelShowBg && (0, import_jsx_runtime.jsx)("rect", { width: edgeTextBbox.width + 2 * labelBgPadding[0], x: -labelBgPadding[0], y: -labelBgPadding[1], height: edgeTextBbox.height + 2 * labelBgPadding[1], className: "react-flow__edge-textbg", style: labelBgStyle, rx: labelBgBorderRadius, ry: labelBgBorderRadius }), (0, import_jsx_runtime.jsx)("text", { className: "react-flow__edge-text", y: edgeTextBbox.height / 2, dy: "0.3em", ref: edgeTextRef, style: labelStyle, children: label2 }), children2] });
 }
 EdgeTextComponent.displayName = "EdgeText";
-var EdgeText = (0, import_react15.memo)(EdgeTextComponent);
+var EdgeText = (0, import_react18.memo)(EdgeTextComponent);
 function BaseEdge({ path, labelX, labelY, label: label2, labelStyle, labelShowBg, labelBgStyle, labelBgPadding, labelBgBorderRadius, interactionWidth = 20, ...props }) {
   return (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [(0, import_jsx_runtime.jsx)("path", { ...props, d: path, fill: "none", className: cc(["react-flow__edge-path", props.className]) }), interactionWidth ? (0, import_jsx_runtime.jsx)("path", { d: path, fill: "none", strokeOpacity: 0, strokeWidth: interactionWidth, className: "react-flow__edge-interaction" }) : null, label2 && isNumeric(labelX) && isNumeric(labelY) ? (0, import_jsx_runtime.jsx)(EdgeText, { x: labelX, y: labelY, label: label2, labelStyle, labelShowBg, labelBgStyle, labelBgPadding, labelBgBorderRadius }) : null] });
 }
@@ -12024,7 +12559,7 @@ function getSimpleBezierPath({ sourceX, sourceY, sourcePosition = Position.Botto
   ];
 }
 function createSimpleBezierEdge(params) {
-  return (0, import_react15.memo)(({ id: id2, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, label: label2, labelStyle, labelShowBg, labelBgStyle, labelBgPadding, labelBgBorderRadius, style: style3, markerEnd, markerStart, interactionWidth }) => {
+  return (0, import_react18.memo)(({ id: id2, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, label: label2, labelStyle, labelShowBg, labelBgStyle, labelBgPadding, labelBgBorderRadius, style: style3, markerEnd, markerStart, interactionWidth }) => {
     const [path, labelX, labelY] = getSimpleBezierPath({
       sourceX,
       sourceY,
@@ -12042,7 +12577,7 @@ var SimpleBezierEdgeInternal = createSimpleBezierEdge({ isInternal: true });
 SimpleBezierEdge.displayName = "SimpleBezierEdge";
 SimpleBezierEdgeInternal.displayName = "SimpleBezierEdgeInternal";
 function createSmoothStepEdge(params) {
-  return (0, import_react15.memo)(({ id: id2, sourceX, sourceY, targetX, targetY, label: label2, labelStyle, labelShowBg, labelBgStyle, labelBgPadding, labelBgBorderRadius, style: style3, sourcePosition = Position.Bottom, targetPosition = Position.Top, markerEnd, markerStart, pathOptions, interactionWidth }) => {
+  return (0, import_react18.memo)(({ id: id2, sourceX, sourceY, targetX, targetY, label: label2, labelStyle, labelShowBg, labelBgStyle, labelBgPadding, labelBgBorderRadius, style: style3, sourcePosition = Position.Bottom, targetPosition = Position.Top, markerEnd, markerStart, pathOptions, interactionWidth }) => {
     const [path, labelX, labelY] = getSmoothStepPath({
       sourceX,
       sourceY,
@@ -12063,9 +12598,9 @@ var SmoothStepEdgeInternal = createSmoothStepEdge({ isInternal: true });
 SmoothStepEdge.displayName = "SmoothStepEdge";
 SmoothStepEdgeInternal.displayName = "SmoothStepEdgeInternal";
 function createStepEdge(params) {
-  return (0, import_react15.memo)(({ id: id2, ...props }) => {
+  return (0, import_react18.memo)(({ id: id2, ...props }) => {
     const _id = params.isInternal ? void 0 : id2;
-    return (0, import_jsx_runtime.jsx)(SmoothStepEdge, { ...props, id: _id, pathOptions: (0, import_react15.useMemo)(() => ({ borderRadius: 0, offset: props.pathOptions?.offset }), [props.pathOptions?.offset]) });
+    return (0, import_jsx_runtime.jsx)(SmoothStepEdge, { ...props, id: _id, pathOptions: (0, import_react18.useMemo)(() => ({ borderRadius: 0, offset: props.pathOptions?.offset }), [props.pathOptions?.offset]) });
   });
 }
 var StepEdge = createStepEdge({ isInternal: false });
@@ -12073,7 +12608,7 @@ var StepEdgeInternal = createStepEdge({ isInternal: true });
 StepEdge.displayName = "StepEdge";
 StepEdgeInternal.displayName = "StepEdgeInternal";
 function createStraightEdge(params) {
-  return (0, import_react15.memo)(({ id: id2, sourceX, sourceY, targetX, targetY, label: label2, labelStyle, labelShowBg, labelBgStyle, labelBgPadding, labelBgBorderRadius, style: style3, markerEnd, markerStart, interactionWidth }) => {
+  return (0, import_react18.memo)(({ id: id2, sourceX, sourceY, targetX, targetY, label: label2, labelStyle, labelShowBg, labelBgStyle, labelBgPadding, labelBgBorderRadius, style: style3, markerEnd, markerStart, interactionWidth }) => {
     const [path, labelX, labelY] = getStraightPath({ sourceX, sourceY, targetX, targetY });
     const _id = params.isInternal ? void 0 : id2;
     return (0, import_jsx_runtime.jsx)(BaseEdge, { id: _id, path, labelX, labelY, label: label2, labelStyle, labelShowBg, labelBgStyle, labelBgPadding, labelBgBorderRadius, style: style3, markerEnd, markerStart, interactionWidth });
@@ -12084,7 +12619,7 @@ var StraightEdgeInternal = createStraightEdge({ isInternal: true });
 StraightEdge.displayName = "StraightEdge";
 StraightEdgeInternal.displayName = "StraightEdgeInternal";
 function createBezierEdge(params) {
-  return (0, import_react15.memo)(({ id: id2, sourceX, sourceY, targetX, targetY, sourcePosition = Position.Bottom, targetPosition = Position.Top, label: label2, labelStyle, labelShowBg, labelBgStyle, labelBgPadding, labelBgBorderRadius, style: style3, markerEnd, markerStart, pathOptions, interactionWidth }) => {
+  return (0, import_react18.memo)(({ id: id2, sourceX, sourceY, targetX, targetY, sourcePosition = Position.Bottom, targetPosition = Position.Top, label: label2, labelStyle, labelShowBg, labelBgStyle, labelBgPadding, labelBgBorderRadius, style: style3, markerEnd, markerStart, pathOptions, interactionWidth }) => {
     const [path, labelX, labelY] = getBezierPath({
       sourceX,
       sourceY,
@@ -12200,11 +12735,11 @@ function EdgeWrapper({ id: id2, edgesFocusable, edgesReconnectable, elementsSele
   const isFocusable = !!(edge.focusable || edgesFocusable && typeof edge.focusable === "undefined");
   const isReconnectable = typeof onReconnect !== "undefined" && (edge.reconnectable || edgesReconnectable && typeof edge.reconnectable === "undefined");
   const isSelectable = !!(edge.selectable || elementsSelectable && typeof edge.selectable === "undefined");
-  const edgeRef = (0, import_react15.useRef)(null);
-  const [updateHover, setUpdateHover] = (0, import_react15.useState)(false);
-  const [reconnecting, setReconnecting] = (0, import_react15.useState)(false);
+  const edgeRef = (0, import_react18.useRef)(null);
+  const [updateHover, setUpdateHover] = (0, import_react18.useState)(false);
+  const [reconnecting, setReconnecting] = (0, import_react18.useState)(false);
   const store = useStoreApi();
-  const { zIndex = edge.zIndex, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition } = useStore((0, import_react15.useCallback)((store2) => {
+  const { zIndex = edge.zIndex, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition } = useStore((0, import_react18.useCallback)((store2) => {
     const sourceNode = store2.nodeLookup.get(edge.source);
     const targetNode = store2.nodeLookup.get(edge.target);
     if (!sourceNode || !targetNode) {
@@ -12232,8 +12767,8 @@ function EdgeWrapper({ id: id2, edgesFocusable, edgesReconnectable, elementsSele
       zIndex: zIndex2
     };
   }, [edge.source, edge.target, edge.sourceHandle, edge.targetHandle, edge.selected, edge.zIndex, onError]), shallow$1);
-  const markerStartUrl = (0, import_react15.useMemo)(() => edge.markerStart ? `url('#${getMarkerId(edge.markerStart, rfId)}')` : void 0, [edge.markerStart, rfId]);
-  const markerEndUrl = (0, import_react15.useMemo)(() => edge.markerEnd ? `url('#${getMarkerId(edge.markerEnd, rfId)}')` : void 0, [edge.markerEnd, rfId]);
+  const markerStartUrl = (0, import_react18.useMemo)(() => edge.markerStart ? `url('#${getMarkerId(edge.markerStart, rfId)}')` : void 0, [edge.markerStart, rfId]);
+  const markerEndUrl = (0, import_react18.useMemo)(() => edge.markerEnd ? `url('#${getMarkerId(edge.markerEnd, rfId)}')` : void 0, [edge.markerEnd, rfId]);
   if (edge.hidden || sourceX === null || sourceY === null || targetX === null || targetY === null) {
     return null;
   }
@@ -12293,7 +12828,7 @@ function EdgeWrapper({ id: id2, edgesFocusable, edgesReconnectable, elementsSele
     }
   ]), onClick: onEdgeClick, onDoubleClick: onEdgeDoubleClick, onContextMenu: onEdgeContextMenu, onMouseEnter: onEdgeMouseEnter, onMouseMove: onEdgeMouseMove, onMouseLeave: onEdgeMouseLeave, onKeyDown: isFocusable ? onKeyDown : void 0, tabIndex: isFocusable ? 0 : void 0, role: edge.ariaRole ?? (isFocusable ? "group" : "img"), "aria-roledescription": "edge", "data-id": id2, "data-testid": `rf__edge-${id2}`, "aria-label": edge.ariaLabel === null ? void 0 : edge.ariaLabel || `Edge from ${edge.source} to ${edge.target}`, "aria-describedby": isFocusable ? `${ARIA_EDGE_DESC_KEY}-${rfId}` : void 0, ref: edgeRef, ...edge.domAttributes, children: [!reconnecting && (0, import_jsx_runtime.jsx)(EdgeComponent, { id: id2, source: edge.source, target: edge.target, type: edge.type, selected: edge.selected, animated: edge.animated, selectable: isSelectable, deletable: edge.deletable ?? true, label: edge.label, labelStyle: edge.labelStyle, labelShowBg: edge.labelShowBg, labelBgStyle: edge.labelBgStyle, labelBgPadding: edge.labelBgPadding, labelBgBorderRadius: edge.labelBgBorderRadius, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, data: edge.data, style: edge.style, sourceHandleId: edge.sourceHandle, targetHandleId: edge.targetHandle, markerStart: markerStartUrl, markerEnd: markerEndUrl, pathOptions: "pathOptions" in edge ? edge.pathOptions : void 0, interactionWidth: edge.interactionWidth }), isReconnectable && (0, import_jsx_runtime.jsx)(EdgeUpdateAnchors, { edge, isReconnectable, reconnectRadius, onReconnect, onReconnectStart, onReconnectEnd, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, setUpdateHover, setReconnecting })] }) });
 }
-var EdgeWrapper$1 = (0, import_react15.memo)(EdgeWrapper);
+var EdgeWrapper$1 = (0, import_react18.memo)(EdgeWrapper);
 var selector$9 = (s) => ({
   edgesFocusable: s.edgesFocusable,
   edgesReconnectable: s.edgesReconnectable,
@@ -12309,12 +12844,12 @@ function EdgeRendererComponent({ defaultMarkerColor, onlyRenderVisibleElements, 
   })] });
 }
 EdgeRendererComponent.displayName = "EdgeRenderer";
-var EdgeRenderer = (0, import_react15.memo)(EdgeRendererComponent);
+var EdgeRenderer = (0, import_react18.memo)(EdgeRendererComponent);
 var toTransformString = (transform2) => `translate(${transform2[0]}px,${transform2[1]}px) scale(${transform2[2]})`;
 function Viewport({ children: children2 }) {
   const store = useStoreApi();
-  const viewportRef = (0, import_react15.useRef)(null);
-  const [initialTransform] = (0, import_react15.useState)(() => store.getState().transform);
+  const viewportRef = (0, import_react18.useRef)(null);
+  const [initialTransform] = (0, import_react18.useState)(() => store.getState().transform);
   useIsomorphicLayoutEffect(() => {
     let prevTransform = null;
     const applyTransform = () => {
@@ -12334,8 +12869,8 @@ function Viewport({ children: children2 }) {
 }
 function useOnInitHandler(onInit) {
   const rfInstance = useReactFlow();
-  const isInitialized = (0, import_react15.useRef)(false);
-  (0, import_react15.useEffect)(() => {
+  const isInitialized = (0, import_react18.useRef)(false);
+  (0, import_react18.useEffect)(() => {
     if (!isInitialized.current && rfInstance.viewportInitialized && onInit) {
       setTimeout(() => onInit(rfInstance), 1);
       isInitialized.current = true;
@@ -12346,7 +12881,7 @@ var selector$8 = (state) => state.panZoom?.syncViewport;
 function useViewportSync(viewport) {
   const syncViewport = useStore(selector$8);
   const store = useStoreApi();
-  (0, import_react15.useEffect)(() => {
+  (0, import_react18.useEffect)(() => {
     if (viewport) {
       syncViewport?.(viewport);
       store.setState({ transform: [viewport.x, viewport.y, viewport.zoom] });
@@ -12427,9 +12962,9 @@ var ConnectionLine = ({ style: style3, type = ConnectionLineType.Bezier, CustomC
 ConnectionLine.displayName = "ConnectionLine";
 var emptyTypes = {};
 function useNodeOrEdgeTypesWarning(nodeOrEdgeTypes = emptyTypes) {
-  const typesRef = (0, import_react15.useRef)(nodeOrEdgeTypes);
+  const typesRef = (0, import_react18.useRef)(nodeOrEdgeTypes);
   const store = useStoreApi();
-  (0, import_react15.useEffect)(() => {
+  (0, import_react18.useEffect)(() => {
     if (true) {
       const usedKeys = /* @__PURE__ */ new Set([...Object.keys(typesRef.current), ...Object.keys(nodeOrEdgeTypes)]);
       for (const key of usedKeys) {
@@ -12444,8 +12979,8 @@ function useNodeOrEdgeTypesWarning(nodeOrEdgeTypes = emptyTypes) {
 }
 function useStylesLoadedWarning() {
   const store = useStoreApi();
-  const checked = (0, import_react15.useRef)(false);
-  (0, import_react15.useEffect)(() => {
+  const checked = (0, import_react18.useRef)(false);
+  (0, import_react18.useEffect)(() => {
     if (true) {
       if (!checked.current) {
         const pane = document.querySelector(".react-flow__pane");
@@ -12466,7 +13001,7 @@ function GraphViewComponent({ nodeTypes, edgeTypes, onInit, onNodeClick, onEdgeC
   return (0, import_jsx_runtime.jsx)(FlowRenderer, { onPaneClick, onPaneMouseEnter, onPaneMouseMove, onPaneMouseLeave, onPaneContextMenu, onPaneScroll, paneClickDistance, deleteKeyCode, selectionKeyCode, selectionOnDrag, selectionMode, onSelectionStart, onSelectionEnd, multiSelectionKeyCode, panActivationKeyCode, zoomActivationKeyCode, elementsSelectable, zoomOnScroll, zoomOnPinch, zoomOnDoubleClick, panOnScroll, panOnScrollSpeed, panOnScrollMode, panOnDrag, autoPanOnSelection, defaultViewport: defaultViewport2, translateExtent, minZoom, maxZoom, onSelectionContextMenu, preventScrolling, noDragClassName, noWheelClassName, noPanClassName, disableKeyboardA11y, onViewportChange, isControlledViewport: !!viewport, children: (0, import_jsx_runtime.jsxs)(Viewport, { children: [(0, import_jsx_runtime.jsx)(EdgeRenderer, { edgeTypes, onEdgeClick, onEdgeDoubleClick, onReconnect, onReconnectStart, onReconnectEnd, onlyRenderVisibleElements, onEdgeContextMenu, onEdgeMouseEnter, onEdgeMouseMove, onEdgeMouseLeave, reconnectRadius, defaultMarkerColor, noPanClassName, disableKeyboardA11y, rfId }), (0, import_jsx_runtime.jsx)(ConnectionLineWrapper, { style: connectionLineStyle, type: connectionLineType, component: connectionLineComponent, containerStyle: connectionLineContainerStyle }), (0, import_jsx_runtime.jsx)("div", { className: "react-flow__edgelabel-renderer" }), (0, import_jsx_runtime.jsx)(NodeRenderer, { nodeTypes, onNodeClick, onNodeDoubleClick, onNodeMouseEnter, onNodeMouseMove, onNodeMouseLeave, onNodeContextMenu, nodeClickDistance, onlyRenderVisibleElements, noPanClassName, noDragClassName, disableKeyboardA11y, nodeExtent, rfId, nodesDraggable }), (0, import_jsx_runtime.jsx)("div", { className: "react-flow__viewport-portal" })] }) });
 }
 GraphViewComponent.displayName = "GraphView";
-var GraphView = (0, import_react15.memo)(GraphViewComponent);
+var GraphView = (0, import_react18.memo)(GraphViewComponent);
 var devWarn = createDevWarn("React Flow", "https://reactflow.dev/");
 var getInitialState = ({ nodes, edges, defaultNodes, defaultEdges, width, height, fitView, fitViewOptions, minZoom = 0.5, maxZoom = 2, nodeOrigin, nodeExtent, zIndexMode = "basic" } = {}) => {
   const nodeLookup = /* @__PURE__ */ new Map();
@@ -12858,7 +13393,7 @@ var createStore2 = ({ nodes, edges, defaultNodes, defaultEdges, width, height, f
   };
 }, Object.is);
 function ReactFlowProvider({ initialNodes: nodes, initialEdges: edges, defaultNodes, defaultEdges, initialWidth: width, initialHeight: height, initialMinZoom: minZoom, initialMaxZoom: maxZoom, initialFitViewOptions: fitViewOptions, fitView, nodeOrigin, nodeExtent, zIndexMode, children: children2 }) {
-  const [store] = (0, import_react15.useState)(() => createStore2({
+  const [store] = (0, import_react18.useState)(() => createStore2({
     nodes,
     edges,
     defaultNodes,
@@ -12876,7 +13411,7 @@ function ReactFlowProvider({ initialNodes: nodes, initialEdges: edges, defaultNo
   return (0, import_jsx_runtime.jsx)(Provider$1, { value: store, children: (0, import_jsx_runtime.jsx)(BatchProvider, { children: (0, import_jsx_runtime.jsx)(HandleConfigProvider, { children: children2 }) }) });
 }
 function Wrapper({ children: children2, nodes, edges, defaultNodes, defaultEdges, width, height, fitView, fitViewOptions, minZoom, maxZoom, nodeOrigin, nodeExtent, zIndexMode }) {
-  const isWrapped = (0, import_react15.useContext)(StoreContext);
+  const isWrapped = (0, import_react18.useContext)(StoreContext);
   if (isWrapped) {
     return (0, import_jsx_runtime.jsx)(import_jsx_runtime.Fragment, { children: children2 });
   }
@@ -12892,7 +13427,7 @@ var wrapperStyle = {
 function ReactFlow({ nodes, edges, defaultNodes, defaultEdges, className, nodeTypes, edgeTypes, onNodeClick, onEdgeClick, onInit, onMove, onMoveStart, onMoveEnd, onConnect, onConnectStart, onConnectEnd, onClickConnectStart, onClickConnectEnd, onNodeMouseEnter, onNodeMouseMove, onNodeMouseLeave, onNodeContextMenu, onNodeDoubleClick, onNodeDragStart, onNodeDrag, onNodeDragStop, onNodesDelete, onEdgesDelete, onDelete, onSelectionChange, onSelectionDragStart, onSelectionDrag, onSelectionDragStop, onSelectionContextMenu, onSelectionStart, onSelectionEnd, onBeforeDelete, connectionMode, connectionLineType = ConnectionLineType.Bezier, connectionLineStyle, connectionLineComponent, connectionLineContainerStyle, deleteKeyCode = "Backspace", selectionKeyCode = "Shift", selectionOnDrag = false, selectionMode = SelectionMode.Full, panActivationKeyCode = "Space", multiSelectionKeyCode = isMacOs() ? "Meta" : "Control", zoomActivationKeyCode = isMacOs() ? "Meta" : "Control", snapToGrid, snapGrid, onlyRenderVisibleElements = false, selectNodesOnDrag, nodesDraggable, autoPanOnNodeFocus, nodesConnectable, nodesFocusable, nodeOrigin = defaultNodeOrigin, edgesFocusable, edgesReconnectable, elementsSelectable = true, defaultViewport: defaultViewport$1 = defaultViewport, minZoom = 0.5, maxZoom = 2, translateExtent = infiniteExtent, preventScrolling = true, nodeExtent, defaultMarkerColor = "#b1b1b7", zoomOnScroll = true, zoomOnPinch = true, panOnScroll = false, panOnScrollSpeed = 0.5, panOnScrollMode = PanOnScrollMode.Free, zoomOnDoubleClick = true, panOnDrag = true, onPaneClick, onPaneMouseEnter, onPaneMouseMove, onPaneMouseLeave, onPaneScroll, onPaneContextMenu, paneClickDistance = 1, nodeClickDistance = 0, children: children2, onReconnect, onReconnectStart, onReconnectEnd, onEdgeContextMenu, onEdgeDoubleClick, onEdgeMouseEnter, onEdgeMouseMove, onEdgeMouseLeave, reconnectRadius = 10, onNodesChange, onEdgesChange, noDragClassName = "nodrag", noWheelClassName = "nowheel", noPanClassName = "nopan", fitView, fitViewOptions, connectOnClick, attributionPosition, proOptions, defaultEdgeOptions, elevateNodesOnSelect = true, elevateEdgesOnSelect = false, disableKeyboardA11y = false, autoPanOnConnect, autoPanOnNodeDrag, autoPanOnSelection = true, autoPanSpeed, connectionRadius, isValidConnection, onError, style: style3, id: id2, nodeDragThreshold, connectionDragThreshold, viewport, onViewportChange, width, height, colorMode = "light", debug, onScroll, ariaLabelConfig, zIndexMode = "basic", ...rest }, ref) {
   const rfId = id2 || "1";
   const colorModeClassName = useColorModeClass(colorMode);
-  const wrapperOnScroll = (0, import_react15.useCallback)((e) => {
+  const wrapperOnScroll = (0, import_react18.useCallback)((e) => {
     e.currentTarget.scrollTo({ top: 0, left: 0, behavior: "instant" });
     onScroll?.(e);
   }, [onScroll]);
@@ -12901,7 +13436,7 @@ function ReactFlow({ nodes, edges, defaultNodes, defaultEdges, className, nodeTy
 var index = fixedForwardRef(ReactFlow);
 function useUpdateNodeInternals() {
   const store = useStoreApi();
-  return (0, import_react15.useCallback)((id2) => {
+  return (0, import_react18.useCallback)((id2) => {
     const { domNode, updateNodeInternals: updateNodeInternals2 } = store.getState();
     const updateIds = Array.isArray(id2) ? id2 : [id2];
     const updates = /* @__PURE__ */ new Map();
@@ -12948,7 +13483,7 @@ function BackgroundComponent({
   className,
   patternClassName
 }) {
-  const ref = (0, import_react15.useRef)(null);
+  const ref = (0, import_react18.useRef)(null);
   const { transform: transform2, patternId } = useStore(selector$3, shallow$1);
   const patternSize = size3 || defaultSize[variant];
   const isDots = variant === BackgroundVariant.Dots;
@@ -12971,7 +13506,7 @@ function BackgroundComponent({
   }, ref, "data-testid": "rf__background", children: [(0, import_jsx_runtime.jsx)("pattern", { id: _patternId, x: transform2[0] % scaledGap[0], y: transform2[1] % scaledGap[1], width: scaledGap[0], height: scaledGap[1], patternUnits: "userSpaceOnUse", patternTransform: `translate(-${scaledOffset[0]},-${scaledOffset[1]})`, children: isDots ? (0, import_jsx_runtime.jsx)(DotPattern, { radius: scaledSize / 2, className: patternClassName }) : (0, import_jsx_runtime.jsx)(LinePattern, { dimensions: patternDimensions, lineWidth, variant, className: patternClassName }) }), (0, import_jsx_runtime.jsx)("rect", { x: "0", y: "0", width: "100%", height: "100%", fill: `url(#${_patternId})` })] });
 }
 BackgroundComponent.displayName = "Background";
-var Background = (0, import_react15.memo)(BackgroundComponent);
+var Background = (0, import_react18.memo)(BackgroundComponent);
 function PlusIcon() {
   return (0, import_jsx_runtime.jsx)("svg", { xmlns: "http://www.w3.org/2000/svg", viewBox: "0 0 32 32", children: (0, import_jsx_runtime.jsx)("path", { d: "M32 18.133H18.133V32h-4.266V18.133H0v-4.266h13.867V0h4.266v13.867H32z" }) });
 }
@@ -13024,7 +13559,7 @@ function ControlsComponent({ style: style3, showZoom = true, showFitView = true,
   return (0, import_jsx_runtime.jsxs)(Panel, { className: cc(["react-flow__controls", orientationClass, className]), position, style: style3, "data-testid": "rf__controls", "aria-label": ariaLabel ?? ariaLabelConfig["controls.ariaLabel"], children: [showZoom && (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [(0, import_jsx_runtime.jsx)(ControlButton, { onClick: onZoomInHandler, className: "react-flow__controls-zoomin", title: ariaLabelConfig["controls.zoomIn.ariaLabel"], "aria-label": ariaLabelConfig["controls.zoomIn.ariaLabel"], disabled: maxZoomReached, children: (0, import_jsx_runtime.jsx)(PlusIcon, {}) }), (0, import_jsx_runtime.jsx)(ControlButton, { onClick: onZoomOutHandler, className: "react-flow__controls-zoomout", title: ariaLabelConfig["controls.zoomOut.ariaLabel"], "aria-label": ariaLabelConfig["controls.zoomOut.ariaLabel"], disabled: minZoomReached, children: (0, import_jsx_runtime.jsx)(MinusIcon, {}) })] }), showFitView && (0, import_jsx_runtime.jsx)(ControlButton, { className: "react-flow__controls-fitview", onClick: onFitViewHandler, title: ariaLabelConfig["controls.fitView.ariaLabel"], "aria-label": ariaLabelConfig["controls.fitView.ariaLabel"], children: (0, import_jsx_runtime.jsx)(FitViewIcon, {}) }), showInteractive && (0, import_jsx_runtime.jsx)(ControlButton, { className: "react-flow__controls-interactive", onClick: onToggleInteractivity, title: ariaLabelConfig["controls.interactive.ariaLabel"], "aria-label": ariaLabelConfig["controls.interactive.ariaLabel"], children: isInteractive ? (0, import_jsx_runtime.jsx)(UnlockIcon, {}) : (0, import_jsx_runtime.jsx)(LockIcon, {}) }), children2] });
 }
 ControlsComponent.displayName = "Controls";
-var Controls = (0, import_react15.memo)(ControlsComponent);
+var Controls = (0, import_react18.memo)(ControlsComponent);
 function MiniMapNodeComponent({ id: id2, x: x2, y: y2, width, height, style: style3, color: color2, strokeColor, strokeWidth, className, borderRadius, shapeRendering, selected: selected2, onClick }) {
   const { background, backgroundColor } = style3 || {};
   const fill = color2 || background || backgroundColor;
@@ -13034,7 +13569,7 @@ function MiniMapNodeComponent({ id: id2, x: x2, y: y2, width, height, style: sty
     strokeWidth
   }, shapeRendering, onClick: onClick ? (event) => onClick(event, id2) : void 0 });
 }
-var MiniMapNode = (0, import_react15.memo)(MiniMapNodeComponent);
+var MiniMapNode = (0, import_react18.memo)(MiniMapNodeComponent);
 var selectorNodeIds = (s) => s.nodes.map((node) => node.id);
 var getAttrFunction = (func) => func instanceof Function ? func : () => func;
 function MiniMapNodes({
@@ -13088,8 +13623,8 @@ function NodeComponentWrapperInner({ id: id2, nodeColorFunc, nodeStrokeColorFunc
   }
   return (0, import_jsx_runtime.jsx)(NodeComponent, { x: x2, y: y2, width, height, style: node.style, selected: !!node.selected, className: nodeClassNameFunc(node), color: nodeColorFunc(node), borderRadius: nodeBorderRadius, strokeColor: nodeStrokeColorFunc(node), strokeWidth: nodeStrokeWidth, shapeRendering, onClick, id: node.id });
 }
-var NodeComponentWrapper = (0, import_react15.memo)(NodeComponentWrapperInner);
-var MiniMapNodes$1 = (0, import_react15.memo)(MiniMapNodes);
+var NodeComponentWrapper = (0, import_react18.memo)(NodeComponentWrapperInner);
+var MiniMapNodes$1 = (0, import_react18.memo)(MiniMapNodes);
 var defaultWidth = 200;
 var defaultHeight = 150;
 var filterHidden = (node) => !node.hidden;
@@ -13149,7 +13684,7 @@ function MiniMapComponent({
   offsetScale = 5
 }) {
   const store = useStoreApi();
-  const svg = (0, import_react15.useRef)(null);
+  const svg = (0, import_react18.useRef)(null);
   const { boundingRect, panZoom, viewBB, rfId, translateExtent, flowWidth, flowHeight, ariaLabelConfig } = useStore(selector$1, areEqual);
   const elementWidth = style3?.width ?? defaultWidth;
   const elementHeight = style3?.height ?? defaultHeight;
@@ -13164,10 +13699,10 @@ function MiniMapComponent({
   const width = viewWidth + offset3 * 2;
   const height = viewHeight + offset3 * 2;
   const labelledBy = `${ARIA_LABEL_KEY}-${rfId}`;
-  const viewScaleRef = (0, import_react15.useRef)(0);
-  const minimapInstance = (0, import_react15.useRef)();
+  const viewScaleRef = (0, import_react18.useRef)(0);
+  const minimapInstance = (0, import_react18.useRef)();
   viewScaleRef.current = viewScale;
-  (0, import_react15.useEffect)(() => {
+  (0, import_react18.useEffect)(() => {
     const currentPanZoom = store.getState().panZoom;
     if (svg.current && currentPanZoom) {
       minimapInstance.current = XYMinimap({
@@ -13181,7 +13716,7 @@ function MiniMapComponent({
       };
     }
   }, [panZoom]);
-  (0, import_react15.useEffect)(() => {
+  (0, import_react18.useEffect)(() => {
     minimapInstance.current?.update({
       translateExtent,
       width: flowWidth,
@@ -13196,7 +13731,7 @@ function MiniMapComponent({
     const [x3, y3] = minimapInstance.current?.pointer(event) || [0, 0];
     onClick(event, { x: x3, y: y3 });
   } : void 0;
-  const nodeClickHandler = (0, import_react15.useCallback)((event, nodeId) => {
+  const nodeClickHandler = (0, import_react18.useCallback)((event, nodeId) => {
     const node = store.getState().nodeLookup.get(nodeId).internals.userNode;
     onNodeClick?.(event, node);
   }, [onNodeClick]);
@@ -13215,7 +13750,7 @@ function MiniMapComponent({
         M${viewBB.x},${viewBB.y}h${viewBB.width}v${viewBB.height}h${-viewBB.width}z`, fillRule: "evenodd", pointerEvents: "none" })] }) });
 }
 MiniMapComponent.displayName = "MiniMap";
-var MiniMap = (0, import_react15.memo)(MiniMapComponent);
+var MiniMap = (0, import_react18.memo)(MiniMapComponent);
 var scaleSelector = (calculateScale) => (store) => calculateScale ? `${Math.max(1 / store.transform[2], 1)}` : void 0;
 var defaultPositions = {
   [ResizeControlVariant.Line]: "right",
@@ -13225,12 +13760,12 @@ function ResizeControl({ nodeId, position, variant = ResizeControlVariant.Handle
   const contextNodeId = useNodeId();
   const id2 = typeof nodeId === "string" ? nodeId : contextNodeId;
   const store = useStoreApi();
-  const resizeControlRef = (0, import_react15.useRef)(null);
+  const resizeControlRef = (0, import_react18.useRef)(null);
   const isHandleControl = variant === ResizeControlVariant.Handle;
-  const scale = useStore((0, import_react15.useCallback)(scaleSelector(isHandleControl && autoScale), [isHandleControl, autoScale]), shallow$1);
-  const resizer = (0, import_react15.useRef)(null);
+  const scale = useStore((0, import_react18.useCallback)(scaleSelector(isHandleControl && autoScale), [isHandleControl, autoScale]), shallow$1);
+  const resizer = (0, import_react18.useRef)(null);
   const controlPosition = position ?? defaultPositions[variant];
-  (0, import_react15.useEffect)(() => {
+  (0, import_react18.useEffect)(() => {
     if (!resizeControlRef.current || !id2) {
       return;
     }
@@ -13357,7 +13892,7 @@ function ResizeControl({ nodeId, position, variant = ResizeControlVariant.Handle
     ...color2 && { [isHandleControl ? "backgroundColor" : "borderColor"]: color2 }
   }, children: children2 });
 }
-var NodeResizeControl = (0, import_react15.memo)(ResizeControl);
+var NodeResizeControl = (0, import_react18.memo)(ResizeControl);
 function NodeResizer({ nodeId, isVisible = true, handleClassName, handleStyle, lineClassName, lineStyle, color: color2, minWidth = 10, minHeight = 10, maxWidth = Number.MAX_VALUE, maxHeight = Number.MAX_VALUE, keepAspectRatio = false, autoScale = true, shouldResize, onResizeStart, onResize, onResizeEnd }) {
   if (!isVisible) {
     return null;
@@ -13392,7 +13927,7 @@ var storeSelector = (state) => ({
 });
 function NodeToolbar({ nodeId, children: children2, className, style: style3, isVisible, position = Position.Top, offset: offset3 = 10, align = "center", ...rest }) {
   const contextNodeId = useNodeId();
-  const nodesSelector = (0, import_react15.useCallback)((state) => {
+  const nodesSelector = (0, import_react18.useCallback)((state) => {
     const nodeIds = Array.isArray(nodeId) ? nodeId : [nodeId || contextNodeId || ""];
     const internalNodes = nodeIds.reduce((res, id2) => {
       const node = state.nodeLookup.get(id2);
@@ -13423,62 +13958,62 @@ function NodeToolbar({ nodeId, children: children2, className, style: style3, is
 
 // src/canvas-chrome.jsx
 var ICONS = {
-  select: /* @__PURE__ */ import_react16.default.createElement("path", { d: "m5 3 13 10-7 1-3 7L5 3Z" }),
-  hand: /* @__PURE__ */ import_react16.default.createElement(import_react16.default.Fragment, null, /* @__PURE__ */ import_react16.default.createElement("path", { d: "M8 12V5a1.5 1.5 0 0 1 3 0v6-7a1.5 1.5 0 0 1 3 0v7-5a1.5 1.5 0 0 1 3 0v6-3a1.5 1.5 0 0 1 3 0v5c0 5-3 8-7 8-3 0-4-1-6-4l-3-5a1.6 1.6 0 0 1 2.6-1.8L8 13" })),
-  text: /* @__PURE__ */ import_react16.default.createElement(import_react16.default.Fragment, null, /* @__PURE__ */ import_react16.default.createElement("path", { d: "M5 5h14M12 5v15M8 20h8M5 5v3M19 5v3" })),
-  note: /* @__PURE__ */ import_react16.default.createElement(import_react16.default.Fragment, null, /* @__PURE__ */ import_react16.default.createElement("path", { d: "M5 3h14a2 2 0 0 1 2 2v10l-6 6H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z" }), /* @__PURE__ */ import_react16.default.createElement("path", { d: "M15 21v-6h6M7 8h10M7 12h7" })),
-  rectangle: /* @__PURE__ */ import_react16.default.createElement("rect", { x: "4", y: "5", width: "16", height: "14", rx: "1.5" }),
-  ellipse: /* @__PURE__ */ import_react16.default.createElement("ellipse", { cx: "12", cy: "12", rx: "9", ry: "7" }),
-  material: /* @__PURE__ */ import_react16.default.createElement(import_react16.default.Fragment, null, /* @__PURE__ */ import_react16.default.createElement("path", { d: "M4 7h6l2 2h8v10a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7Z" }), /* @__PURE__ */ import_react16.default.createElement("path", { d: "M4 7V5a1 1 0 0 1 1-1h5l2 3M12 12v5M9.5 14.5h5" })),
-  plus: /* @__PURE__ */ import_react16.default.createElement("path", { d: "M12 5v14M5 12h14" }),
-  minus: /* @__PURE__ */ import_react16.default.createElement("path", { d: "M5 12h14" }),
-  fit: /* @__PURE__ */ import_react16.default.createElement(import_react16.default.Fragment, null, /* @__PURE__ */ import_react16.default.createElement("path", { d: "M9 3H3v6M15 3h6v6M3 15v6h6M21 15v6h-6" }), /* @__PURE__ */ import_react16.default.createElement("rect", { x: "8", y: "8", width: "8", height: "8", rx: "1" })),
-  arrange: /* @__PURE__ */ import_react16.default.createElement(import_react16.default.Fragment, null, /* @__PURE__ */ import_react16.default.createElement("rect", { x: "3", y: "4", width: "7", height: "6", rx: "1" }), /* @__PURE__ */ import_react16.default.createElement("rect", { x: "14", y: "4", width: "7", height: "6", rx: "1" }), /* @__PURE__ */ import_react16.default.createElement("rect", { x: "3", y: "14", width: "7", height: "6", rx: "1" }), /* @__PURE__ */ import_react16.default.createElement("rect", { x: "14", y: "14", width: "7", height: "6", rx: "1" })),
-  focus: /* @__PURE__ */ import_react16.default.createElement(import_react16.default.Fragment, null, /* @__PURE__ */ import_react16.default.createElement("path", { d: "M8 3H3v5M16 3h5v5M3 16v5h5M21 16v5h-5" }), /* @__PURE__ */ import_react16.default.createElement("path", { d: "M8 12h8M12 8v8" })),
-  map: /* @__PURE__ */ import_react16.default.createElement(import_react16.default.Fragment, null, /* @__PURE__ */ import_react16.default.createElement("path", { d: "m3 5 6-2 6 2 6-2v16l-6 2-6-2-6 2V5Z" }), /* @__PURE__ */ import_react16.default.createElement("path", { d: "M9 3v16M15 5v16" })),
-  undo: /* @__PURE__ */ import_react16.default.createElement(import_react16.default.Fragment, null, /* @__PURE__ */ import_react16.default.createElement("path", { d: "m8 5-5 5 5 5M3 10h11a6 6 0 0 1 0 12" })),
-  redo: /* @__PURE__ */ import_react16.default.createElement(import_react16.default.Fragment, null, /* @__PURE__ */ import_react16.default.createElement("path", { d: "m16 5 5 5-5 5M21 10H10a6 6 0 0 0 0 12" })),
-  refresh: /* @__PURE__ */ import_react16.default.createElement(import_react16.default.Fragment, null, /* @__PURE__ */ import_react16.default.createElement("path", { d: "M20 11a8 8 0 0 0-14-5L3 9M3 3v6h6M4 13a8 8 0 0 0 14 5l3-3M15 15h6v6" })),
-  inspect: /* @__PURE__ */ import_react16.default.createElement(import_react16.default.Fragment, null, /* @__PURE__ */ import_react16.default.createElement("rect", { x: "3", y: "4", width: "18", height: "16", rx: "2" }), /* @__PURE__ */ import_react16.default.createElement("path", { d: "M14 4v16M6 8h5M6 12h5M6 16h3" })),
-  chat: /* @__PURE__ */ import_react16.default.createElement("path", { d: "M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-9l-5 3v-3a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z" }),
-  ai: /* @__PURE__ */ import_react16.default.createElement(import_react16.default.Fragment, null, /* @__PURE__ */ import_react16.default.createElement("path", { d: "m12 2 2.4 7.6L22 12l-7.6 2.4L12 22l-2.4-7.6L2 12l7.6-2.4L12 2Z" }), /* @__PURE__ */ import_react16.default.createElement("path", { d: "m19 2 .7 2.3L22 5l-2.3.7L19 8l-.7-2.3L16 5l2.3-.7L19 2Z" })),
-  group: /* @__PURE__ */ import_react16.default.createElement(import_react16.default.Fragment, null, /* @__PURE__ */ import_react16.default.createElement("path", { d: "M3 8V3h5M16 3h5v5M21 16v5h-5M8 21H3v-5" }), /* @__PURE__ */ import_react16.default.createElement("rect", { x: "7", y: "7", width: "10", height: "10", rx: "1" })),
-  ungroup: /* @__PURE__ */ import_react16.default.createElement(import_react16.default.Fragment, null, /* @__PURE__ */ import_react16.default.createElement("rect", { x: "3", y: "3", width: "7", height: "7", rx: "1" }), /* @__PURE__ */ import_react16.default.createElement("rect", { x: "14", y: "14", width: "7", height: "7", rx: "1" }), /* @__PURE__ */ import_react16.default.createElement("path", { d: "M14 3h7v7M3 14v7h7" })),
-  align: /* @__PURE__ */ import_react16.default.createElement(import_react16.default.Fragment, null, /* @__PURE__ */ import_react16.default.createElement("path", { d: "M5 3v18" }), /* @__PURE__ */ import_react16.default.createElement("rect", { x: "8", y: "5", width: "13", height: "5", rx: "1" }), /* @__PURE__ */ import_react16.default.createElement("rect", { x: "8", y: "14", width: "8", height: "5", rx: "1" })),
-  left: /* @__PURE__ */ import_react16.default.createElement(import_react16.default.Fragment, null, /* @__PURE__ */ import_react16.default.createElement("path", { d: "M4 3v18M8 7h12M8 12h8M8 17h12" })),
-  top: /* @__PURE__ */ import_react16.default.createElement(import_react16.default.Fragment, null, /* @__PURE__ */ import_react16.default.createElement("path", { d: "M3 4h18M7 8v12M12 8v8M17 8v12" })),
-  distribute: /* @__PURE__ */ import_react16.default.createElement(import_react16.default.Fragment, null, /* @__PURE__ */ import_react16.default.createElement("path", { d: "M3 4v16M21 4v16" }), /* @__PURE__ */ import_react16.default.createElement("rect", { x: "7", y: "8", width: "3", height: "8", rx: ".5" }), /* @__PURE__ */ import_react16.default.createElement("rect", { x: "14", y: "8", width: "3", height: "8", rx: ".5" })),
-  chevron: /* @__PURE__ */ import_react16.default.createElement("path", { d: "m8 10 4 4 4-4" }),
-  duplicate: /* @__PURE__ */ import_react16.default.createElement(import_react16.default.Fragment, null, /* @__PURE__ */ import_react16.default.createElement("rect", { x: "8", y: "8", width: "13", height: "13", rx: "2" }), /* @__PURE__ */ import_react16.default.createElement("path", { d: "M16 5V3H3v13h2" })),
-  trash: /* @__PURE__ */ import_react16.default.createElement(import_react16.default.Fragment, null, /* @__PURE__ */ import_react16.default.createElement("path", { d: "M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7M14 10v7" })),
-  check: /* @__PURE__ */ import_react16.default.createElement("path", { d: "m5 12 4 4 10-10" }),
-  loading: /* @__PURE__ */ import_react16.default.createElement(import_react16.default.Fragment, null, /* @__PURE__ */ import_react16.default.createElement("path", { d: "M20 12a8 8 0 1 1-8-8" }), /* @__PURE__ */ import_react16.default.createElement("path", { d: "M12 1v6l4-3-4-3Z" })),
-  warning: /* @__PURE__ */ import_react16.default.createElement(import_react16.default.Fragment, null, /* @__PURE__ */ import_react16.default.createElement("path", { d: "m12 3 10 18H2L12 3Z" }), /* @__PURE__ */ import_react16.default.createElement("path", { d: "M12 9v5M12 17h.01" })),
-  close: /* @__PURE__ */ import_react16.default.createElement("path", { d: "m6 6 12 12M18 6 6 18" })
+  select: /* @__PURE__ */ import_react19.default.createElement("path", { d: "m5 3 13 10-7 1-3 7L5 3Z" }),
+  hand: /* @__PURE__ */ import_react19.default.createElement(import_react19.default.Fragment, null, /* @__PURE__ */ import_react19.default.createElement("path", { d: "M8 12V5a1.5 1.5 0 0 1 3 0v6-7a1.5 1.5 0 0 1 3 0v7-5a1.5 1.5 0 0 1 3 0v6-3a1.5 1.5 0 0 1 3 0v5c0 5-3 8-7 8-3 0-4-1-6-4l-3-5a1.6 1.6 0 0 1 2.6-1.8L8 13" })),
+  text: /* @__PURE__ */ import_react19.default.createElement(import_react19.default.Fragment, null, /* @__PURE__ */ import_react19.default.createElement("path", { d: "M5 5h14M12 5v15M8 20h8M5 5v3M19 5v3" })),
+  note: /* @__PURE__ */ import_react19.default.createElement(import_react19.default.Fragment, null, /* @__PURE__ */ import_react19.default.createElement("path", { d: "M5 3h14a2 2 0 0 1 2 2v10l-6 6H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z" }), /* @__PURE__ */ import_react19.default.createElement("path", { d: "M15 21v-6h6M7 8h10M7 12h7" })),
+  rectangle: /* @__PURE__ */ import_react19.default.createElement("rect", { x: "4", y: "5", width: "16", height: "14", rx: "1.5" }),
+  ellipse: /* @__PURE__ */ import_react19.default.createElement("ellipse", { cx: "12", cy: "12", rx: "9", ry: "7" }),
+  material: /* @__PURE__ */ import_react19.default.createElement(import_react19.default.Fragment, null, /* @__PURE__ */ import_react19.default.createElement("path", { d: "M4 7h6l2 2h8v10a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7Z" }), /* @__PURE__ */ import_react19.default.createElement("path", { d: "M4 7V5a1 1 0 0 1 1-1h5l2 3M12 12v5M9.5 14.5h5" })),
+  plus: /* @__PURE__ */ import_react19.default.createElement("path", { d: "M12 5v14M5 12h14" }),
+  minus: /* @__PURE__ */ import_react19.default.createElement("path", { d: "M5 12h14" }),
+  fit: /* @__PURE__ */ import_react19.default.createElement(import_react19.default.Fragment, null, /* @__PURE__ */ import_react19.default.createElement("path", { d: "M9 3H3v6M15 3h6v6M3 15v6h6M21 15v6h-6" }), /* @__PURE__ */ import_react19.default.createElement("rect", { x: "8", y: "8", width: "8", height: "8", rx: "1" })),
+  arrange: /* @__PURE__ */ import_react19.default.createElement(import_react19.default.Fragment, null, /* @__PURE__ */ import_react19.default.createElement("rect", { x: "3", y: "4", width: "7", height: "6", rx: "1" }), /* @__PURE__ */ import_react19.default.createElement("rect", { x: "14", y: "4", width: "7", height: "6", rx: "1" }), /* @__PURE__ */ import_react19.default.createElement("rect", { x: "3", y: "14", width: "7", height: "6", rx: "1" }), /* @__PURE__ */ import_react19.default.createElement("rect", { x: "14", y: "14", width: "7", height: "6", rx: "1" })),
+  focus: /* @__PURE__ */ import_react19.default.createElement(import_react19.default.Fragment, null, /* @__PURE__ */ import_react19.default.createElement("path", { d: "M8 3H3v5M16 3h5v5M3 16v5h5M21 16v5h-5" }), /* @__PURE__ */ import_react19.default.createElement("path", { d: "M8 12h8M12 8v8" })),
+  map: /* @__PURE__ */ import_react19.default.createElement(import_react19.default.Fragment, null, /* @__PURE__ */ import_react19.default.createElement("path", { d: "m3 5 6-2 6 2 6-2v16l-6 2-6-2-6 2V5Z" }), /* @__PURE__ */ import_react19.default.createElement("path", { d: "M9 3v16M15 5v16" })),
+  undo: /* @__PURE__ */ import_react19.default.createElement(import_react19.default.Fragment, null, /* @__PURE__ */ import_react19.default.createElement("path", { d: "m8 5-5 5 5 5M3 10h11a6 6 0 0 1 0 12" })),
+  redo: /* @__PURE__ */ import_react19.default.createElement(import_react19.default.Fragment, null, /* @__PURE__ */ import_react19.default.createElement("path", { d: "m16 5 5 5-5 5M21 10H10a6 6 0 0 0 0 12" })),
+  refresh: /* @__PURE__ */ import_react19.default.createElement(import_react19.default.Fragment, null, /* @__PURE__ */ import_react19.default.createElement("path", { d: "M20 11a8 8 0 0 0-14-5L3 9M3 3v6h6M4 13a8 8 0 0 0 14 5l3-3M15 15h6v6" })),
+  inspect: /* @__PURE__ */ import_react19.default.createElement(import_react19.default.Fragment, null, /* @__PURE__ */ import_react19.default.createElement("rect", { x: "3", y: "4", width: "18", height: "16", rx: "2" }), /* @__PURE__ */ import_react19.default.createElement("path", { d: "M14 4v16M6 8h5M6 12h5M6 16h3" })),
+  chat: /* @__PURE__ */ import_react19.default.createElement("path", { d: "M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-9l-5 3v-3a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z" }),
+  ai: /* @__PURE__ */ import_react19.default.createElement(import_react19.default.Fragment, null, /* @__PURE__ */ import_react19.default.createElement("path", { d: "m12 2 2.4 7.6L22 12l-7.6 2.4L12 22l-2.4-7.6L2 12l7.6-2.4L12 2Z" }), /* @__PURE__ */ import_react19.default.createElement("path", { d: "m19 2 .7 2.3L22 5l-2.3.7L19 8l-.7-2.3L16 5l2.3-.7L19 2Z" })),
+  group: /* @__PURE__ */ import_react19.default.createElement(import_react19.default.Fragment, null, /* @__PURE__ */ import_react19.default.createElement("path", { d: "M3 8V3h5M16 3h5v5M21 16v5h-5M8 21H3v-5" }), /* @__PURE__ */ import_react19.default.createElement("rect", { x: "7", y: "7", width: "10", height: "10", rx: "1" })),
+  ungroup: /* @__PURE__ */ import_react19.default.createElement(import_react19.default.Fragment, null, /* @__PURE__ */ import_react19.default.createElement("rect", { x: "3", y: "3", width: "7", height: "7", rx: "1" }), /* @__PURE__ */ import_react19.default.createElement("rect", { x: "14", y: "14", width: "7", height: "7", rx: "1" }), /* @__PURE__ */ import_react19.default.createElement("path", { d: "M14 3h7v7M3 14v7h7" })),
+  align: /* @__PURE__ */ import_react19.default.createElement(import_react19.default.Fragment, null, /* @__PURE__ */ import_react19.default.createElement("path", { d: "M5 3v18" }), /* @__PURE__ */ import_react19.default.createElement("rect", { x: "8", y: "5", width: "13", height: "5", rx: "1" }), /* @__PURE__ */ import_react19.default.createElement("rect", { x: "8", y: "14", width: "8", height: "5", rx: "1" })),
+  left: /* @__PURE__ */ import_react19.default.createElement(import_react19.default.Fragment, null, /* @__PURE__ */ import_react19.default.createElement("path", { d: "M4 3v18M8 7h12M8 12h8M8 17h12" })),
+  top: /* @__PURE__ */ import_react19.default.createElement(import_react19.default.Fragment, null, /* @__PURE__ */ import_react19.default.createElement("path", { d: "M3 4h18M7 8v12M12 8v8M17 8v12" })),
+  distribute: /* @__PURE__ */ import_react19.default.createElement(import_react19.default.Fragment, null, /* @__PURE__ */ import_react19.default.createElement("path", { d: "M3 4v16M21 4v16" }), /* @__PURE__ */ import_react19.default.createElement("rect", { x: "7", y: "8", width: "3", height: "8", rx: ".5" }), /* @__PURE__ */ import_react19.default.createElement("rect", { x: "14", y: "8", width: "3", height: "8", rx: ".5" })),
+  chevron: /* @__PURE__ */ import_react19.default.createElement("path", { d: "m8 10 4 4 4-4" }),
+  duplicate: /* @__PURE__ */ import_react19.default.createElement(import_react19.default.Fragment, null, /* @__PURE__ */ import_react19.default.createElement("rect", { x: "8", y: "8", width: "13", height: "13", rx: "2" }), /* @__PURE__ */ import_react19.default.createElement("path", { d: "M16 5V3H3v13h2" })),
+  trash: /* @__PURE__ */ import_react19.default.createElement(import_react19.default.Fragment, null, /* @__PURE__ */ import_react19.default.createElement("path", { d: "M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7M14 10v7" })),
+  check: /* @__PURE__ */ import_react19.default.createElement("path", { d: "m5 12 4 4 10-10" }),
+  loading: /* @__PURE__ */ import_react19.default.createElement(import_react19.default.Fragment, null, /* @__PURE__ */ import_react19.default.createElement("path", { d: "M20 12a8 8 0 1 1-8-8" }), /* @__PURE__ */ import_react19.default.createElement("path", { d: "M12 1v6l4-3-4-3Z" })),
+  warning: /* @__PURE__ */ import_react19.default.createElement(import_react19.default.Fragment, null, /* @__PURE__ */ import_react19.default.createElement("path", { d: "m12 3 10 18H2L12 3Z" }), /* @__PURE__ */ import_react19.default.createElement("path", { d: "M12 9v5M12 17h.01" })),
+  close: /* @__PURE__ */ import_react19.default.createElement("path", { d: "m6 6 12 12M18 6 6 18" })
 };
 function CanvasIcon({ name: name2, size: size3 = 18, className = "" }) {
-  return /* @__PURE__ */ import_react16.default.createElement("svg", { className: `wcc-studio-icon ${className}`, width: size3, height: size3, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "1.65", strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": "true" }, ICONS[name2] || ICONS.rectangle);
+  return /* @__PURE__ */ import_react19.default.createElement("svg", { className: `wcc-studio-icon ${className}`, width: size3, height: size3, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "1.65", strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": "true" }, ICONS[name2] || ICONS.rectangle);
 }
 function CanvasSearch({ width, panelOpen, hidden, query, onQuery, nodes, onSelect, allRelations, onRelations, onOpen }) {
-  const [open, setOpen] = (0, import_react16.useState)(false);
-  const [focused, setFocused] = (0, import_react16.useState)(false);
-  const input = (0, import_react16.useRef)(null);
+  const [open, setOpen] = (0, import_react19.useState)(false);
+  const [focused, setFocused] = (0, import_react19.useState)(false);
+  const input = (0, import_react19.useRef)(null);
   const compact = width <= 700 || panelOpen && width < 920;
   const expanded = !compact || open && !panelOpen;
   const matches3 = query.trim() ? nodes.filter((node) => node.type === "content" && `${node.data.title} ${node.data.content || ""}`.toLowerCase().includes(query.trim().toLowerCase())).slice(0, 20) : [];
-  (0, import_react16.useEffect)(() => {
+  (0, import_react19.useEffect)(() => {
     if (open && !hidden) input.current?.focus();
   }, [open, hidden]);
-  (0, import_react16.useEffect)(() => {
+  (0, import_react19.useEffect)(() => {
     if (panelOpen) setOpen(false);
   }, [panelOpen]);
-  (0, import_react16.useEffect)(() => {
+  (0, import_react19.useEffect)(() => {
     if (hidden) {
       setOpen(false);
       setFocused(false);
     }
   }, [hidden]);
-  return /* @__PURE__ */ import_react16.default.createElement(
+  return /* @__PURE__ */ import_react19.default.createElement(
     "div",
     {
       className: `wtt-canvas-search${expanded ? " is-expanded" : " is-compact"}`,
@@ -13500,13 +14035,13 @@ function CanvasSearch({ width, panelOpen, hidden, query, onQuery, nodes, onSelec
         }
       }
     },
-    expanded ? /* @__PURE__ */ import_react16.default.createElement(import_react16.default.Fragment, null, /* @__PURE__ */ import_react16.default.createElement("input", { ref: input, "aria-label": "\u641C\u7D22\u753B\u5E03\u5185\u5BB9", placeholder: "\u67E5\u627E\u5361\u7247\u2026", value: query, onFocus: () => setFocused(true), onChange: (event) => {
+    expanded ? /* @__PURE__ */ import_react19.default.createElement(import_react19.default.Fragment, null, /* @__PURE__ */ import_react19.default.createElement("input", { ref: input, "aria-label": "\u641C\u7D22\u753B\u5E03\u5185\u5BB9", placeholder: "\u67E5\u627E\u5361\u7247\u2026", value: query, onFocus: () => setFocused(true), onChange: (event) => {
       onQuery(event.target.value);
       setFocused(true);
-    } }), query && /* @__PURE__ */ import_react16.default.createElement(UiButton, { variant: "custom", type: "button", "aria-label": "\u6E05\u7A7A\u641C\u7D22", onClick: () => {
+    } }), query && /* @__PURE__ */ import_react19.default.createElement(UiButton, { variant: "custom", type: "button", "aria-label": "\u6E05\u7A7A\u641C\u7D22", onClick: () => {
       onQuery("");
       input.current?.focus();
-    } }, "\xD7"), /* @__PURE__ */ import_react16.default.createElement(UiButton, { variant: "custom", type: "button", "aria-pressed": !allRelations, title: allRelations ? "\u70B9\u51FB\u6DE1\u5316\u4E0E\u6240\u9009\u5361\u7247\u65E0\u5173\u7684\u8FDE\u7EBF" : "\u70B9\u51FB\u663E\u793A\u5168\u90E8\u8FDE\u7EBF", onClick: onRelations }, allRelations ? "\u8FDE\u7EBF\uFF1A\u5168\u90E8" : "\u8FDE\u7EBF\uFF1A\u76F8\u5173"), !hidden && focused && query.trim() && /* @__PURE__ */ import_react16.default.createElement(
+    } }, "\xD7"), /* @__PURE__ */ import_react19.default.createElement(UiButton, { variant: "custom", type: "button", "aria-pressed": !allRelations, title: allRelations ? "\u70B9\u51FB\u6DE1\u5316\u4E0E\u6240\u9009\u5361\u7247\u65E0\u5173\u7684\u8FDE\u7EBF" : "\u70B9\u51FB\u663E\u793A\u5168\u90E8\u8FDE\u7EBF", onClick: onRelations }, allRelations ? "\u8FDE\u7EBF\uFF1A\u5168\u90E8" : "\u8FDE\u7EBF\uFF1A\u76F8\u5173"), !hidden && focused && query.trim() && /* @__PURE__ */ import_react19.default.createElement(
       CanvasPopover,
       {
         anchorRef: input,
@@ -13515,20 +14050,20 @@ function CanvasSearch({ width, panelOpen, hidden, query, onQuery, nodes, onSelec
         role: "listbox",
         "aria-label": "\u753B\u5E03\u641C\u7D22\u7ED3\u679C"
       },
-      matches3.length ? matches3.map((node) => /* @__PURE__ */ import_react16.default.createElement(UiButton, { variant: "custom", type: "button", role: "option", "aria-selected": false, key: node.id, onMouseDown: (event) => event.preventDefault(), onClick: () => {
+      matches3.length ? matches3.map((node) => /* @__PURE__ */ import_react19.default.createElement(UiButton, { variant: "custom", type: "button", role: "option", "aria-selected": false, key: node.id, onMouseDown: (event) => event.preventDefault(), onClick: () => {
         onSelect(node);
         onQuery("");
         setFocused(false);
-      } }, node.data.title)) : /* @__PURE__ */ import_react16.default.createElement("p", { role: "status" }, "\u6CA1\u627E\u5230\u76F8\u5173\u5361\u7247\uFF0C\u6362\u4E2A\u5173\u952E\u8BCD\u8BD5\u8BD5\u3002")
-    )) : /* @__PURE__ */ import_react16.default.createElement(UiButton, { variant: "custom", type: "button", "aria-label": "\u641C\u7D22\u753B\u5E03\u5185\u5BB9", title: "\u67E5\u627E\u5361\u7247\u4E0E\u6587\u5B57", onClick: () => {
+      } }, node.data.title)) : /* @__PURE__ */ import_react19.default.createElement("p", { role: "status" }, "\u6CA1\u627E\u5230\u76F8\u5173\u5361\u7247\uFF0C\u6362\u4E2A\u5173\u952E\u8BCD\u8BD5\u8BD5\u3002")
+    )) : /* @__PURE__ */ import_react19.default.createElement(UiButton, { variant: "custom", type: "button", "aria-label": "\u641C\u7D22\u753B\u5E03\u5185\u5BB9", title: "\u67E5\u627E\u5361\u7247\u4E0E\u6587\u5B57", onClick: () => {
       onOpen?.();
       setOpen(true);
-    } }, /* @__PURE__ */ import_react16.default.createElement("svg", { width: "18", height: "18", viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "1.8", "aria-hidden": "true" }, /* @__PURE__ */ import_react16.default.createElement("circle", { cx: "10.5", cy: "10.5", r: "6.5" }), /* @__PURE__ */ import_react16.default.createElement("path", { d: "m16 16 5 5" })))
+    } }, /* @__PURE__ */ import_react19.default.createElement("svg", { width: "18", height: "18", viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "1.8", "aria-hidden": "true" }, /* @__PURE__ */ import_react19.default.createElement("circle", { cx: "10.5", cy: "10.5", r: "6.5" }), /* @__PURE__ */ import_react19.default.createElement("path", { d: "m16 16 5 5" })))
   );
 }
 function ToolButton({ icon, label: label2, shortcut, active, menuOpen, expanded = menuOpen, controlsId, description, descriptionId, hint, onClick, disabled, children: children2, className = "", buttonRef }) {
   const title = [label2, shortcut, hint].filter(Boolean).join(" \xB7 ");
-  return /* @__PURE__ */ import_react16.default.createElement(UiButton, { ref: buttonRef, variant: "custom", type: "button", className: `wcc-studio-button ${active ? "is-active" : ""} ${className}`, title, "aria-label": label2, "aria-description": description, "aria-describedby": descriptionId, "aria-pressed": active, "aria-haspopup": menuOpen === void 0 ? void 0 : "menu", "aria-expanded": expanded, "aria-controls": controlsId, disabled: disabled || !onClick, onClick }, icon && /* @__PURE__ */ import_react16.default.createElement(CanvasIcon, { name: icon }), children2, /* @__PURE__ */ import_react16.default.createElement("span", { className: "wcc-studio-tooltip", "aria-hidden": "true" }, hint ? `${label2} \xB7 ${hint}` : label2, shortcut && /* @__PURE__ */ import_react16.default.createElement("kbd", null, shortcut)));
+  return /* @__PURE__ */ import_react19.default.createElement(UiButton, { ref: buttonRef, variant: "custom", type: "button", className: `wcc-studio-button ${active ? "is-active" : ""} ${className}`, title, "aria-label": label2, "aria-description": description, "aria-describedby": descriptionId, "aria-pressed": active, "aria-haspopup": menuOpen === void 0 ? void 0 : "menu", "aria-expanded": expanded, "aria-controls": controlsId, disabled: disabled || !onClick, onClick }, icon && /* @__PURE__ */ import_react19.default.createElement(CanvasIcon, { name: icon }), children2, /* @__PURE__ */ import_react19.default.createElement("span", { className: "wcc-studio-tooltip", "aria-hidden": "true" }, hint ? `${label2} \xB7 ${hint}` : label2, shortcut && /* @__PURE__ */ import_react19.default.createElement("kbd", null, shortcut)));
 }
 var TOOLS = [
   ["select", "\u9009\u62E9\u4E0E\u79FB\u52A8", "V"],
@@ -13541,7 +14076,7 @@ var TOOLS = [
 var zoomPercent = (state) => Math.round(state.transform[2] * 100);
 function ZoomValue({ onReset }) {
   const zoom = useStore(zoomPercent);
-  return /* @__PURE__ */ import_react16.default.createElement(
+  return /* @__PURE__ */ import_react19.default.createElement(
     UiButton,
     {
       variant: "custom",
@@ -13602,10 +14137,10 @@ function CanvasChrome({
     else if (!["select", "hand"].includes(value)) onAddElement?.(value);
   };
   const controlsDisabled = Boolean(busy);
-  const taskStatusId = (0, import_react16.useId)();
+  const taskStatusId = (0, import_react19.useId)();
   const taskCount = pendingCount + completedCount;
   const taskStatus2 = [pendingCount && `${pendingCount} \u4E2A\u4EFB\u52A1\u5F85\u786E\u8BA4`, completedCount && `${completedCount} \u4E2A\u65B0\u6210\u679C\u5F85\u67E5\u770B`].filter(Boolean).join("\uFF0C");
-  return /* @__PURE__ */ import_react16.default.createElement("div", { className: `wcc-studio-chrome${sidebar ? " is-panel-open" : ""}` }, /* @__PURE__ */ import_react16.default.createElement("div", { className: `wcc-studio-tools wcc-studio-surface${empty4 ? " is-empty" : ""}`, role: "toolbar", "aria-label": "\u767D\u677F\u5DE5\u5177", "aria-orientation": "vertical" }, TOOLS.map(([value, label2, shortcut], index2) => /* @__PURE__ */ import_react16.default.createElement(import_react16.default.Fragment, { key: value }, index2 === 2 && /* @__PURE__ */ import_react16.default.createElement("span", { className: "wcc-studio-divider is-horizontal", "aria-hidden": "true" }), /* @__PURE__ */ import_react16.default.createElement(ToolButton, { icon: value, label: label2, shortcut, active: tool === value, disabled: controlsDisabled, onClick: onTool || !["select", "hand"].includes(value) && onAddElement ? () => chooseTool(value) : void 0 }))), /* @__PURE__ */ import_react16.default.createElement("span", { className: "wcc-studio-divider is-horizontal", "aria-hidden": "true" }), /* @__PURE__ */ import_react16.default.createElement(ToolButton, { icon: "material", label: "\u6DFB\u52A0\u7D20\u6750", onClick: onAddMaterial, disabled: controlsDisabled }), projectAssistant), (!empty4 || canUndo || canRedo || hasTasks || taskCount > 0 || ["failed", "conflict", "saving"].includes(saveStatus)) && /* @__PURE__ */ import_react16.default.createElement("div", { className: "wcc-studio-status-dock wcc-studio-surface", role: "toolbar", "aria-label": "\u753B\u5E03\u64CD\u4F5C" }, /* @__PURE__ */ import_react16.default.createElement("span", { className: `wcc-studio-save-status is-${saveStatus}`, role: "status", "aria-live": "polite", title: status[0] }, /* @__PURE__ */ import_react16.default.createElement(CanvasIcon, { name: status[1], size: 14, className: saveStatus === "saving" ? "is-spinning" : "" }), /* @__PURE__ */ import_react16.default.createElement("span", null, status[0])), (saveStatus === "failed" || saveStatus === "conflict") && onRetry && /* @__PURE__ */ import_react16.default.createElement(UiButton, { variant: "custom", type: "button", className: "wcc-studio-retry", onClick: onRetry, disabled: controlsDisabled }, saveStatus === "conflict" ? "\u91CD\u65B0\u52A0\u8F7D" : "\u91CD\u8BD5"), /* @__PURE__ */ import_react16.default.createElement("span", { className: "wcc-studio-divider", "aria-hidden": "true" }), /* @__PURE__ */ import_react16.default.createElement(ToolButton, { icon: "undo", label: "\u64A4\u9500\u5E03\u5C40", shortcut: "\u2318/Ctrl Z", onClick: onUndo, disabled: !canUndo || controlsDisabled }), /* @__PURE__ */ import_react16.default.createElement(ToolButton, { icon: "redo", label: "\u91CD\u505A\u5E03\u5C40", shortcut: "\u2318/Ctrl Shift Z", onClick: onRedo, disabled: !canRedo || controlsDisabled }), /* @__PURE__ */ import_react16.default.createElement(ToolButton, { icon: "refresh", label: "\u5237\u65B0\u753B\u5E03", onClick: onRefresh, disabled: controlsDisabled }), /* @__PURE__ */ import_react16.default.createElement("span", { className: "wcc-studio-divider", "aria-hidden": "true" }), /* @__PURE__ */ import_react16.default.createElement(ToolButton, { icon: "inspect", label: "\u5185\u5BB9\u8BE6\u60C5", active: typeof sidebar === "string" ? sidebar === "inspect" : void 0, onClick: onInspect, className: "wcc-studio-panel-button" }, /* @__PURE__ */ import_react16.default.createElement("span", null, "\u5185\u5BB9")), /* @__PURE__ */ import_react16.default.createElement(ToolButton, { icon: "material", label: "\u521B\u4F5C\u4EFB\u52A1", active: sidebar === "tasks", onClick: onTasks, hint: taskStatus2, descriptionId: taskStatus2 ? taskStatusId : void 0, className: "wcc-studio-panel-button" }, /* @__PURE__ */ import_react16.default.createElement("span", null, "\u4EFB\u52A1"), taskCount > 0 && /* @__PURE__ */ import_react16.default.createElement("span", { className: "wcc-studio-task-badge", "aria-hidden": "true" }, taskCount > 99 ? "99+" : taskCount)), /* @__PURE__ */ import_react16.default.createElement("span", { id: taskStatusId, className: "wtt-visually-hidden", role: "status" }, taskStatus2)), !empty4 && /* @__PURE__ */ import_react16.default.createElement("div", { className: "wcc-studio-zoom-dock wcc-studio-surface", role: "toolbar", "aria-label": "\u753B\u5E03\u7F29\u653E\u4E0E\u5BFC\u822A" }, /* @__PURE__ */ import_react16.default.createElement(ToolButton, { icon: "minus", label: "\u7F29\u5C0F\u753B\u5E03", onClick: onZoomOut }), /* @__PURE__ */ import_react16.default.createElement(ZoomValue, { onReset: onZoom100 }), /* @__PURE__ */ import_react16.default.createElement(ToolButton, { icon: "plus", label: "\u653E\u5927\u753B\u5E03", onClick: onZoomIn }), /* @__PURE__ */ import_react16.default.createElement("span", { className: "wcc-studio-divider", "aria-hidden": "true" }), /* @__PURE__ */ import_react16.default.createElement(ToolButton, { icon: "fit", label: "\u67E5\u770B\u5168\u90E8\u5361\u7247", onClick: onFitAll }), /* @__PURE__ */ import_react16.default.createElement(ToolButton, { icon: "focus", label: "\u5B9A\u4F4D\u6240\u9009\u5361\u7247", onClick: onFitSelected, disabled: !hasSelection2 }), /* @__PURE__ */ import_react16.default.createElement(ToolButton, { icon: "map", label: "\u663E\u793A\u5C0F\u5730\u56FE", active: showMap, onClick: onToggleMap }), /* @__PURE__ */ import_react16.default.createElement(ToolButton, { icon: "arrange", label: "\u5FEB\u901F\u6392\u7248", onClick: onArrange, disabled: pickingReferences || !canArrange || controlsDisabled }, /* @__PURE__ */ import_react16.default.createElement("span", null, "\u6392\u7248"))), /* @__PURE__ */ import_react16.default.createElement("div", { className: "wcc-studio-navigation-hint", hidden: empty4, "aria-hidden": "true" }, "\u53CC\u6307\u6ED1\u52A8\uFF0F\u6EDA\u8F6E\u5E73\u79FB", /* @__PURE__ */ import_react16.default.createElement("span", null, "\xB7"), "\u634F\u5408\uFF0F\uFF0B\uFF0D\u7F29\u653E"));
+  return /* @__PURE__ */ import_react19.default.createElement("div", { className: `wcc-studio-chrome${sidebar ? " is-panel-open" : ""}` }, /* @__PURE__ */ import_react19.default.createElement("div", { className: `wcc-studio-tools wcc-studio-surface${empty4 ? " is-empty" : ""}`, role: "toolbar", "aria-label": "\u767D\u677F\u5DE5\u5177", "aria-orientation": "vertical" }, TOOLS.map(([value, label2, shortcut], index2) => /* @__PURE__ */ import_react19.default.createElement(import_react19.default.Fragment, { key: value }, index2 === 2 && /* @__PURE__ */ import_react19.default.createElement("span", { className: "wcc-studio-divider is-horizontal", "aria-hidden": "true" }), /* @__PURE__ */ import_react19.default.createElement(ToolButton, { icon: value, label: label2, shortcut, active: tool === value, disabled: controlsDisabled, onClick: onTool || !["select", "hand"].includes(value) && onAddElement ? () => chooseTool(value) : void 0 }))), /* @__PURE__ */ import_react19.default.createElement("span", { className: "wcc-studio-divider is-horizontal", "aria-hidden": "true" }), /* @__PURE__ */ import_react19.default.createElement(ToolButton, { icon: "material", label: "\u6DFB\u52A0\u7D20\u6750", onClick: onAddMaterial, disabled: controlsDisabled }), projectAssistant), (!empty4 || canUndo || canRedo || hasTasks || taskCount > 0 || ["failed", "conflict", "saving"].includes(saveStatus)) && /* @__PURE__ */ import_react19.default.createElement("div", { className: "wcc-studio-status-dock wcc-studio-surface", role: "toolbar", "aria-label": "\u753B\u5E03\u64CD\u4F5C" }, /* @__PURE__ */ import_react19.default.createElement("span", { className: `wcc-studio-save-status is-${saveStatus}`, role: "status", "aria-live": "polite", title: status[0] }, /* @__PURE__ */ import_react19.default.createElement(CanvasIcon, { name: status[1], size: 14, className: saveStatus === "saving" ? "is-spinning" : "" }), /* @__PURE__ */ import_react19.default.createElement("span", null, status[0])), (saveStatus === "failed" || saveStatus === "conflict") && onRetry && /* @__PURE__ */ import_react19.default.createElement(UiButton, { variant: "custom", type: "button", className: "wcc-studio-retry", onClick: onRetry, disabled: controlsDisabled }, saveStatus === "conflict" ? "\u91CD\u65B0\u52A0\u8F7D" : "\u91CD\u8BD5"), /* @__PURE__ */ import_react19.default.createElement("span", { className: "wcc-studio-divider", "aria-hidden": "true" }), /* @__PURE__ */ import_react19.default.createElement(ToolButton, { icon: "undo", label: "\u64A4\u9500\u5E03\u5C40", shortcut: "\u2318/Ctrl Z", onClick: onUndo, disabled: !canUndo || controlsDisabled }), /* @__PURE__ */ import_react19.default.createElement(ToolButton, { icon: "redo", label: "\u91CD\u505A\u5E03\u5C40", shortcut: "\u2318/Ctrl Shift Z", onClick: onRedo, disabled: !canRedo || controlsDisabled }), /* @__PURE__ */ import_react19.default.createElement(ToolButton, { icon: "refresh", label: "\u5237\u65B0\u753B\u5E03", onClick: onRefresh, disabled: controlsDisabled }), /* @__PURE__ */ import_react19.default.createElement("span", { className: "wcc-studio-divider", "aria-hidden": "true" }), /* @__PURE__ */ import_react19.default.createElement(ToolButton, { icon: "inspect", label: "\u5185\u5BB9\u8BE6\u60C5", active: typeof sidebar === "string" ? sidebar === "inspect" : void 0, onClick: onInspect, className: "wcc-studio-panel-button" }, /* @__PURE__ */ import_react19.default.createElement("span", null, "\u5185\u5BB9")), /* @__PURE__ */ import_react19.default.createElement(ToolButton, { icon: "material", label: "\u521B\u4F5C\u4EFB\u52A1", active: sidebar === "tasks", onClick: onTasks, hint: taskStatus2, descriptionId: taskStatus2 ? taskStatusId : void 0, className: "wcc-studio-panel-button" }, /* @__PURE__ */ import_react19.default.createElement("span", null, "\u4EFB\u52A1"), taskCount > 0 && /* @__PURE__ */ import_react19.default.createElement("span", { className: "wcc-studio-task-badge", "aria-hidden": "true" }, taskCount > 99 ? "99+" : taskCount)), /* @__PURE__ */ import_react19.default.createElement("span", { id: taskStatusId, className: "wtt-visually-hidden", role: "status" }, taskStatus2)), !empty4 && /* @__PURE__ */ import_react19.default.createElement("div", { className: "wcc-studio-zoom-dock wcc-studio-surface", role: "toolbar", "aria-label": "\u753B\u5E03\u7F29\u653E\u4E0E\u5BFC\u822A" }, /* @__PURE__ */ import_react19.default.createElement(ToolButton, { icon: "minus", label: "\u7F29\u5C0F\u753B\u5E03", onClick: onZoomOut }), /* @__PURE__ */ import_react19.default.createElement(ZoomValue, { onReset: onZoom100 }), /* @__PURE__ */ import_react19.default.createElement(ToolButton, { icon: "plus", label: "\u653E\u5927\u753B\u5E03", onClick: onZoomIn }), /* @__PURE__ */ import_react19.default.createElement("span", { className: "wcc-studio-divider", "aria-hidden": "true" }), /* @__PURE__ */ import_react19.default.createElement(ToolButton, { icon: "fit", label: "\u67E5\u770B\u5168\u90E8\u5361\u7247", onClick: onFitAll }), /* @__PURE__ */ import_react19.default.createElement(ToolButton, { icon: "focus", label: "\u5B9A\u4F4D\u6240\u9009\u5361\u7247", onClick: onFitSelected, disabled: !hasSelection2 }), /* @__PURE__ */ import_react19.default.createElement(ToolButton, { icon: "map", label: "\u663E\u793A\u5C0F\u5730\u56FE", active: showMap, onClick: onToggleMap }), /* @__PURE__ */ import_react19.default.createElement(ToolButton, { icon: "arrange", label: "\u5FEB\u901F\u6392\u7248", onClick: onArrange, disabled: pickingReferences || !canArrange || controlsDisabled }, /* @__PURE__ */ import_react19.default.createElement("span", null, "\u6392\u7248"))), /* @__PURE__ */ import_react19.default.createElement("div", { className: "wcc-studio-navigation-hint", hidden: empty4, "aria-hidden": "true" }, "\u53CC\u6307\u6ED1\u52A8\uFF0F\u6EDA\u8F6E\u5E73\u79FB", /* @__PURE__ */ import_react19.default.createElement("span", null, "\xB7"), "\u634F\u5408\uFF0F\uFF0B\uFF0D\u7F29\u653E"));
 }
 function SelectionActions({
   x: x2,
@@ -13628,23 +14163,23 @@ function SelectionActions({
   mediaActionLabel,
   onMediaAction
 }) {
-  const [alignOpen, setAlignOpen] = (0, import_react16.useState)(false);
-  const alignButton = (0, import_react16.useRef)(null);
+  const [alignOpen, setAlignOpen] = (0, import_react19.useState)(false);
+  const alignButton = (0, import_react19.useRef)(null);
   const style3 = x2 === void 0 ? void 0 : { left: x2, top: y2 ?? 86 };
-  return /* @__PURE__ */ import_react16.default.createElement("div", { className: `wcc-studio-selection wcc-studio-surface${x2 === void 0 ? "" : " is-positioned"}`, style: style3, role: "toolbar", "aria-label": `\u5DF2\u9009 ${selectedCount} \u4E2A\u5BF9\u8C61\u7684\u64CD\u4F5C`, onPointerDown: (event) => event.stopPropagation() }, /* @__PURE__ */ import_react16.default.createElement("span", { className: "wcc-studio-selection-count" }, selectedCount, " \u9879"), /* @__PURE__ */ import_react16.default.createElement(ToolButton, { icon: "inspect", label: "\u67E5\u770B\u5185\u5BB9", onClick: onInspect }), selectedCount > 1 ? /* @__PURE__ */ import_react16.default.createElement(ToolButton, { icon: "plus", label: "\u7528\u9009\u4E2D\u5361\u7247\u521B\u4F5C", onClick: onCreateFromSelection, disabled: busy, className: "is-ai" }) : onMediaAction ? /* @__PURE__ */ import_react16.default.createElement(ToolButton, { icon: mediaActionLabel === "\u6253\u5F00\u5BF9\u8BDD" ? "chat" : "ai", label: mediaActionLabel, onClick: onMediaAction, className: "is-ai" }, /* @__PURE__ */ import_react16.default.createElement("span", null, mediaActionLabel === "\u6253\u5F00\u5BF9\u8BDD" ? "\u5BF9\u8BDD" : mediaActionLabel)) : null, canPromote && /* @__PURE__ */ import_react16.default.createElement(ToolButton, { icon: "material", label: "\u4FDD\u5B58\u4E3A\u7D20\u6750", onClick: onPromote, disabled: busy }), /* @__PURE__ */ import_react16.default.createElement("span", { className: "wcc-studio-divider", "aria-hidden": "true" }), canGroup && /* @__PURE__ */ import_react16.default.createElement(ToolButton, { icon: "group", label: "\u7F16\u7EC4", shortcut: "\u2318/Ctrl G", onClick: onGroup, disabled: busy }), canUngroup && /* @__PURE__ */ import_react16.default.createElement(ToolButton, { icon: "ungroup", label: "\u89E3\u9664\u5206\u7EC4", shortcut: "\u2318/Ctrl Shift G", onClick: onUngroup, disabled: busy }), selectedCount > 1 && /* @__PURE__ */ import_react16.default.createElement("div", { className: "wcc-studio-align-wrap", onKeyDown: (event) => {
+  return /* @__PURE__ */ import_react19.default.createElement("div", { className: `wcc-studio-selection wcc-studio-surface${x2 === void 0 ? "" : " is-positioned"}`, style: style3, role: "toolbar", "aria-label": `\u5DF2\u9009 ${selectedCount} \u4E2A\u5BF9\u8C61\u7684\u64CD\u4F5C`, onPointerDown: (event) => event.stopPropagation() }, /* @__PURE__ */ import_react19.default.createElement("span", { className: "wcc-studio-selection-count" }, selectedCount, " \u9879"), /* @__PURE__ */ import_react19.default.createElement(ToolButton, { icon: "inspect", label: "\u67E5\u770B\u5185\u5BB9", onClick: onInspect }), selectedCount > 1 ? /* @__PURE__ */ import_react19.default.createElement(ToolButton, { icon: "plus", label: "\u7528\u9009\u4E2D\u5361\u7247\u521B\u4F5C", onClick: onCreateFromSelection, disabled: busy, className: "is-ai" }) : onMediaAction ? /* @__PURE__ */ import_react19.default.createElement(ToolButton, { icon: mediaActionLabel === "\u6253\u5F00\u5BF9\u8BDD" ? "chat" : "ai", label: mediaActionLabel, onClick: onMediaAction, className: "is-ai" }, /* @__PURE__ */ import_react19.default.createElement("span", null, mediaActionLabel === "\u6253\u5F00\u5BF9\u8BDD" ? "\u5BF9\u8BDD" : mediaActionLabel)) : null, canPromote && /* @__PURE__ */ import_react19.default.createElement(ToolButton, { icon: "material", label: "\u4FDD\u5B58\u4E3A\u7D20\u6750", onClick: onPromote, disabled: busy }), /* @__PURE__ */ import_react19.default.createElement("span", { className: "wcc-studio-divider", "aria-hidden": "true" }), canGroup && /* @__PURE__ */ import_react19.default.createElement(ToolButton, { icon: "group", label: "\u7F16\u7EC4", shortcut: "\u2318/Ctrl G", onClick: onGroup, disabled: busy }), canUngroup && /* @__PURE__ */ import_react19.default.createElement(ToolButton, { icon: "ungroup", label: "\u89E3\u9664\u5206\u7EC4", shortcut: "\u2318/Ctrl Shift G", onClick: onUngroup, disabled: busy }), selectedCount > 1 && /* @__PURE__ */ import_react19.default.createElement("div", { className: "wcc-studio-align-wrap", onKeyDown: (event) => {
     if (!alignOpen || event.key !== "Escape") return;
     event.preventDefault();
     event.stopPropagation();
     setAlignOpen(false);
     alignButton.current?.focus({ preventScroll: true });
-  } }, /* @__PURE__ */ import_react16.default.createElement(ToolButton, { buttonRef: alignButton, icon: "align", label: "\u5BF9\u9F50\u4E0E\u5206\u5E03", menuOpen: alignOpen, onClick: () => setAlignOpen((value) => !value), disabled: busy || !onAlign }), alignOpen && /* @__PURE__ */ import_react16.default.createElement(CanvasPopover, { anchorRef: alignButton, onDismiss: () => setAlignOpen(false), className: "wcc-studio-align-menu", role: "menu", "aria-label": "\u5BF9\u9F50\u4E0E\u5206\u5E03" }, [["left", "\u5DE6\u5BF9\u9F50"], ["top", "\u9876\u90E8\u5BF9\u9F50"], ["horizontal", "\u6C34\u5E73\u7B49\u8DDD"]].map(([value, label2]) => /* @__PURE__ */ import_react16.default.createElement(UiButton, { variant: "custom", type: "button", key: value, role: "menuitem", onClick: () => {
+  } }, /* @__PURE__ */ import_react19.default.createElement(ToolButton, { buttonRef: alignButton, icon: "align", label: "\u5BF9\u9F50\u4E0E\u5206\u5E03", menuOpen: alignOpen, onClick: () => setAlignOpen((value) => !value), disabled: busy || !onAlign }), alignOpen && /* @__PURE__ */ import_react19.default.createElement(CanvasPopover, { anchorRef: alignButton, onDismiss: () => setAlignOpen(false), className: "wcc-studio-align-menu", role: "menu", "aria-label": "\u5BF9\u9F50\u4E0E\u5206\u5E03" }, [["left", "\u5DE6\u5BF9\u9F50"], ["top", "\u9876\u90E8\u5BF9\u9F50"], ["horizontal", "\u6C34\u5E73\u7B49\u8DDD"]].map(([value, label2]) => /* @__PURE__ */ import_react19.default.createElement(UiButton, { variant: "custom", type: "button", key: value, role: "menuitem", onClick: () => {
     onAlign?.(value);
     setAlignOpen(false);
-  }, disabled: busy || value === "horizontal" && selectedCount < 3 }, /* @__PURE__ */ import_react16.default.createElement(CanvasIcon, { name: value === "horizontal" ? "distribute" : value, size: 16 }), /* @__PURE__ */ import_react16.default.createElement("span", null, label2))))), canDuplicate && /* @__PURE__ */ import_react16.default.createElement(ToolButton, { icon: "duplicate", label: "\u590D\u5236\u767D\u677F\u5143\u7D20", shortcut: "\u2318/Ctrl D", onClick: onDuplicate, disabled: busy }), canDelete && /* @__PURE__ */ import_react16.default.createElement(ToolButton, { icon: "trash", label: "\u5220\u9664\u8282\u70B9", onClick: onDelete, disabled: busy }));
+  }, disabled: busy || value === "horizontal" && selectedCount < 3 }, /* @__PURE__ */ import_react19.default.createElement(CanvasIcon, { name: value === "horizontal" ? "distribute" : value, size: 16 }), /* @__PURE__ */ import_react19.default.createElement("span", null, label2))))), canDuplicate && /* @__PURE__ */ import_react19.default.createElement(ToolButton, { icon: "duplicate", label: "\u590D\u5236\u767D\u677F\u5143\u7D20", shortcut: "\u2318/Ctrl D", onClick: onDuplicate, disabled: busy }), canDelete && /* @__PURE__ */ import_react19.default.createElement(ToolButton, { icon: "trash", label: "\u5220\u9664\u8282\u70B9", onClick: onDelete, disabled: busy }));
 }
 function CanvasContextMenu({ x: x2 = 0, y: y2 = 0, onClose, items = [] }) {
-  const menu = (0, import_react16.useRef)(null);
-  (0, import_react16.useEffect)(() => {
+  const menu = (0, import_react19.useRef)(null);
+  (0, import_react19.useEffect)(() => {
     menu.current?.querySelector("button:not(:disabled)")?.focus();
   }, [x2, y2]);
   function navigate(event) {
@@ -13661,27 +14196,27 @@ function CanvasContextMenu({ x: x2 = 0, y: y2 = 0, onClose, items = [] }) {
     const next = event.key === "Home" ? 0 : event.key === "End" ? buttons.length - 1 : (current + (event.key === "ArrowDown" ? 1 : -1) + buttons.length) % buttons.length;
     buttons[next]?.focus();
   }
-  return /* @__PURE__ */ import_react16.default.createElement("div", { className: "wcc-studio-menu-layer", onPointerDown: (event) => {
+  return /* @__PURE__ */ import_react19.default.createElement("div", { className: "wcc-studio-menu-layer", onPointerDown: (event) => {
     if (event.target === event.currentTarget) onClose?.();
   }, onContextMenu: (event) => {
     event.preventDefault();
     if (event.target === event.currentTarget) onClose?.();
-  } }, /* @__PURE__ */ import_react16.default.createElement("div", { className: "wcc-studio-context-menu wcc-studio-surface", ref: menu, style: { left: x2, top: y2 }, role: "menu", "aria-label": "\u753B\u5E03\u53F3\u952E\u83DC\u5355", onKeyDown: navigate, onPointerDown: (event) => event.stopPropagation() }, items.map((item, index2) => item.separator ? /* @__PURE__ */ import_react16.default.createElement("span", { key: `separator-${index2}`, className: "wcc-studio-menu-divider", role: "separator" }) : /* @__PURE__ */ import_react16.default.createElement(UiButton, { variant: "custom", type: "button", role: "menuitem", key: `${item.label}-${index2}`, disabled: item.disabled || !item.onClick, onClick: () => {
+  } }, /* @__PURE__ */ import_react19.default.createElement("div", { className: "wcc-studio-context-menu wcc-studio-surface", ref: menu, style: { left: x2, top: y2 }, role: "menu", "aria-label": "\u753B\u5E03\u53F3\u952E\u83DC\u5355", onKeyDown: navigate, onPointerDown: (event) => event.stopPropagation() }, items.map((item, index2) => item.separator ? /* @__PURE__ */ import_react19.default.createElement("span", { key: `separator-${index2}`, className: "wcc-studio-menu-divider", role: "separator" }) : /* @__PURE__ */ import_react19.default.createElement(UiButton, { variant: "custom", type: "button", role: "menuitem", key: `${item.label}-${index2}`, disabled: item.disabled || !item.onClick, onClick: () => {
     item.onClick();
     onClose?.();
-  } }, item.icon && /* @__PURE__ */ import_react16.default.createElement(CanvasIcon, { name: item.icon, size: 16 }), /* @__PURE__ */ import_react16.default.createElement("span", null, item.label), item.shortcut && /* @__PURE__ */ import_react16.default.createElement("kbd", null, item.shortcut)))));
+  } }, item.icon && /* @__PURE__ */ import_react19.default.createElement(CanvasIcon, { name: item.icon, size: 16 }), /* @__PURE__ */ import_react19.default.createElement("span", null, item.label), item.shortcut && /* @__PURE__ */ import_react19.default.createElement("kbd", null, item.shortcut)))));
 }
 
 // src/project-agent-memory.jsx
-var import_react18 = __toESM(require("react"), 1);
+var import_react21 = __toESM(require("react"), 1);
 var blank = { name: "", scope: "\u9879\u76EE", body: "", revision: null };
 function ProjectMemoryPanel({ call, suggestions, onChanged, onLocate, section = "all", onEditing }) {
-  const [query, setQuery] = (0, import_react18.useState)(""), [data, setData] = (0, import_react18.useState)(null), [draft, setDraft] = (0, import_react18.useState)(null), [conflict, setConflict] = (0, import_react18.useState)(null), [error, setError] = (0, import_react18.useState)(""), [revision, refresh] = (0, import_react18.useState)(0), [saving, setSaving] = (0, import_react18.useState)(false);
-  const [removing, setRemoving] = (0, import_react18.useState)(false);
+  const [query, setQuery] = (0, import_react21.useState)(""), [data, setData] = (0, import_react21.useState)(null), [draft, setDraft] = (0, import_react21.useState)(null), [conflict, setConflict] = (0, import_react21.useState)(null), [error, setError] = (0, import_react21.useState)(""), [revision, refresh] = (0, import_react21.useState)(0), [saving, setSaving] = (0, import_react21.useState)(false);
+  const [removing, setRemoving] = (0, import_react21.useState)(false);
   const records = section !== "requirements", requirements = section !== "records";
   const scopeName = (scope) => data?.canvases?.find((c) => c.id === scope)?.title || scope;
-  const latest = (0, import_react18.useRef)(0);
-  (0, import_react18.useEffect)(() => {
+  const latest = (0, import_react21.useRef)(0);
+  (0, import_react21.useEffect)(() => {
     let live = true;
     const id2 = ++latest.current;
     const t = setTimeout(() => {
@@ -13733,28 +14268,28 @@ function ProjectMemoryPanel({ call, suggestions, onChanged, onLocate, section = 
       setSaving(false);
     }
   }
-  if (draft) return /* @__PURE__ */ import_react18.default.createElement("div", { className: "wtt-agent-memory wtt-ui-form" }, /* @__PURE__ */ import_react18.default.createElement("label", null, "\u8981\u6C42\u540D\u79F0", /* @__PURE__ */ import_react18.default.createElement("input", { value: draft.name, disabled: !!draft.id, maxLength: 80, onChange: (e) => setDraft({ ...draft, name: e.target.value }) })), /* @__PURE__ */ import_react18.default.createElement("label", null, "\u9002\u7528\u8303\u56F4", data?.canvases ? /* @__PURE__ */ import_react18.default.createElement("select", { disabled: !!draft.id, value: draft.scope, onChange: (e) => setDraft({ ...draft, scope: e.target.value }) }, /* @__PURE__ */ import_react18.default.createElement("option", { value: "\u9879\u76EE" }, "\u6574\u4E2A\u9879\u76EE"), data.canvases.map((c) => /* @__PURE__ */ import_react18.default.createElement("option", { key: c.id, value: c.id }, "\u753B\u5E03 \xB7 ", c.title)), draft.scope !== "\u9879\u76EE" && !data.canvases.some((c) => c.id === draft.scope) && /* @__PURE__ */ import_react18.default.createElement("option", null, draft.scope)) : /* @__PURE__ */ import_react18.default.createElement("input", { value: draft.scope, disabled: !!draft.id, maxLength: 120, onChange: (e) => setDraft({ ...draft, scope: e.target.value }) })), draft.relative && /* @__PURE__ */ import_react18.default.createElement("small", null, "\u539F\u6587 \xB7 ", draft.document || ".wtt-workbench/memory/" + draft.relative), draft.binding ? /* @__PURE__ */ import_react18.default.createElement("label", null, "\u9879\u76EE\u91CC\u7684 Markdown \u6587\u4EF6\u8DEF\u5F84", /* @__PURE__ */ import_react18.default.createElement("input", { placeholder: "\u8D44\u6599/\u753B\u5E45.md", value: draft.document || "", onChange: (e) => setDraft({ ...draft, document: e.target.value }) })) : /* @__PURE__ */ import_react18.default.createElement("label", null, "\u5177\u4F53\u8981\u6C42", /* @__PURE__ */ import_react18.default.createElement("textarea", { autoFocus: true, value: draft.body, maxLength: 4e3, rows: 6, onChange: (e) => setDraft({ ...draft, body: e.target.value }) })), conflict && /* @__PURE__ */ import_react18.default.createElement("div", { role: "alert" }, /* @__PURE__ */ import_react18.default.createElement("strong", null, "\u539F\u6587\u5DF2\u88AB\u4FEE\u6539"), /* @__PURE__ */ import_react18.default.createElement("details", null, /* @__PURE__ */ import_react18.default.createElement("summary", null, "\u6253\u5F00\u7F16\u8F91\u65F6\u7684\u539F\u6587"), /* @__PURE__ */ import_react18.default.createElement("pre", null, draft.baseBody)), /* @__PURE__ */ import_react18.default.createElement("pre", null, conflict.body || "\u539F\u6587\u5DF2\u79FB\u9664"), /* @__PURE__ */ import_react18.default.createElement(UiButton, { onClick: () => edit(conflict) }, "\u8F7D\u5165\u5F53\u524D\u539F\u6587"), /* @__PURE__ */ import_react18.default.createElement(UiButton, { onClick: () => {
+  if (draft) return /* @__PURE__ */ import_react21.default.createElement("div", { className: "wtt-agent-memory wtt-ui-form" }, /* @__PURE__ */ import_react21.default.createElement("label", null, "\u8981\u6C42\u540D\u79F0", /* @__PURE__ */ import_react21.default.createElement("input", { value: draft.name, disabled: !!draft.id, maxLength: 80, onChange: (e) => setDraft({ ...draft, name: e.target.value }) })), /* @__PURE__ */ import_react21.default.createElement("label", null, "\u9002\u7528\u8303\u56F4", data?.canvases ? /* @__PURE__ */ import_react21.default.createElement("select", { disabled: !!draft.id, value: draft.scope, onChange: (e) => setDraft({ ...draft, scope: e.target.value }) }, /* @__PURE__ */ import_react21.default.createElement("option", { value: "\u9879\u76EE" }, "\u6574\u4E2A\u9879\u76EE"), data.canvases.map((c) => /* @__PURE__ */ import_react21.default.createElement("option", { key: c.id, value: c.id }, "\u753B\u5E03 \xB7 ", c.title)), draft.scope !== "\u9879\u76EE" && !data.canvases.some((c) => c.id === draft.scope) && /* @__PURE__ */ import_react21.default.createElement("option", null, draft.scope)) : /* @__PURE__ */ import_react21.default.createElement("input", { value: draft.scope, disabled: !!draft.id, maxLength: 120, onChange: (e) => setDraft({ ...draft, scope: e.target.value }) })), draft.relative && /* @__PURE__ */ import_react21.default.createElement("small", null, "\u539F\u6587 \xB7 ", draft.document || ".wtt-workbench/memory/" + draft.relative), draft.binding ? /* @__PURE__ */ import_react21.default.createElement("label", null, "\u9879\u76EE\u91CC\u7684 Markdown \u6587\u4EF6\u8DEF\u5F84", /* @__PURE__ */ import_react21.default.createElement("input", { placeholder: "\u8D44\u6599/\u753B\u5E45.md", value: draft.document || "", onChange: (e) => setDraft({ ...draft, document: e.target.value }) })) : /* @__PURE__ */ import_react21.default.createElement("label", null, "\u5177\u4F53\u8981\u6C42", /* @__PURE__ */ import_react21.default.createElement("textarea", { autoFocus: true, value: draft.body, maxLength: 4e3, rows: 6, onChange: (e) => setDraft({ ...draft, body: e.target.value }) })), conflict && /* @__PURE__ */ import_react21.default.createElement("div", { role: "alert" }, /* @__PURE__ */ import_react21.default.createElement("strong", null, "\u539F\u6587\u5DF2\u88AB\u4FEE\u6539"), /* @__PURE__ */ import_react21.default.createElement("details", null, /* @__PURE__ */ import_react21.default.createElement("summary", null, "\u6253\u5F00\u7F16\u8F91\u65F6\u7684\u539F\u6587"), /* @__PURE__ */ import_react21.default.createElement("pre", null, draft.baseBody)), /* @__PURE__ */ import_react21.default.createElement("pre", null, conflict.body || "\u539F\u6587\u5DF2\u79FB\u9664"), /* @__PURE__ */ import_react21.default.createElement(UiButton, { onClick: () => edit(conflict) }, "\u8F7D\u5165\u5F53\u524D\u539F\u6587"), /* @__PURE__ */ import_react21.default.createElement(UiButton, { onClick: () => {
     setDraft({ ...draft, revision: conflict.revision, baseBody: conflict.body });
     setConflict(null);
-  } }, "\u4FDD\u7559\u8349\u7A3F\u7EE7\u7EED\u7F16\u8F91")), error && /* @__PURE__ */ import_react18.default.createElement("p", { role: "alert" }, error), removing ? /* @__PURE__ */ import_react18.default.createElement("div", { role: "alert" }, /* @__PURE__ */ import_react18.default.createElement("p", null, draft.document ? "\u89E3\u9664\u5F15\u7528\u540E\uFF0C\u539F\u6587\u4EF6\u4ECD\u4FDD\u7559\u5728\u9879\u76EE\u4E2D\u3002" : "\u79FB\u9664\u8FD9\u6761\u8981\u6C42\u53CA\u5176\u8BB0\u5FC6\u6587\u4EF6\uFF1F"), /* @__PURE__ */ import_react18.default.createElement("div", { className: "wtt-memory-actions" }, /* @__PURE__ */ import_react18.default.createElement(UiButton, { disabled: saving, onClick: () => setRemoving(false) }, "\u8FD4\u56DE"), /* @__PURE__ */ import_react18.default.createElement(UiButton, { variant: "danger", disabled: saving, onClick: () => save(true) }, draft.document ? "\u786E\u8BA4\u89E3\u9664\u5F15\u7528" : "\u786E\u8BA4\u79FB\u9664"))) : /* @__PURE__ */ import_react18.default.createElement("div", { className: "wtt-memory-actions" }, (draft.revision || draft.id) && /* @__PURE__ */ import_react18.default.createElement(UiButton, { variant: "danger-ghost", disabled: saving || !!conflict, onClick: () => setRemoving(true) }, draft.document ? "\u89E3\u9664\u5F15\u7528" : "\u79FB\u9664\u8981\u6C42"), /* @__PURE__ */ import_react18.default.createElement(UiButton, { disabled: saving, onClick: finish }, "\u53D6\u6D88"), /* @__PURE__ */ import_react18.default.createElement(UiButton, { variant: "primary", disabled: saving || !!conflict || !draft.name.trim() || !(draft.binding ? draft.document?.trim() : draft.body.trim()), onClick: () => save() }, draft.binding ? "\u5F15\u7528\u9879\u76EE\u6587\u4EF6" : draft.document ? "\u4FDD\u5B58\u5230\u539F\u6587\u4EF6" : "\u4FDD\u5B58\u8981\u6C42")));
-  return /* @__PURE__ */ import_react18.default.createElement("div", { className: "wtt-agent-memory wtt-ui-form" }, error && /* @__PURE__ */ import_react18.default.createElement("p", { role: "alert" }, error), requirements && /* @__PURE__ */ import_react18.default.createElement(import_react18.default.Fragment, null, /* @__PURE__ */ import_react18.default.createElement("div", { className: "wtt-agent-section" }, /* @__PURE__ */ import_react18.default.createElement("strong", null, "\u9879\u76EE\u8981\u6C42"), /* @__PURE__ */ import_react18.default.createElement(UiButton, { size: "compact", onClick: () => edit(blank) }, "\u6DFB\u52A0\u8981\u6C42"), /* @__PURE__ */ import_react18.default.createElement(UiButton, { size: "compact", onClick: () => edit({ ...blank, binding: true }) }, "\u5F15\u7528\u9879\u76EE\u6587\u4EF6")), section === "requirements" && data?.settings.length === 0 && /* @__PURE__ */ import_react18.default.createElement("small", null, "\u8FD8\u6CA1\u6709\u9879\u76EE\u8981\u6C42"), data?.settings.map((item) => /* @__PURE__ */ import_react18.default.createElement(UiButton, { key: item.id, className: "wtt-pref-entry", onClick: () => edit(item) }, item.name, " \xB7 ", scopeName(item.scope), section === "requirements" && /* @__PURE__ */ import_react18.default.createElement("small", null, item.missing ? "\u627E\u4E0D\u5230\u539F\u6587\u4EF6" : item.body.slice(0, 120)))), (suggestions || data?.suggestions)?.map((s) => /* @__PURE__ */ import_react18.default.createElement("div", { key: s.id }, /* @__PURE__ */ import_react18.default.createElement("strong", null, s.name), /* @__PURE__ */ import_react18.default.createElement("pre", null, s.body), /* @__PURE__ */ import_react18.default.createElement(UiButton, { onClick: () => edit({ ...s, id: void 0, ...data?.settings.find((x2) => x2.name === s.name && x2.scope === s.scope), body: s.body, suggestionId: s.id }) }, "\u67E5\u770B\u5EFA\u8BAE"), /* @__PURE__ */ import_react18.default.createElement(UiButton, { onClick: () => call("dismiss", { id: s.id }).then(changed).catch((e) => setError(e.message)) }, "\u5FFD\u7565")))), records && /* @__PURE__ */ import_react18.default.createElement(import_react18.default.Fragment, null, /* @__PURE__ */ import_react18.default.createElement("label", null, "\u641C\u7D22\u5DE5\u4F5C\u8BB0\u5F55", /* @__PURE__ */ import_react18.default.createElement("input", { type: "search", value: query, placeholder: "\u5173\u952E\u8BCD\u3001\u5361\u7247\u6216\u7248\u672C", onChange: (e) => setQuery(e.target.value) })), data && !data.hits.length && /* @__PURE__ */ import_react18.default.createElement("p", null, query ? "\u6CA1\u6709\u627E\u5230\u76F8\u5173\u8BB0\u5F55" : "\u8FD8\u6CA1\u6709\u5DE5\u4F5C\u8BB0\u5F55"), data?.hits.map((h2) => /* @__PURE__ */ import_react18.default.createElement("details", { key: h2.id }, /* @__PURE__ */ import_react18.default.createElement("summary", null, h2.day, " \xB7 ", h2.title, section === "records" && /* @__PURE__ */ import_react18.default.createElement("small", null, h2.kind, " \xB7 ", h2.body.slice(0, 80))), /* @__PURE__ */ import_react18.default.createElement("pre", null, h2.body), /* @__PURE__ */ import_react18.default.createElement("small", null, h2.relative), h2.evidence.cardId && h2.evidence.versionId && /* @__PURE__ */ import_react18.default.createElement(UiButton, { onClick: () => onLocate(h2.evidence) }, "\u5B9A\u4F4D\u6210\u679C"))), /* @__PURE__ */ import_react18.default.createElement(UiButton, { size: "compact", onClick: () => call("memory", { query, rebuild: true }).then(setData).catch((e) => setError(e.message)) }, "\u91CD\u65B0\u6574\u7406\u641C\u7D22\u8BB0\u5F55")));
+  } }, "\u4FDD\u7559\u8349\u7A3F\u7EE7\u7EED\u7F16\u8F91")), error && /* @__PURE__ */ import_react21.default.createElement("p", { role: "alert" }, error), removing ? /* @__PURE__ */ import_react21.default.createElement("div", { role: "alert" }, /* @__PURE__ */ import_react21.default.createElement("p", null, draft.document ? "\u89E3\u9664\u5F15\u7528\u540E\uFF0C\u539F\u6587\u4EF6\u4ECD\u4FDD\u7559\u5728\u9879\u76EE\u4E2D\u3002" : "\u79FB\u9664\u8FD9\u6761\u8981\u6C42\u53CA\u5176\u8BB0\u5FC6\u6587\u4EF6\uFF1F"), /* @__PURE__ */ import_react21.default.createElement("div", { className: "wtt-memory-actions" }, /* @__PURE__ */ import_react21.default.createElement(UiButton, { disabled: saving, onClick: () => setRemoving(false) }, "\u8FD4\u56DE"), /* @__PURE__ */ import_react21.default.createElement(UiButton, { variant: "danger", disabled: saving, onClick: () => save(true) }, draft.document ? "\u786E\u8BA4\u89E3\u9664\u5F15\u7528" : "\u786E\u8BA4\u79FB\u9664"))) : /* @__PURE__ */ import_react21.default.createElement("div", { className: "wtt-memory-actions" }, (draft.revision || draft.id) && /* @__PURE__ */ import_react21.default.createElement(UiButton, { variant: "danger-ghost", disabled: saving || !!conflict, onClick: () => setRemoving(true) }, draft.document ? "\u89E3\u9664\u5F15\u7528" : "\u79FB\u9664\u8981\u6C42"), /* @__PURE__ */ import_react21.default.createElement(UiButton, { disabled: saving, onClick: finish }, "\u53D6\u6D88"), /* @__PURE__ */ import_react21.default.createElement(UiButton, { variant: "primary", disabled: saving || !!conflict || !draft.name.trim() || !(draft.binding ? draft.document?.trim() : draft.body.trim()), onClick: () => save() }, draft.binding ? "\u5F15\u7528\u9879\u76EE\u6587\u4EF6" : draft.document ? "\u4FDD\u5B58\u5230\u539F\u6587\u4EF6" : "\u4FDD\u5B58\u8981\u6C42")));
+  return /* @__PURE__ */ import_react21.default.createElement("div", { className: "wtt-agent-memory wtt-ui-form" }, error && /* @__PURE__ */ import_react21.default.createElement("p", { role: "alert" }, error), requirements && /* @__PURE__ */ import_react21.default.createElement(import_react21.default.Fragment, null, /* @__PURE__ */ import_react21.default.createElement("div", { className: "wtt-agent-section" }, /* @__PURE__ */ import_react21.default.createElement("strong", null, "\u9879\u76EE\u8981\u6C42"), /* @__PURE__ */ import_react21.default.createElement(UiButton, { size: "compact", onClick: () => edit(blank) }, "\u6DFB\u52A0\u8981\u6C42"), /* @__PURE__ */ import_react21.default.createElement(UiButton, { size: "compact", onClick: () => edit({ ...blank, binding: true }) }, "\u5F15\u7528\u9879\u76EE\u6587\u4EF6")), section === "requirements" && data?.settings.length === 0 && /* @__PURE__ */ import_react21.default.createElement("small", null, "\u8FD8\u6CA1\u6709\u9879\u76EE\u8981\u6C42"), data?.settings.map((item) => /* @__PURE__ */ import_react21.default.createElement(UiButton, { key: item.id, className: "wtt-pref-entry", onClick: () => edit(item) }, item.name, " \xB7 ", scopeName(item.scope), section === "requirements" && /* @__PURE__ */ import_react21.default.createElement("small", null, item.missing ? "\u627E\u4E0D\u5230\u539F\u6587\u4EF6" : item.body.slice(0, 120)))), (suggestions || data?.suggestions)?.map((s) => /* @__PURE__ */ import_react21.default.createElement("div", { key: s.id }, /* @__PURE__ */ import_react21.default.createElement("strong", null, s.name), /* @__PURE__ */ import_react21.default.createElement("pre", null, s.body), /* @__PURE__ */ import_react21.default.createElement(UiButton, { onClick: () => edit({ ...s, id: void 0, ...data?.settings.find((x2) => x2.name === s.name && x2.scope === s.scope), body: s.body, suggestionId: s.id }) }, "\u67E5\u770B\u5EFA\u8BAE"), /* @__PURE__ */ import_react21.default.createElement(UiButton, { onClick: () => call("dismiss", { id: s.id }).then(changed).catch((e) => setError(e.message)) }, "\u5FFD\u7565")))), records && /* @__PURE__ */ import_react21.default.createElement(import_react21.default.Fragment, null, /* @__PURE__ */ import_react21.default.createElement("label", null, "\u641C\u7D22\u5DE5\u4F5C\u8BB0\u5F55", /* @__PURE__ */ import_react21.default.createElement("input", { type: "search", value: query, placeholder: "\u5173\u952E\u8BCD\u3001\u5361\u7247\u6216\u7248\u672C", onChange: (e) => setQuery(e.target.value) })), data && !data.hits.length && /* @__PURE__ */ import_react21.default.createElement("p", null, query ? "\u6CA1\u6709\u627E\u5230\u76F8\u5173\u8BB0\u5F55" : "\u8FD8\u6CA1\u6709\u5DE5\u4F5C\u8BB0\u5F55"), data?.hits.map((h2) => /* @__PURE__ */ import_react21.default.createElement("details", { key: h2.id }, /* @__PURE__ */ import_react21.default.createElement("summary", null, h2.day, " \xB7 ", h2.title, section === "records" && /* @__PURE__ */ import_react21.default.createElement("small", null, h2.kind, " \xB7 ", h2.body.slice(0, 80))), /* @__PURE__ */ import_react21.default.createElement("pre", null, h2.body), /* @__PURE__ */ import_react21.default.createElement("small", null, h2.relative), h2.evidence.cardId && h2.evidence.versionId && /* @__PURE__ */ import_react21.default.createElement(UiButton, { onClick: () => onLocate(h2.evidence) }, "\u5B9A\u4F4D\u6210\u679C"))), /* @__PURE__ */ import_react21.default.createElement(UiButton, { size: "compact", onClick: () => call("memory", { query, rebuild: true }).then(setData).catch((e) => setError(e.message)) }, "\u91CD\u65B0\u6574\u7406\u641C\u7D22\u8BB0\u5F55")));
 }
 
 // src/workbench-settings.jsx
-var import_react19 = __toESM(require("react"), 1);
+var import_react22 = __toESM(require("react"), 1);
 var sections = { tasks: "\u4EFB\u52A1\u4E0E\u5206\u5DE5", requirements: "\u9879\u76EE\u8BB0\u5FC6", records: "\u5DE5\u4F5C\u8BB0\u5F55", connections: "\u6A21\u578B\u4E0E\u8FDE\u63A5" };
 var stop = (e) => e.stopPropagation();
 function WorkbenchSettings({ project, call, mode, modeLabels, onMode, onChanged, onClose, onTeam, onModels, onWeChat, onLocate }) {
-  const dialog = (0, import_react19.useRef)(null), title = (0, import_react19.useId)();
-  const [page, setPage] = (0, import_react19.useState)("tasks"), [prefs, setPrefs] = (0, import_react19.useState)(null), [error, setError] = (0, import_react19.useState)("");
-  const [saving, setSaving] = (0, import_react19.useState)(false), [editing, setEditing] = (0, import_react19.useState)(false), [attempt, retry] = (0, import_react19.useState)(0);
+  const dialog = (0, import_react22.useRef)(null), title = (0, import_react22.useId)();
+  const [page, setPage] = (0, import_react22.useState)("tasks"), [prefs, setPrefs] = (0, import_react22.useState)(null), [error, setError] = (0, import_react22.useState)("");
+  const [saving, setSaving] = (0, import_react22.useState)(false), [editing, setEditing] = (0, import_react22.useState)(false), [attempt, retry] = (0, import_react22.useState)(0);
   const busy = saving || editing;
-  (0, import_react19.useEffect)(() => {
+  (0, import_react22.useEffect)(() => {
     const node = dialog.current;
     node.showModal();
     return () => node.close();
   }, []);
-  (0, import_react19.useEffect)(() => {
+  (0, import_react22.useEffect)(() => {
     let live = true;
     setError("");
     call("preferences").then((value) => {
@@ -13781,7 +14316,7 @@ function WorkbenchSettings({ project, call, mode, modeLabels, onMode, onChanged,
     onClose();
     action();
   };
-  const toggle = (name2, label2, description) => /* @__PURE__ */ import_react19.default.createElement("label", { className: "wtt-pref-row" }, /* @__PURE__ */ import_react19.default.createElement("span", null, label2, /* @__PURE__ */ import_react19.default.createElement("small", null, description)), /* @__PURE__ */ import_react19.default.createElement(
+  const toggle = (name2, label2, description) => /* @__PURE__ */ import_react22.default.createElement("label", { className: "wtt-pref-row" }, /* @__PURE__ */ import_react22.default.createElement("span", null, label2, /* @__PURE__ */ import_react22.default.createElement("small", null, description)), /* @__PURE__ */ import_react22.default.createElement(
     "input",
     {
       className: "wtt-pref-switch",
@@ -13793,9 +14328,9 @@ function WorkbenchSettings({ project, call, mode, modeLabels, onMode, onChanged,
       onChange: (e) => change(name2, e.target.checked)
     }
   ));
-  const link2 = (label2, action) => /* @__PURE__ */ import_react19.default.createElement(UiButton, { variant: "ghost", className: "wtt-pref-link", onClick: leave(action), disabled: !action }, label2, /* @__PURE__ */ import_react19.default.createElement(UiIcon, { name: "chevronRight", size: 16 }));
+  const link2 = (label2, action) => /* @__PURE__ */ import_react22.default.createElement(UiButton, { variant: "ghost", className: "wtt-pref-link", onClick: leave(action), disabled: !action }, label2, /* @__PURE__ */ import_react22.default.createElement(UiIcon, { name: "chevronRight", size: 16 }));
   const memory = page === "requirements";
-  return /* @__PURE__ */ import_react19.default.createElement(
+  return /* @__PURE__ */ import_react22.default.createElement(
     "dialog",
     {
       ref: dialog,
@@ -13811,11 +14346,11 @@ function WorkbenchSettings({ project, call, mode, modeLabels, onMode, onChanged,
       onWheel: stop,
       onDoubleClick: stop
     },
-    /* @__PURE__ */ import_react19.default.createElement(DialogHeader, { title: "\u5DE5\u4F5C\u53F0\u8BBE\u7F6E", titleId: title, description: "\u5F53\u524D\u9879\u76EE \xB7 " + project.name, onClose, closeLabel: "\u5173\u95ED\u8BBE\u7F6E", busy }),
-    /* @__PURE__ */ import_react19.default.createElement("div", { className: "wtt-pref-layout" }, /* @__PURE__ */ import_react19.default.createElement("nav", { "aria-label": "\u8BBE\u7F6E\u5206\u7C7B" }, Object.entries(sections).map(([key, label2]) => /* @__PURE__ */ import_react19.default.createElement(UiButton, { key, variant: "ghost", "aria-pressed": key === page, disabled: busy, onClick: () => {
+    /* @__PURE__ */ import_react22.default.createElement(DialogHeader, { title: "\u5DE5\u4F5C\u53F0\u8BBE\u7F6E", titleId: title, description: "\u5F53\u524D\u9879\u76EE \xB7 " + project.name, onClose, closeLabel: "\u5173\u95ED\u8BBE\u7F6E", busy }),
+    /* @__PURE__ */ import_react22.default.createElement("div", { className: "wtt-pref-layout" }, /* @__PURE__ */ import_react22.default.createElement("nav", { "aria-label": "\u8BBE\u7F6E\u5206\u7C7B" }, Object.entries(sections).map(([key, label2]) => /* @__PURE__ */ import_react22.default.createElement(UiButton, { key, variant: "ghost", "aria-pressed": key === page, disabled: busy, onClick: () => {
       setPage(key);
       if (prefs) setError("");
-    } }, label2))), /* @__PURE__ */ import_react19.default.createElement("section", { key: page, className: "wtt-pref-body", "aria-label": sections[page] }, error && /* @__PURE__ */ import_react19.default.createElement("div", { role: "alert" }, error, " ", !prefs && /* @__PURE__ */ import_react19.default.createElement(UiButton, { onClick: () => retry((v2) => v2 + 1) }, "\u91CD\u8BD5")), !prefs && !error && /* @__PURE__ */ import_react19.default.createElement("div", { role: "status" }, "\u6B63\u5728\u8BFB\u53D6\u8BBE\u7F6E\u2026"), prefs && page === "tasks" && /* @__PURE__ */ import_react19.default.createElement(import_react19.default.Fragment, null, /* @__PURE__ */ import_react19.default.createElement("h3", null, "\u65B0\u4EFB\u52A1"), /* @__PURE__ */ import_react19.default.createElement("label", { className: "wtt-pref-row" }, /* @__PURE__ */ import_react19.default.createElement("span", null, "\u9ED8\u8BA4\u8D1F\u8D23\u4EBA", /* @__PURE__ */ import_react19.default.createElement("small", null, "\u53EF\u4EE5\u5728\u804A\u5929\u91CC @ \u52A9\u624B\uFF0C\u6216\u5728\u8BA1\u5212\u4E2D\u9010\u6B65\u6307\u5B9A\u3002")), /* @__PURE__ */ import_react19.default.createElement("select", { className: "wtt-assistant-select", "aria-label": "\u9ED8\u8BA4\u8D1F\u8D23\u4EBA", value: prefs.autoAssign ? "auto" : "self", disabled: busy, onChange: (e) => change("autoAssign", e.target.value === "auto") }, /* @__PURE__ */ import_react19.default.createElement("option", { value: "self" }, projectAgentName, "\u81EA\u5DF1\u505A"), /* @__PURE__ */ import_react19.default.createElement("option", { value: "auto" }, projectAgentName, "\u81EA\u52A8\u5206\u5DE5"))), /* @__PURE__ */ import_react19.default.createElement("label", { className: "wtt-pref-row" }, /* @__PURE__ */ import_react19.default.createElement("span", null, "\u6267\u884C\u65B9\u5F0F", /* @__PURE__ */ import_react19.default.createElement("small", null, mode === "smart" ? "\u7B80\u5355\u4EFB\u52A1\u76F4\u63A5\u505A\uFF0C\u590D\u6742\u4EFB\u52A1\u5148\u786E\u8BA4\u8BA1\u5212\u3002" : "\u7528\u4E8E\u672C\u673A\u7684" + projectAgentName + "\u5BF9\u8BDD\u3002")), /* @__PURE__ */ import_react19.default.createElement("select", { className: "wtt-assistant-select", "aria-label": "\u6267\u884C\u65B9\u5F0F", value: mode, onChange: (e) => onMode(e.target.value) }, Object.entries(modeLabels).map(([key, label2]) => /* @__PURE__ */ import_react19.default.createElement("option", { key, value: key }, label2)))), /* @__PURE__ */ import_react19.default.createElement("h3", null, "\u4E13\u4E1A\u52A9\u624B"), link2("\u7BA1\u7406\u5DE5\u4F5C\u53F0\u52A9\u624B\u548C\u9879\u76EE\u5206\u5DE5", onTeam)), prefs && (memory || page === "records") && /* @__PURE__ */ import_react19.default.createElement(import_react19.default.Fragment, null, !editing && /* @__PURE__ */ import_react19.default.createElement(import_react19.default.Fragment, null, /* @__PURE__ */ import_react19.default.createElement("h3", null, memory ? "\u65B0\u4EFB\u52A1\u5982\u4F55\u4F7F\u7528\u8BB0\u5FC6" : "\u67E5\u627E\u5386\u53F2"), memory ? /* @__PURE__ */ import_react19.default.createElement(import_react19.default.Fragment, null, toggle("useRequirements", "\u53C2\u8003\u9879\u76EE\u8981\u6C42", "\u6309\u672C\u9879\u76EE\u548C\u753B\u5E03\u7684\u9002\u7528\u8303\u56F4\u5E26\u5165\u8981\u6C42\u3002"), toggle("suggestMemory", "\u5141\u8BB8" + projectAgentName + "\u63D0\u51FA\u8BB0\u5FC6\u5EFA\u8BAE", "\u4F60\u786E\u8BA4\u540E\u624D\u4F1A\u4FDD\u5B58\u4E3A\u9879\u76EE\u8981\u6C42\u3002")) : toggle("recallHistory", "\u81EA\u52A8\u67E5\u627E\u5DE5\u4F5C\u8BB0\u5F55", "\u5173\u95ED\u540E\u4ECD\u4F1A\u8BB0\u5F55\u8FDB\u5EA6\uFF0C\u4F60\u53EF\u4EE5\u4E3B\u52A8\u67E5\u627E\u3002")), /* @__PURE__ */ import_react19.default.createElement(
+    } }, label2))), /* @__PURE__ */ import_react22.default.createElement("section", { key: page, className: "wtt-pref-body", "aria-label": sections[page] }, error && /* @__PURE__ */ import_react22.default.createElement("div", { role: "alert" }, error, " ", !prefs && /* @__PURE__ */ import_react22.default.createElement(UiButton, { onClick: () => retry((v2) => v2 + 1) }, "\u91CD\u8BD5")), !prefs && !error && /* @__PURE__ */ import_react22.default.createElement("div", { role: "status" }, "\u6B63\u5728\u8BFB\u53D6\u8BBE\u7F6E\u2026"), prefs && page === "tasks" && /* @__PURE__ */ import_react22.default.createElement(import_react22.default.Fragment, null, /* @__PURE__ */ import_react22.default.createElement("h3", null, "\u65B0\u4EFB\u52A1"), /* @__PURE__ */ import_react22.default.createElement("label", { className: "wtt-pref-row" }, /* @__PURE__ */ import_react22.default.createElement("span", null, "\u9ED8\u8BA4\u8D1F\u8D23\u4EBA", /* @__PURE__ */ import_react22.default.createElement("small", null, "\u53EF\u4EE5\u5728\u804A\u5929\u91CC @ \u52A9\u624B\uFF0C\u6216\u5728\u8BA1\u5212\u4E2D\u9010\u6B65\u6307\u5B9A\u3002")), /* @__PURE__ */ import_react22.default.createElement("select", { className: "wtt-assistant-select", "aria-label": "\u9ED8\u8BA4\u8D1F\u8D23\u4EBA", value: prefs.autoAssign ? "auto" : "self", disabled: busy, onChange: (e) => change("autoAssign", e.target.value === "auto") }, /* @__PURE__ */ import_react22.default.createElement("option", { value: "self" }, projectAgentName, "\u81EA\u5DF1\u505A"), /* @__PURE__ */ import_react22.default.createElement("option", { value: "auto" }, projectAgentName, "\u81EA\u52A8\u5206\u5DE5"))), /* @__PURE__ */ import_react22.default.createElement("label", { className: "wtt-pref-row" }, /* @__PURE__ */ import_react22.default.createElement("span", null, "\u6267\u884C\u65B9\u5F0F", /* @__PURE__ */ import_react22.default.createElement("small", null, mode === "smart" ? "\u7B80\u5355\u4EFB\u52A1\u76F4\u63A5\u505A\uFF0C\u590D\u6742\u4EFB\u52A1\u5148\u786E\u8BA4\u8BA1\u5212\u3002" : "\u7528\u4E8E\u672C\u673A\u7684" + projectAgentName + "\u5BF9\u8BDD\u3002")), /* @__PURE__ */ import_react22.default.createElement("select", { className: "wtt-assistant-select", "aria-label": "\u6267\u884C\u65B9\u5F0F", value: mode, onChange: (e) => onMode(e.target.value) }, Object.entries(modeLabels).map(([key, label2]) => /* @__PURE__ */ import_react22.default.createElement("option", { key, value: key }, label2)))), /* @__PURE__ */ import_react22.default.createElement("h3", null, "\u4E13\u4E1A\u52A9\u624B"), link2("\u7BA1\u7406\u5DE5\u4F5C\u53F0\u52A9\u624B\u548C\u9879\u76EE\u5206\u5DE5", onTeam)), prefs && (memory || page === "records") && /* @__PURE__ */ import_react22.default.createElement(import_react22.default.Fragment, null, !editing && /* @__PURE__ */ import_react22.default.createElement(import_react22.default.Fragment, null, /* @__PURE__ */ import_react22.default.createElement("h3", null, memory ? "\u65B0\u4EFB\u52A1\u5982\u4F55\u4F7F\u7528\u8BB0\u5FC6" : "\u67E5\u627E\u5386\u53F2"), memory ? /* @__PURE__ */ import_react22.default.createElement(import_react22.default.Fragment, null, toggle("useRequirements", "\u53C2\u8003\u9879\u76EE\u8981\u6C42", "\u6309\u672C\u9879\u76EE\u548C\u753B\u5E03\u7684\u9002\u7528\u8303\u56F4\u5E26\u5165\u8981\u6C42\u3002"), toggle("suggestMemory", "\u5141\u8BB8" + projectAgentName + "\u63D0\u51FA\u8BB0\u5FC6\u5EFA\u8BAE", "\u4F60\u786E\u8BA4\u540E\u624D\u4F1A\u4FDD\u5B58\u4E3A\u9879\u76EE\u8981\u6C42\u3002")) : toggle("recallHistory", "\u81EA\u52A8\u67E5\u627E\u5DE5\u4F5C\u8BB0\u5F55", "\u5173\u95ED\u540E\u4ECD\u4F1A\u8BB0\u5F55\u8FDB\u5EA6\uFF0C\u4F60\u53EF\u4EE5\u4E3B\u52A8\u67E5\u627E\u3002")), /* @__PURE__ */ import_react22.default.createElement(
       ProjectMemoryPanel,
       {
         key: page,
@@ -13828,12 +14363,12 @@ function WorkbenchSettings({ project, call, mode, modeLabels, onMode, onChanged,
           onLocate(ref);
         }
       }
-    ), !editing && /* @__PURE__ */ import_react19.default.createElement("details", { className: "wtt-pref-path" }, /* @__PURE__ */ import_react19.default.createElement("summary", null, "\u67E5\u770B\u4FDD\u5B58\u4F4D\u7F6E"), /* @__PURE__ */ import_react19.default.createElement("div", null, project.path, "/.wtt-workbench/memory/", memory ? "spec/" : "log/"), memory ? /* @__PURE__ */ import_react19.default.createElement("small", null, "\u5F15\u7528\u7684\u6587\u4EF6\u4FDD\u7559\u5728\u539F\u4F4D\u7F6E\u3002") : /* @__PURE__ */ import_react19.default.createElement("div", null, project.path, "/.wtt-workbench/memory/plan/"))), page === "connections" && /* @__PURE__ */ import_react19.default.createElement(import_react19.default.Fragment, null, /* @__PURE__ */ import_react19.default.createElement("h3", null, "\u6A21\u578B\u4E0E\u8FDE\u63A5"), link2("\u6A21\u578B\u8BBE\u7F6E", onModels), link2("\u7528\u5FAE\u4FE1\u627E" + projectAgentName, onWeChat))))
+    ), !editing && /* @__PURE__ */ import_react22.default.createElement("details", { className: "wtt-pref-path" }, /* @__PURE__ */ import_react22.default.createElement("summary", null, "\u67E5\u770B\u4FDD\u5B58\u4F4D\u7F6E"), /* @__PURE__ */ import_react22.default.createElement("div", null, project.path, "/.wtt-workbench/memory/", memory ? "spec/" : "log/"), memory ? /* @__PURE__ */ import_react22.default.createElement("small", null, "\u5F15\u7528\u7684\u6587\u4EF6\u4FDD\u7559\u5728\u539F\u4F4D\u7F6E\u3002") : /* @__PURE__ */ import_react22.default.createElement("div", null, project.path, "/.wtt-workbench/memory/plan/"))), page === "connections" && /* @__PURE__ */ import_react22.default.createElement(import_react22.default.Fragment, null, /* @__PURE__ */ import_react22.default.createElement("h3", null, "\u6A21\u578B\u4E0E\u8FDE\u63A5"), link2("\u6A21\u578B\u8BBE\u7F6E", onModels), link2("\u7528\u5FAE\u4FE1\u627E" + projectAgentName, onWeChat))))
   );
 }
 
 // src/project-plan-dialog.jsx
-var import_react24 = __toESM(require("react"), 1);
+var import_react27 = __toESM(require("react"), 1);
 
 // src/plan-step-order.mjs
 function templateSummary({ id: id2, name: name2, token, steps }) {
@@ -13861,10 +14396,10 @@ function splicePlanSteps(steps, position, addition) {
 }
 
 // src/project-template-editor.jsx
-var import_react23 = __toESM(require("react"), 1);
+var import_react26 = __toESM(require("react"), 1);
 
 // src/model-selection.jsx
-var import_react20 = __toESM(require("react"), 1);
+var import_react23 = __toESM(require("react"), 1);
 var MODEL_SLOT = "conversation.input.model";
 var noSubscription = () => () => {
 };
@@ -13882,8 +14417,8 @@ function createNativeModelSeat(slots, locale) {
   };
 }
 function NativeModelSelection({ Component, seat, catalog, current, model, loading, failure, onChange, onRefresh, onOpenSettings }) {
-  (0, import_react20.useSyncExternalStore)(seat.subscribeLocale, seat.getLocale);
-  const snapshot = (0, import_react20.useMemo)(() => ({
+  (0, import_react23.useSyncExternalStore)(seat.subscribeLocale, seat.getLocale);
+  const snapshot = (0, import_react23.useMemo)(() => ({
     current: current ?? null,
     routable: loading ? null : Boolean(model),
     groups: catalog?.groups ?? [],
@@ -13892,7 +14427,7 @@ function NativeModelSelection({ Component, seat, catalog, current, model, loadin
     pending: null,
     error: failure || null
   }), [catalog, current, model, loading, failure]);
-  const directory = (0, import_react20.useMemo)(() => ({ subscribe: noSubscription, getSnapshot: () => snapshot }), [snapshot]);
+  const directory = (0, import_react23.useMemo)(() => ({ subscribe: noSubscription, getSnapshot: () => snapshot }), [snapshot]);
   async function select(next) {
     if (!onChange) return;
     if (next.provider !== current?.provider || next.model !== current?.model) {
@@ -13904,7 +14439,7 @@ function NativeModelSelection({ Component, seat, catalog, current, model, loadin
     onChange(next);
     return { ok: true };
   }
-  return /* @__PURE__ */ import_react20.default.createElement("div", { className: "wcc-native-model-selection" }, /* @__PURE__ */ import_react20.default.createElement(
+  return /* @__PURE__ */ import_react23.default.createElement("div", { className: "wcc-native-model-selection" }, /* @__PURE__ */ import_react23.default.createElement(
     Component,
     {
       locked: !onChange,
@@ -13920,11 +14455,11 @@ function NativeModelSelection({ Component, seat, catalog, current, model, loadin
       resolveText: seat.resolveText,
       renderSlot: renderDraftModelLabel
     }
-  ), !loading && (failure || !snapshot.groups.length) && onOpenSettings && /* @__PURE__ */ import_react20.default.createElement(UiButton, { variant: "quiet", size: "compact", type: "button", onClick: onOpenSettings }, "\u6A21\u578B\u8BBE\u7F6E"));
+  ), !loading && (failure || !snapshot.groups.length) && onOpenSettings && /* @__PURE__ */ import_react23.default.createElement(UiButton, { variant: "quiet", size: "compact", type: "button", onClick: onOpenSettings }, "\u6A21\u578B\u8BBE\u7F6E"));
 }
 function ModelSelection({ catalog, selection: selection2, onChange, onRefresh, onOpenSettings, loading = false, error, compact = false, nativeSeat, frozen = false }) {
-  const id2 = (0, import_react20.useId)();
-  const NativeComponent = (0, import_react20.useSyncExternalStore)(nativeSeat?.subscribe ?? noSubscription, nativeSeat?.getSnapshot ?? noSnapshot, noSnapshot);
+  const id2 = (0, import_react23.useId)();
+  const NativeComponent = (0, import_react23.useSyncExternalStore)(nativeSeat?.subscribe ?? noSubscription, nativeSeat?.getSnapshot ?? noSnapshot, noSnapshot);
   let normalized = null;
   let catalogError = "";
   if (catalog) {
@@ -13943,10 +14478,10 @@ function ModelSelection({ catalog, selection: selection2, onChange, onRefresh, o
   const failure = error?.message || (typeof error === "string" ? error : "") || catalogError;
   const effortLabel = current?.reasoningEffort ? EFFORT_LABELS[current.reasoningEffort] || current.reasoningEffort : "\u9ED8\u8BA4";
   if (NativeComponent && frozen) {
-    return /* @__PURE__ */ import_react20.default.createElement("span", { className: "wcc-model-selection-state", title: "\u539F\u4EFB\u52A1\u6A21\u578B\u5DF2\u9501\u5B9A" }, model?.name || current?.model, " \xB7 ", effortLabel, " \xB7 \u5DF2\u9501\u5B9A");
+    return /* @__PURE__ */ import_react23.default.createElement("span", { className: "wcc-model-selection-state", title: "\u539F\u4EFB\u52A1\u6A21\u578B\u5DF2\u9501\u5B9A" }, model?.name || current?.model, " \xB7 ", effortLabel, " \xB7 \u5DF2\u9501\u5B9A");
   }
   if (NativeComponent) {
-    return /* @__PURE__ */ import_react20.default.createElement(
+    return /* @__PURE__ */ import_react23.default.createElement(
       NativeModelSelection,
       {
         Component: NativeComponent,
@@ -13969,32 +14504,32 @@ function ModelSelection({ catalog, selection: selection2, onChange, onRefresh, o
     if (nextModel.reasoning?.defaultEffort) next.reasoningEffort = nextModel.reasoning.defaultEffort;
     onChange?.(next);
   }
-  const fields = /* @__PURE__ */ import_react20.default.createElement(import_react20.default.Fragment, null, /* @__PURE__ */ import_react20.default.createElement("div", { className: "wcc-model-selection-heading" }, /* @__PURE__ */ import_react20.default.createElement("span", null, "\u521B\u4F5C\u6A21\u578B"), /* @__PURE__ */ import_react20.default.createElement("div", null, onRefresh && /* @__PURE__ */ import_react20.default.createElement(UiButton, { variant: "quiet", type: "button", onClick: onRefresh, disabled: loading, "aria-label": "\u5237\u65B0\u6A21\u578B\u76EE\u5F55" }, loading ? "\u8BFB\u53D6\u4E2D\u2026" : "\u5237\u65B0"), onOpenSettings && /* @__PURE__ */ import_react20.default.createElement(UiButton, { variant: "quiet", type: "button", onClick: onOpenSettings }, "\u6A21\u578B\u8BBE\u7F6E"))), /* @__PURE__ */ import_react20.default.createElement("div", { className: "wcc-model-selection-fields" }, /* @__PURE__ */ import_react20.default.createElement("label", { htmlFor: `${id2}-provider` }, "\u63D0\u4F9B\u5546", /* @__PURE__ */ import_react20.default.createElement("select", { id: `${id2}-provider`, "aria-label": "\u6A21\u578B\u63D0\u4F9B\u5546", value: current?.provider || "", disabled, onChange: (event) => {
+  const fields = /* @__PURE__ */ import_react23.default.createElement(import_react23.default.Fragment, null, /* @__PURE__ */ import_react23.default.createElement("div", { className: "wcc-model-selection-heading" }, /* @__PURE__ */ import_react23.default.createElement("span", null, "\u521B\u4F5C\u6A21\u578B"), /* @__PURE__ */ import_react23.default.createElement("div", null, onRefresh && /* @__PURE__ */ import_react23.default.createElement(UiButton, { variant: "quiet", type: "button", onClick: onRefresh, disabled: loading, "aria-label": "\u5237\u65B0\u6A21\u578B\u76EE\u5F55" }, loading ? "\u8BFB\u53D6\u4E2D\u2026" : "\u5237\u65B0"), onOpenSettings && /* @__PURE__ */ import_react23.default.createElement(UiButton, { variant: "quiet", type: "button", onClick: onOpenSettings }, "\u6A21\u578B\u8BBE\u7F6E"))), /* @__PURE__ */ import_react23.default.createElement("div", { className: "wcc-model-selection-fields" }, /* @__PURE__ */ import_react23.default.createElement("label", { htmlFor: `${id2}-provider` }, "\u63D0\u4F9B\u5546", /* @__PURE__ */ import_react23.default.createElement("select", { id: `${id2}-provider`, "aria-label": "\u6A21\u578B\u63D0\u4F9B\u5546", value: current?.provider || "", disabled, onChange: (event) => {
     const next = groups.find((group) => group.id === event.target.value);
     chooseModel(next, next?.models[0]);
-  } }, !current && /* @__PURE__ */ import_react20.default.createElement("option", { value: "" }, loading ? "\u6B63\u5728\u8BFB\u53D6\u2026" : "\u9009\u62E9\u63D0\u4F9B\u5546"), current && !provider && /* @__PURE__ */ import_react20.default.createElement("option", { value: current.provider, disabled: true }, current.provider, "\uFF08\u5F53\u524D\u4E0D\u53EF\u7528\uFF09"), groups.map((group) => /* @__PURE__ */ import_react20.default.createElement("option", { key: group.id, value: group.id }, group.name)))), /* @__PURE__ */ import_react20.default.createElement("label", { htmlFor: `${id2}-model` }, "\u6A21\u578B", /* @__PURE__ */ import_react20.default.createElement("select", { id: `${id2}-model`, "aria-label": "\u521B\u4F5C\u6A21\u578B", value: current?.model || "", disabled: disabled || !provider, onChange: (event) => chooseModel(provider, provider?.models.find((item) => item.id === event.target.value)) }, !current && /* @__PURE__ */ import_react20.default.createElement("option", { value: "" }, "\u9009\u62E9\u6A21\u578B"), current && !model && /* @__PURE__ */ import_react20.default.createElement("option", { value: current.model, disabled: true }, current.model, "\uFF08\u5F53\u524D\u4E0D\u53EF\u7528\uFF09"), provider?.models.map((item) => /* @__PURE__ */ import_react20.default.createElement("option", { key: item.id, value: item.id }, item.name)))), (efforts.length > 0 || current?.reasoningEffort) && /* @__PURE__ */ import_react20.default.createElement("label", { htmlFor: `${id2}-effort` }, "\u63A8\u7406\u7B49\u7EA7", /* @__PURE__ */ import_react20.default.createElement("select", { id: `${id2}-effort`, "aria-label": "\u6A21\u578B\u63A8\u7406\u7B49\u7EA7", disabled: disabled || !model, value: current?.reasoningEffort || "", onChange: (event) => {
+  } }, !current && /* @__PURE__ */ import_react23.default.createElement("option", { value: "" }, loading ? "\u6B63\u5728\u8BFB\u53D6\u2026" : "\u9009\u62E9\u63D0\u4F9B\u5546"), current && !provider && /* @__PURE__ */ import_react23.default.createElement("option", { value: current.provider, disabled: true }, current.provider, "\uFF08\u5F53\u524D\u4E0D\u53EF\u7528\uFF09"), groups.map((group) => /* @__PURE__ */ import_react23.default.createElement("option", { key: group.id, value: group.id }, group.name)))), /* @__PURE__ */ import_react23.default.createElement("label", { htmlFor: `${id2}-model` }, "\u6A21\u578B", /* @__PURE__ */ import_react23.default.createElement("select", { id: `${id2}-model`, "aria-label": "\u521B\u4F5C\u6A21\u578B", value: current?.model || "", disabled: disabled || !provider, onChange: (event) => chooseModel(provider, provider?.models.find((item) => item.id === event.target.value)) }, !current && /* @__PURE__ */ import_react23.default.createElement("option", { value: "" }, "\u9009\u62E9\u6A21\u578B"), current && !model && /* @__PURE__ */ import_react23.default.createElement("option", { value: current.model, disabled: true }, current.model, "\uFF08\u5F53\u524D\u4E0D\u53EF\u7528\uFF09"), provider?.models.map((item) => /* @__PURE__ */ import_react23.default.createElement("option", { key: item.id, value: item.id }, item.name)))), (efforts.length > 0 || current?.reasoningEffort) && /* @__PURE__ */ import_react23.default.createElement("label", { htmlFor: `${id2}-effort` }, "\u63A8\u7406\u7B49\u7EA7", /* @__PURE__ */ import_react23.default.createElement("select", { id: `${id2}-effort`, "aria-label": "\u6A21\u578B\u63A8\u7406\u7B49\u7EA7", disabled: disabled || !model, value: current?.reasoningEffort || "", onChange: (event) => {
     const next = { provider: current.provider, model: current.model };
     if (event.target.value) next.reasoningEffort = event.target.value;
     onChange?.(next);
-  } }, /* @__PURE__ */ import_react20.default.createElement("option", { value: "" }, "\u6A21\u578B\u9ED8\u8BA4"), current?.reasoningEffort && !efforts.some((item) => item.id === current.reasoningEffort) && /* @__PURE__ */ import_react20.default.createElement("option", { value: current.reasoningEffort, disabled: true }, current.reasoningEffort, "\uFF08\u5F53\u524D\u4E0D\u53EF\u7528\uFF09"), efforts.map((item) => /* @__PURE__ */ import_react20.default.createElement("option", { key: item.id, value: item.id }, EFFORT_LABELS[item.id] || item.name))))), /* @__PURE__ */ import_react20.default.createElement("p", { className: "wcc-model-selection-hint" }, "\u7528\u4E8E\u4E4B\u540E\u53D1\u8D77\u7684\u521B\u4F5C\uFF1B\u5DF2\u6709\u4EFB\u52A1\u7EE7\u7EED\u4F7F\u7528\u521B\u5EFA\u65F6\u7684\u6A21\u578B\u3002"));
+  } }, /* @__PURE__ */ import_react23.default.createElement("option", { value: "" }, "\u6A21\u578B\u9ED8\u8BA4"), current?.reasoningEffort && !efforts.some((item) => item.id === current.reasoningEffort) && /* @__PURE__ */ import_react23.default.createElement("option", { value: current.reasoningEffort, disabled: true }, current.reasoningEffort, "\uFF08\u5F53\u524D\u4E0D\u53EF\u7528\uFF09"), efforts.map((item) => /* @__PURE__ */ import_react23.default.createElement("option", { key: item.id, value: item.id }, EFFORT_LABELS[item.id] || item.name))))), /* @__PURE__ */ import_react23.default.createElement("p", { className: "wcc-model-selection-hint" }, "\u7528\u4E8E\u4E4B\u540E\u53D1\u8D77\u7684\u521B\u4F5C\uFF1B\u5DF2\u6709\u4EFB\u52A1\u7EE7\u7EED\u4F7F\u7528\u521B\u5EFA\u65F6\u7684\u6A21\u578B\u3002"));
   const modelLabel = loading ? "\u8BFB\u53D6\u6A21\u578B\u2026" : model?.name || current?.model || "\u9009\u62E9\u6A21\u578B";
   const modelState = failure ? "\u52A0\u8F7D\u5931\u8D25" : !loading && !groups.length ? "\u672A\u914D\u7F6E" : unavailable ? "\u4E0D\u53EF\u7528" : normalized?.failures.length ? "\u90E8\u5206\u4E0D\u53EF\u7528" : "";
-  const diagnostics = /* @__PURE__ */ import_react20.default.createElement(import_react20.default.Fragment, null, failure && /* @__PURE__ */ import_react20.default.createElement(UserError, { className: "wcc-model-selection-error", error: failure }), !loading && !failure && !groups.length && /* @__PURE__ */ import_react20.default.createElement("p", { className: "wcc-model-selection-error", role: "status" }, "\u5C1A\u65E0\u53EF\u7528\u6A21\u578B\uFF0C\u8BF7\u6253\u5F00\u6A21\u578B\u8BBE\u7F6E\u6DFB\u52A0\u63D0\u4F9B\u5546\u3002"), unavailable && (groups.length > 0 || !compact) && /* @__PURE__ */ import_react20.default.createElement("p", { className: "wcc-model-selection-error", role: "status" }, "\u8FD9\u4E2A\u6A21\u578B\u76EE\u524D\u4E0D\u53EF\u7528\u3002\u8BF7\u68C0\u67E5\u8FDE\u63A5\u8BBE\u7F6E\uFF0C\u6216\u4E3A\u65B0\u4EFB\u52A1\u9009\u62E9\u5176\u4ED6\u6A21\u578B\u3002"), normalized?.failures.map((item, index2) => /* @__PURE__ */ import_react20.default.createElement("p", { className: "wcc-model-selection-error", key: `${item.id}-${index2}`, role: "status" }, item.name, "\uFF1A", item.message)));
-  return /* @__PURE__ */ import_react20.default.createElement("section", { className: `wcc-model-selection${compact ? " is-compact" : ""}`, "aria-label": "\u521B\u4F5C\u6A21\u578B", "aria-busy": loading }, compact ? /* @__PURE__ */ import_react20.default.createElement("details", { className: "wcc-model-selection-disclosure", onKeyDown: (event) => {
+  const diagnostics = /* @__PURE__ */ import_react23.default.createElement(import_react23.default.Fragment, null, failure && /* @__PURE__ */ import_react23.default.createElement(UserError, { className: "wcc-model-selection-error", error: failure }), !loading && !failure && !groups.length && /* @__PURE__ */ import_react23.default.createElement("p", { className: "wcc-model-selection-error", role: "status" }, "\u5C1A\u65E0\u53EF\u7528\u6A21\u578B\uFF0C\u8BF7\u6253\u5F00\u6A21\u578B\u8BBE\u7F6E\u6DFB\u52A0\u63D0\u4F9B\u5546\u3002"), unavailable && (groups.length > 0 || !compact) && /* @__PURE__ */ import_react23.default.createElement("p", { className: "wcc-model-selection-error", role: "status" }, "\u8FD9\u4E2A\u6A21\u578B\u76EE\u524D\u4E0D\u53EF\u7528\u3002\u8BF7\u68C0\u67E5\u8FDE\u63A5\u8BBE\u7F6E\uFF0C\u6216\u4E3A\u65B0\u4EFB\u52A1\u9009\u62E9\u5176\u4ED6\u6A21\u578B\u3002"), normalized?.failures.map((item, index2) => /* @__PURE__ */ import_react23.default.createElement("p", { className: "wcc-model-selection-error", key: `${item.id}-${index2}`, role: "status" }, item.name, "\uFF1A", item.message)));
+  return /* @__PURE__ */ import_react23.default.createElement("section", { className: `wcc-model-selection${compact ? " is-compact" : ""}`, "aria-label": "\u521B\u4F5C\u6A21\u578B", "aria-busy": loading }, compact ? /* @__PURE__ */ import_react23.default.createElement("details", { className: "wcc-model-selection-disclosure", onKeyDown: (event) => {
     if (event.key === "Escape" && event.currentTarget.open) {
       event.preventDefault();
       event.stopPropagation();
       event.currentTarget.open = false;
       event.currentTarget.querySelector("summary")?.focus();
     }
-  } }, /* @__PURE__ */ import_react20.default.createElement("summary", { "aria-label": [`\u521B\u4F5C\u6A21\u578B\uFF1A${modelLabel}`, effortLabel, modelState].filter(Boolean).join(" \xB7 "), title: [provider?.name || current?.provider, modelLabel, `\u63A8\u7406\uFF1A${effortLabel}`, !onChange && "\u539F\u4EFB\u52A1\u6A21\u578B\u5DF2\u9501\u5B9A"].filter(Boolean).join(" \xB7 ") }, /* @__PURE__ */ import_react20.default.createElement("span", { className: "wcc-model-selection-current" }, modelLabel), /* @__PURE__ */ import_react20.default.createElement("span", { className: "wcc-model-selection-effort" }, "\xB7 ", effortLabel), modelState && /* @__PURE__ */ import_react20.default.createElement("span", { className: "wcc-model-selection-state" }, modelState), !onChange && current && /* @__PURE__ */ import_react20.default.createElement("span", { className: "wcc-model-selection-state" }, "\u5DF2\u9501\u5B9A"), /* @__PURE__ */ import_react20.default.createElement("span", { className: "wcc-model-selection-chevron", "aria-hidden": "true" }, "\u2304")), /* @__PURE__ */ import_react20.default.createElement("div", { className: "wcc-model-selection-expanded" }, fields, diagnostics)) : /* @__PURE__ */ import_react20.default.createElement(import_react20.default.Fragment, null, fields, diagnostics));
+  } }, /* @__PURE__ */ import_react23.default.createElement("summary", { "aria-label": [`\u521B\u4F5C\u6A21\u578B\uFF1A${modelLabel}`, effortLabel, modelState].filter(Boolean).join(" \xB7 "), title: [provider?.name || current?.provider, modelLabel, `\u63A8\u7406\uFF1A${effortLabel}`, !onChange && "\u539F\u4EFB\u52A1\u6A21\u578B\u5DF2\u9501\u5B9A"].filter(Boolean).join(" \xB7 ") }, /* @__PURE__ */ import_react23.default.createElement("span", { className: "wcc-model-selection-current" }, modelLabel), /* @__PURE__ */ import_react23.default.createElement("span", { className: "wcc-model-selection-effort" }, "\xB7 ", effortLabel), modelState && /* @__PURE__ */ import_react23.default.createElement("span", { className: "wcc-model-selection-state" }, modelState), !onChange && current && /* @__PURE__ */ import_react23.default.createElement("span", { className: "wcc-model-selection-state" }, "\u5DF2\u9501\u5B9A"), /* @__PURE__ */ import_react23.default.createElement("span", { className: "wcc-model-selection-chevron", "aria-hidden": "true" }, "\u2304")), /* @__PURE__ */ import_react23.default.createElement("div", { className: "wcc-model-selection-expanded" }, fields, diagnostics)) : /* @__PURE__ */ import_react23.default.createElement(import_react23.default.Fragment, null, fields, diagnostics));
 }
 
 // src/project-assistants.jsx
-var import_react22 = __toESM(require("react"), 1);
+var import_react25 = __toESM(require("react"), 1);
 
 // src/project-step-settings.jsx
-var import_react21 = __toESM(require("react"), 1);
+var import_react24 = __toESM(require("react"), 1);
 
 // src/skill-commands.mjs
 var SKILL_TOKEN = /(^|\s)\/([a-z0-9]+(?:-[a-z0-9]+)*)(?=\s|$)/g;
@@ -14027,10 +14562,10 @@ function skillQueryAtCursor(text2, cursor) {
 
 // src/project-step-settings.jsx
 function StepSkills({ candidates, selected: selected2, onAdd: onAdd2, onRemove: onRemove2, busy }) {
-  const [query, setQuery] = (0, import_react21.useState)("");
+  const [query, setQuery] = (0, import_react24.useState)("");
   const term = query.trim().toLowerCase();
   const matching = candidates.filter((item) => skillSearchText(item).includes(term)).sort((a, b2) => Number(!!b2.favorite) - Number(!!a.favorite));
-  return /* @__PURE__ */ import_react21.default.createElement(import_react21.default.Fragment, null, /* @__PURE__ */ import_react21.default.createElement(
+  return /* @__PURE__ */ import_react24.default.createElement(import_react24.default.Fragment, null, /* @__PURE__ */ import_react24.default.createElement(
     "input",
     {
       type: "search",
@@ -14043,9 +14578,9 @@ function StepSkills({ candidates, selected: selected2, onAdd: onAdd2, onRemove: 
         if (e.key === "Enter") e.preventDefault();
       }
     }
-  ), /* @__PURE__ */ import_react21.default.createElement("div", { className: "wtt-step-skill-list", role: "group", "aria-label": "\u4F7F\u7528\u6280\u80FD" }, matching.map((item) => {
+  ), /* @__PURE__ */ import_react24.default.createElement("div", { className: "wtt-step-skill-list", role: "group", "aria-label": "\u4F7F\u7528\u6280\u80FD" }, matching.map((item) => {
     const checked = selected2.includes(item.name);
-    return /* @__PURE__ */ import_react21.default.createElement("label", { key: item.name }, /* @__PURE__ */ import_react21.default.createElement(
+    return /* @__PURE__ */ import_react24.default.createElement("label", { key: item.name }, /* @__PURE__ */ import_react24.default.createElement(
       "input",
       {
         type: "checkbox",
@@ -14054,17 +14589,17 @@ function StepSkills({ candidates, selected: selected2, onAdd: onAdd2, onRemove: 
         "aria-label": skillLabel(item),
         onChange: () => checked ? onRemove2(item.name) : onAdd2(item.name)
       }
-    ), /* @__PURE__ */ import_react21.default.createElement("span", null, /* @__PURE__ */ import_react21.default.createElement("strong", null, skillLabel(item)), item.label && /* @__PURE__ */ import_react21.default.createElement("small", null, " /", item.name), item.description && /* @__PURE__ */ import_react21.default.createElement("small", { title: item.description }, item.description)));
-  }), !matching.length && /* @__PURE__ */ import_react21.default.createElement("small", { role: "status" }, "\u6CA1\u6709\u5339\u914D\u7684\u6280\u80FD")), selected2.length >= 24 && /* @__PURE__ */ import_react21.default.createElement("small", { role: "status" }, "\u6700\u591A\u9009\u62E9 24 \u4E2A\u6280\u80FD"));
+    ), /* @__PURE__ */ import_react24.default.createElement("span", null, /* @__PURE__ */ import_react24.default.createElement("strong", null, skillLabel(item)), item.label && /* @__PURE__ */ import_react24.default.createElement("small", null, " /", item.name), item.description && /* @__PURE__ */ import_react24.default.createElement("small", { title: item.description }, item.description)));
+  }), !matching.length && /* @__PURE__ */ import_react24.default.createElement("small", { role: "status" }, "\u6CA1\u6709\u5339\u914D\u7684\u6280\u80FD")), selected2.length >= 24 && /* @__PURE__ */ import_react24.default.createElement("small", { role: "status" }, "\u6700\u591A\u9009\u62E9 24 \u4E2A\u6280\u80FD"));
 }
 function StepSettings({ step, plan, act, changeIndex, skillsOnly, catalog, catalogError, catalogLoading, onRefreshSkills, busy, onClose }) {
-  const ref = (0, import_react21.useRef)(null), titleId = (0, import_react21.useId)();
-  const [scopeToken] = (0, import_react21.useState)(plan.scopeToken);
-  const [instruction, setInstruction] = (0, import_react21.useState)(step.instruction);
-  const [skills, setSkills] = (0, import_react21.useState)(step.selectedSkills || []);
-  const [manual, setManual] = (0, import_react21.useState)(step.confirmVersion);
-  const [error, setError] = (0, import_react21.useState)("");
-  (0, import_react21.useEffect)(() => {
+  const ref = (0, import_react24.useRef)(null), titleId = (0, import_react24.useId)();
+  const [scopeToken] = (0, import_react24.useState)(plan.scopeToken);
+  const [instruction, setInstruction] = (0, import_react24.useState)(step.instruction);
+  const [skills, setSkills] = (0, import_react24.useState)(step.selectedSkills || []);
+  const [manual, setManual] = (0, import_react24.useState)(step.confirmVersion);
+  const [error, setError] = (0, import_react24.useState)("");
+  (0, import_react24.useEffect)(() => {
     ref.current?.showModal();
   }, []);
   async function save(event) {
@@ -14090,10 +14625,10 @@ function StepSettings({ step, plan, act, changeIndex, skillsOnly, catalog, catal
   if (catalogLoading) placeholder = "\u6B63\u5728\u8BFB\u53D6\u6280\u80FD\u2026";
   else if (!candidates.length) placeholder = catalogError ? "\u6280\u80FD\u8BFB\u53D6\u5931\u8D25" : "\u6682\u65E0\u53EF\u9009\u6280\u80FD";
   else if (!available.length) placeholder = "\u5DF2\u5168\u90E8\u9009\u4E2D";
-  return /* @__PURE__ */ import_react21.default.createElement("dialog", { ref, "aria-labelledby": titleId, className: "wtt-dialog wtt-step-settings", onCancel: (event) => {
+  return /* @__PURE__ */ import_react24.default.createElement("dialog", { ref, "aria-labelledby": titleId, className: "wtt-dialog wtt-step-settings", onCancel: (event) => {
     event.preventDefault();
     if (!busy) onClose();
-  } }, /* @__PURE__ */ import_react21.default.createElement("form", { onSubmit: save }, /* @__PURE__ */ import_react21.default.createElement(DialogHeader, { title: skillsOnly ? "\u9009\u62E9\u6280\u80FD" : "\u6B65\u9AA4\u8BBE\u7F6E", titleId, description: step.title, onClose, busy }), /* @__PURE__ */ import_react21.default.createElement(DialogBody, null, !skillsOnly && /* @__PURE__ */ import_react21.default.createElement("label", { className: "wtt-field" }, /* @__PURE__ */ import_react21.default.createElement("span", null, "\u8FD9\u4E00\u6B65\u600E\u4E48\u505A"), /* @__PURE__ */ import_react21.default.createElement("textarea", { autoFocus: true, required: true, maxLength: 4e3, rows: 4, value: instruction, onChange: (e) => setInstruction(e.target.value) })), step.executor !== "codex" && /* @__PURE__ */ import_react21.default.createElement("div", { className: "wtt-field" }, !!selected2.length && /* @__PURE__ */ import_react21.default.createElement("div", { className: "wtt-selected-skills" }, selected2.map((name2) => /* @__PURE__ */ import_react21.default.createElement(UiButton, { size: "compact", key: name2, disabled: busy, "aria-label": "\u79FB\u9664\u6280\u80FD " + name2, onClick: () => remove2(name2) }, skillLabel(candidates.find((item) => item.name === name2) || { name: name2 }), " \xD7"))), skillsOnly && candidates.length > 0 ? /* @__PURE__ */ import_react21.default.createElement(
+  } }, /* @__PURE__ */ import_react24.default.createElement("form", { onSubmit: save }, /* @__PURE__ */ import_react24.default.createElement(DialogHeader, { title: skillsOnly ? "\u9009\u62E9\u6280\u80FD" : "\u6B65\u9AA4\u8BBE\u7F6E", titleId, description: step.title, onClose, busy }), /* @__PURE__ */ import_react24.default.createElement(DialogBody, null, !skillsOnly && /* @__PURE__ */ import_react24.default.createElement("label", { className: "wtt-field" }, /* @__PURE__ */ import_react24.default.createElement("span", null, "\u8FD9\u4E00\u6B65\u600E\u4E48\u505A"), /* @__PURE__ */ import_react24.default.createElement("textarea", { autoFocus: true, required: true, maxLength: 4e3, rows: 4, value: instruction, onChange: (e) => setInstruction(e.target.value) })), step.executor !== "codex" && /* @__PURE__ */ import_react24.default.createElement("div", { className: "wtt-field" }, !!selected2.length && /* @__PURE__ */ import_react24.default.createElement("div", { className: "wtt-selected-skills" }, selected2.map((name2) => /* @__PURE__ */ import_react24.default.createElement(UiButton, { size: "compact", key: name2, disabled: busy, "aria-label": "\u79FB\u9664\u6280\u80FD " + name2, onClick: () => remove2(name2) }, skillLabel(candidates.find((item) => item.name === name2) || { name: name2 }), " \xD7"))), skillsOnly && candidates.length > 0 ? /* @__PURE__ */ import_react24.default.createElement(
     StepSkills,
     {
       candidates,
@@ -14102,22 +14637,22 @@ function StepSettings({ step, plan, act, changeIndex, skillsOnly, catalog, catal
       onAdd: (name2) => setSkills([...skills, name2]),
       onRemove: remove2
     }
-  ) : /* @__PURE__ */ import_react21.default.createElement("label", null, "\u4F7F\u7528\u6280\u80FD", /* @__PURE__ */ import_react21.default.createElement("select", { disabled: catalogLoading || !available.length || selected2.length >= 24, value: "", onChange: (e) => {
+  ) : /* @__PURE__ */ import_react24.default.createElement("label", null, "\u4F7F\u7528\u6280\u80FD", /* @__PURE__ */ import_react24.default.createElement("select", { disabled: catalogLoading || !available.length || selected2.length >= 24, value: "", onChange: (e) => {
     if (e.target.value) setSkills([...skills, e.target.value]);
-  } }, /* @__PURE__ */ import_react21.default.createElement("option", { value: "" }, selected2.length >= 24 ? "\u6BCF\u6B65\u6700\u591A\u9009\u62E9 24 \u4E2A\u6280\u80FD" : placeholder), available.map((item) => /* @__PURE__ */ import_react21.default.createElement("option", { key: item.name, value: item.name }, skillLabel(item))))), catalogError && /* @__PURE__ */ import_react21.default.createElement("small", { role: "alert" }, catalogError), !catalogLoading && (catalogError || !candidates.length) && /* @__PURE__ */ import_react21.default.createElement(UiButton, { size: "compact", onClick: () => void onRefreshSkills().catch(() => {
-  }) }, "\u5237\u65B0\u6280\u80FD\u5217\u8868")), skillsOnly && !instruction.trim() && /* @__PURE__ */ import_react21.default.createElement("p", { role: "alert" }, "\u79FB\u9664\u540E\u63D0\u793A\u8BCD\u4E3A\u7A7A\uFF0C\u8BF7\u5728\u300C\u6B65\u9AA4\u8BBE\u7F6E\u300D\u91CC\u8865\u5145\u8FD9\u4E00\u6B65\u7684\u8981\u6C42\u3002"), !skillsOnly && /* @__PURE__ */ import_react21.default.createElement("label", null, "\u6210\u679C\u5B8C\u6210\u540E", /* @__PURE__ */ import_react21.default.createElement("select", { disabled: step.canRepair, value: manual ? "manual" : "auto", onChange: (e) => setManual(e.target.value === "manual") }, /* @__PURE__ */ import_react21.default.createElement("option", { value: "auto" }, "\u68C0\u67E5\u901A\u8FC7\u540E\u81EA\u52A8\u7EE7\u7EED"), /* @__PURE__ */ import_react21.default.createElement("option", { value: "manual" }, "\u7B49\u6211\u786E\u8BA4\u6210\u679C\u7248\u672C"))), error && /* @__PURE__ */ import_react21.default.createElement("p", { role: "alert" }, error)), /* @__PURE__ */ import_react21.default.createElement(DialogFooter, null, /* @__PURE__ */ import_react21.default.createElement(UiButton, { disabled: busy, onClick: onClose }, "\u53D6\u6D88"), /* @__PURE__ */ import_react21.default.createElement(UiButton, { variant: "primary", type: "submit", disabled: busy || !instruction.trim() }, step.canRepair ? "\u4FDD\u5B58\u5E76\u91CD\u8BD5" : skillsOnly ? "\u4FDD\u5B58\u6280\u80FD" : "\u4FDD\u5B58\u6B65\u9AA4"))));
+  } }, /* @__PURE__ */ import_react24.default.createElement("option", { value: "" }, selected2.length >= 24 ? "\u6BCF\u6B65\u6700\u591A\u9009\u62E9 24 \u4E2A\u6280\u80FD" : placeholder), available.map((item) => /* @__PURE__ */ import_react24.default.createElement("option", { key: item.name, value: item.name }, skillLabel(item))))), catalogError && /* @__PURE__ */ import_react24.default.createElement("small", { role: "alert" }, catalogError), !catalogLoading && (catalogError || !candidates.length) && /* @__PURE__ */ import_react24.default.createElement(UiButton, { size: "compact", onClick: () => void onRefreshSkills().catch(() => {
+  }) }, "\u5237\u65B0\u6280\u80FD\u5217\u8868")), skillsOnly && !instruction.trim() && /* @__PURE__ */ import_react24.default.createElement("p", { role: "alert" }, "\u79FB\u9664\u540E\u63D0\u793A\u8BCD\u4E3A\u7A7A\uFF0C\u8BF7\u5728\u300C\u6B65\u9AA4\u8BBE\u7F6E\u300D\u91CC\u8865\u5145\u8FD9\u4E00\u6B65\u7684\u8981\u6C42\u3002"), !skillsOnly && /* @__PURE__ */ import_react24.default.createElement("label", null, "\u6210\u679C\u5B8C\u6210\u540E", /* @__PURE__ */ import_react24.default.createElement("select", { disabled: step.canRepair, value: manual ? "manual" : "auto", onChange: (e) => setManual(e.target.value === "manual") }, /* @__PURE__ */ import_react24.default.createElement("option", { value: "auto" }, "\u68C0\u67E5\u901A\u8FC7\u540E\u81EA\u52A8\u7EE7\u7EED"), /* @__PURE__ */ import_react24.default.createElement("option", { value: "manual" }, "\u7B49\u6211\u786E\u8BA4\u6210\u679C\u7248\u672C"))), error && /* @__PURE__ */ import_react24.default.createElement("p", { role: "alert" }, error)), /* @__PURE__ */ import_react24.default.createElement(DialogFooter, null, /* @__PURE__ */ import_react24.default.createElement(UiButton, { disabled: busy, onClick: onClose }, "\u53D6\u6D88"), /* @__PURE__ */ import_react24.default.createElement(UiButton, { variant: "primary", type: "submit", disabled: busy || !instruction.trim() }, step.canRepair ? "\u4FDD\u5B58\u5E76\u91CD\u8BD5" : skillsOnly ? "\u4FDD\u5B58\u6280\u80FD" : "\u4FDD\u5B58\u6B65\u9AA4"))));
 }
 
 // src/project-assistants.jsx
 var empty2 = { defaults: [], assistants: [] };
 var newAssistant = { name: "", role: "", instruction: "", modelSelection: null, selectedSkills: [] };
 function useProjectAssistants(call, projectId, active = true) {
-  const api = (0, import_react22.useRef)(call), epoch = (0, import_react22.useRef)(0);
+  const api = (0, import_react25.useRef)(call), epoch = (0, import_react25.useRef)(0);
   api.current = call;
-  const [record, setRecord] = (0, import_react22.useState)(null), [view, setView] = (0, import_react22.useState)(null);
-  const [loading, setLoading] = (0, import_react22.useState)(false), [error, setError] = (0, import_react22.useState)("");
+  const [record, setRecord] = (0, import_react25.useState)(null), [view, setView] = (0, import_react25.useState)(null);
+  const [loading, setLoading] = (0, import_react25.useState)(false), [error, setError] = (0, import_react25.useState)("");
   const data = record?.projectId === projectId ? record.data : empty2;
-  const run3 = (0, import_react22.useCallback)(async (action = "assistants", payload) => {
+  const run3 = (0, import_react25.useCallback)(async (action = "assistants", payload) => {
     const sequence = ++epoch.current;
     setLoading(true);
     setError("");
@@ -14133,7 +14668,7 @@ function useProjectAssistants(call, projectId, active = true) {
       if (sequence === epoch.current) setLoading(false);
     }
   }, [projectId]);
-  (0, import_react22.useEffect)(() => {
+  (0, import_react25.useEffect)(() => {
     if (active) void run3();
     else setView(null);
     return () => {
@@ -14164,7 +14699,7 @@ function StepAssistantPicker({ team, plan, step, act, busy, changeIndex }) {
     ...changeIndex === void 0 ? { stepId: step.id } : { changeId: plan.change.id, changeIndex },
     assistantId
   });
-  return /* @__PURE__ */ import_react22.default.createElement(import_react22.default.Fragment, null, /* @__PURE__ */ import_react22.default.createElement(
+  return /* @__PURE__ */ import_react25.default.createElement(import_react25.default.Fragment, null, /* @__PURE__ */ import_react25.default.createElement(
     "select",
     {
       className: "wtt-assistant-select",
@@ -14174,24 +14709,24 @@ function StepAssistantPicker({ team, plan, step, act, busy, changeIndex }) {
       onChange: (event) => change(event.target.value),
       title: step.assistantInstruction || "\u6309\u52A9\u624B\u7684\u6A21\u578B\u3001\u6280\u80FD\u548C\u5DE5\u4F5C\u8981\u6C42\u6267\u884C\u8FD9\u4E00\u6B65"
     },
-    /* @__PURE__ */ import_react22.default.createElement("option", { value: "" }, projectAgentName, "\u81EA\u5DF1\u505A"),
-    missing && /* @__PURE__ */ import_react22.default.createElement("option", { disabled: true, value: current }, step.assistantName || "\u539F\u52A9\u624B", " \xB7 \u4E0D\u53EF\u7528"),
-    team.assistants.map((item) => /* @__PURE__ */ import_react22.default.createElement("option", { key: item.id, value: item.id }, item.name))
-  ), team.error && /* @__PURE__ */ import_react22.default.createElement(UiButton, { size: "compact", title: team.error, onClick: team.openManager }, "\u91CD\u65B0\u8BFB\u53D6\u52A9\u624B"));
+    /* @__PURE__ */ import_react25.default.createElement("option", { value: "" }, projectAgentName, "\u81EA\u5DF1\u505A"),
+    missing && /* @__PURE__ */ import_react25.default.createElement("option", { disabled: true, value: current }, step.assistantName || "\u539F\u52A9\u624B", " \xB7 \u4E0D\u53EF\u7528"),
+    team.assistants.map((item) => /* @__PURE__ */ import_react25.default.createElement("option", { key: item.id, value: item.id }, item.name))
+  ), team.error && /* @__PURE__ */ import_react25.default.createElement(UiButton, { size: "compact", title: team.error, onClick: team.openManager }, "\u91CD\u65B0\u8BFB\u53D6\u52A9\u624B"));
 }
 function AssistantSkills({ catalog, catalogLoading, catalogError, onRefreshSkills, assistant, update, busy }) {
-  const [expanded, setExpanded] = (0, import_react22.useState)(false);
-  const candidates = (0, import_react22.useMemo)(() => [...new Map((catalog?.skills || []).map((item) => [item.name, item])).values()], [catalog]);
+  const [expanded, setExpanded] = (0, import_react25.useState)(false);
+  const candidates = (0, import_react25.useMemo)(() => [...new Map((catalog?.skills || []).map((item) => [item.name, item])).values()], [catalog]);
   const skills = assistant.selectedSkills || [];
   const selected2 = [.../* @__PURE__ */ new Set([...skills, ...extractSkillNames(assistant.instruction)])];
   const remove2 = (name2) => {
     update("selectedSkills")(skills.filter((value) => value !== name2));
     update("instruction")(removeSkillCommand(assistant.instruction, name2));
   };
-  return /* @__PURE__ */ import_react22.default.createElement("div", { className: "wtt-field" }, /* @__PURE__ */ import_react22.default.createElement("div", { className: "wtt-team-skills" }, /* @__PURE__ */ import_react22.default.createElement(UiButton, { size: "compact", disabled: busy, "aria-expanded": expanded, onClick: () => setExpanded(!expanded) }, "\u5E38\u7528\u6280\u80FD", selected2.length ? " \xB7 " + selected2.length : "", /* @__PURE__ */ import_react22.default.createElement(UiIcon, { name: "chevronDown", size: 14 })), /* @__PURE__ */ import_react22.default.createElement("div", { className: "wtt-selected-skills" }, selected2.map((name2) => {
+  return /* @__PURE__ */ import_react25.default.createElement("div", { className: "wtt-field" }, /* @__PURE__ */ import_react25.default.createElement("div", { className: "wtt-team-skills" }, /* @__PURE__ */ import_react25.default.createElement(UiButton, { size: "compact", disabled: busy, "aria-expanded": expanded, onClick: () => setExpanded(!expanded) }, "\u5E38\u7528\u6280\u80FD", selected2.length ? " \xB7 " + selected2.length : "", /* @__PURE__ */ import_react25.default.createElement(UiIcon, { name: "chevronDown", size: 14 })), /* @__PURE__ */ import_react25.default.createElement("div", { className: "wtt-selected-skills" }, selected2.map((name2) => {
     const item = candidates.find((value) => value.name === name2);
-    return /* @__PURE__ */ import_react22.default.createElement(UiButton, { size: "compact", key: name2, disabled: busy, "aria-label": "\u79FB\u9664\u6280\u80FD " + name2, onClick: () => remove2(name2) }, item ? skillLabel(item) : name2 + (!catalogLoading && catalog ? " \xB7 \u4E0D\u53EF\u7528" : ""), " \xD7");
-  }))), expanded && /* @__PURE__ */ import_react22.default.createElement(import_react22.default.Fragment, null, catalogError && /* @__PURE__ */ import_react22.default.createElement("small", { role: "alert" }, catalogError), catalogLoading ? /* @__PURE__ */ import_react22.default.createElement("small", { role: "status" }, "\u6B63\u5728\u8BFB\u53D6\u6280\u80FD\u2026") : candidates.length ? /* @__PURE__ */ import_react22.default.createElement(
+    return /* @__PURE__ */ import_react25.default.createElement(UiButton, { size: "compact", key: name2, disabled: busy, "aria-label": "\u79FB\u9664\u6280\u80FD " + name2, onClick: () => remove2(name2) }, item ? skillLabel(item) : name2 + (!catalogLoading && catalog ? " \xB7 \u4E0D\u53EF\u7528" : ""), " \xD7");
+  }))), expanded && /* @__PURE__ */ import_react25.default.createElement(import_react25.default.Fragment, null, catalogError && /* @__PURE__ */ import_react25.default.createElement("small", { role: "alert" }, catalogError), catalogLoading ? /* @__PURE__ */ import_react25.default.createElement("small", { role: "status" }, "\u6B63\u5728\u8BFB\u53D6\u6280\u80FD\u2026") : candidates.length ? /* @__PURE__ */ import_react25.default.createElement(
     StepSkills,
     {
       candidates,
@@ -14200,12 +14735,12 @@ function AssistantSkills({ catalog, catalogLoading, catalogError, onRefreshSkill
       onAdd: (name2) => update("selectedSkills")([...skills, name2]),
       onRemove: remove2
     }
-  ) : /* @__PURE__ */ import_react22.default.createElement(UiButton, { size: "compact", onClick: () => void onRefreshSkills().catch(() => {
+  ) : /* @__PURE__ */ import_react25.default.createElement(UiButton, { size: "compact", onClick: () => void onRefreshSkills().catch(() => {
   }) }, "\u5237\u65B0\u6280\u80FD\u5217\u8868")));
 }
 function AssistantDirectory({ team, models, projectName: projectName2, ...skillProps }) {
-  const titleId = (0, import_react22.useId)(), panel = (0, import_react22.useRef)(null), pending = (0, import_react22.useRef)(false), back = (0, import_react22.useRef)(null);
-  const [scope, setScope] = (0, import_react22.useState)("workspace"), [editing, setEditing] = (0, import_react22.useState)(null);
+  const titleId = (0, import_react25.useId)(), panel = (0, import_react25.useRef)(null), pending = (0, import_react25.useRef)(false), back = (0, import_react25.useRef)(null);
+  const [scope, setScope] = (0, import_react25.useState)("workspace"), [editing, setEditing] = (0, import_react25.useState)(null);
   const local = scope === "project", list = local ? team.assistants : team.defaults;
   const busy = team.loading, assistant = editing?.assistant;
   const update = (field) => (value) => setEditing((old) => ({ ...old, assistant: { ...old.assistant, [field]: value } }));
@@ -14227,7 +14762,7 @@ function AssistantDirectory({ team, models, projectName: projectName2, ...skillP
       pending.current = false;
     }
   };
-  (0, import_react22.useLayoutEffect)(() => {
+  (0, import_react25.useLayoutEffect)(() => {
     const element = panel.current;
     const document2 = element.ownerDocument, previous = document2.activeElement;
     const covered = [...element.parentElement.children].filter((el) => el !== element && !el.inert);
@@ -14241,12 +14776,12 @@ function AssistantDirectory({ team, models, projectName: projectName2, ...skillP
       if (previous?.isConnected) previous.focus({ preventScroll: true });
     };
   }, []);
-  (0, import_react22.useLayoutEffect)(() => {
+  (0, import_react25.useLayoutEffect)(() => {
     panel.current.querySelector(".wtt-ui-dialog-body").scrollTop = 0;
     const field = assistant ? panel.current.querySelector("input:not([readonly])") : back.current;
     (field || panel.current).focus({ preventScroll: true });
   }, [!!assistant, scope]);
-  return /* @__PURE__ */ import_react22.default.createElement(
+  return /* @__PURE__ */ import_react25.default.createElement(
     "section",
     {
       ref: panel,
@@ -14262,10 +14797,10 @@ function AssistantDirectory({ team, models, projectName: projectName2, ...skillP
         }
       }
     },
-    /* @__PURE__ */ import_react22.default.createElement("form", { onSubmit: (e) => {
+    /* @__PURE__ */ import_react25.default.createElement("form", { onSubmit: (e) => {
       e.preventDefault();
       if (assistant) void save(false);
-    } }, /* @__PURE__ */ import_react22.default.createElement(
+    } }, /* @__PURE__ */ import_react25.default.createElement(
       DialogHeader,
       {
         titleId,
@@ -14274,7 +14809,7 @@ function AssistantDirectory({ team, models, projectName: projectName2, ...skillP
         onClose: team.closeManager,
         busy: busy && !!assistant
       }
-    ), /* @__PURE__ */ import_react22.default.createElement(DialogBody, null, team.error && /* @__PURE__ */ import_react22.default.createElement("p", { role: "alert" }, team.error), assistant ? /* @__PURE__ */ import_react22.default.createElement("fieldset", { disabled: busy, className: "wtt-team-fields" }, /* @__PURE__ */ import_react22.default.createElement("label", { className: "wtt-field" }, "\u52A9\u624B\u540D\u79F0", /* @__PURE__ */ import_react22.default.createElement(
+    ), /* @__PURE__ */ import_react25.default.createElement(DialogBody, null, team.error && /* @__PURE__ */ import_react25.default.createElement("p", { role: "alert" }, team.error), assistant ? /* @__PURE__ */ import_react25.default.createElement("fieldset", { disabled: busy, className: "wtt-team-fields" }, /* @__PURE__ */ import_react25.default.createElement("label", { className: "wtt-field" }, "\u52A9\u624B\u540D\u79F0", /* @__PURE__ */ import_react25.default.createElement(
       "input",
       {
         required: true,
@@ -14287,7 +14822,7 @@ function AssistantDirectory({ team, models, projectName: projectName2, ...skillP
         value: assistant.name,
         onChange: (e) => update("name")(e.target.value)
       }
-    )), /* @__PURE__ */ import_react22.default.createElement("label", { className: "wtt-field" }, "\u8D1F\u8D23\u4EC0\u4E48", /* @__PURE__ */ import_react22.default.createElement(
+    )), /* @__PURE__ */ import_react25.default.createElement("label", { className: "wtt-field" }, "\u8D1F\u8D23\u4EC0\u4E48", /* @__PURE__ */ import_react25.default.createElement(
       "input",
       {
         required: true,
@@ -14297,7 +14832,7 @@ function AssistantDirectory({ team, models, projectName: projectName2, ...skillP
         placeholder: "\u6574\u7406\u811A\u672C\u548C\u5206\u955C",
         onChange: (e) => update("role")(e.target.value)
       }
-    )), /* @__PURE__ */ import_react22.default.createElement("div", { className: "wtt-team-model", role: "group", "aria-label": "\u6B65\u9AA4\u9ED8\u8BA4\u6A21\u578B" }, /* @__PURE__ */ import_react22.default.createElement("span", null, "\u6B65\u9AA4\u6A21\u578B"), /* @__PURE__ */ import_react22.default.createElement(ModelSelection, { ...models, compact: true, selection: assistant.modelSelection, onChange: busy ? void 0 : update("modelSelection") }), assistant.modelSelection && /* @__PURE__ */ import_react22.default.createElement(UiButton, { size: "compact", variant: "ghost", onClick: () => update("modelSelection")(null) }, "\u6062\u590D\u9ED8\u8BA4\u6A21\u578B")), /* @__PURE__ */ import_react22.default.createElement(AssistantSkills, { ...skillProps, busy, assistant, update }), /* @__PURE__ */ import_react22.default.createElement("label", { className: "wtt-field" }, "\u5DE5\u4F5C\u8981\u6C42\uFF08\u63D0\u793A\u8BCD\uFF09", /* @__PURE__ */ import_react22.default.createElement(
+    )), /* @__PURE__ */ import_react25.default.createElement("div", { className: "wtt-team-model", role: "group", "aria-label": "\u6B65\u9AA4\u9ED8\u8BA4\u6A21\u578B" }, /* @__PURE__ */ import_react25.default.createElement("span", null, "\u6B65\u9AA4\u6A21\u578B"), /* @__PURE__ */ import_react25.default.createElement(ModelSelection, { ...models, compact: true, selection: assistant.modelSelection, onChange: busy ? void 0 : update("modelSelection") }), assistant.modelSelection && /* @__PURE__ */ import_react25.default.createElement(UiButton, { size: "compact", variant: "ghost", onClick: () => update("modelSelection")(null) }, "\u6062\u590D\u9ED8\u8BA4\u6A21\u578B")), /* @__PURE__ */ import_react25.default.createElement(AssistantSkills, { ...skillProps, busy, assistant, update }), /* @__PURE__ */ import_react25.default.createElement("label", { className: "wtt-field" }, "\u5DE5\u4F5C\u8981\u6C42\uFF08\u63D0\u793A\u8BCD\uFF09", /* @__PURE__ */ import_react25.default.createElement(
       "textarea",
       {
         required: true,
@@ -14307,7 +14842,7 @@ function AssistantDirectory({ team, models, projectName: projectName2, ...skillP
         value: assistant.instruction,
         onChange: (e) => update("instruction")(e.target.value)
       }
-    ))) : /* @__PURE__ */ import_react22.default.createElement(import_react22.default.Fragment, null, /* @__PURE__ */ import_react22.default.createElement("div", { className: "wtt-team-scopes", role: "group", "aria-label": "\u52A9\u624B\u914D\u7F6E\u8303\u56F4" }, /* @__PURE__ */ import_react22.default.createElement(UiButton, { ref: back, size: "compact", variant: "ghost", "aria-pressed": !local, onClick: () => setScope("workspace") }, "\u5DE5\u4F5C\u53F0\u9ED8\u8BA4"), /* @__PURE__ */ import_react22.default.createElement(UiButton, { size: "compact", variant: "ghost", "aria-pressed": local, onClick: () => setScope("project") }, "\u4EC5\u672C\u9879\u76EE")), list.map((item) => /* @__PURE__ */ import_react22.default.createElement(
+    ))) : /* @__PURE__ */ import_react25.default.createElement(import_react25.default.Fragment, null, /* @__PURE__ */ import_react25.default.createElement("div", { className: "wtt-team-scopes", role: "group", "aria-label": "\u52A9\u624B\u914D\u7F6E\u8303\u56F4" }, /* @__PURE__ */ import_react25.default.createElement(UiButton, { ref: back, size: "compact", variant: "ghost", "aria-pressed": !local, onClick: () => setScope("workspace") }, "\u5DE5\u4F5C\u53F0\u9ED8\u8BA4"), /* @__PURE__ */ import_react25.default.createElement(UiButton, { size: "compact", variant: "ghost", "aria-pressed": local, onClick: () => setScope("project") }, "\u4EC5\u672C\u9879\u76EE")), list.map((item) => /* @__PURE__ */ import_react25.default.createElement(
       UiButton,
       {
         className: "wtt-team-row",
@@ -14317,14 +14852,14 @@ function AssistantDirectory({ team, models, projectName: projectName2, ...skillP
         "aria-label": "\u7F16\u8F91" + item.name,
         onClick: () => edit(item)
       },
-      /* @__PURE__ */ import_react22.default.createElement("span", null, /* @__PURE__ */ import_react22.default.createElement("strong", null, item.name), /* @__PURE__ */ import_react22.default.createElement("small", null, item.role)),
-      local && /* @__PURE__ */ import_react22.default.createElement("small", null, item.overridden ? "\u5DF2\u8C03\u6574" : "\u8DDF\u968F\u9ED8\u8BA4"),
-      /* @__PURE__ */ import_react22.default.createElement(UiIcon, { name: "chevronRight", size: 15 })
-    )), busy && !list.length && /* @__PURE__ */ import_react22.default.createElement("p", { role: "status" }, "\u6B63\u5728\u8BFB\u53D6\u52A9\u624B\u2026"), !busy && !team.error && !list.length && /* @__PURE__ */ import_react22.default.createElement("p", null, "\u8FD8\u6CA1\u6709\u52A9\u624B\uFF0C\u5728\u5DE5\u4F5C\u53F0\u9ED8\u8BA4\u91CC\u6DFB\u52A0\u3002"))), /* @__PURE__ */ import_react22.default.createElement(DialogFooter, null, !assistant && team.error && /* @__PURE__ */ import_react22.default.createElement(UiButton, { disabled: busy, onClick: () => void team.run() }, "\u91CD\u65B0\u8BFB\u53D6"), assistant && local && assistant.overridden && /* @__PURE__ */ import_react22.default.createElement(UiButton, { size: "compact", variant: "ghost", disabled: busy, onClick: () => void save(true) }, "\u6062\u590D\u5DE5\u4F5C\u53F0\u9ED8\u8BA4"), /* @__PURE__ */ import_react22.default.createElement(UiButton, { disabled: busy && !!assistant, onClick: cancel }, assistant ? "\u53D6\u6D88" : "\u5173\u95ED"), assistant ? /* @__PURE__ */ import_react22.default.createElement(UiButton, { type: "submit", variant: "primary", disabled: busy || !assistant.name.trim() || !assistant.role.trim() || !assistant.instruction.trim() }, local ? "\u4EC5\u4FDD\u5B58\u5230\u672C\u9879\u76EE" : "\u4FDD\u5B58\u4E3A\u5DE5\u4F5C\u53F0\u9ED8\u8BA4") : !local && /* @__PURE__ */ import_react22.default.createElement(UiButton, { variant: "primary", disabled: busy || !team.revision, onClick: () => edit(newAssistant) }, "\u65B0\u5EFA\u52A9\u624B")))
+      /* @__PURE__ */ import_react25.default.createElement("span", null, /* @__PURE__ */ import_react25.default.createElement("strong", null, item.name), /* @__PURE__ */ import_react25.default.createElement("small", null, item.role)),
+      local && /* @__PURE__ */ import_react25.default.createElement("small", null, item.overridden ? "\u5DF2\u8C03\u6574" : "\u8DDF\u968F\u9ED8\u8BA4"),
+      /* @__PURE__ */ import_react25.default.createElement(UiIcon, { name: "chevronRight", size: 15 })
+    )), busy && !list.length && /* @__PURE__ */ import_react25.default.createElement("p", { role: "status" }, "\u6B63\u5728\u8BFB\u53D6\u52A9\u624B\u2026"), !busy && !team.error && !list.length && /* @__PURE__ */ import_react25.default.createElement("p", null, "\u8FD8\u6CA1\u6709\u52A9\u624B\uFF0C\u5728\u5DE5\u4F5C\u53F0\u9ED8\u8BA4\u91CC\u6DFB\u52A0\u3002"))), /* @__PURE__ */ import_react25.default.createElement(DialogFooter, null, !assistant && team.error && /* @__PURE__ */ import_react25.default.createElement(UiButton, { disabled: busy, onClick: () => void team.run() }, "\u91CD\u65B0\u8BFB\u53D6"), assistant && local && assistant.overridden && /* @__PURE__ */ import_react25.default.createElement(UiButton, { size: "compact", variant: "ghost", disabled: busy, onClick: () => void save(true) }, "\u6062\u590D\u5DE5\u4F5C\u53F0\u9ED8\u8BA4"), /* @__PURE__ */ import_react25.default.createElement(UiButton, { disabled: busy && !!assistant, onClick: cancel }, assistant ? "\u53D6\u6D88" : "\u5173\u95ED"), assistant ? /* @__PURE__ */ import_react25.default.createElement(UiButton, { type: "submit", variant: "primary", disabled: busy || !assistant.name.trim() || !assistant.role.trim() || !assistant.instruction.trim() }, local ? "\u4EC5\u4FDD\u5B58\u5230\u672C\u9879\u76EE" : "\u4FDD\u5B58\u4E3A\u5DE5\u4F5C\u53F0\u9ED8\u8BA4") : !local && /* @__PURE__ */ import_react25.default.createElement(UiButton, { variant: "primary", disabled: busy || !team.revision, onClick: () => edit(newAssistant) }, "\u65B0\u5EFA\u52A9\u624B")))
   );
 }
 function AssistantManager(props) {
-  return props.team?.open ? /* @__PURE__ */ import_react22.default.createElement(AssistantDirectory, { ...props }) : null;
+  return props.team?.open ? /* @__PURE__ */ import_react25.default.createElement(AssistantDirectory, { ...props }) : null;
 }
 
 // src/project-template-editor.jsx
@@ -14335,17 +14870,17 @@ function TemplateStep({ step, patch, models, skillProps, busy }) {
   const missing = step.assistantId && !assistant;
   const update = (key) => (value) => patch({ [key]: value });
   const follow = assistant ? "\u8DDF\u968F\u52A9\u624B" : "\u6062\u590D\u9ED8\u8BA4";
-  return /* @__PURE__ */ import_react23.default.createElement("div", { className: "wtt-template-fields" }, /* @__PURE__ */ import_react23.default.createElement("label", null, "\u6B65\u9AA4\u540D\u79F0", /* @__PURE__ */ import_react23.default.createElement("input", { maxLength: 160, value: step.title, placeholder: "\u4F8B\u5982\uFF0C\u751F\u6210\u5BA1\u7247\u56FE", onChange: (e) => patch({ title: e.target.value }) })), /* @__PURE__ */ import_react23.default.createElement("div", { className: "wtt-template-pair" }, /* @__PURE__ */ import_react23.default.createElement("label", null, "\u6210\u679C\u7C7B\u578B", /* @__PURE__ */ import_react23.default.createElement("select", { disabled: external, value: step.type, onChange: (e) => patch({ type: e.target.value }) }, Object.entries(types).map(([id2, label2]) => /* @__PURE__ */ import_react23.default.createElement("option", { key: id2, value: id2 }, label2)))), /* @__PURE__ */ import_react23.default.createElement("label", null, "\u8D1F\u8D23\u4EBA", /* @__PURE__ */ import_react23.default.createElement(
+  return /* @__PURE__ */ import_react26.default.createElement("div", { className: "wtt-template-fields" }, /* @__PURE__ */ import_react26.default.createElement("label", null, "\u6B65\u9AA4\u540D\u79F0", /* @__PURE__ */ import_react26.default.createElement("input", { maxLength: 160, value: step.title, placeholder: "\u4F8B\u5982\uFF0C\u751F\u6210\u5BA1\u7247\u56FE", onChange: (e) => patch({ title: e.target.value }) })), /* @__PURE__ */ import_react26.default.createElement("div", { className: "wtt-template-pair" }, /* @__PURE__ */ import_react26.default.createElement("label", null, "\u6210\u679C\u7C7B\u578B", /* @__PURE__ */ import_react26.default.createElement("select", { disabled: external, value: step.type, onChange: (e) => patch({ type: e.target.value }) }, Object.entries(types).map(([id2, label2]) => /* @__PURE__ */ import_react26.default.createElement("option", { key: id2, value: id2 }, label2)))), /* @__PURE__ */ import_react26.default.createElement("label", null, "\u8D1F\u8D23\u4EBA", /* @__PURE__ */ import_react26.default.createElement(
     "select",
     {
       disabled: external || team.loading,
       value: step.assistantId || "",
       onChange: (e) => patch({ assistantId: e.target.value || void 0, modelSelection: void 0, selectedSkills: void 0 })
     },
-    /* @__PURE__ */ import_react23.default.createElement("option", { value: "" }, external ? "Codex CLI" : projectAgentName + "\u81EA\u5DF1\u505A"),
-    missing && /* @__PURE__ */ import_react23.default.createElement("option", { disabled: true, value: step.assistantId }, "\u539F\u52A9\u624B\u4E0D\u53EF\u7528"),
-    team.assistants.map((a) => /* @__PURE__ */ import_react23.default.createElement("option", { key: a.id, value: a.id }, a.name))
-  ))), !external && /* @__PURE__ */ import_react23.default.createElement(import_react23.default.Fragment, null, team.error && /* @__PURE__ */ import_react23.default.createElement("div", { role: "alert" }, team.error, " ", /* @__PURE__ */ import_react23.default.createElement(UiButton, { size: "compact", onClick: () => team.run() }, "\u91CD\u8BD5")), /* @__PURE__ */ import_react23.default.createElement("div", { className: "wtt-template-model", role: "group", "aria-label": "\u6B65\u9AA4\u6A21\u578B" }, /* @__PURE__ */ import_react23.default.createElement("span", null, "\u6A21\u578B"), /* @__PURE__ */ import_react23.default.createElement(
+    /* @__PURE__ */ import_react26.default.createElement("option", { value: "" }, external ? "Codex CLI" : projectAgentName + "\u81EA\u5DF1\u505A"),
+    missing && /* @__PURE__ */ import_react26.default.createElement("option", { disabled: true, value: step.assistantId }, "\u539F\u52A9\u624B\u4E0D\u53EF\u7528"),
+    team.assistants.map((a) => /* @__PURE__ */ import_react26.default.createElement("option", { key: a.id, value: a.id }, a.name))
+  ))), !external && /* @__PURE__ */ import_react26.default.createElement(import_react26.default.Fragment, null, team.error && /* @__PURE__ */ import_react26.default.createElement("div", { role: "alert" }, team.error, " ", /* @__PURE__ */ import_react26.default.createElement(UiButton, { size: "compact", onClick: () => team.run() }, "\u91CD\u8BD5")), /* @__PURE__ */ import_react26.default.createElement("div", { className: "wtt-template-model", role: "group", "aria-label": "\u6B65\u9AA4\u6A21\u578B" }, /* @__PURE__ */ import_react26.default.createElement("span", null, "\u6A21\u578B"), /* @__PURE__ */ import_react26.default.createElement(
     ModelSelection,
     {
       ...models,
@@ -14353,7 +14888,7 @@ function TemplateStep({ step, patch, models, skillProps, busy }) {
       selection: step.modelSelection === void 0 ? assistant?.modelSelection : step.modelSelection,
       onChange: busy ? void 0 : update("modelSelection")
     }
-  ), step.modelSelection !== void 0 && (step.modelSelection || assistant) && /* @__PURE__ */ import_react23.default.createElement(
+  ), step.modelSelection !== void 0 && (step.modelSelection || assistant) && /* @__PURE__ */ import_react26.default.createElement(
     UiButton,
     {
       size: "compact",
@@ -14362,14 +14897,14 @@ function TemplateStep({ step, patch, models, skillProps, busy }) {
     },
     follow,
     "\u6A21\u578B"
-  )), /* @__PURE__ */ import_react23.default.createElement(AssistantSkills, { ...skillProps, busy, assistant: { instruction: step.instruction, selectedSkills: step.selectedSkills ?? assistant?.selectedSkills }, update }), assistant && step.selectedSkills !== void 0 && /* @__PURE__ */ import_react23.default.createElement(UiButton, { size: "compact", variant: "ghost", onClick: () => patch({ selectedSkills: void 0 }) }, "\u8DDF\u968F\u52A9\u624B\u6280\u80FD")), /* @__PURE__ */ import_react23.default.createElement("label", null, "\u63D0\u793A\u8BCD", /* @__PURE__ */ import_react23.default.createElement("textarea", { rows: 3, maxLength: 4e3, value: step.instruction, onChange: (e) => patch({ instruction: e.target.value }) })), /* @__PURE__ */ import_react23.default.createElement("div", { className: "wtt-template-pair" }, /* @__PURE__ */ import_react23.default.createElement("label", null, "\u5F00\u59CB\u524D", /* @__PURE__ */ import_react23.default.createElement("select", { value: step.review ? "manual" : "auto", onChange: (e) => patch({ review: e.target.value === "manual" }) }, /* @__PURE__ */ import_react23.default.createElement("option", { value: "auto" }, "\u6309\u8BA1\u5212\u5F00\u59CB"), /* @__PURE__ */ import_react23.default.createElement("option", { value: "manual" }, "\u7B49\u6211\u786E\u8BA4"))), /* @__PURE__ */ import_react23.default.createElement("label", null, "\u6210\u679C\u5B8C\u6210\u540E", /* @__PURE__ */ import_react23.default.createElement("select", { value: step.confirmVersion ? "manual" : "auto", onChange: (e) => patch({ confirmVersion: e.target.value === "manual" }) }, /* @__PURE__ */ import_react23.default.createElement("option", { value: "auto" }, "\u68C0\u67E5\u901A\u8FC7\u540E\u81EA\u52A8\u7EE7\u7EED"), /* @__PURE__ */ import_react23.default.createElement("option", { value: "manual" }, "\u7B49\u6211\u786E\u8BA4\u6210\u679C\u7248\u672C")))), step.acceptance && /* @__PURE__ */ import_react23.default.createElement("small", null, "\u9A8C\u6536\u8981\u6C42 \xB7 ", step.acceptance.criteria.join("\u3001")));
+  )), /* @__PURE__ */ import_react26.default.createElement(AssistantSkills, { ...skillProps, busy, assistant: { instruction: step.instruction, selectedSkills: step.selectedSkills ?? assistant?.selectedSkills }, update }), assistant && step.selectedSkills !== void 0 && /* @__PURE__ */ import_react26.default.createElement(UiButton, { size: "compact", variant: "ghost", onClick: () => patch({ selectedSkills: void 0 }) }, "\u8DDF\u968F\u52A9\u624B\u6280\u80FD")), /* @__PURE__ */ import_react26.default.createElement("label", null, "\u63D0\u793A\u8BCD", /* @__PURE__ */ import_react26.default.createElement("textarea", { rows: 3, maxLength: 4e3, value: step.instruction, onChange: (e) => patch({ instruction: e.target.value }) })), /* @__PURE__ */ import_react26.default.createElement("div", { className: "wtt-template-pair" }, /* @__PURE__ */ import_react26.default.createElement("label", null, "\u5F00\u59CB\u524D", /* @__PURE__ */ import_react26.default.createElement("select", { value: step.review ? "manual" : "auto", onChange: (e) => patch({ review: e.target.value === "manual" }) }, /* @__PURE__ */ import_react26.default.createElement("option", { value: "auto" }, "\u6309\u8BA1\u5212\u5F00\u59CB"), /* @__PURE__ */ import_react26.default.createElement("option", { value: "manual" }, "\u7B49\u6211\u786E\u8BA4"))), /* @__PURE__ */ import_react26.default.createElement("label", null, "\u6210\u679C\u5B8C\u6210\u540E", /* @__PURE__ */ import_react26.default.createElement("select", { value: step.confirmVersion ? "manual" : "auto", onChange: (e) => patch({ confirmVersion: e.target.value === "manual" }) }, /* @__PURE__ */ import_react26.default.createElement("option", { value: "auto" }, "\u68C0\u67E5\u901A\u8FC7\u540E\u81EA\u52A8\u7EE7\u7EED"), /* @__PURE__ */ import_react26.default.createElement("option", { value: "manual" }, "\u7B49\u6211\u786E\u8BA4\u6210\u679C\u7248\u672C")))), step.acceptance && /* @__PURE__ */ import_react26.default.createElement("small", null, "\u9A8C\u6536\u8981\u6C42 \xB7 ", step.acceptance.criteria.join("\u3001")));
 }
 function TemplateEditor({ template, titleId, models, skillProps, onSave, onCancel, error, busy }) {
-  const [name2, setName] = (0, import_react23.useState)(template.name);
-  const [steps, setSteps] = (0, import_react23.useState)(() => template.steps.map(({ dependsOn, ...s }, i) => ({ ...s, key: i, deps: dependsOn })));
-  const [opened, expand] = (0, import_react23.useState)(null), [issue, setIssue] = (0, import_react23.useState)("");
-  const next = (0, import_react23.useRef)(steps.length), activeRow = (0, import_react23.useRef)(null);
-  (0, import_react23.useLayoutEffect)(() => {
+  const [name2, setName] = (0, import_react26.useState)(template.name);
+  const [steps, setSteps] = (0, import_react26.useState)(() => template.steps.map(({ dependsOn, ...s }, i) => ({ ...s, key: i, deps: dependsOn })));
+  const [opened, expand] = (0, import_react26.useState)(null), [issue, setIssue] = (0, import_react26.useState)("");
+  const next = (0, import_react26.useRef)(steps.length), activeRow = (0, import_react26.useRef)(null);
+  (0, import_react26.useLayoutEffect)(() => {
     const row = activeRow.current, body = row?.closest(".wtt-ui-dialog-body");
     if (body) body.scrollTop += row.getBoundingClientRect().top - body.getBoundingClientRect().top;
   }, [opened]);
@@ -14391,11 +14926,11 @@ function TemplateEditor({ template, titleId, models, skillProps, onSave, onCance
     setIssue("");
     onSave({ name: name2, steps: steps.map(({ key, deps, ...s }) => ({ ...s, dependsOn: deps })) });
   }
-  return /* @__PURE__ */ import_react23.default.createElement("form", { className: "wtt-template-editor", onSubmit: submit }, /* @__PURE__ */ import_react23.default.createElement(DialogHeader, { title: "\u7F16\u8F91\u6A21\u677F", titleId, description: "\u4FDD\u5B58\u540E\u7528\u4E8E\u65B0\u4EFB\u52A1\uFF0C\u5DF2\u6709\u4EFB\u52A1\u4E0D\u53D8", onClose: onCancel, busy }), /* @__PURE__ */ import_react23.default.createElement(DialogBody, null, /* @__PURE__ */ import_react23.default.createElement("fieldset", { disabled: busy }, /* @__PURE__ */ import_react23.default.createElement("label", null, "\u6A21\u677F\u540D\u79F0", /* @__PURE__ */ import_react23.default.createElement("input", { autoFocus: true, required: true, value: name2, maxLength: 120, onChange: (e) => setName(e.target.value) })), /* @__PURE__ */ import_react23.default.createElement("div", { className: "wtt-template-count" }, /* @__PURE__ */ import_react23.default.createElement("strong", null, "\u5DE5\u4F5C\u6B65\u9AA4 \xB7 ", steps.length), /* @__PURE__ */ import_react23.default.createElement(UiButton, { size: "compact", disabled: steps.length >= 20, onClick: () => change(1, true) }, "\u5728\u5F00\u5934\u63D2\u5165")), /* @__PURE__ */ import_react23.default.createElement("ol", { "aria-label": "\u6A21\u677F\u6B65\u9AA4" }, steps.map((step, i) => {
+  return /* @__PURE__ */ import_react26.default.createElement("form", { className: "wtt-template-editor", onSubmit: submit }, /* @__PURE__ */ import_react26.default.createElement(DialogHeader, { title: "\u7F16\u8F91\u6A21\u677F", titleId, description: "\u4FDD\u5B58\u540E\u7528\u4E8E\u65B0\u4EFB\u52A1\uFF0C\u5DF2\u6709\u4EFB\u52A1\u4E0D\u53D8", onClose: onCancel, busy }), /* @__PURE__ */ import_react26.default.createElement(DialogBody, null, /* @__PURE__ */ import_react26.default.createElement("fieldset", { disabled: busy }, /* @__PURE__ */ import_react26.default.createElement("label", null, "\u6A21\u677F\u540D\u79F0", /* @__PURE__ */ import_react26.default.createElement("input", { autoFocus: true, required: true, value: name2, maxLength: 120, onChange: (e) => setName(e.target.value) })), /* @__PURE__ */ import_react26.default.createElement("div", { className: "wtt-template-count" }, /* @__PURE__ */ import_react26.default.createElement("strong", null, "\u5DE5\u4F5C\u6B65\u9AA4 \xB7 ", steps.length), /* @__PURE__ */ import_react26.default.createElement(UiButton, { size: "compact", disabled: steps.length >= 20, onClick: () => change(1, true) }, "\u5728\u5F00\u5934\u63D2\u5165")), /* @__PURE__ */ import_react26.default.createElement("ol", { "aria-label": "\u6A21\u677F\u6B65\u9AA4" }, steps.map((step, i) => {
     const active = opened === step.key;
     const title = step.title || "\u65B0\u6B65\u9AA4";
     const worker = step.executor === "codex" ? "Codex CLI" : step.assistantId ? owner(step, models.team)?.name || "\u52A9\u624B\u4E0D\u53EF\u7528" : projectAgentName;
-    return /* @__PURE__ */ import_react23.default.createElement("li", { key: step.key, ref: active ? activeRow : null }, /* @__PURE__ */ import_react23.default.createElement("div", { className: "wtt-template-row" }, /* @__PURE__ */ import_react23.default.createElement(
+    return /* @__PURE__ */ import_react26.default.createElement("li", { key: step.key, ref: active ? activeRow : null }, /* @__PURE__ */ import_react26.default.createElement("div", { className: "wtt-template-row" }, /* @__PURE__ */ import_react26.default.createElement(
       UiButton,
       {
         className: "wtt-template-summary",
@@ -14404,45 +14939,45 @@ function TemplateEditor({ template, titleId, models, skillProps, onSave, onCance
         "aria-label": "\u7F16\u8F91\u7B2C " + (i + 1) + " \u6B65 \xB7 " + title,
         onClick: () => expand(active ? null : step.key)
       },
-      /* @__PURE__ */ import_react23.default.createElement(UiIcon, { name: active ? "chevronDown" : "chevronRight", size: 14 }),
-      /* @__PURE__ */ import_react23.default.createElement("span", { className: "wtt-brief-index" }, i + 1),
-      /* @__PURE__ */ import_react23.default.createElement("span", null, title, /* @__PURE__ */ import_react23.default.createElement("small", null, worker, " \xB7 ", types[step.type], step.confirmVersion ? " \xB7 \u786E\u8BA4\u6210\u679C" : "", step.deps.length > 0 && " \xB7 \u4F7F\u7528\u7B2C " + step.deps.join("\u3001") + " \u6B65\u6210\u679C"))
-    ), /* @__PURE__ */ import_react23.default.createElement(UiButton, { size: "compact", disabled: steps.length >= 20, "aria-label": "\u5728\u7B2C " + (i + 1) + " \u6B65\u540E\u63D2\u5165", onClick: () => change(i + 2, true) }, "\u63D2\u5165"), /* @__PURE__ */ import_react23.default.createElement(UiButton, { size: "compact", variant: "danger-ghost", disabled: steps.length === 1, "aria-label": "\u79FB\u9664\u7B2C " + (i + 1) + " \u6B65", onClick: () => change(i + 1, false) }, "\u79FB\u9664")), active && /* @__PURE__ */ import_react23.default.createElement(
+      /* @__PURE__ */ import_react26.default.createElement(UiIcon, { name: active ? "chevronDown" : "chevronRight", size: 14 }),
+      /* @__PURE__ */ import_react26.default.createElement("span", { className: "wtt-brief-index" }, i + 1),
+      /* @__PURE__ */ import_react26.default.createElement("span", null, title, /* @__PURE__ */ import_react26.default.createElement("small", null, worker, " \xB7 ", types[step.type], step.confirmVersion ? " \xB7 \u786E\u8BA4\u6210\u679C" : "", step.deps.length > 0 && " \xB7 \u4F7F\u7528\u7B2C " + step.deps.join("\u3001") + " \u6B65\u6210\u679C"))
+    ), /* @__PURE__ */ import_react26.default.createElement(UiButton, { size: "compact", disabled: steps.length >= 20, "aria-label": "\u5728\u7B2C " + (i + 1) + " \u6B65\u540E\u63D2\u5165", onClick: () => change(i + 2, true) }, "\u63D2\u5165"), /* @__PURE__ */ import_react26.default.createElement(UiButton, { size: "compact", variant: "danger-ghost", disabled: steps.length === 1, "aria-label": "\u79FB\u9664\u7B2C " + (i + 1) + " \u6B65", onClick: () => change(i + 1, false) }, "\u79FB\u9664")), active && /* @__PURE__ */ import_react26.default.createElement(
       TemplateStep,
       {
         ...{ models, skillProps, step, busy },
         patch: (values) => setSteps((current) => current.map((s) => s.key === step.key ? { ...s, ...values } : s))
       }
     ));
-  })))), /* @__PURE__ */ import_react23.default.createElement(DialogFooter, null, (issue || error) && /* @__PURE__ */ import_react23.default.createElement("span", { role: "alert" }, issue || error), /* @__PURE__ */ import_react23.default.createElement(UiButton, { disabled: busy, onClick: onCancel }, "\u53D6\u6D88"), /* @__PURE__ */ import_react23.default.createElement(UiButton, { type: "submit", variant: "primary", disabled: busy || !name2.trim() }, "\u4FDD\u5B58\u6A21\u677F")));
+  })))), /* @__PURE__ */ import_react26.default.createElement(DialogFooter, null, (issue || error) && /* @__PURE__ */ import_react26.default.createElement("span", { role: "alert" }, issue || error), /* @__PURE__ */ import_react26.default.createElement(UiButton, { disabled: busy, onClick: onCancel }, "\u53D6\u6D88"), /* @__PURE__ */ import_react26.default.createElement(UiButton, { type: "submit", variant: "primary", disabled: busy || !name2.trim() }, "\u4FDD\u5B58\u6A21\u677F")));
 }
 
 // src/project-plan-dialog.jsx
 var labels = { save: "\u5B58\u4E3A\u6A21\u677F", use: "\u4ECE\u6A21\u677F\u65B0\u5EFA\u4EFB\u52A1", order: "\u8C03\u6574\u6B65\u9AA4" };
 function StepList({ steps, label: label2, start: start2 = 1, team }) {
-  return /* @__PURE__ */ import_react24.default.createElement("ol", { className: "wtt-brief-steps", "aria-label": label2 }, steps.map((step, index2) => {
+  return /* @__PURE__ */ import_react27.default.createElement("ol", { className: "wtt-brief-steps", "aria-label": label2 }, steps.map((step, index2) => {
     const worker = step.assistantName || (step.executor === "codex" ? "Codex CLI" : step.assistantId ? team?.assistants.find((a) => a.id === step.assistantId)?.name || (team?.loading ? "\u8BFB\u53D6\u4E2D\u2026" : "\u52A9\u624B\u4E0D\u53EF\u7528") : projectAgentName);
     const notes = [step.deps?.length && "\u4F7F\u7528\u7B2C " + step.deps.join("\u3001") + " \u6B65\u6210\u679C", step.confirmVersion && "\u5B8C\u6210\u540E\u7B49\u4F60\u786E\u8BA4"].filter(Boolean);
-    return /* @__PURE__ */ import_react24.default.createElement("li", { key: step.id || index2 }, /* @__PURE__ */ import_react24.default.createElement("span", { className: "wtt-brief-index" }, start2 + index2), /* @__PURE__ */ import_react24.default.createElement("span", null, /* @__PURE__ */ import_react24.default.createElement("span", null, step.title), notes.length > 0 && /* @__PURE__ */ import_react24.default.createElement("small", null, notes.join(" \xB7 ")), step.error && /* @__PURE__ */ import_react24.default.createElement("small", { role: "alert" }, step.error)), /* @__PURE__ */ import_react24.default.createElement("span", { className: "wtt-brief-who" }, worker));
+    return /* @__PURE__ */ import_react27.default.createElement("li", { key: step.id || index2 }, /* @__PURE__ */ import_react27.default.createElement("span", { className: "wtt-brief-index" }, start2 + index2), /* @__PURE__ */ import_react27.default.createElement("span", null, /* @__PURE__ */ import_react27.default.createElement("span", null, step.title), notes.length > 0 && /* @__PURE__ */ import_react27.default.createElement("small", null, notes.join(" \xB7 ")), step.error && /* @__PURE__ */ import_react27.default.createElement("small", { role: "alert" }, step.error)), /* @__PURE__ */ import_react27.default.createElement("span", { className: "wtt-brief-who" }, worker));
   }));
 }
 function PlanActions({ plan, onOpen, busy }) {
-  return /* @__PURE__ */ import_react24.default.createElement(import_react24.default.Fragment, null, plan.editableFrom && /* @__PURE__ */ import_react24.default.createElement(UiButton, { size: "compact", disabled: busy, onClick: () => onOpen("order", plan) }, "\u8C03\u6574\u6B65\u9AA4"), !plan.change && /* @__PURE__ */ import_react24.default.createElement(UiButton, { size: "compact", disabled: busy, onClick: () => onOpen("save", plan) }, "\u5B58\u4E3A\u6A21\u677F"));
+  return /* @__PURE__ */ import_react27.default.createElement(import_react27.default.Fragment, null, plan.editableFrom && /* @__PURE__ */ import_react27.default.createElement(UiButton, { size: "compact", disabled: busy, onClick: () => onOpen("order", plan) }, "\u8C03\u6574\u6B65\u9AA4"), !plan.change && /* @__PURE__ */ import_react27.default.createElement(UiButton, { size: "compact", disabled: busy, onClick: () => onOpen("save", plan) }, "\u5B58\u4E3A\u6A21\u677F"));
 }
 function PlanDialog({ kind, plan, call, onSubmit, onClose, canvasTitle, requirementId, models, skillProps }) {
-  const dialog = (0, import_react24.useRef)(null), pending = (0, import_react24.useRef)(false), titleId = (0, import_react24.useId)();
-  const [name2, setName] = (0, import_react24.useState)(plan?.title || ""), [brief, setBrief] = (0, import_react24.useState)("");
-  const [templates, setTemplates] = (0, import_react24.useState)(null), [templateId, setTemplateId] = (0, import_react24.useState)("");
-  const [replace2, setReplace] = (0, import_react24.useState)(false);
-  const [editor, setEditor] = (0, import_react24.useState)(null), [deleting, setDeleting] = (0, import_react24.useState)(false);
-  const [operation, setOperation] = (0, import_react24.useState)("insert"), [position, setPosition] = (0, import_react24.useState)((plan?.steps.length || 0) + 1);
-  const [title, setTitle] = (0, import_react24.useState)(""), [instruction, setInstruction] = (0, import_react24.useState)(""), [type, setType] = (0, import_react24.useState)("text");
-  const [error, setError] = (0, import_react24.useState)(""), [busy, setBusy] = (0, import_react24.useState)(false);
-  const [requestId] = (0, import_react24.useState)(() => crypto.randomUUID());
-  (0, import_react24.useEffect)(() => {
+  const dialog = (0, import_react27.useRef)(null), pending = (0, import_react27.useRef)(false), titleId = (0, import_react27.useId)();
+  const [name2, setName] = (0, import_react27.useState)(plan?.title || ""), [brief, setBrief] = (0, import_react27.useState)("");
+  const [templates, setTemplates] = (0, import_react27.useState)(null), [templateId, setTemplateId] = (0, import_react27.useState)("");
+  const [replace2, setReplace] = (0, import_react27.useState)(false);
+  const [editor, setEditor] = (0, import_react27.useState)(null), [deleting, setDeleting] = (0, import_react27.useState)(false);
+  const [operation, setOperation] = (0, import_react27.useState)("insert"), [position, setPosition] = (0, import_react27.useState)((plan?.steps.length || 0) + 1);
+  const [title, setTitle] = (0, import_react27.useState)(""), [instruction, setInstruction] = (0, import_react27.useState)(""), [type, setType] = (0, import_react27.useState)("text");
+  const [error, setError] = (0, import_react27.useState)(""), [busy, setBusy] = (0, import_react27.useState)(false);
+  const [requestId] = (0, import_react27.useState)(() => crypto.randomUUID());
+  (0, import_react27.useEffect)(() => {
     dialog.current?.showModal();
   }, [editor]);
-  (0, import_react24.useEffect)(() => {
+  (0, import_react27.useEffect)(() => {
     if (kind === "order") return;
     let live = true;
     call("templates", { compact: true }).then((items) => {
@@ -14466,7 +15001,7 @@ function PlanDialog({ kind, plan, call, onSubmit, onClose, canvasTitle, requirem
   const validOrder = kind === "order" && pos >= plan.editableFrom && (op === "insert" ? canInsert : canRemove);
   const preview = validOrder ? splicePlanSteps(rows, pos, op === "insert" ? { title: title.trim() || "\u65B0\u6B65\u9AA4" } : null) : [];
   const template = templates?.find((item) => item.id === templateId);
-  (0, import_react24.useEffect)(() => {
+  (0, import_react27.useEffect)(() => {
     if (!template || template.token) return;
     let live = true;
     call("template", { templateId, preview: true }).then((item) => {
@@ -14540,7 +15075,7 @@ function PlanDialog({ kind, plan, call, onSubmit, onClose, canvasTitle, requirem
       setBusy(false);
     }
   }
-  if (editor) return /* @__PURE__ */ import_react24.default.createElement(
+  if (editor) return /* @__PURE__ */ import_react27.default.createElement(
     "section",
     {
       role: "dialog",
@@ -14553,9 +15088,9 @@ function PlanDialog({ kind, plan, call, onSubmit, onClose, canvasTitle, requirem
         }
       }
     },
-    /* @__PURE__ */ import_react24.default.createElement(TemplateEditor, { ...{ titleId, models, skillProps, busy, error }, template: editor, onCancel: cancel, onSave: (data) => manage("update-template", data) })
+    /* @__PURE__ */ import_react27.default.createElement(TemplateEditor, { ...{ titleId, models, skillProps, busy, error }, template: editor, onCancel: cancel, onSave: (data) => manage("update-template", data) })
   );
-  return /* @__PURE__ */ import_react24.default.createElement(
+  return /* @__PURE__ */ import_react27.default.createElement(
     "dialog",
     {
       ref: dialog,
@@ -14566,15 +15101,15 @@ function PlanDialog({ kind, plan, call, onSubmit, onClose, canvasTitle, requirem
         cancel();
       }
     },
-    deleting ? /* @__PURE__ */ import_react24.default.createElement("div", null, /* @__PURE__ */ import_react24.default.createElement(DialogHeader, { title: "\u5220\u9664\u6A21\u677F", titleId, onClose: cancel, busy }), /* @__PURE__ */ import_react24.default.createElement(DialogBody, null, /* @__PURE__ */ import_react24.default.createElement("div", null, "\u786E\u5B9A\u5220\u9664\u300C", template.name, "\u300D\uFF1F\u5220\u9664\u540E\u65E0\u6CD5\u6062\u590D\uFF0C\u5DF2\u6709\u4EFB\u52A1\u548C\u6210\u679C\u4F1A\u4FDD\u7559\u3002"), error && /* @__PURE__ */ import_react24.default.createElement("p", { role: "alert" }, error)), /* @__PURE__ */ import_react24.default.createElement(DialogFooter, null, /* @__PURE__ */ import_react24.default.createElement(UiButton, { autoFocus: true, disabled: busy, onClick: cancel }, "\u53D6\u6D88"), /* @__PURE__ */ import_react24.default.createElement(UiButton, { variant: "danger", disabled: busy, onClick: () => manage("delete-template") }, "\u786E\u8BA4\u5220\u9664"))) : /* @__PURE__ */ import_react24.default.createElement("form", { onSubmit: submit }, /* @__PURE__ */ import_react24.default.createElement(DialogHeader, { title: labels[kind], titleId, description: kind === "use" ? "\u76EE\u6807\u753B\u5E03 \xB7 " + canvasTitle : plan.title, onClose, busy }), /* @__PURE__ */ import_react24.default.createElement(DialogBody, null, kind === "save" && templates?.length > 0 && /* @__PURE__ */ import_react24.default.createElement("label", null, "\u4FDD\u5B58\u65B9\u5F0F", /* @__PURE__ */ import_react24.default.createElement("select", { value: replace2 ? "replace" : "new", onChange: (e) => setReplace(e.target.value === "replace") }, /* @__PURE__ */ import_react24.default.createElement("option", { value: "new" }, "\u4FDD\u5B58\u4E3A\u65B0\u6A21\u677F"), /* @__PURE__ */ import_react24.default.createElement("option", { value: "replace" }, "\u66F4\u65B0\u5DF2\u6709\u6A21\u677F"))), (kind === "use" || replace2) && /* @__PURE__ */ import_react24.default.createElement(import_react24.default.Fragment, null, templates?.length > 0 && /* @__PURE__ */ import_react24.default.createElement("div", { className: "wtt-template-picker" }, /* @__PURE__ */ import_react24.default.createElement("label", null, "\u9009\u62E9\u6A21\u677F", /* @__PURE__ */ import_react24.default.createElement("select", { value: templateId, disabled: busy, onChange: (e) => selectTemplate(templates.find((t) => t.id === e.target.value)) }, templates.map((t) => /* @__PURE__ */ import_react24.default.createElement("option", { key: t.id, value: t.id }, t.name)))), kind === "use" && template?.token && /* @__PURE__ */ import_react24.default.createElement(import_react24.default.Fragment, null, /* @__PURE__ */ import_react24.default.createElement(UiButton, { disabled: busy, onClick: () => manage("edit") }, "\u7F16\u8F91\u6A21\u677F"), /* @__PURE__ */ import_react24.default.createElement(UiButton, { disabled: busy, variant: "danger-ghost", onClick: () => {
+    deleting ? /* @__PURE__ */ import_react27.default.createElement("div", null, /* @__PURE__ */ import_react27.default.createElement(DialogHeader, { title: "\u5220\u9664\u6A21\u677F", titleId, onClose: cancel, busy }), /* @__PURE__ */ import_react27.default.createElement(DialogBody, null, /* @__PURE__ */ import_react27.default.createElement("div", null, "\u786E\u5B9A\u5220\u9664\u300C", template.name, "\u300D\uFF1F\u5220\u9664\u540E\u65E0\u6CD5\u6062\u590D\uFF0C\u5DF2\u6709\u4EFB\u52A1\u548C\u6210\u679C\u4F1A\u4FDD\u7559\u3002"), error && /* @__PURE__ */ import_react27.default.createElement("p", { role: "alert" }, error)), /* @__PURE__ */ import_react27.default.createElement(DialogFooter, null, /* @__PURE__ */ import_react27.default.createElement(UiButton, { autoFocus: true, disabled: busy, onClick: cancel }, "\u53D6\u6D88"), /* @__PURE__ */ import_react27.default.createElement(UiButton, { variant: "danger", disabled: busy, onClick: () => manage("delete-template") }, "\u786E\u8BA4\u5220\u9664"))) : /* @__PURE__ */ import_react27.default.createElement("form", { onSubmit: submit }, /* @__PURE__ */ import_react27.default.createElement(DialogHeader, { title: labels[kind], titleId, description: kind === "use" ? "\u76EE\u6807\u753B\u5E03 \xB7 " + canvasTitle : plan.title, onClose, busy }), /* @__PURE__ */ import_react27.default.createElement(DialogBody, null, kind === "save" && templates?.length > 0 && /* @__PURE__ */ import_react27.default.createElement("label", null, "\u4FDD\u5B58\u65B9\u5F0F", /* @__PURE__ */ import_react27.default.createElement("select", { value: replace2 ? "replace" : "new", onChange: (e) => setReplace(e.target.value === "replace") }, /* @__PURE__ */ import_react27.default.createElement("option", { value: "new" }, "\u4FDD\u5B58\u4E3A\u65B0\u6A21\u677F"), /* @__PURE__ */ import_react27.default.createElement("option", { value: "replace" }, "\u66F4\u65B0\u5DF2\u6709\u6A21\u677F"))), (kind === "use" || replace2) && /* @__PURE__ */ import_react27.default.createElement(import_react27.default.Fragment, null, templates?.length > 0 && /* @__PURE__ */ import_react27.default.createElement("div", { className: "wtt-template-picker" }, /* @__PURE__ */ import_react27.default.createElement("label", null, "\u9009\u62E9\u6A21\u677F", /* @__PURE__ */ import_react27.default.createElement("select", { value: templateId, disabled: busy, onChange: (e) => selectTemplate(templates.find((t) => t.id === e.target.value)) }, templates.map((t) => /* @__PURE__ */ import_react27.default.createElement("option", { key: t.id, value: t.id }, t.name)))), kind === "use" && template?.token && /* @__PURE__ */ import_react27.default.createElement(import_react27.default.Fragment, null, /* @__PURE__ */ import_react27.default.createElement(UiButton, { disabled: busy, onClick: () => manage("edit") }, "\u7F16\u8F91\u6A21\u677F"), /* @__PURE__ */ import_react27.default.createElement(UiButton, { disabled: busy, variant: "danger-ghost", onClick: () => {
       setError("");
       setDeleting(true);
-    } }, "\u5220\u9664\u6A21\u677F"))), templates?.length === 0 && /* @__PURE__ */ import_react24.default.createElement("p", null, "\u8FD8\u6CA1\u6709\u6A21\u677F\u3002\u5C55\u5F00\u4E00\u9879\u4EFB\u52A1\uFF0C\u70B9\u300C\u5B58\u4E3A\u6A21\u677F\u300D\u3002"), (!templates || template && !template.token) && !error && /* @__PURE__ */ import_react24.default.createElement("p", { role: "status" }, "\u6B63\u5728\u8BFB\u53D6\u6A21\u677F\u2026"), replace2 && template && /* @__PURE__ */ import_react24.default.createElement("p", null, "\u5C06\u7528\u672C\u8BA1\u5212\u7684 ", rows.length, " \u6B65\u66F4\u65B0\u300C", template.name, "\u300D\uFF0C\u4E0B\u6B21\u5957\u7528\u65F6\u751F\u6548\u3002"), kind === "use" && template?.preview && (template.preview.length > 4 ? /* @__PURE__ */ import_react24.default.createElement("details", { key: template.id, className: "wtt-template-preview" }, /* @__PURE__ */ import_react24.default.createElement("summary", null, "\u67E5\u770B\u5168\u90E8 ", template.preview.length, " \u6B65 \xB7 ", template.preview.filter((s) => s.confirmVersion).length, " \u6B65\u9700\u786E\u8BA4\u6210\u679C"), /* @__PURE__ */ import_react24.default.createElement(StepList, { label: "\u6A21\u677F\u6B65\u9AA4", steps: template.preview, team: models.team })) : /* @__PURE__ */ import_react24.default.createElement(StepList, { label: "\u6A21\u677F\u6B65\u9AA4", steps: template.preview, team: models.team }))), (kind === "save" && !replace2 || kind === "use" && template) && /* @__PURE__ */ import_react24.default.createElement("label", null, kind === "save" ? "\u6A21\u677F\u540D\u79F0" : "\u4EFB\u52A1\u540D\u79F0", /* @__PURE__ */ import_react24.default.createElement("input", { required: true, maxLength: 120, value: name2, onChange: (e) => setName(e.target.value) })), kind === "use" && template && /* @__PURE__ */ import_react24.default.createElement("label", null, "\u672C\u6B21\u8981\u6C42", /* @__PURE__ */ import_react24.default.createElement("textarea", { required: true, rows: 3, maxLength: 2e3, value: brief, onChange: (e) => setBrief(e.target.value) })), kind === "order" && /* @__PURE__ */ import_react24.default.createElement(import_react24.default.Fragment, null, /* @__PURE__ */ import_react24.default.createElement("label", null, "\u600E\u4E48\u8C03\u6574", /* @__PURE__ */ import_react24.default.createElement("select", { value: op, onChange: (e) => setOperation(e.target.value) }, /* @__PURE__ */ import_react24.default.createElement("option", { value: "insert", disabled: !canInsert }, "\u63D2\u5165\u4E00\u6B65"), /* @__PURE__ */ import_react24.default.createElement("option", { value: "remove", disabled: !canRemove }, "\u79FB\u9664\u4E00\u6B65"))), /* @__PURE__ */ import_react24.default.createElement("label", null, op === "insert" ? "\u63D2\u5165\u4F4D\u7F6E" : "\u8981\u79FB\u9664\u7684\u6B65\u9AA4", /* @__PURE__ */ import_react24.default.createElement("select", { value: pos, onChange: (e) => setPosition(Number(e.target.value)) }, rows.map((s, i) => i + 1 >= plan.editableFrom && /* @__PURE__ */ import_react24.default.createElement("option", { key: s.id, value: i + 1 }, "\u7B2C ", i + 1, " \u6B65 \xB7 ", s.title, op === "insert" ? " \u4E4B\u524D" : "")), op === "insert" && /* @__PURE__ */ import_react24.default.createElement("option", { value: rows.length + 1 }, "\u6700\u540E\u4E00\u6B65\u4E4B\u540E"))), op === "insert" && /* @__PURE__ */ import_react24.default.createElement(import_react24.default.Fragment, null, /* @__PURE__ */ import_react24.default.createElement("label", null, "\u6B65\u9AA4\u540D\u79F0", /* @__PURE__ */ import_react24.default.createElement("input", { required: true, maxLength: 160, value: title, onChange: (e) => setTitle(e.target.value) })), /* @__PURE__ */ import_react24.default.createElement("label", null, "\u6210\u679C\u7C7B\u578B", /* @__PURE__ */ import_react24.default.createElement("select", { value: type, onChange: (e) => setType(e.target.value) }, Object.entries({ text: "\u6587\u672C", pptx: "\u6F14\u793A\u6587\u7A3F", image: "\u56FE\u7247", video: "\u89C6\u9891" }).map(([key, label2]) => /* @__PURE__ */ import_react24.default.createElement("option", { key, value: key }, label2)))), /* @__PURE__ */ import_react24.default.createElement("label", null, "\u8FD9\u4E00\u6B65\u600E\u4E48\u505A", /* @__PURE__ */ import_react24.default.createElement("textarea", { required: true, rows: 2, maxLength: 4e3, value: instruction, onChange: (e) => setInstruction(e.target.value) }))), /* @__PURE__ */ import_react24.default.createElement("div", null, "\u8C03\u6574\u540E\u7684\u987A\u5E8F", /* @__PURE__ */ import_react24.default.createElement(StepList, { label: "\u8C03\u6574\u540E\u7684\u987A\u5E8F", steps: preview, team: models.team }))), error && /* @__PURE__ */ import_react24.default.createElement("p", { role: "alert" }, error)), /* @__PURE__ */ import_react24.default.createElement(DialogFooter, null, /* @__PURE__ */ import_react24.default.createElement(UiButton, { disabled: busy, onClick: onClose }, "\u53D6\u6D88"), /* @__PURE__ */ import_react24.default.createElement(UiButton, { type: "submit", variant: "primary", disabled: busy || (kind === "use" || replace2) && !template?.token || kind === "order" && !validOrder }, kind === "save" ? replace2 ? "\u66F4\u65B0\u6A21\u677F" : "\u4FDD\u5B58\u6A21\u677F" : kind === "use" ? "\u751F\u6210\u5F85\u786E\u8BA4\u8BA1\u5212" : plan.state === "approval" ? "\u4FDD\u5B58\u8C03\u6574" : "\u63D0\u4EA4\u53D8\u66F4")))
+    } }, "\u5220\u9664\u6A21\u677F"))), templates?.length === 0 && /* @__PURE__ */ import_react27.default.createElement("p", null, "\u8FD8\u6CA1\u6709\u6A21\u677F\u3002\u5C55\u5F00\u4E00\u9879\u4EFB\u52A1\uFF0C\u70B9\u300C\u5B58\u4E3A\u6A21\u677F\u300D\u3002"), (!templates || template && !template.token) && !error && /* @__PURE__ */ import_react27.default.createElement("p", { role: "status" }, "\u6B63\u5728\u8BFB\u53D6\u6A21\u677F\u2026"), replace2 && template && /* @__PURE__ */ import_react27.default.createElement("p", null, "\u5C06\u7528\u672C\u8BA1\u5212\u7684 ", rows.length, " \u6B65\u66F4\u65B0\u300C", template.name, "\u300D\uFF0C\u4E0B\u6B21\u5957\u7528\u65F6\u751F\u6548\u3002"), kind === "use" && template?.preview && (template.preview.length > 4 ? /* @__PURE__ */ import_react27.default.createElement("details", { key: template.id, className: "wtt-template-preview" }, /* @__PURE__ */ import_react27.default.createElement("summary", null, "\u67E5\u770B\u5168\u90E8 ", template.preview.length, " \u6B65 \xB7 ", template.preview.filter((s) => s.confirmVersion).length, " \u6B65\u9700\u786E\u8BA4\u6210\u679C"), /* @__PURE__ */ import_react27.default.createElement(StepList, { label: "\u6A21\u677F\u6B65\u9AA4", steps: template.preview, team: models.team })) : /* @__PURE__ */ import_react27.default.createElement(StepList, { label: "\u6A21\u677F\u6B65\u9AA4", steps: template.preview, team: models.team }))), (kind === "save" && !replace2 || kind === "use" && template) && /* @__PURE__ */ import_react27.default.createElement("label", null, kind === "save" ? "\u6A21\u677F\u540D\u79F0" : "\u4EFB\u52A1\u540D\u79F0", /* @__PURE__ */ import_react27.default.createElement("input", { required: true, maxLength: 120, value: name2, onChange: (e) => setName(e.target.value) })), kind === "use" && template && /* @__PURE__ */ import_react27.default.createElement("label", null, "\u672C\u6B21\u8981\u6C42", /* @__PURE__ */ import_react27.default.createElement("textarea", { required: true, rows: 3, maxLength: 2e3, value: brief, onChange: (e) => setBrief(e.target.value) })), kind === "order" && /* @__PURE__ */ import_react27.default.createElement(import_react27.default.Fragment, null, /* @__PURE__ */ import_react27.default.createElement("label", null, "\u600E\u4E48\u8C03\u6574", /* @__PURE__ */ import_react27.default.createElement("select", { value: op, onChange: (e) => setOperation(e.target.value) }, /* @__PURE__ */ import_react27.default.createElement("option", { value: "insert", disabled: !canInsert }, "\u63D2\u5165\u4E00\u6B65"), /* @__PURE__ */ import_react27.default.createElement("option", { value: "remove", disabled: !canRemove }, "\u79FB\u9664\u4E00\u6B65"))), /* @__PURE__ */ import_react27.default.createElement("label", null, op === "insert" ? "\u63D2\u5165\u4F4D\u7F6E" : "\u8981\u79FB\u9664\u7684\u6B65\u9AA4", /* @__PURE__ */ import_react27.default.createElement("select", { value: pos, onChange: (e) => setPosition(Number(e.target.value)) }, rows.map((s, i) => i + 1 >= plan.editableFrom && /* @__PURE__ */ import_react27.default.createElement("option", { key: s.id, value: i + 1 }, "\u7B2C ", i + 1, " \u6B65 \xB7 ", s.title, op === "insert" ? " \u4E4B\u524D" : "")), op === "insert" && /* @__PURE__ */ import_react27.default.createElement("option", { value: rows.length + 1 }, "\u6700\u540E\u4E00\u6B65\u4E4B\u540E"))), op === "insert" && /* @__PURE__ */ import_react27.default.createElement(import_react27.default.Fragment, null, /* @__PURE__ */ import_react27.default.createElement("label", null, "\u6B65\u9AA4\u540D\u79F0", /* @__PURE__ */ import_react27.default.createElement("input", { required: true, maxLength: 160, value: title, onChange: (e) => setTitle(e.target.value) })), /* @__PURE__ */ import_react27.default.createElement("label", null, "\u6210\u679C\u7C7B\u578B", /* @__PURE__ */ import_react27.default.createElement("select", { value: type, onChange: (e) => setType(e.target.value) }, Object.entries({ text: "\u6587\u672C", pptx: "\u6F14\u793A\u6587\u7A3F", image: "\u56FE\u7247", video: "\u89C6\u9891" }).map(([key, label2]) => /* @__PURE__ */ import_react27.default.createElement("option", { key, value: key }, label2)))), /* @__PURE__ */ import_react27.default.createElement("label", null, "\u8FD9\u4E00\u6B65\u600E\u4E48\u505A", /* @__PURE__ */ import_react27.default.createElement("textarea", { required: true, rows: 2, maxLength: 4e3, value: instruction, onChange: (e) => setInstruction(e.target.value) }))), /* @__PURE__ */ import_react27.default.createElement("div", null, "\u8C03\u6574\u540E\u7684\u987A\u5E8F", /* @__PURE__ */ import_react27.default.createElement(StepList, { label: "\u8C03\u6574\u540E\u7684\u987A\u5E8F", steps: preview, team: models.team }))), error && /* @__PURE__ */ import_react27.default.createElement("p", { role: "alert" }, error)), /* @__PURE__ */ import_react27.default.createElement(DialogFooter, null, /* @__PURE__ */ import_react27.default.createElement(UiButton, { disabled: busy, onClick: onClose }, "\u53D6\u6D88"), /* @__PURE__ */ import_react27.default.createElement(UiButton, { type: "submit", variant: "primary", disabled: busy || (kind === "use" || replace2) && !template?.token || kind === "order" && !validOrder }, kind === "save" ? replace2 ? "\u66F4\u65B0\u6A21\u677F" : "\u4FDD\u5B58\u6A21\u677F" : kind === "use" ? "\u751F\u6210\u5F85\u786E\u8BA4\u8BA1\u5212" : plan.state === "approval" ? "\u4FDD\u5B58\u8C03\u6574" : "\u63D0\u4EA4\u53D8\u66F4")))
   );
 }
 
 // src/project-result-actions.jsx
-var import_react25 = __toESM(require("react"), 1);
+var import_react28 = __toESM(require("react"), 1);
 function reviewTarget(step) {
   return {
     stepId: step.id,
@@ -14589,7 +15124,7 @@ function OutputNotice({ delivery: { seq, outputs }, renderFactorySlot, locate, d
   const short = (text3) => text3.length > 18 ? text3.slice(0, 17) + "\u2026" : text3;
   const text2 = label2 + " \xB7 " + short(last.title) + " \xB7 " + short(last.canvasTitle);
   const focus2 = () => locate({ ...last, focusOnly: true }, last.planId);
-  const fallback = /* @__PURE__ */ import_react25.default.createElement("div", { role: "status", className: "wcc-message wtt-agent-output-notice" }, /* @__PURE__ */ import_react25.default.createElement("span", null, text2), /* @__PURE__ */ import_react25.default.createElement(UiButton, { size: "compact", onClick: focus2 }, "\u5B9A\u4F4D\u5361\u7247"), /* @__PURE__ */ import_react25.default.createElement(UiButton, { size: "compact", iconOnly: true, variant: "ghost", "aria-label": "\u5173\u95ED\u6210\u679C\u63D0\u793A", onClick: dismiss }, /* @__PURE__ */ import_react25.default.createElement(UiIcon, { name: "close" })));
+  const fallback = /* @__PURE__ */ import_react28.default.createElement("div", { role: "status", className: "wcc-message wtt-agent-output-notice" }, /* @__PURE__ */ import_react28.default.createElement("span", null, text2), /* @__PURE__ */ import_react28.default.createElement(UiButton, { size: "compact", onClick: focus2 }, "\u5B9A\u4F4D\u5361\u7247"), /* @__PURE__ */ import_react28.default.createElement(UiButton, { size: "compact", iconOnly: true, variant: "ghost", "aria-label": "\u5173\u95ED\u6210\u679C\u63D0\u793A", onClick: dismiss }, /* @__PURE__ */ import_react28.default.createElement(UiIcon, { name: "close" })));
   return renderFactorySlot?.("workspace.toast.content", {
     seq,
     text: text2,
@@ -14600,7 +15135,7 @@ function OutputNotice({ delivery: { seq, outputs }, renderFactorySlot, locate, d
   }, { fallback }) ?? fallback;
 }
 function ResultLinks({ receipts, locate }) {
-  return receipts.map(({ cardId, requirementId, versionId, title, number }) => /* @__PURE__ */ import_react25.default.createElement("span", { key: cardId, className: "wtt-agent-result-link" }, /* @__PURE__ */ import_react25.default.createElement(UiButton, { size: "compact", title, onClick: () => locate({ cardId, requirementId, versionId }) }, /* @__PURE__ */ import_react25.default.createElement(UiIcon, { name: "file", size: 14 }), receipts.length > 1 ? "\u67E5\u770B" + title + " \xB7 V" + number : "\u67E5\u770B\u6210\u679C V" + number), /* @__PURE__ */ import_react25.default.createElement(
+  return receipts.map(({ cardId, requirementId, versionId, title, number }) => /* @__PURE__ */ import_react28.default.createElement("span", { key: cardId, className: "wtt-agent-result-link" }, /* @__PURE__ */ import_react28.default.createElement(UiButton, { size: "compact", title, onClick: () => locate({ cardId, requirementId, versionId }) }, /* @__PURE__ */ import_react28.default.createElement(UiIcon, { name: "file", size: 14 }), receipts.length > 1 ? "\u67E5\u770B" + title + " \xB7 V" + number : "\u67E5\u770B\u6210\u679C V" + number), /* @__PURE__ */ import_react28.default.createElement(
     UiButton,
     {
       size: "compact",
@@ -14633,7 +15168,7 @@ function ResultDecision({ panelRef, inline: inline2 = false, plan, step, act, lo
   const enough = receipts.length >= minCards;
   const label2 = reviewing && step.confirmVersion ? "\u9A8C\u6536\u901A\u8FC7\uFF0C\u53BB\u786E\u8BA4\u7248\u672C" : receipts.length === 1 ? "\u786E\u8BA4\u91C7\u7528 V" + receipts[0].number : "\u786E\u8BA4\u91C7\u7528\u8FD9 " + receipts.length + " \u4EFD\u6210\u679C";
   const modify = receipts.length > 0 && step.authorized && step.taskId && !plan.change;
-  return /* @__PURE__ */ import_react25.default.createElement("section", { ref: panelRef, tabIndex: -1, className: "wtt-result-decision", "aria-label": "\u5F85\u786E\u8BA4\u6210\u679C" }, !inline2 && /* @__PURE__ */ import_react25.default.createElement("div", { className: "wtt-result-title" }, /* @__PURE__ */ import_react25.default.createElement("span", null, "\u7B2C ", plan.steps.indexOf(step) + 1, " \u6B65"), /* @__PURE__ */ import_react25.default.createElement("strong", null, step.title)), step.error && /* @__PURE__ */ import_react25.default.createElement("div", { className: "wtt-result-reason" }, step.error), /* @__PURE__ */ import_react25.default.createElement("div", { className: "wtt-agent-step-results", "aria-label": step.title + "\u6210\u679C" }, /* @__PURE__ */ import_react25.default.createElement(ResultLinks, { receipts, locate }), modify && /* @__PURE__ */ import_react25.default.createElement(
+  return /* @__PURE__ */ import_react28.default.createElement("section", { ref: panelRef, tabIndex: -1, className: "wtt-result-decision", "aria-label": "\u5F85\u786E\u8BA4\u6210\u679C" }, !inline2 && /* @__PURE__ */ import_react28.default.createElement("div", { className: "wtt-result-title" }, /* @__PURE__ */ import_react28.default.createElement("span", null, "\u7B2C ", plan.steps.indexOf(step) + 1, " \u6B65"), /* @__PURE__ */ import_react28.default.createElement("strong", null, step.title)), step.error && /* @__PURE__ */ import_react28.default.createElement("div", { className: "wtt-result-reason" }, step.error), /* @__PURE__ */ import_react28.default.createElement("div", { className: "wtt-agent-step-results", "aria-label": step.title + "\u6210\u679C" }, /* @__PURE__ */ import_react28.default.createElement(ResultLinks, { receipts, locate }), modify && /* @__PURE__ */ import_react28.default.createElement(
     UiButton,
     {
       size: "compact",
@@ -14642,7 +15177,7 @@ function ResultDecision({ panelRef, inline: inline2 = false, plan, step, act, lo
       onClick: () => onRevise ? onRevise(plan, step) : onPlanDialog("revision", plan, { step })
     },
     "\u63D0\u4FEE\u6539\u610F\u89C1"
-  ), reviewing && /* @__PURE__ */ import_react25.default.createElement(
+  ), reviewing && /* @__PURE__ */ import_react28.default.createElement(
     UiButton,
     {
       size: "compact",
@@ -14651,7 +15186,7 @@ function ResultDecision({ panelRef, inline: inline2 = false, plan, step, act, lo
       onClick: () => act(plan, "review-again", { stepId: step.id, resultReviewId: step.resultReviewId })
     },
     "\u91CD\u65B0\u9A8C\u6536"
-  ), enough && /* @__PURE__ */ import_react25.default.createElement(
+  ), enough && /* @__PURE__ */ import_react28.default.createElement(
     UiButton,
     {
       variant: "primary",
@@ -14660,13 +15195,13 @@ function ResultDecision({ panelRef, inline: inline2 = false, plan, step, act, lo
       onClick: () => act(plan, reviewing ? "accept-result" : "confirm-versions", reviewTarget(step))
     },
     label2
-  )), /* @__PURE__ */ import_react25.default.createElement("div", { className: "wtt-result-next", role: "status" }, /* @__PURE__ */ import_react25.default.createElement(UiIcon, { name: "chevronRight", size: 14 }), /* @__PURE__ */ import_react25.default.createElement("span", null, enough ? afterApproval(plan, step) : "\u8FD8\u7F3A " + (minCards - receipts.length) + " \u4EFD\u6210\u679C\uFF0C\u8BF7\u5728\u5361\u7247\u5BF9\u8BDD\u4E2D\u8865\u9F50")));
+  )), /* @__PURE__ */ import_react28.default.createElement("div", { className: "wtt-result-next", role: "status" }, /* @__PURE__ */ import_react28.default.createElement(UiIcon, { name: "chevronRight", size: 14 }), /* @__PURE__ */ import_react28.default.createElement("span", null, enough ? afterApproval(plan, step) : "\u8FD8\u7F3A " + (minCards - receipts.length) + " \u4EFD\u6210\u679C\uFF0C\u8BF7\u5728\u5361\u7247\u5BF9\u8BDD\u4E2D\u8865\u9F50")));
 }
 function RevisionDialog({ plan, step, act, busy, onClose }) {
-  const dialog = (0, import_react25.useRef)(null), titleId = (0, import_react25.useId)(), hintId = (0, import_react25.useId)(), pending = (0, import_react25.useRef)(false);
-  const [cardId, setCardId] = (0, import_react25.useState)(step.receipts.length === 1 ? step.receipts[0].cardId : "");
-  const [text2, setText] = (0, import_react25.useState)(""), [error, setError] = (0, import_react25.useState)("");
-  (0, import_react25.useEffect)(() => {
+  const dialog = (0, import_react28.useRef)(null), titleId = (0, import_react28.useId)(), hintId = (0, import_react28.useId)(), pending = (0, import_react28.useRef)(false);
+  const [cardId, setCardId] = (0, import_react28.useState)(step.receipts.length === 1 ? step.receipts[0].cardId : "");
+  const [text2, setText] = (0, import_react28.useState)(""), [error, setError] = (0, import_react28.useState)("");
+  (0, import_react28.useEffect)(() => {
     dialog.current?.showModal();
   }, []);
   const only = step.receipts.length === 1 ? step.receipts[0] : null;
@@ -14683,7 +15218,7 @@ function RevisionDialog({ plan, step, act, busy, onClose }) {
       pending.current = false;
     }
   }
-  return /* @__PURE__ */ import_react25.default.createElement(
+  return /* @__PURE__ */ import_react28.default.createElement(
     "dialog",
     {
       ref: dialog,
@@ -14694,7 +15229,7 @@ function RevisionDialog({ plan, step, act, busy, onClose }) {
         if (!busy) onClose();
       }
     },
-    /* @__PURE__ */ import_react25.default.createElement("form", { onSubmit: send }, /* @__PURE__ */ import_react25.default.createElement(
+    /* @__PURE__ */ import_react28.default.createElement("form", { onSubmit: send }, /* @__PURE__ */ import_react28.default.createElement(
       DialogHeader,
       {
         title: "\u63D0\u4FEE\u6539\u610F\u89C1",
@@ -14703,7 +15238,7 @@ function RevisionDialog({ plan, step, act, busy, onClose }) {
         busy,
         description: "\u7B2C " + (plan.steps.indexOf(step) + 1) + " \u6B65 \xB7 " + step.title + (only ? " \xB7 V" + only.number : "")
       }
-    ), /* @__PURE__ */ import_react25.default.createElement(DialogBody, null, !only && /* @__PURE__ */ import_react25.default.createElement("label", null, "\u8981\u4FEE\u6539\u7684\u6210\u679C", /* @__PURE__ */ import_react25.default.createElement("select", { required: true, autoFocus: true, disabled: busy, value: cardId, onChange: (e) => setCardId(e.target.value) }, /* @__PURE__ */ import_react25.default.createElement("option", { disabled: true, value: "" }, "\u9009\u62E9\u4E00\u4EFD\u6210\u679C"), step.receipts.map((r, i) => /* @__PURE__ */ import_react25.default.createElement("option", { key: r.cardId, value: r.cardId }, i + 1, ". ", r.title, " \xB7 V", r.number)))), /* @__PURE__ */ import_react25.default.createElement("label", { className: "wtt-field" }, "\u4FEE\u6539\u610F\u89C1", /* @__PURE__ */ import_react25.default.createElement(
+    ), /* @__PURE__ */ import_react28.default.createElement(DialogBody, null, !only && /* @__PURE__ */ import_react28.default.createElement("label", null, "\u8981\u4FEE\u6539\u7684\u6210\u679C", /* @__PURE__ */ import_react28.default.createElement("select", { required: true, autoFocus: true, disabled: busy, value: cardId, onChange: (e) => setCardId(e.target.value) }, /* @__PURE__ */ import_react28.default.createElement("option", { disabled: true, value: "" }, "\u9009\u62E9\u4E00\u4EFD\u6210\u679C"), step.receipts.map((r, i) => /* @__PURE__ */ import_react28.default.createElement("option", { key: r.cardId, value: r.cardId }, i + 1, ". ", r.title, " \xB7 V", r.number)))), /* @__PURE__ */ import_react28.default.createElement("label", { className: "wtt-field" }, "\u4FEE\u6539\u610F\u89C1", /* @__PURE__ */ import_react28.default.createElement(
       "textarea",
       {
         required: true,
@@ -14717,19 +15252,19 @@ function RevisionDialog({ plan, step, act, busy, onClose }) {
         onChange: (e) => setText(e.target.value),
         placeholder: "\u60F3\u4FDD\u7559\u4EC0\u4E48\uFF0C\u54EA\u91CC\u9700\u8981\u6539\uFF1F"
       }
-    )), /* @__PURE__ */ import_react25.default.createElement("div", { className: "wtt-agent-step-note", id: hintId }, "\u539F\u7248\u4F1A\u4FDD\u7559\uFF0C\u65B0\u7248\u4ECD\u9700\u4F60\u786E\u8BA4\u3002", /* @__PURE__ */ import_react25.default.createElement("span", null, text2.length, " / 2800")), error && /* @__PURE__ */ import_react25.default.createElement("div", { role: "alert" }, error)), /* @__PURE__ */ import_react25.default.createElement(DialogFooter, null, /* @__PURE__ */ import_react25.default.createElement(UiButton, { disabled: busy, onClick: onClose }, "\u53D6\u6D88"), /* @__PURE__ */ import_react25.default.createElement(UiButton, { type: "submit", variant: "primary", disabled: busy || !cardId || !text2.trim() }, busy ? "\u53D1\u9001\u4E2D\u2026" : "\u53D1\u9001\u7ED9" + projectAgentName)))
+    )), /* @__PURE__ */ import_react28.default.createElement("div", { className: "wtt-agent-step-note", id: hintId }, "\u539F\u7248\u4F1A\u4FDD\u7559\uFF0C\u65B0\u7248\u4ECD\u9700\u4F60\u786E\u8BA4\u3002", /* @__PURE__ */ import_react28.default.createElement("span", null, text2.length, " / 2800")), error && /* @__PURE__ */ import_react28.default.createElement("div", { role: "alert" }, error)), /* @__PURE__ */ import_react28.default.createElement(DialogFooter, null, /* @__PURE__ */ import_react28.default.createElement(UiButton, { disabled: busy, onClick: onClose }, "\u53D6\u6D88"), /* @__PURE__ */ import_react28.default.createElement(UiButton, { type: "submit", variant: "primary", disabled: busy || !cardId || !text2.trim() }, busy ? "\u53D1\u9001\u4E2D\u2026" : "\u53D1\u9001\u7ED9" + projectAgentName)))
   );
 }
 
 // src/project-agent-handoff.jsx
-var import_react26 = __toESM(require("react"), 1);
+var import_react29 = __toESM(require("react"), 1);
 function StepHandoff({ step, act, busy, offerTakeover = false, call, onReplace }) {
   const { handoff, choice, receipt, consumers } = step;
-  const [check, setCheck] = (0, import_react26.useState)(null);
+  const [check, setCheck] = (0, import_react29.useState)(null);
   const versionId = handoff && choice?.versionId;
   const stepId = step.stepId || step.id;
-  const [retry, setRetry] = (0, import_react26.useState)(0);
-  (0, import_react26.useEffect)(() => {
+  const [retry, setRetry] = (0, import_react29.useState)(0);
+  (0, import_react29.useEffect)(() => {
     if (!versionId || !call) return;
     let live = true;
     setCheck(null);
@@ -14745,18 +15280,18 @@ function StepHandoff({ step, act, busy, offerTakeover = false, call, onReplace }
   const checked = check?.versionId === versionId && check;
   const invalid = checked && !checked.available;
   if (!handoff && !choice && !offerTakeover) return null;
-  return /* @__PURE__ */ import_react26.default.createElement("div", { className: "wtt-agent-handoff" }, (!handoff || offerTakeover) && /* @__PURE__ */ import_react26.default.createElement("span", { role: "status" }, handoff ? "\u4F60\u6B63\u5728\u5904\u7406" : choice ? `\u5DF2\u6709 V${choice.number} \xB7 \u5F53\u524D\u4F7F\u7528 V${receipt.number}` : projectAgentName + "\u5728\u8DDF\u8FDB"), invalid && /* @__PURE__ */ import_react26.default.createElement(import_react26.default.Fragment, null, /* @__PURE__ */ import_react26.default.createElement("span", { role: "alert" }, checked.error || `V${choice.number} \u6587\u4EF6\u5DF2\u4E22\u5931\u6216\u53D8\u66F4\u3002\u8BF7\u4FDD\u5B58\u65B0\u7248\uFF0C\u6216\u5728${projectAgentName}\u300C\u4EFB\u52A1\u8FDB\u5EA6\u300D\u6362\u4E00\u5F20\u6210\u679C\u5361\u3002`), /* @__PURE__ */ import_react26.default.createElement(UiButton, { size: "compact", variant: "ghost", onClick: () => setRetry((v2) => v2 + 1) }, "\u91CD\u65B0\u6838\u5BF9")), choice && !invalid && /* @__PURE__ */ import_react26.default.createElement(UiButton, { size: "compact", variant: "primary", disabled: busy || !!(versionId && call && !checked), onClick: () => act("use-version") }, handoff ? `\u4EA4\u56DE\u52A9\u624B \xB7 V${choice.number}` : `\u91C7\u7528 V${choice.number}`), handoff && onReplace && /* @__PURE__ */ import_react26.default.createElement(UiButton, { size: "compact", variant: invalid ? "primary" : "quiet", disabled: busy, onClick: onReplace }, "\u6362\u4E00\u5F20\u6210\u679C\u5361"), choice && !handoff && /* @__PURE__ */ import_react26.default.createElement(UiButton, { size: "compact", disabled: busy, onClick: () => act("keep-version") }, "\u4FDD\u7559 V", receipt.number), !handoff && !choice && offerTakeover && /* @__PURE__ */ import_react26.default.createElement(UiButton, { size: "compact", disabled: busy, onClick: () => act("take-over") }, "\u63A5\u7BA1\u8FD9\u4E00\u6B65"), handoff && choice && consumers?.length > 0 && /* @__PURE__ */ import_react26.default.createElement("small", null, "\u4E0B\u4E00\u6B65 \xB7 ", consumers[0]));
+  return /* @__PURE__ */ import_react29.default.createElement("div", { className: "wtt-agent-handoff" }, (!handoff || offerTakeover) && /* @__PURE__ */ import_react29.default.createElement("span", { role: "status" }, handoff ? "\u4F60\u6B63\u5728\u5904\u7406" : choice ? `\u5DF2\u6709 V${choice.number} \xB7 \u5F53\u524D\u4F7F\u7528 V${receipt.number}` : projectAgentName + "\u5728\u8DDF\u8FDB"), invalid && /* @__PURE__ */ import_react29.default.createElement(import_react29.default.Fragment, null, /* @__PURE__ */ import_react29.default.createElement("span", { role: "alert" }, checked.error || `V${choice.number} \u6587\u4EF6\u5DF2\u4E22\u5931\u6216\u53D8\u66F4\u3002\u8BF7\u4FDD\u5B58\u65B0\u7248\uFF0C\u6216\u5728${projectAgentName}\u300C\u4EFB\u52A1\u8FDB\u5EA6\u300D\u6362\u4E00\u5F20\u6210\u679C\u5361\u3002`), /* @__PURE__ */ import_react29.default.createElement(UiButton, { size: "compact", variant: "ghost", onClick: () => setRetry((v2) => v2 + 1) }, "\u91CD\u65B0\u6838\u5BF9")), choice && !invalid && /* @__PURE__ */ import_react29.default.createElement(UiButton, { size: "compact", variant: "primary", disabled: busy || !!(versionId && call && !checked), onClick: () => act("use-version") }, handoff ? `\u4EA4\u56DE\u52A9\u624B \xB7 V${choice.number}` : `\u91C7\u7528 V${choice.number}`), handoff && onReplace && /* @__PURE__ */ import_react29.default.createElement(UiButton, { size: "compact", variant: invalid ? "primary" : "quiet", disabled: busy, onClick: onReplace }, "\u6362\u4E00\u5F20\u6210\u679C\u5361"), choice && !handoff && /* @__PURE__ */ import_react29.default.createElement(UiButton, { size: "compact", disabled: busy, onClick: () => act("keep-version") }, "\u4FDD\u7559 V", receipt.number), !handoff && !choice && offerTakeover && /* @__PURE__ */ import_react29.default.createElement(UiButton, { size: "compact", disabled: busy, onClick: () => act("take-over") }, "\u63A5\u7BA1\u8FD9\u4E00\u6B65"), handoff && choice && consumers?.length > 0 && /* @__PURE__ */ import_react29.default.createElement("small", null, "\u4E0B\u4E00\u6B65 \xB7 ", consumers[0]));
 }
 function ReplacementDialog({ plan, step, call, act, busy, onClose }) {
-  const dialog = (0, import_react26.useRef)(null), titleId = (0, import_react26.useId)();
-  const [from2, setFrom] = (0, import_react26.useState)(step.choice?.cardId || step.receipts[0]?.cardId || step.outputCardId);
-  const [options, setOptions] = (0, import_react26.useState)(null), [selected2, setSelected] = (0, import_react26.useState)(""), [error, setError] = (0, import_react26.useState)("");
-  const [retry, setRetry] = (0, import_react26.useState)(0);
+  const dialog = (0, import_react29.useRef)(null), titleId = (0, import_react29.useId)();
+  const [from2, setFrom] = (0, import_react29.useState)(step.choice?.cardId || step.receipts[0]?.cardId || step.outputCardId);
+  const [options, setOptions] = (0, import_react29.useState)(null), [selected2, setSelected] = (0, import_react29.useState)(""), [error, setError] = (0, import_react29.useState)("");
+  const [retry, setRetry] = (0, import_react29.useState)(0);
   const scope = { id: plan.id, stepId: step.id, taskId: step.taskId, cardId: from2 };
-  (0, import_react26.useEffect)(() => {
+  (0, import_react29.useEffect)(() => {
     dialog.current?.showModal();
   }, []);
-  (0, import_react26.useEffect)(() => {
+  (0, import_react29.useEffect)(() => {
     let live = true;
     setSelected("");
     setOptions(null);
@@ -14778,7 +15313,7 @@ function ReplacementDialog({ plan, step, call, act, busy, onClose }) {
     if (saved === true) onClose();
     else setError(saved || "\u8BF7\u91CD\u65B0\u6838\u5BF9\u4EFB\u52A1\u3002");
   }
-  return /* @__PURE__ */ import_react26.default.createElement(
+  return /* @__PURE__ */ import_react29.default.createElement(
     "dialog",
     {
       ref: dialog,
@@ -14789,22 +15324,22 @@ function ReplacementDialog({ plan, step, call, act, busy, onClose }) {
         if (!busy) onClose();
       }
     },
-    /* @__PURE__ */ import_react26.default.createElement(DialogHeader, { title: "\u6362\u4E00\u5F20\u6210\u679C\u5361", titleId, description: step.title, onClose, busy }),
-    /* @__PURE__ */ import_react26.default.createElement(DialogBody, null, step.receipts.length > 1 && /* @__PURE__ */ import_react26.default.createElement("label", { className: "wtt-field" }, "\u66FF\u6362\u54EA\u4EFD\u6210\u679C", /* @__PURE__ */ import_react26.default.createElement("select", { disabled: busy, value: from2, onChange: (e) => {
+    /* @__PURE__ */ import_react29.default.createElement(DialogHeader, { title: "\u6362\u4E00\u5F20\u6210\u679C\u5361", titleId, description: step.title, onClose, busy }),
+    /* @__PURE__ */ import_react29.default.createElement(DialogBody, null, step.receipts.length > 1 && /* @__PURE__ */ import_react29.default.createElement("label", { className: "wtt-field" }, "\u66FF\u6362\u54EA\u4EFD\u6210\u679C", /* @__PURE__ */ import_react29.default.createElement("select", { disabled: busy, value: from2, onChange: (e) => {
       setOptions(null);
       setFrom(e.target.value);
-    } }, step.receipts.map((c) => /* @__PURE__ */ import_react26.default.createElement("option", { key: c.cardId, value: c.cardId }, c.title, " \xB7 V", c.number)))), /* @__PURE__ */ import_react26.default.createElement("label", { className: "wtt-field" }, "\u4ECE\u300C", step.target, "\u300D\u9009\u62E9\u540C\u7C7B\u578B\u6210\u679C", /* @__PURE__ */ import_react26.default.createElement("select", { value: selected2, disabled: busy || !options?.cards.length, onChange: (e) => setSelected(e.target.value) }, /* @__PURE__ */ import_react26.default.createElement("option", { value: "" }, !options ? "\u6B63\u5728\u6838\u5BF9\u2026" : options.cards.length ? "\u9009\u62E9\u6210\u679C\u5361\u548C\u7248\u672C" : "\u6CA1\u6709\u5176\u4ED6\u53EF\u7528\u6210\u679C\uFF0C\u8BF7\u5728\u753B\u5E03\u4FDD\u5B58\u65B0\u7248"), options?.cards.map((c) => /* @__PURE__ */ import_react26.default.createElement("option", { key: c.versionId, value: c.versionId }, c.title, " \xB7 V", c.number)))), card && /* @__PURE__ */ import_react26.default.createElement("p", null, "\u91C7\u7528\u300C", card.title, "\u300DV", card.number, "\uFF0C\u539F\u5361\u4FDD\u7559\u3002", plan.state === "paused" ? "\u4EFB\u52A1\u4ECD\u4F1A\u6682\u505C\u3002" : next ? "\u4E0B\u4E00\u6B65 \xB7 " + next.title : "\u8FD9\u662F\u6700\u540E\u4E00\u6B65\u3002"), error && /* @__PURE__ */ import_react26.default.createElement("p", { role: "alert" }, error)),
-    /* @__PURE__ */ import_react26.default.createElement(DialogFooter, null, /* @__PURE__ */ import_react26.default.createElement(UiButton, { disabled: busy, onClick: () => setRetry((v2) => v2 + 1) }, "\u5237\u65B0"), /* @__PURE__ */ import_react26.default.createElement(UiButton, { disabled: busy, onClick: onClose }, "\u53D6\u6D88"), /* @__PURE__ */ import_react26.default.createElement(UiButton, { variant: "primary", disabled: busy || !card, onClick: confirm }, card ? "\u786E\u8BA4\u91C7\u7528 V" + card.number : "\u786E\u8BA4\u91C7\u7528"))
+    } }, step.receipts.map((c) => /* @__PURE__ */ import_react29.default.createElement("option", { key: c.cardId, value: c.cardId }, c.title, " \xB7 V", c.number)))), /* @__PURE__ */ import_react29.default.createElement("label", { className: "wtt-field" }, "\u4ECE\u300C", step.target, "\u300D\u9009\u62E9\u540C\u7C7B\u578B\u6210\u679C", /* @__PURE__ */ import_react29.default.createElement("select", { value: selected2, disabled: busy || !options?.cards.length, onChange: (e) => setSelected(e.target.value) }, /* @__PURE__ */ import_react29.default.createElement("option", { value: "" }, !options ? "\u6B63\u5728\u6838\u5BF9\u2026" : options.cards.length ? "\u9009\u62E9\u6210\u679C\u5361\u548C\u7248\u672C" : "\u6CA1\u6709\u5176\u4ED6\u53EF\u7528\u6210\u679C\uFF0C\u8BF7\u5728\u753B\u5E03\u4FDD\u5B58\u65B0\u7248"), options?.cards.map((c) => /* @__PURE__ */ import_react29.default.createElement("option", { key: c.versionId, value: c.versionId }, c.title, " \xB7 V", c.number)))), card && /* @__PURE__ */ import_react29.default.createElement("p", null, "\u91C7\u7528\u300C", card.title, "\u300DV", card.number, "\uFF0C\u539F\u5361\u4FDD\u7559\u3002", plan.state === "paused" ? "\u4EFB\u52A1\u4ECD\u4F1A\u6682\u505C\u3002" : next ? "\u4E0B\u4E00\u6B65 \xB7 " + next.title : "\u8FD9\u662F\u6700\u540E\u4E00\u6B65\u3002"), error && /* @__PURE__ */ import_react29.default.createElement("p", { role: "alert" }, error)),
+    /* @__PURE__ */ import_react29.default.createElement(DialogFooter, null, /* @__PURE__ */ import_react29.default.createElement(UiButton, { disabled: busy, onClick: () => setRetry((v2) => v2 + 1) }, "\u5237\u65B0"), /* @__PURE__ */ import_react29.default.createElement(UiButton, { disabled: busy, onClick: onClose }, "\u53D6\u6D88"), /* @__PURE__ */ import_react29.default.createElement(UiButton, { variant: "primary", disabled: busy || !card, onClick: confirm }, card ? "\u786E\u8BA4\u91C7\u7528 V" + card.number : "\u786E\u8BA4\u91C7\u7528"))
   );
 }
 
 // src/task-control.jsx
-var import_react27 = __toESM(require("react"), 1);
+var import_react30 = __toESM(require("react"), 1);
 function TaskControlDialog({ taskId, requirementId, request, onClose, onChanged, onRemove: onRemove2, onStopPlan }) {
-  const dialog = (0, import_react27.useRef)(null), mounted = (0, import_react27.useRef)(false), epoch = (0, import_react27.useRef)(0);
-  const budgetFormId = (0, import_react27.useId)();
-  const [model, setModel] = (0, import_react27.useState)(null), [loading, setLoading] = (0, import_react27.useState)(true);
-  const [busy, setBusy] = (0, import_react27.useState)(false), [error, setError] = (0, import_react27.useState)("");
+  const dialog = (0, import_react30.useRef)(null), mounted = (0, import_react30.useRef)(false), epoch = (0, import_react30.useRef)(0);
+  const budgetFormId = (0, import_react30.useId)();
+  const [model, setModel] = (0, import_react30.useState)(null), [loading, setLoading] = (0, import_react30.useState)(true);
+  const [busy, setBusy] = (0, import_react30.useState)(false), [error, setError] = (0, import_react30.useState)("");
   async function inspect() {
     const read = ++epoch.current;
     setLoading(true);
@@ -14818,7 +15353,7 @@ function TaskControlDialog({ taskId, requirementId, request, onClose, onChanged,
       if (mounted.current && epoch.current === read) setLoading(false);
     }
   }
-  (0, import_react27.useEffect)(() => {
+  (0, import_react30.useEffect)(() => {
     mounted.current = true;
     dialog.current?.showModal();
     void inspect();
@@ -14871,7 +15406,7 @@ function TaskControlDialog({ taskId, requirementId, request, onClose, onChanged,
   const removable = model && !model.stopping && ["unknown", "paused", "cancelled", "idle", "failed", "succeeded"].includes(model.state);
   const budgetLimits = model?.budgetLimits;
   const action = model?.canStop ? onStopPlan ? "\u505C\u6B62\u672C\u8BA1\u5212" : model.stopLabel : model?.job?.canResume ? "\u7EE7\u7EED\u8DDF\u8FDB" : removable && onRemove2 && !budgetLimits ? "\u79FB\u9664\u5361\u7247" : null;
-  return /* @__PURE__ */ import_react27.default.createElement(
+  return /* @__PURE__ */ import_react30.default.createElement(
     "dialog",
     {
       ref: dialog,
@@ -14884,9 +15419,9 @@ function TaskControlDialog({ taskId, requirementId, request, onClose, onChanged,
         if (!busy) onClose();
       }
     },
-    /* @__PURE__ */ import_react27.default.createElement(DialogHeader, { title: "\u4EFB\u52A1\u63A7\u5236", titleId: "wtt-task-control-title", onClose, busy }),
-    /* @__PURE__ */ import_react27.default.createElement("div", { className: "wtt-recycle-body" }, loading && /* @__PURE__ */ import_react27.default.createElement("p", { role: "status" }, "\u6B63\u5728\u6838\u5BF9\u4EFB\u52A1\u2026"), model && /* @__PURE__ */ import_react27.default.createElement(import_react27.default.Fragment, null, /* @__PURE__ */ import_react27.default.createElement("strong", null, model.title), /* @__PURE__ */ import_react27.default.createElement("p", { role: "status" }, model.message), budgetLimits && /* @__PURE__ */ import_react27.default.createElement("form", { id: budgetFormId, onSubmit: saveBudget }, budgetLimits.map(({ key, label: label2, used, limit, unit }) => /* @__PURE__ */ import_react27.default.createElement("div", { key }, /* @__PURE__ */ import_react27.default.createElement("p", null, label2, "\u5DF2\u7528 ", used.toLocaleString(), " / ", limit.toLocaleString(), " ", unit), /* @__PURE__ */ import_react27.default.createElement("label", { className: "wtt-field" }, label2, "\u65B0\u4E0A\u9650\uFF08", unit, "\uFF09", /* @__PURE__ */ import_react27.default.createElement("input", { name: key, type: "number", inputMode: "numeric", min: Math.floor(used) + 1, step: "1", disabled: busy || loading, required: true }))))), model.relatedCount > 1 && /* @__PURE__ */ import_react27.default.createElement("details", { open: true }, /* @__PURE__ */ import_react27.default.createElement("summary", null, "\u540C\u4E00\u5BF9\u8BDD\u5173\u8054 ", model.relatedCount, " \u9879\u4EFB\u52A1"), /* @__PURE__ */ import_react27.default.createElement("ul", null, model.relatedTasks.map((task) => /* @__PURE__ */ import_react27.default.createElement("li", { key: task.id }, task.title))), model.relatedCount > model.relatedTasks.length && /* @__PURE__ */ import_react27.default.createElement("p", null, "\u53E6\u6709 ", model.relatedCount - model.relatedTasks.length, " \u9879"))), error && /* @__PURE__ */ import_react27.default.createElement(UserError, { error })),
-    /* @__PURE__ */ import_react27.default.createElement(DialogFooter, null, /* @__PURE__ */ import_react27.default.createElement(UiButton, { size: "compact", disabled: busy || loading, onClick: () => void inspect() }, "\u91CD\u65B0\u6838\u5BF9"), /* @__PURE__ */ import_react27.default.createElement(UiButton, { size: "compact", disabled: busy, onClick: onClose }, "\u5173\u95ED"), budgetLimits && /* @__PURE__ */ import_react27.default.createElement(UiButton, { size: "compact", variant: "primary", type: "submit", form: budgetFormId, disabled: busy || loading }, "\u4FDD\u5B58\u65B0\u4E0A\u9650"), action && /* @__PURE__ */ import_react27.default.createElement(
+    /* @__PURE__ */ import_react30.default.createElement(DialogHeader, { title: "\u4EFB\u52A1\u63A7\u5236", titleId: "wtt-task-control-title", onClose, busy }),
+    /* @__PURE__ */ import_react30.default.createElement("div", { className: "wtt-recycle-body" }, loading && /* @__PURE__ */ import_react30.default.createElement("p", { role: "status" }, "\u6B63\u5728\u6838\u5BF9\u4EFB\u52A1\u2026"), model && /* @__PURE__ */ import_react30.default.createElement(import_react30.default.Fragment, null, /* @__PURE__ */ import_react30.default.createElement("strong", null, model.title), /* @__PURE__ */ import_react30.default.createElement("p", { role: "status" }, model.message), budgetLimits && /* @__PURE__ */ import_react30.default.createElement("form", { id: budgetFormId, onSubmit: saveBudget }, budgetLimits.map(({ key, label: label2, used, limit, unit }) => /* @__PURE__ */ import_react30.default.createElement("div", { key }, /* @__PURE__ */ import_react30.default.createElement("p", null, label2, "\u5DF2\u7528 ", used.toLocaleString(), " / ", limit.toLocaleString(), " ", unit), /* @__PURE__ */ import_react30.default.createElement("label", { className: "wtt-field" }, label2, "\u65B0\u4E0A\u9650\uFF08", unit, "\uFF09", /* @__PURE__ */ import_react30.default.createElement("input", { name: key, type: "number", inputMode: "numeric", min: Math.floor(used) + 1, step: "1", disabled: busy || loading, required: true }))))), model.relatedCount > 1 && /* @__PURE__ */ import_react30.default.createElement("details", { open: true }, /* @__PURE__ */ import_react30.default.createElement("summary", null, "\u540C\u4E00\u5BF9\u8BDD\u5173\u8054 ", model.relatedCount, " \u9879\u4EFB\u52A1"), /* @__PURE__ */ import_react30.default.createElement("ul", null, model.relatedTasks.map((task) => /* @__PURE__ */ import_react30.default.createElement("li", { key: task.id }, task.title))), model.relatedCount > model.relatedTasks.length && /* @__PURE__ */ import_react30.default.createElement("p", null, "\u53E6\u6709 ", model.relatedCount - model.relatedTasks.length, " \u9879"))), error && /* @__PURE__ */ import_react30.default.createElement(UserError, { error })),
+    /* @__PURE__ */ import_react30.default.createElement(DialogFooter, null, /* @__PURE__ */ import_react30.default.createElement(UiButton, { size: "compact", disabled: busy || loading, onClick: () => void inspect() }, "\u91CD\u65B0\u6838\u5BF9"), /* @__PURE__ */ import_react30.default.createElement(UiButton, { size: "compact", disabled: busy, onClick: onClose }, "\u5173\u95ED"), budgetLimits && /* @__PURE__ */ import_react30.default.createElement(UiButton, { size: "compact", variant: "primary", type: "submit", form: budgetFormId, disabled: busy || loading }, "\u4FDD\u5B58\u65B0\u4E0A\u9650"), action && /* @__PURE__ */ import_react30.default.createElement(
       UiButton,
       {
         size: "compact",
@@ -15084,10 +15619,10 @@ function visibleCreationPosition(anchor, cards, viewport, size3, width = OUTPUT_
 }
 
 // src/project-agent-header.jsx
-var import_react28 = __toESM(require("react"), 1);
+var import_react31 = __toESM(require("react"), 1);
 function RecentChats({ call, session, blocked, choose }) {
-  const [result, setResult] = (0, import_react28.useState)({});
-  (0, import_react28.useEffect)(() => {
+  const [result, setResult] = (0, import_react31.useState)({});
+  (0, import_react31.useEffect)(() => {
     let live = true;
     call("history").then((data) => {
       if (live) setResult(data);
@@ -15098,10 +15633,10 @@ function RecentChats({ call, session, blocked, choose }) {
       live = false;
     };
   }, [call, session]);
-  if (result.error) return /* @__PURE__ */ import_react28.default.createElement("div", { role: "alert" }, result.error);
-  if (!result.sessions) return /* @__PURE__ */ import_react28.default.createElement("div", { role: "status" }, "\u6B63\u5728\u8BFB\u53D6\u5BF9\u8BDD\u2026");
-  if (!result.sessions.length) return /* @__PURE__ */ import_react28.default.createElement("div", { role: "status" }, "\u8FD8\u6CA1\u6709\u5BF9\u8BDD");
-  return result.sessions.map((item) => /* @__PURE__ */ import_react28.default.createElement(
+  if (result.error) return /* @__PURE__ */ import_react31.default.createElement("div", { role: "alert" }, result.error);
+  if (!result.sessions) return /* @__PURE__ */ import_react31.default.createElement("div", { role: "status" }, "\u6B63\u5728\u8BFB\u53D6\u5BF9\u8BDD\u2026");
+  if (!result.sessions.length) return /* @__PURE__ */ import_react31.default.createElement("div", { role: "status" }, "\u8FD8\u6CA1\u6709\u5BF9\u8BDD");
+  return result.sessions.map((item) => /* @__PURE__ */ import_react31.default.createElement(
     UiButton,
     {
       key: item.id,
@@ -15110,8 +15645,8 @@ function RecentChats({ call, session, blocked, choose }) {
       disabled: blocked && session !== item.id,
       onClick: () => choose(item.id)
     },
-    /* @__PURE__ */ import_react28.default.createElement("span", null, /* @__PURE__ */ import_react28.default.createElement("strong", null, item.title), item.canvasTitle && /* @__PURE__ */ import_react28.default.createElement("small", null, item.canvasTitle)),
-    item.id === session && /* @__PURE__ */ import_react28.default.createElement(UiIcon, { name: "check" })
+    /* @__PURE__ */ import_react31.default.createElement("span", null, /* @__PURE__ */ import_react31.default.createElement("strong", null, item.title), item.canvasTitle && /* @__PURE__ */ import_react31.default.createElement("small", null, item.canvasTitle)),
+    item.id === session && /* @__PURE__ */ import_react31.default.createElement(UiIcon, { name: "check" })
   ));
 }
 function AgentHeader({
@@ -15138,8 +15673,8 @@ function AgentHeader({
   modeLabels,
   onMode
 }) {
-  const more = (0, import_react28.useRef)(null), recent = (0, import_react28.useRef)(null);
-  const [menu, setMenu] = (0, import_react28.useState)("");
+  const more = (0, import_react31.useRef)(null), recent = (0, import_react31.useRef)(null);
+  const [menu, setMenu] = (0, import_react31.useState)("");
   const history2 = menu === "history", anchor = history2 ? recent : more;
   const close2 = () => setMenu("");
   const toggle = (key) => setMenu((v2) => v2 === key ? "" : key);
@@ -15148,7 +15683,7 @@ function AgentHeader({
     fn();
   };
   const icon = { iconOnly: true, variant: "ghost", size: "compact" };
-  return /* @__PURE__ */ import_react28.default.createElement("nav", { className: "wtt-agent-grip wtt-agent-nav", "aria-label": projectAgentName + "\u89C6\u56FE", ...grip }, /* @__PURE__ */ import_react28.default.createElement(
+  return /* @__PURE__ */ import_react31.default.createElement("nav", { className: "wtt-agent-grip wtt-agent-nav", "aria-label": projectAgentName + "\u89C6\u56FE", ...grip }, /* @__PURE__ */ import_react31.default.createElement(
     UiButton,
     {
       ...icon,
@@ -15158,9 +15693,9 @@ function AgentHeader({
       "aria-pressed": tab === "chat",
       onClick: onChat
     },
-    tab !== "chat" && /* @__PURE__ */ import_react28.default.createElement(UiIcon, { name: "back" }),
-    /* @__PURE__ */ import_react28.default.createElement(XiaowaLogo, null)
-  ), /* @__PURE__ */ import_react28.default.createElement(
+    tab !== "chat" && /* @__PURE__ */ import_react31.default.createElement(UiIcon, { name: "back" }),
+    /* @__PURE__ */ import_react31.default.createElement(XiaowaLogo, null)
+  ), /* @__PURE__ */ import_react31.default.createElement(
     PanelHeader,
     {
       title: projectAgentName,
@@ -15172,7 +15707,7 @@ function AgentHeader({
       expandLabel: "\u653E\u5927\u5BF9\u8BDD",
       restoreLabel: "\u8FD8\u539F\u6D6E\u7A97"
     },
-    /* @__PURE__ */ import_react28.default.createElement(
+    /* @__PURE__ */ import_react31.default.createElement(
       UiButton,
       {
         ...icon,
@@ -15182,11 +15717,11 @@ function AgentHeader({
         className: "wtt-agent-inbox",
         onClick: onPlans
       },
-      /* @__PURE__ */ import_react28.default.createElement(UiIcon, { name: "document" }),
-      waiting2 > 0 && /* @__PURE__ */ import_react28.default.createElement("span", { className: "wtt-agent-badge" }, waiting2)
+      /* @__PURE__ */ import_react31.default.createElement(UiIcon, { name: "document" }),
+      waiting2 > 0 && /* @__PURE__ */ import_react31.default.createElement("span", { className: "wtt-agent-badge" }, waiting2)
     ),
-    /* @__PURE__ */ import_react28.default.createElement(UiButton, { ...icon, ref: recent, title: "\u6700\u8FD1\u5BF9\u8BDD", "aria-label": "\u6700\u8FD1\u5BF9\u8BDD", "aria-expanded": history2, onClick: () => toggle("history") }, /* @__PURE__ */ import_react28.default.createElement("svg", { width: "17", height: "17", viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "1.7", strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": "true" }, /* @__PURE__ */ import_react28.default.createElement("path", { d: "M3 5v5h5M3.5 10A9 9 0 1 1 4 16M12 7v5l3 2" }))),
-    tab === "chat" && /* @__PURE__ */ import_react28.default.createElement(
+    /* @__PURE__ */ import_react31.default.createElement(UiButton, { ...icon, ref: recent, title: "\u6700\u8FD1\u5BF9\u8BDD", "aria-label": "\u6700\u8FD1\u5BF9\u8BDD", "aria-expanded": history2, onClick: () => toggle("history") }, /* @__PURE__ */ import_react31.default.createElement("svg", { width: "17", height: "17", viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "1.7", strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": "true" }, /* @__PURE__ */ import_react31.default.createElement("path", { d: "M3 5v5h5M3.5 10A9 9 0 1 1 4 16M12 7v5l3 2" }))),
+    tab === "chat" && /* @__PURE__ */ import_react31.default.createElement(
       UiButton,
       {
         className: "wtt-new-from-template",
@@ -15198,12 +15733,12 @@ function AgentHeader({
         disabled: !session,
         onClick: onTemplate
       },
-      /* @__PURE__ */ import_react28.default.createElement(UiIcon, { name: "table", size: 15 }),
+      /* @__PURE__ */ import_react31.default.createElement(UiIcon, { name: "table", size: 15 }),
       "\u6A21\u677F"
     ),
-    tab === "chat" && /* @__PURE__ */ import_react28.default.createElement(UiButton, { ...icon, title: "\u65B0\u5EFA\u5BF9\u8BDD", "aria-label": "\u65B0\u5EFA\u5BF9\u8BDD", disabled: blocked, onClick: () => onSession() }, /* @__PURE__ */ import_react28.default.createElement("svg", { width: "17", height: "17", viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "1.7", strokeLinejoin: "round", "aria-hidden": "true" }, /* @__PURE__ */ import_react28.default.createElement("path", { d: "M12 4H5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-7M10 11l8-8 3 3-8 8-4 1z" }))),
-    /* @__PURE__ */ import_react28.default.createElement(UiButton, { ...icon, ref: more, "aria-label": "\u66F4\u591A", title: "\u66F4\u591A", "aria-expanded": menu === "more" || menu === "mode", onClick: () => toggle("more") }, /* @__PURE__ */ import_react28.default.createElement(UiIcon, { name: "more" }))
-  ), menu && /* @__PURE__ */ import_react28.default.createElement(
+    tab === "chat" && /* @__PURE__ */ import_react31.default.createElement(UiButton, { ...icon, title: "\u65B0\u5EFA\u5BF9\u8BDD", "aria-label": "\u65B0\u5EFA\u5BF9\u8BDD", disabled: blocked, onClick: () => onSession() }, /* @__PURE__ */ import_react31.default.createElement("svg", { width: "17", height: "17", viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "1.7", strokeLinejoin: "round", "aria-hidden": "true" }, /* @__PURE__ */ import_react31.default.createElement("path", { d: "M12 4H5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-7M10 11l8-8 3 3-8 8-4 1z" }))),
+    /* @__PURE__ */ import_react31.default.createElement(UiButton, { ...icon, ref: more, "aria-label": "\u66F4\u591A", title: "\u66F4\u591A", "aria-expanded": menu === "more" || menu === "mode", onClick: () => toggle("more") }, /* @__PURE__ */ import_react31.default.createElement(UiIcon, { name: "more" }))
+  ), menu && /* @__PURE__ */ import_react31.default.createElement(
     CanvasPopover,
     {
       key: menu,
@@ -15221,11 +15756,11 @@ function AgentHeader({
         }
       }
     },
-    history2 ? /* @__PURE__ */ import_react28.default.createElement(RecentChats, { call, session, blocked, choose: (id2) => {
+    history2 ? /* @__PURE__ */ import_react31.default.createElement(RecentChats, { call, session, blocked, choose: (id2) => {
       close2();
       if (id2 === session) onChat();
       else onSession(id2);
-    } }) : menu === "mode" ? /* @__PURE__ */ import_react28.default.createElement("div", { role: "menu", "aria-label": "\u6267\u884C\u65B9\u5F0F", className: "wtt-agent-mode-options" }, Object.entries(modeLabels).map(([id2, name2]) => /* @__PURE__ */ import_react28.default.createElement(
+    } }) : menu === "mode" ? /* @__PURE__ */ import_react31.default.createElement("div", { role: "menu", "aria-label": "\u6267\u884C\u65B9\u5F0F", className: "wtt-agent-mode-options" }, Object.entries(modeLabels).map(([id2, name2]) => /* @__PURE__ */ import_react31.default.createElement(
       UiButton,
       {
         key: id2,
@@ -15235,9 +15770,9 @@ function AgentHeader({
         "aria-checked": mode === id2,
         onClick: invoke(() => onMode(id2))
       },
-      /* @__PURE__ */ import_react28.default.createElement("span", null, name2, id2 === "auto" && /* @__PURE__ */ import_react28.default.createElement("small", null, "\u65B0\u4EFB\u52A1\u4FDD\u7559\u624B\u52A8\u786E\u8BA4\u548C\u7CFB\u7EDF\u6388\u6743")),
-      mode === id2 && /* @__PURE__ */ import_react28.default.createElement(UiIcon, { name: "check" })
-    ))) : /* @__PURE__ */ import_react28.default.createElement(import_react28.default.Fragment, null, /* @__PURE__ */ import_react28.default.createElement(UiButton, { variant: "ghost", "aria-haspopup": "dialog", onClick: invoke(onSettings) }, "\u5DE5\u4F5C\u53F0\u8BBE\u7F6E"), /* @__PURE__ */ import_react28.default.createElement(UiButton, { variant: "ghost", onClick: invoke(onTeam) }, "\u7BA1\u7406\u52A9\u624B"), tab === "chat" && /* @__PURE__ */ import_react28.default.createElement(UiButton, { variant: "ghost", "aria-haspopup": "menu", "aria-label": "\u6267\u884C\u65B9\u5F0F \xB7 " + modeLabels[mode], onClick: () => setMenu("mode") }, "\u6267\u884C\u65B9\u5F0F ", /* @__PURE__ */ import_react28.default.createElement("small", null, modeLabels[mode]), /* @__PURE__ */ import_react28.default.createElement(UiIcon, { name: "chevronRight", size: 14 })), /* @__PURE__ */ import_react28.default.createElement(UiButton, { variant: "ghost", "aria-label": "\u9879\u76EE\u7B14\u8BB0", onClick: invoke(onNotes) }, "\u9879\u76EE\u7B14\u8BB0", suggestions > 0 && /* @__PURE__ */ import_react28.default.createElement("small", null, suggestions, " \u6761\u5F85\u786E\u8BA4")), /* @__PURE__ */ import_react28.default.createElement(UiButton, { variant: "ghost", "aria-haspopup": "dialog", onClick: invoke(onWeChat) }, "\u7528\u5FAE\u4FE1\u627E", projectAgentName))
+      /* @__PURE__ */ import_react31.default.createElement("span", null, name2, id2 === "auto" && /* @__PURE__ */ import_react31.default.createElement("small", null, "\u65B0\u4EFB\u52A1\u4FDD\u7559\u624B\u52A8\u786E\u8BA4\u548C\u7CFB\u7EDF\u6388\u6743")),
+      mode === id2 && /* @__PURE__ */ import_react31.default.createElement(UiIcon, { name: "check" })
+    ))) : /* @__PURE__ */ import_react31.default.createElement(import_react31.default.Fragment, null, /* @__PURE__ */ import_react31.default.createElement(UiButton, { variant: "ghost", "aria-haspopup": "dialog", onClick: invoke(onSettings) }, "\u5DE5\u4F5C\u53F0\u8BBE\u7F6E"), /* @__PURE__ */ import_react31.default.createElement(UiButton, { variant: "ghost", onClick: invoke(onTeam) }, "\u7BA1\u7406\u52A9\u624B"), tab === "chat" && /* @__PURE__ */ import_react31.default.createElement(UiButton, { variant: "ghost", "aria-haspopup": "menu", "aria-label": "\u6267\u884C\u65B9\u5F0F \xB7 " + modeLabels[mode], onClick: () => setMenu("mode") }, "\u6267\u884C\u65B9\u5F0F ", /* @__PURE__ */ import_react31.default.createElement("small", null, modeLabels[mode]), /* @__PURE__ */ import_react31.default.createElement(UiIcon, { name: "chevronRight", size: 14 })), /* @__PURE__ */ import_react31.default.createElement(UiButton, { variant: "ghost", "aria-label": "\u9879\u76EE\u7B14\u8BB0", onClick: invoke(onNotes) }, "\u9879\u76EE\u7B14\u8BB0", suggestions > 0 && /* @__PURE__ */ import_react31.default.createElement("small", null, suggestions, " \u6761\u5F85\u786E\u8BA4")), /* @__PURE__ */ import_react31.default.createElement(UiButton, { variant: "ghost", "aria-haspopup": "dialog", onClick: invoke(onWeChat) }, "\u7528\u5FAE\u4FE1\u627E", projectAgentName))
   ));
 }
 
@@ -15260,7 +15795,7 @@ function persist(storage, key, value) {
   }
 }
 function ModeMenu({ plan, act, busy }) {
-  const anchor = (0, import_react29.useRef)(null), [snapshot, setSnapshot] = (0, import_react29.useState)(null), hint = (0, import_react29.useId)();
+  const anchor = (0, import_react32.useRef)(null), [snapshot, setSnapshot] = (0, import_react32.useState)(null), hint = (0, import_react32.useId)();
   const step = snapshot?.steps.find((s) => s.canAdoptOnSwitch);
   const version2 = step && (step.receipts.length === 1 ? "V" + step.receipts[0].number : step.receipts.length + " \u4EFD\u6210\u679C");
   const close2 = () => setSnapshot(null);
@@ -15268,7 +15803,7 @@ function ModeMenu({ plan, act, busy }) {
     close2();
     if (mode !== snapshot.mode) act(snapshot, "mode", { mode, ...mode === "auto" && step && { adopt: reviewTarget(step) } });
   }
-  return /* @__PURE__ */ import_react29.default.createElement(import_react29.default.Fragment, null, /* @__PURE__ */ import_react29.default.createElement(
+  return /* @__PURE__ */ import_react32.default.createElement(import_react32.default.Fragment, null, /* @__PURE__ */ import_react32.default.createElement(
     UiButton,
     {
       ref: anchor,
@@ -15280,12 +15815,12 @@ function ModeMenu({ plan, act, busy }) {
     },
     labels2[plan.mode],
     " \u2304"
-  ), snapshot && /* @__PURE__ */ import_react29.default.createElement(CanvasPopover, { className: "wtt-agent-mode wtt-agent-mode-options", anchorRef: anchor, onDismiss: close2, onKeyDown: (e) => {
+  ), snapshot && /* @__PURE__ */ import_react32.default.createElement(CanvasPopover, { className: "wtt-agent-mode wtt-agent-mode-options", anchorRef: anchor, onDismiss: close2, onKeyDown: (e) => {
     if (e.key === "Escape") {
       close2();
       anchor.current?.focus();
     }
-  }, role: "menu" }, Object.entries(labels2).map(([id2, name2]) => /* @__PURE__ */ import_react29.default.createElement(
+  }, role: "menu" }, Object.entries(labels2).map(([id2, name2]) => /* @__PURE__ */ import_react32.default.createElement(
     UiButton,
     {
       key: id2,
@@ -15297,15 +15832,15 @@ function ModeMenu({ plan, act, busy }) {
       disabled: busy,
       onClick: () => select(id2)
     },
-    /* @__PURE__ */ import_react29.default.createElement("span", null, name2, id2 === "auto" && /* @__PURE__ */ import_react29.default.createElement("small", { id: hint }, step && /* @__PURE__ */ import_react29.default.createElement(import_react29.default.Fragment, null, "\u540C\u65F6\u91C7\u7528\u5DF2\u9A8C\u6536\u7684 ", version2, /* @__PURE__ */ import_react29.default.createElement("br", null)), "\u4FDD\u7559", step ? "\u540E\u7EED" : "", "\u624B\u52A8\u786E\u8BA4\u548C\u7CFB\u7EDF\u6388\u6743")),
-    snapshot.mode === id2 && /* @__PURE__ */ import_react29.default.createElement(UiIcon, { name: "check" })
+    /* @__PURE__ */ import_react32.default.createElement("span", null, name2, id2 === "auto" && /* @__PURE__ */ import_react32.default.createElement("small", { id: hint }, step && /* @__PURE__ */ import_react32.default.createElement(import_react32.default.Fragment, null, "\u540C\u65F6\u91C7\u7528\u5DF2\u9A8C\u6536\u7684 ", version2, /* @__PURE__ */ import_react32.default.createElement("br", null)), "\u4FDD\u7559", step ? "\u540E\u7EED" : "", "\u624B\u52A8\u786E\u8BA4\u548C\u7CFB\u7EDF\u6388\u6743")),
+    snapshot.mode === id2 && /* @__PURE__ */ import_react32.default.createElement(UiIcon, { name: "check" })
   ))));
 }
 function SkippedSkills({ steps }) {
   const names = [...new Set(steps.flatMap((step) => step.skippedSkills || []))];
   if (!names.length) return null;
   const message2 = "\u672A\u627E\u5230\u6280\u80FD\uFF0C\u5DF2\u8DF3\u8FC7 " + names.join("\u3001");
-  return /* @__PURE__ */ import_react29.default.createElement("div", { role: "status", className: "wtt-agent-step-note wtt-skipped-skills" }, names.length > 2 ? /* @__PURE__ */ import_react29.default.createElement("details", null, /* @__PURE__ */ import_react29.default.createElement("summary", null, "\u5DF2\u8DF3\u8FC7 ", names.length, " \u4E2A\u7F3A\u5931\u6280\u80FD"), names.join("\u3001")) : message2);
+  return /* @__PURE__ */ import_react32.default.createElement("div", { role: "status", className: "wtt-agent-step-note wtt-skipped-skills" }, names.length > 2 ? /* @__PURE__ */ import_react32.default.createElement("details", null, /* @__PURE__ */ import_react32.default.createElement("summary", null, "\u5DF2\u8DF3\u8FC7 ", names.length, " \u4E2A\u7F3A\u5931\u6280\u80FD"), names.join("\u3001")) : message2);
 }
 function PlanStepDetails({ step, locate, plan, act, models, busy, changeIndex, stepNumber, showCanvas = false, onPlanDialog }) {
   const edit = (skillsOnly) => onPlanDialog("step", plan, { step, changeIndex, skillsOnly });
@@ -15317,15 +15852,15 @@ function PlanStepDetails({ step, locate, plan, act, models, busy, changeIndex, s
     ...changeIndex === void 0 ? { stepId: step.id } : { changeId: plan.change.id, changeIndex },
     modelSelection
   });
-  return /* @__PURE__ */ import_react29.default.createElement(import_react29.default.Fragment, null, /* @__PURE__ */ import_react29.default.createElement("div", { className: "wtt-agent-step-main" }, /* @__PURE__ */ import_react29.default.createElement("details", { className: "wtt-agent-step-details" }, /* @__PURE__ */ import_react29.default.createElement("summary", { title: step.title + " \xB7 " + step.target, "aria-label": stepNumber ? "\u7B2C " + stepNumber + " \u6B65 " + step.title : void 0 }, stepNumber ? /* @__PURE__ */ import_react29.default.createElement(import_react29.default.Fragment, null, /* @__PURE__ */ import_react29.default.createElement("span", { className: "wtt-agent-step-number", "aria-hidden": "true" }, stepNumber), /* @__PURE__ */ import_react29.default.createElement("span", { className: "wtt-agent-step-title" }, step.title)) : step.title + " \xB7 " + step.target + (step.executor === "codex" ? " \xB7 Codex" : "")), showCanvas && /* @__PURE__ */ import_react29.default.createElement("div", { className: "wtt-agent-step-note" }, "\u753B\u5E03 \xB7 ", step.target), step.assistantInstruction && /* @__PURE__ */ import_react29.default.createElement("p", { className: "wtt-agent-step-note" }, step.assistantInstruction), /* @__PURE__ */ import_react29.default.createElement("p", null, step.instruction), !!labels4.length && /* @__PURE__ */ import_react29.default.createElement("div", { className: "wtt-agent-step-note" }, "\u4F7F\u7528\u6280\u80FD \xB7 ", labels4.join("\u3001")), /* @__PURE__ */ import_react29.default.createElement("div", { className: "wtt-agent-step-note" }, step.executor === "codex" ? "\u5F00\u5DE5\u524D\u6388\u6743 Codex \xB7 " : step.review ? "\u5F00\u5DE5\u524D\u624B\u52A8\u786E\u8BA4 \xB7 " : "", step.confirmVersion ? "\u7B49\u4F60\u786E\u8BA4\u6210\u679C\u7248\u672C" : "\u68C0\u67E5\u901A\u8FC7\u540E\u81EA\u52A8\u7EE7\u7EED"), (!stepNumber || step.modelEditable || model) && /* @__PURE__ */ import_react29.default.createElement("div", { className: "wtt-agent-step-note" }, "\u6267\u884C\u8005 \xB7 ", executor), step.modelEditable && model && /* @__PURE__ */ import_react29.default.createElement(UiButton, { variant: "ghost", size: "compact", disabled: busy, onClick: () => selectModel(null) }, "\u6062\u590D\u9ED8\u8BA4\u6A21\u578B"), !!step.deps.length && /* @__PURE__ */ import_react29.default.createElement("small", null, "\u4F9D\u8D56\u6B65\u9AA4 ", step.deps.join("\u3001")), step.acceptance && /* @__PURE__ */ import_react29.default.createElement("div", { className: "wtt-agent-step-note" }, "\u9A8C\u6536 \xB7 \u81F3\u5C11 ", step.acceptance.minCards, " \u5F20\u6B63\u5F0F\u6210\u679C", /* @__PURE__ */ import_react29.default.createElement("ul", null, step.acceptance.criteria.map((criterion, index2) => /* @__PURE__ */ import_react29.default.createElement("li", { key: index2 }, criterion)))), step.resultReview?.reason && step.resultReview.reason !== step.error && /* @__PURE__ */ import_react29.default.createElement("div", { className: "wtt-agent-step-note" }, step.resultReview.reason), !!step.refs?.length && /* @__PURE__ */ import_react29.default.createElement("details", null, /* @__PURE__ */ import_react29.default.createElement("summary", null, step.refs.length, " \u4EFD\u53C2\u8003\u8D44\u6599"), step.refs.map((ref) => /* @__PURE__ */ import_react29.default.createElement("div", { key: ref.cardId }, ref.title, ref.versionId && /* @__PURE__ */ import_react29.default.createElement(UiButton, { size: "compact", onClick: () => locate({ ...ref, cardId: ref.outputCardId }) }, "\u67E5\u770B\u5F15\u7528\u7248\u672C")))))), !step.settingsEditable && step.executor !== "codex" && /* @__PURE__ */ import_react29.default.createElement("span", { className: "wtt-step-worker" }, step.assistantName || projectAgentName), !step.modelEditable && stepNumber && (step.executor === "codex" || model || step.state === "working") && /* @__PURE__ */ import_react29.default.createElement("span", { className: "wtt-step-worker", title: executor }, step.executor === "codex" ? "Codex CLI" : model?.model || "DSH \u9ED8\u8BA4\u6A21\u578B"), step.settingsEditable && /* @__PURE__ */ import_react29.default.createElement("div", { className: "wtt-step-controls" }, step.executor !== "codex" && /* @__PURE__ */ import_react29.default.createElement(StepAssistantPicker, { team: models.team, ...{ step, plan, act, busy, changeIndex } }), step.modelEditable && /* @__PURE__ */ import_react29.default.createElement("div", { className: "wtt-agent-step-model", role: "group", "aria-label": step.title + "\u7684\u6A21\u578B" }, !model && /* @__PURE__ */ import_react29.default.createElement("small", { className: "wtt-agent-step-note" }, "\u9ED8\u8BA4"), /* @__PURE__ */ import_react29.default.createElement(ModelSelection, { ...models, compact: true, selection: model, onChange: busy ? void 0 : selectModel })), step.executor !== "codex" && /* @__PURE__ */ import_react29.default.createElement(UiButton, { size: "compact", disabled: busy, title: labels4.join("\u3001") || void 0, onClick: () => edit(true) }, labels4.length ? "\u6280\u80FD \xB7 " + labels4[0] + (labels4.length > 1 ? " +" + (labels4.length - 1) : "") : "\u9009\u62E9\u6280\u80FD"), /* @__PURE__ */ import_react29.default.createElement(UiButton, { size: "compact", disabled: busy, onClick: () => edit(false) }, "\u6B65\u9AA4\u8BBE\u7F6E")));
+  return /* @__PURE__ */ import_react32.default.createElement(import_react32.default.Fragment, null, /* @__PURE__ */ import_react32.default.createElement("div", { className: "wtt-agent-step-main" }, /* @__PURE__ */ import_react32.default.createElement("details", { className: "wtt-agent-step-details" }, /* @__PURE__ */ import_react32.default.createElement("summary", { title: step.title + " \xB7 " + step.target, "aria-label": stepNumber ? "\u7B2C " + stepNumber + " \u6B65 " + step.title : void 0 }, stepNumber ? /* @__PURE__ */ import_react32.default.createElement(import_react32.default.Fragment, null, /* @__PURE__ */ import_react32.default.createElement("span", { className: "wtt-agent-step-number", "aria-hidden": "true" }, stepNumber), /* @__PURE__ */ import_react32.default.createElement("span", { className: "wtt-agent-step-title" }, step.title)) : step.title + " \xB7 " + step.target + (step.executor === "codex" ? " \xB7 Codex" : "")), showCanvas && /* @__PURE__ */ import_react32.default.createElement("div", { className: "wtt-agent-step-note" }, "\u753B\u5E03 \xB7 ", step.target), step.assistantInstruction && /* @__PURE__ */ import_react32.default.createElement("p", { className: "wtt-agent-step-note" }, step.assistantInstruction), /* @__PURE__ */ import_react32.default.createElement("p", null, step.instruction), !!labels4.length && /* @__PURE__ */ import_react32.default.createElement("div", { className: "wtt-agent-step-note" }, "\u4F7F\u7528\u6280\u80FD \xB7 ", labels4.join("\u3001")), /* @__PURE__ */ import_react32.default.createElement("div", { className: "wtt-agent-step-note" }, step.executor === "codex" ? "\u5F00\u5DE5\u524D\u6388\u6743 Codex \xB7 " : step.review ? "\u5F00\u5DE5\u524D\u624B\u52A8\u786E\u8BA4 \xB7 " : "", step.confirmVersion ? "\u7B49\u4F60\u786E\u8BA4\u6210\u679C\u7248\u672C" : "\u68C0\u67E5\u901A\u8FC7\u540E\u81EA\u52A8\u7EE7\u7EED"), (!stepNumber || step.modelEditable || model) && /* @__PURE__ */ import_react32.default.createElement("div", { className: "wtt-agent-step-note" }, "\u6267\u884C\u8005 \xB7 ", executor), step.modelEditable && model && /* @__PURE__ */ import_react32.default.createElement(UiButton, { variant: "ghost", size: "compact", disabled: busy, onClick: () => selectModel(null) }, "\u6062\u590D\u9ED8\u8BA4\u6A21\u578B"), !!step.deps.length && /* @__PURE__ */ import_react32.default.createElement("small", null, "\u4F9D\u8D56\u6B65\u9AA4 ", step.deps.join("\u3001")), step.acceptance && /* @__PURE__ */ import_react32.default.createElement("div", { className: "wtt-agent-step-note" }, "\u9A8C\u6536 \xB7 \u81F3\u5C11 ", step.acceptance.minCards, " \u5F20\u6B63\u5F0F\u6210\u679C", /* @__PURE__ */ import_react32.default.createElement("ul", null, step.acceptance.criteria.map((criterion, index2) => /* @__PURE__ */ import_react32.default.createElement("li", { key: index2 }, criterion)))), step.resultReview?.reason && step.resultReview.reason !== step.error && /* @__PURE__ */ import_react32.default.createElement("div", { className: "wtt-agent-step-note" }, step.resultReview.reason), !!step.refs?.length && /* @__PURE__ */ import_react32.default.createElement("details", null, /* @__PURE__ */ import_react32.default.createElement("summary", null, step.refs.length, " \u4EFD\u53C2\u8003\u8D44\u6599"), step.refs.map((ref) => /* @__PURE__ */ import_react32.default.createElement("div", { key: ref.cardId }, ref.title, ref.versionId && /* @__PURE__ */ import_react32.default.createElement(UiButton, { size: "compact", onClick: () => locate({ ...ref, cardId: ref.outputCardId }) }, "\u67E5\u770B\u5F15\u7528\u7248\u672C")))))), !step.settingsEditable && step.executor !== "codex" && /* @__PURE__ */ import_react32.default.createElement("span", { className: "wtt-step-worker" }, step.assistantName || projectAgentName), !step.modelEditable && stepNumber && (step.executor === "codex" || model || step.state === "working") && /* @__PURE__ */ import_react32.default.createElement("span", { className: "wtt-step-worker", title: executor }, step.executor === "codex" ? "Codex CLI" : model?.model || "DSH \u9ED8\u8BA4\u6A21\u578B"), step.settingsEditable && /* @__PURE__ */ import_react32.default.createElement("div", { className: "wtt-step-controls" }, step.executor !== "codex" && /* @__PURE__ */ import_react32.default.createElement(StepAssistantPicker, { team: models.team, ...{ step, plan, act, busy, changeIndex } }), step.modelEditable && /* @__PURE__ */ import_react32.default.createElement("div", { className: "wtt-agent-step-model", role: "group", "aria-label": step.title + "\u7684\u6A21\u578B" }, !model && /* @__PURE__ */ import_react32.default.createElement("small", { className: "wtt-agent-step-note" }, "\u9ED8\u8BA4"), /* @__PURE__ */ import_react32.default.createElement(ModelSelection, { ...models, compact: true, selection: model, onChange: busy ? void 0 : selectModel })), step.executor !== "codex" && /* @__PURE__ */ import_react32.default.createElement(UiButton, { size: "compact", disabled: busy, title: labels4.join("\u3001") || void 0, onClick: () => edit(true) }, labels4.length ? "\u6280\u80FD \xB7 " + labels4[0] + (labels4.length > 1 ? " +" + (labels4.length - 1) : "") : "\u9009\u62E9\u6280\u80FD"), /* @__PURE__ */ import_react32.default.createElement(UiButton, { size: "compact", disabled: busy, onClick: () => edit(false) }, "\u6B65\u9AA4\u8BBE\u7F6E")));
 }
 function ReviewActions({ kind, plan, stepId, act, busy, baseVersion }) {
-  if (kind === "change") return /* @__PURE__ */ import_react29.default.createElement(import_react29.default.Fragment, null, /* @__PURE__ */ import_react29.default.createElement(UiButton, { variant: "primary", size: "compact", disabled: busy, onClick: () => act(plan, "accept-change", { changeId: plan.change.id }) }, "\u6279\u51C6\u53D8\u66F4"), /* @__PURE__ */ import_react29.default.createElement(UiButton, { size: "compact", disabled: busy, onClick: () => act(plan, "reject-change", { changeId: plan.change.id }) }, "\u4FDD\u7559\u539F\u8BA1\u5212"));
-  return /* @__PURE__ */ import_react29.default.createElement(UiButton, { variant: "primary", size: "compact", disabled: busy, onClick: () => act(plan, kind === "plan" ? "approve-plan" : "approve-step", kind === "step" ? { stepId } : void 0) }, baseVersion ? "\u786E\u8BA4\u4FEE\u6539 V" + baseVersion : kind === "plan" ? reviewLabel : plan.steps.find((s) => s.id === stepId)?.executor === "codex" ? "\u6388\u6743 Codex \u6267\u884C" : "\u6267\u884C\u6B64\u9879");
+  if (kind === "change") return /* @__PURE__ */ import_react32.default.createElement(import_react32.default.Fragment, null, /* @__PURE__ */ import_react32.default.createElement(UiButton, { variant: "primary", size: "compact", disabled: busy, onClick: () => act(plan, "accept-change", { changeId: plan.change.id }) }, "\u6279\u51C6\u53D8\u66F4"), /* @__PURE__ */ import_react32.default.createElement(UiButton, { size: "compact", disabled: busy, onClick: () => act(plan, "reject-change", { changeId: plan.change.id }) }, "\u4FDD\u7559\u539F\u8BA1\u5212"));
+  return /* @__PURE__ */ import_react32.default.createElement(UiButton, { variant: "primary", size: "compact", disabled: busy, onClick: () => act(plan, kind === "plan" ? "approve-plan" : "approve-step", kind === "step" ? { stepId } : void 0) }, baseVersion ? "\u786E\u8BA4\u4FEE\u6539 V" + baseVersion : kind === "plan" ? reviewLabel : plan.steps.find((s) => s.id === stepId)?.executor === "codex" ? "\u6388\u6743 Codex \u6267\u884C" : "\u6267\u884C\u6B64\u9879");
 }
 function useWorkViewport(expanded, delivery) {
-  const ref = (0, import_react29.useRef)(null);
-  (0, import_react29.useLayoutEffect)(() => {
+  const ref = (0, import_react32.useRef)(null);
+  (0, import_react32.useLayoutEffect)(() => {
     if (!ref.current) return;
     const node = ref.current, chat = node.closest(".wtt-agent-chat");
     const tools = chat?.querySelector(".wtt-agent-input-tools");
@@ -15348,7 +15883,7 @@ function useWorkViewport(expanded, delivery) {
   return ref;
 }
 function ChatReview({ review, act, locate, busy, onPage, models, onPlanDialog }) {
-  const [editing, setEditing] = (0, import_react29.useState)(false);
+  const [editing, setEditing] = (0, import_react32.useState)(false);
   const section = useWorkViewport(editing, review.item?.plan.id);
   if (!review?.item) return null;
   const { plan, kind, stepId } = review.item;
@@ -15356,7 +15891,7 @@ function ChatReview({ review, act, locate, busy, onPage, models, onPlanDialog })
   const revision = steps.length === 1 && steps[0].revising && steps[0].revisionInstruction ? steps[0] : null;
   const base2 = revision?.receipts.find((item) => item.cardId === revision.revisionCardId);
   const canAdjust = steps.some((step) => step.settingsEditable);
-  return /* @__PURE__ */ import_react29.default.createElement("section", { ref: section, className: "wtt-agent-review", "aria-label": "\u5BF9\u8BDD\u6388\u6743" }, /* @__PURE__ */ import_react29.default.createElement("div", { className: "wtt-agent-review-heading" }, /* @__PURE__ */ import_react29.default.createElement("strong", { title: plan.title }, plan.title), /* @__PURE__ */ import_react29.default.createElement("small", { role: "status" }, base2 ? "\u5728\u539F\u5361\u4E0A\u751F\u6210\u65B0\u7248" : kind === "change" ? plan.change.summary || "\u8303\u56F4\u53D8\u66F4 \xB7 \u4ECE\u7B2C " + plan.change.start + " \u9879\u8D77" : kind === "step" ? waitReason(plan, steps[0]) || "\u5F85\u786E\u8BA4\u6B65\u9AA4" : "\u8BA1\u5212\u5DF2\u5199\u597D\uFF0C\u7B49\u4F60\u786E\u8BA4")), /* @__PURE__ */ import_react29.default.createElement(SkippedSkills, { steps: plan.steps }), plan.brief && /* @__PURE__ */ import_react29.default.createElement("p", { className: "wtt-agent-step-note" }, "\u672C\u6B21\u8981\u6C42 \xB7 ", plan.brief), !editing ? /* @__PURE__ */ import_react29.default.createElement(
+  return /* @__PURE__ */ import_react32.default.createElement("section", { ref: section, className: "wtt-agent-review", "aria-label": "\u5BF9\u8BDD\u6388\u6743" }, /* @__PURE__ */ import_react32.default.createElement("div", { className: "wtt-agent-review-heading" }, /* @__PURE__ */ import_react32.default.createElement("strong", { title: plan.title }, plan.title), /* @__PURE__ */ import_react32.default.createElement("small", { role: "status" }, base2 ? "\u5728\u539F\u5361\u4E0A\u751F\u6210\u65B0\u7248" : kind === "change" ? plan.change.summary || "\u8303\u56F4\u53D8\u66F4 \xB7 \u4ECE\u7B2C " + plan.change.start + " \u9879\u8D77" : kind === "step" ? waitReason(plan, steps[0]) || "\u5F85\u786E\u8BA4\u6B65\u9AA4" : "\u8BA1\u5212\u5DF2\u5199\u597D\uFF0C\u7B49\u4F60\u786E\u8BA4")), /* @__PURE__ */ import_react32.default.createElement(SkippedSkills, { steps: plan.steps }), plan.brief && /* @__PURE__ */ import_react32.default.createElement("p", { className: "wtt-agent-step-note" }, "\u672C\u6B21\u8981\u6C42 \xB7 ", plan.brief), !editing ? /* @__PURE__ */ import_react32.default.createElement(
     StepList,
     {
       label: "\u8BA1\u5212\u5206\u5DE5",
@@ -15364,7 +15899,7 @@ function ChatReview({ review, act, locate, busy, onPage, models, onPlanDialog })
       team: models.team,
       start: kind === "step" ? plan.steps.indexOf(steps[0]) + 1 : 1
     }
-  ) : /* @__PURE__ */ import_react29.default.createElement("div", { className: "wtt-agent-review-steps" }, base2 && /* @__PURE__ */ import_react29.default.createElement("p", null, "\u4FEE\u6539\u8981\u6C42 \xB7 ", revision.revisionInstruction), steps.map((step, index2) => /* @__PURE__ */ import_react29.default.createElement("div", { key: step.id || index2 }, /* @__PURE__ */ import_react29.default.createElement(
+  ) : /* @__PURE__ */ import_react32.default.createElement("div", { className: "wtt-agent-review-steps" }, base2 && /* @__PURE__ */ import_react32.default.createElement("p", null, "\u4FEE\u6539\u8981\u6C42 \xB7 ", revision.revisionInstruction), steps.map((step, index2) => /* @__PURE__ */ import_react32.default.createElement("div", { key: step.id || index2 }, /* @__PURE__ */ import_react32.default.createElement(
     PlanStepDetails,
     {
       step,
@@ -15376,15 +15911,15 @@ function ChatReview({ review, act, locate, busy, onPage, models, onPlanDialog })
       onPlanDialog,
       changeIndex: kind === "change" ? index2 : void 0
     }
-  ), kind === "step" && step.error && /* @__PURE__ */ import_react29.default.createElement("small", null, step.error)))), /* @__PURE__ */ import_react29.default.createElement("div", { className: "wtt-agent-actions" }, /* @__PURE__ */ import_react29.default.createElement(ReviewActions, { kind, plan, stepId, act, busy, baseVersion: base2?.number }), /* @__PURE__ */ import_react29.default.createElement(UiButton, { size: "compact", "aria-expanded": editing, onClick: () => setEditing(!editing) }, editing ? "\u6536\u8D77\u8BBE\u7F6E" : canAdjust ? "\u8C03\u6574\u5206\u5DE5" : "\u67E5\u770B\u8BBE\u7F6E"), editing && kind === "plan" && /* @__PURE__ */ import_react29.default.createElement(PlanActions, { plan, onOpen: onPlanDialog, busy }), /* @__PURE__ */ import_react29.default.createElement(UiButton, { size: "compact", className: "wtt-task-stop", variant: "danger-ghost", disabled: busy, onClick: () => act(plan, "stop") }, "\u505C\u6B62\u4EFB\u52A1"), review.total > 1 && /* @__PURE__ */ import_react29.default.createElement("div", { className: "wtt-agent-review-pager", "aria-label": "\u5BF9\u8BDD\u5F85\u6388\u6743\u5206\u9875" }, /* @__PURE__ */ import_react29.default.createElement(UiButton, { size: "compact", disabled: busy || review.page === 0, onClick: () => onPage(review.page - 1) }, "\u4E0A\u4E00\u9879"), /* @__PURE__ */ import_react29.default.createElement("small", null, review.page + 1, " / ", review.total), /* @__PURE__ */ import_react29.default.createElement(UiButton, { size: "compact", disabled: busy || review.page + 1 === review.total, onClick: () => onPage(review.page + 1) }, "\u4E0B\u4E00\u9879"))));
+  ), kind === "step" && step.error && /* @__PURE__ */ import_react32.default.createElement("small", null, step.error)))), /* @__PURE__ */ import_react32.default.createElement("div", { className: "wtt-agent-actions" }, /* @__PURE__ */ import_react32.default.createElement(ReviewActions, { kind, plan, stepId, act, busy, baseVersion: base2?.number }), /* @__PURE__ */ import_react32.default.createElement(UiButton, { size: "compact", "aria-expanded": editing, onClick: () => setEditing(!editing) }, editing ? "\u6536\u8D77\u8BBE\u7F6E" : canAdjust ? "\u8C03\u6574\u5206\u5DE5" : "\u67E5\u770B\u8BBE\u7F6E"), editing && kind === "plan" && /* @__PURE__ */ import_react32.default.createElement(PlanActions, { plan, onOpen: onPlanDialog, busy }), /* @__PURE__ */ import_react32.default.createElement(UiButton, { size: "compact", className: "wtt-task-stop", variant: "danger-ghost", disabled: busy, onClick: () => act(plan, "stop") }, "\u505C\u6B62\u4EFB\u52A1"), review.total > 1 && /* @__PURE__ */ import_react32.default.createElement("div", { className: "wtt-agent-review-pager", "aria-label": "\u5BF9\u8BDD\u5F85\u6388\u6743\u5206\u9875" }, /* @__PURE__ */ import_react32.default.createElement(UiButton, { size: "compact", disabled: busy || review.page === 0, onClick: () => onPage(review.page - 1) }, "\u4E0A\u4E00\u9879"), /* @__PURE__ */ import_react32.default.createElement("small", null, review.page + 1, " / ", review.total), /* @__PURE__ */ import_react32.default.createElement(UiButton, { size: "compact", disabled: busy || review.page + 1 === review.total, onClick: () => onPage(review.page + 1) }, "\u4E0B\u4E00\u9879"))));
 }
 function ChatActivity({ activity: a, showTasks, locate, inlineDecision, editOutput }) {
   const output = a.latestOutput;
-  if (output) return /* @__PURE__ */ import_react29.default.createElement("div", { className: "wtt-chat-activity" }, /* @__PURE__ */ import_react29.default.createElement(UiButton, { variant: "ghost", size: "compact", onClick: () => locate(output, a.id), title: "\u67E5\u770B\u6210\u679C" }, /* @__PURE__ */ import_react29.default.createElement("span", { className: "wtt-chat-task" }, /* @__PURE__ */ import_react29.default.createElement("small", null, "\u5DF2\u5B8C\u6210 \xB7 ", output.canvasTitle), /* @__PURE__ */ import_react29.default.createElement("span", null, output.title || a.stepTitle, " \xB7 V", output.number)), /* @__PURE__ */ import_react29.default.createElement(UiIcon, { name: "chevronRight", size: 14 })), editOutput && /* @__PURE__ */ import_react29.default.createElement(UiButton, { variant: "ghost", size: "compact", onClick: editOutput }, "\u7EE7\u7EED\u4FEE\u6539"), /* @__PURE__ */ import_react29.default.createElement(UiButton, { variant: "ghost", size: "compact", onClick: () => locate({ ...output, focusOnly: true }, a.id) }, /* @__PURE__ */ import_react29.default.createElement("strong", null, "\u5B9A\u4F4D\u5361\u7247")));
+  if (output) return /* @__PURE__ */ import_react32.default.createElement("div", { className: "wtt-chat-activity" }, /* @__PURE__ */ import_react32.default.createElement(UiButton, { variant: "ghost", size: "compact", onClick: () => locate(output, a.id), title: "\u67E5\u770B\u6210\u679C" }, /* @__PURE__ */ import_react32.default.createElement("span", { className: "wtt-chat-task" }, /* @__PURE__ */ import_react32.default.createElement("small", null, "\u5DF2\u5B8C\u6210 \xB7 ", output.canvasTitle), /* @__PURE__ */ import_react32.default.createElement("span", null, output.title || a.stepTitle, " \xB7 V", output.number)), /* @__PURE__ */ import_react32.default.createElement(UiIcon, { name: "chevronRight", size: 14 })), editOutput && /* @__PURE__ */ import_react32.default.createElement(UiButton, { variant: "ghost", size: "compact", onClick: editOutput }, "\u7EE7\u7EED\u4FEE\u6539"), /* @__PURE__ */ import_react32.default.createElement(UiButton, { variant: "ghost", size: "compact", onClick: () => locate({ ...output, focusOnly: true }, a.id) }, /* @__PURE__ */ import_react32.default.createElement("strong", null, "\u5B9A\u4F4D\u5361\u7247")));
   const result = ["review-waiting", "awaiting-version"].includes(a.stepState) && !a.handoff && a.state === "running";
   const action = a.state === "stopping" ? "\u6838\u5BF9\u505C\u6B62" : a.handoff ? "\u9009\u62E9\u6210\u679C" : a.question ? "\u67E5\u770B\u4EFB\u52A1" : a.state === "paused" ? "\u67E5\u770B\u6682\u505C\u4EFB\u52A1" : a.choice ? "\u9009\u62E9\u7248\u672C" : a.changing ? "\u67E5\u770B\u53D8\u66F4" : result ? "\u67E5\u770B\u5E76\u786E\u8BA4" : a.needsAction ? "\u67E5\u770B\u5F85\u529E" : a.revising ? "\u6B63\u5728\u4FEE\u6539" : statuses[a.stepState] || statuses[a.state];
   const version2 = result && (a.resultCount > 1 ? a.resultCount + " \u4EFD\u6210\u679C" : a.version ? "V" + a.version : "");
-  return /* @__PURE__ */ import_react29.default.createElement("div", { className: "wtt-chat-activity", "data-waiting": !!a.needsAction || void 0 }, /* @__PURE__ */ import_react29.default.createElement(UiButton, { variant: "ghost", size: "compact", onClick: () => showTasks(a.id) }, /* @__PURE__ */ import_react29.default.createElement("span", { className: "wtt-chat-task", title: a.title }, a.seq && /* @__PURE__ */ import_react29.default.createElement("small", null, "\u7B2C ", a.seq, "/", a.total, " \u6B65", version2 && " \xB7 " + version2, /* @__PURE__ */ import_react29.default.createElement("span", null, " \xB7 ", a.title)), /* @__PURE__ */ import_react29.default.createElement("span", null, a.stepTitle || a.title)), /* @__PURE__ */ import_react29.default.createElement("strong", null, action), /* @__PURE__ */ import_react29.default.createElement(UiIcon, { name: "chevronRight", size: 14 })), !inlineDecision && a.canModify && /* @__PURE__ */ import_react29.default.createElement(
+  return /* @__PURE__ */ import_react32.default.createElement("div", { className: "wtt-chat-activity", "data-waiting": !!a.needsAction || void 0 }, /* @__PURE__ */ import_react32.default.createElement(UiButton, { variant: "ghost", size: "compact", onClick: () => showTasks(a.id) }, /* @__PURE__ */ import_react32.default.createElement("span", { className: "wtt-chat-task", title: a.title }, a.seq && /* @__PURE__ */ import_react32.default.createElement("small", null, "\u7B2C ", a.seq, "/", a.total, " \u6B65", version2 && " \xB7 " + version2, /* @__PURE__ */ import_react32.default.createElement("span", null, " \xB7 ", a.title)), /* @__PURE__ */ import_react32.default.createElement("span", null, a.stepTitle || a.title)), /* @__PURE__ */ import_react32.default.createElement("strong", null, action), /* @__PURE__ */ import_react32.default.createElement(UiIcon, { name: "chevronRight", size: 14 })), !inlineDecision && a.canModify && /* @__PURE__ */ import_react32.default.createElement(
     UiButton,
     {
       variant: "ghost",
@@ -15396,9 +15931,9 @@ function ChatActivity({ activity: a, showTasks, locate, inlineDecision, editOutp
   ));
 }
 function ChatPreview({ kind, href, open }) {
-  const [text2, setText] = (0, import_react29.useState)("");
-  const [failed, setFailed] = (0, import_react29.useState)(false);
-  (0, import_react29.useEffect)(() => {
+  const [text2, setText] = (0, import_react32.useState)("");
+  const [failed, setFailed] = (0, import_react32.useState)(false);
+  (0, import_react32.useEffect)(() => {
     if (kind !== "text") return;
     const controller = new AbortController();
     fetch(href, { credentials: "same-origin", signal: controller.signal }).then(async (response) => {
@@ -15412,16 +15947,16 @@ function ChatPreview({ kind, href, open }) {
     return () => controller.abort();
   }, [kind, href]);
   if (failed || kind === "text" && !text2) return null;
-  return /* @__PURE__ */ import_react29.default.createElement("button", { type: "button", className: "wtt-chat-preview", "aria-label": "\u6253\u5F00\u6210\u679C\u9884\u89C8", onClick: open }, kind === "image" ? /* @__PURE__ */ import_react29.default.createElement("img", { src: href, alt: "\u672C\u7248\u5BA1\u7247\u9884\u89C8", decoding: "async", onError: () => setFailed(true) }) : /* @__PURE__ */ import_react29.default.createElement("span", null, text2));
+  return /* @__PURE__ */ import_react32.default.createElement("button", { type: "button", className: "wtt-chat-preview", "aria-label": "\u6253\u5F00\u6210\u679C\u9884\u89C8", onClick: open }, kind === "image" ? /* @__PURE__ */ import_react32.default.createElement("img", { src: href, alt: "\u672C\u7248\u5BA1\u7247\u9884\u89C8", decoding: "async", onError: () => setFailed(true) }) : /* @__PURE__ */ import_react32.default.createElement("span", null, text2));
 }
 function ConversationWork({ activity, plan, act, showTasks, locate, busy, onPlanDialog, onRevise, canvasId, preview }) {
-  const [expanded, setExpanded] = (0, import_react29.useState)(false);
+  const [expanded, setExpanded] = (0, import_react32.useState)(false);
   const section = useWorkViewport(expanded, activity.stepState);
   const step = plan?.steps.find((item) => item.id === activity.stepId);
   const decision = plan && canReview(plan, step);
   const target = (ref) => locate(ref, activity.id);
   const result = activity.latestOutput || decision && step.receipts[0];
-  return /* @__PURE__ */ import_react29.default.createElement("div", { className: "wtt-conversation-work", ref: section }, preview && result && /* @__PURE__ */ import_react29.default.createElement(ChatPreview, { key: preview.href, ...preview, open: () => target(result) }), /* @__PURE__ */ import_react29.default.createElement(
+  return /* @__PURE__ */ import_react32.default.createElement("div", { className: "wtt-conversation-work", ref: section }, preview && result && /* @__PURE__ */ import_react32.default.createElement(ChatPreview, { key: preview.href, ...preview, open: () => target(result) }), /* @__PURE__ */ import_react32.default.createElement(
     ChatActivity,
     {
       activity,
@@ -15430,7 +15965,7 @@ function ConversationWork({ activity, plan, act, showTasks, locate, busy, onPlan
       locate,
       editOutput: !busy && activity.canReviseCompleted && activity.latestOutput?.requirementId === canvasId && step ? () => onRevise(plan, step) : null
     }
-  ), plan && /* @__PURE__ */ import_react29.default.createElement(SkippedSkills, { steps: plan.steps }), plan && !endedPlan(plan) && /* @__PURE__ */ import_react29.default.createElement(TaskControls, { plan, step, act, busy, onOpen: onPlanDialog, locate: target, compact: true }), plan && /* @__PURE__ */ import_react29.default.createElement("div", { className: "wtt-work-detail" }, /* @__PURE__ */ import_react29.default.createElement(UiButton, { className: "wtt-work-toggle", size: "compact", variant: "ghost", onClick: () => setExpanded((v2) => !v2), "aria-expanded": expanded }, /* @__PURE__ */ import_react29.default.createElement(UiIcon, { name: expanded ? "chevronDown" : "chevronRight", size: 14 }), expanded ? "\u6536\u8D77\u5206\u5DE5" : "\u67E5\u770B\u5206\u5DE5", /* @__PURE__ */ import_react29.default.createElement("small", null, plan.steps.filter((item) => item.state === "done").length, " / ", plan.steps.length, " \u6B65")), expanded && /* @__PURE__ */ import_react29.default.createElement("ol", { "aria-label": "\u672C\u6B21\u5206\u5DE5" }, plan.steps.map((item, index2) => /* @__PURE__ */ import_react29.default.createElement("li", { key: item.id }, /* @__PURE__ */ import_react29.default.createElement("span", null, index2 + 1), /* @__PURE__ */ import_react29.default.createElement("details", null, /* @__PURE__ */ import_react29.default.createElement("summary", null, /* @__PURE__ */ import_react29.default.createElement("b", null, item.title), /* @__PURE__ */ import_react29.default.createElement("small", null, item.assistantName || (item.executor === "codex" ? "Codex CLI" : projectAgentName), " \xB7 ", stepStatus(item))), /* @__PURE__ */ import_react29.default.createElement("p", null, [item.modelSelection?.model, ...item.selectedSkills || []].filter(Boolean).join(" \xB7 ")), item.assistantInstruction && /* @__PURE__ */ import_react29.default.createElement("p", null, item.assistantInstruction), /* @__PURE__ */ import_react29.default.createElement("p", null, item.instruction), !!item.receipts?.length && /* @__PURE__ */ import_react29.default.createElement(ResultLinks, { receipts: item.receipts, locate: target })))))), decision && /* @__PURE__ */ import_react29.default.createElement(
+  ), plan && /* @__PURE__ */ import_react32.default.createElement(SkippedSkills, { steps: plan.steps }), plan && !endedPlan(plan) && /* @__PURE__ */ import_react32.default.createElement(TaskControls, { plan, step, act, busy, onOpen: onPlanDialog, locate: target, compact: true }), plan && /* @__PURE__ */ import_react32.default.createElement("div", { className: "wtt-work-detail" }, /* @__PURE__ */ import_react32.default.createElement(UiButton, { className: "wtt-work-toggle", size: "compact", variant: "ghost", onClick: () => setExpanded((v2) => !v2), "aria-expanded": expanded }, /* @__PURE__ */ import_react32.default.createElement(UiIcon, { name: expanded ? "chevronDown" : "chevronRight", size: 14 }), expanded ? "\u6536\u8D77\u5206\u5DE5" : "\u67E5\u770B\u5206\u5DE5", /* @__PURE__ */ import_react32.default.createElement("small", null, plan.steps.filter((item) => item.state === "done").length, " / ", plan.steps.length, " \u6B65")), expanded && /* @__PURE__ */ import_react32.default.createElement("ol", { "aria-label": "\u672C\u6B21\u5206\u5DE5" }, plan.steps.map((item, index2) => /* @__PURE__ */ import_react32.default.createElement("li", { key: item.id }, /* @__PURE__ */ import_react32.default.createElement("span", null, index2 + 1), /* @__PURE__ */ import_react32.default.createElement("details", null, /* @__PURE__ */ import_react32.default.createElement("summary", null, /* @__PURE__ */ import_react32.default.createElement("b", null, item.title), /* @__PURE__ */ import_react32.default.createElement("small", null, item.assistantName || (item.executor === "codex" ? "Codex CLI" : projectAgentName), " \xB7 ", stepStatus(item))), /* @__PURE__ */ import_react32.default.createElement("p", null, [item.modelSelection?.model, ...item.selectedSkills || []].filter(Boolean).join(" \xB7 ")), item.assistantInstruction && /* @__PURE__ */ import_react32.default.createElement("p", null, item.assistantInstruction), /* @__PURE__ */ import_react32.default.createElement("p", null, item.instruction), !!item.receipts?.length && /* @__PURE__ */ import_react32.default.createElement(ResultLinks, { receipts: item.receipts, locate: target })))))), decision && /* @__PURE__ */ import_react32.default.createElement(
     ResultDecision,
     {
       inline: true,
@@ -15473,17 +16008,17 @@ function TaskControls({ plan, step, act, busy, onOpen, locate, compact = false }
   const retry = failed && target.canRecheck && plan.state === "running" && target.authorized;
   const status = stopping ? "\u540E\u7EED\u6B65\u9AA4\u5DF2\u62E6\u622A\uFF0C\u7B49\u5F85\u5361\u7247\u505C\u6B62" : waiting2 ? waiting2[0] : target?.budgetStopped ? "\u5DF2\u8FBE\u5230\u8FD9\u9879\u4EFB\u52A1\u7684\u9884\u7B97\u4E0A\u9650" : failed && target.error ? target.error : target?.phase === "generating" ? "\u5361\u7247\u6B63\u5728\u751F\u6210" : target?.handoff ? "\u7B49\u5F85\u4F60\u4EA4\u56DE\u6210\u679C\uFF0C\u540E\u7EED\u6B65\u9AA4\u672A\u542F\u52A8" : plan.state === "paused" ? "\u5DF2\u6682\u505C\u540E\u7EED\u6B65\u9AA4" : waitReason(plan, target) || (target?.phase === "unknown" ? "\u5361\u7247\u72B6\u6001\u5F85\u6838\u5BF9" : taskStatus(plan, target));
   const start2 = !compact && plan.state === "running" && !plan.change && target?.state === "ready" && !target.authorized && !target.handoff;
-  return /* @__PURE__ */ import_react29.default.createElement("div", { className: "wtt-task-controls", "data-waiting": !!waiting2 || start2 || failed || void 0, "data-blocked": failed || void 0 }, /* @__PURE__ */ import_react29.default.createElement("span", { role: "status" }, target && `\u7B2C ${plan.steps.indexOf(target) + 1} \u6B65 \xB7 ${target.target} \xB7 `, status), start2 && /* @__PURE__ */ import_react29.default.createElement(ReviewActions, { kind: "step", plan, stepId: target.id, act, busy }), retry && /* @__PURE__ */ import_react29.default.createElement(UiButton, { size: "compact", variant: "primary", disabled: busy, onClick: () => act(plan, "recheck", { stepId: target.id }) }, "\u91CD\u8BD5\u8FD9\u4E00\u6B65"), retry && target.canRepair && /* @__PURE__ */ import_react29.default.createElement(UiButton, { size: "compact", disabled: busy, onClick: () => onOpen("step", plan, { step: target }) }, "\u4FEE\u6539\u8FD9\u4E00\u6B65"), failed && !retry && target.taskId && target.outputCardId && target.executor !== "codex" && /* @__PURE__ */ import_react29.default.createElement(UiButton, { size: "compact", onClick: () => locate({
+  return /* @__PURE__ */ import_react32.default.createElement("div", { className: "wtt-task-controls", "data-waiting": !!waiting2 || start2 || failed || void 0, "data-blocked": failed || void 0 }, /* @__PURE__ */ import_react32.default.createElement("span", { role: "status" }, target && `\u7B2C ${plan.steps.indexOf(target) + 1} \u6B65 \xB7 ${target.target} \xB7 `, status), start2 && /* @__PURE__ */ import_react32.default.createElement(ReviewActions, { kind: "step", plan, stepId: target.id, act, busy }), retry && /* @__PURE__ */ import_react32.default.createElement(UiButton, { size: "compact", variant: "primary", disabled: busy, onClick: () => act(plan, "recheck", { stepId: target.id }) }, "\u91CD\u8BD5\u8FD9\u4E00\u6B65"), retry && target.canRepair && /* @__PURE__ */ import_react32.default.createElement(UiButton, { size: "compact", disabled: busy, onClick: () => onOpen("step", plan, { step: target }) }, "\u4FEE\u6539\u8FD9\u4E00\u6B65"), failed && !retry && target.taskId && target.outputCardId && target.executor !== "codex" && /* @__PURE__ */ import_react32.default.createElement(UiButton, { size: "compact", onClick: () => locate({
     requirementId: target.requirementId,
     cardId: target.outputCardId,
     taskId: target.taskId,
     openChat: true
-  }) }, "\u6838\u5BF9\u539F\u4EFB\u52A1"), waiting2 && target.taskId && target.outputCardId && /* @__PURE__ */ import_react29.default.createElement(UiButton, { variant: "primary", size: "compact", onClick: () => locate({
+  }) }, "\u6838\u5BF9\u539F\u4EFB\u52A1"), waiting2 && target.taskId && target.outputCardId && /* @__PURE__ */ import_react32.default.createElement(UiButton, { variant: "primary", size: "compact", onClick: () => locate({
     requirementId: target.requirementId,
     cardId: target.outputCardId,
     taskId: target.taskId,
     openChat: true
-  }) }, waiting2[1]), target?.taskId && target.executor !== "codex" && /* @__PURE__ */ import_react29.default.createElement(
+  }) }, waiting2[1]), target?.taskId && target.executor !== "codex" && /* @__PURE__ */ import_react32.default.createElement(
     UiButton,
     {
       variant: "ghost",
@@ -15491,7 +16026,7 @@ function TaskControls({ plan, step, act, busy, onOpen, locate, compact = false }
       onClick: () => onOpen("control", plan, { step: target })
     },
     stopping ? "\u6838\u5BF9\u505C\u6B62\u8303\u56F4" : target.budgetStopped ? "\u67E5\u770B\u9884\u7B97" : "\u67E5\u770B\u6267\u884C\u72B6\u6001"
-  ), !compact && ["running", "paused"].includes(plan.state) && /* @__PURE__ */ import_react29.default.createElement(
+  ), !compact && ["running", "paused"].includes(plan.state) && /* @__PURE__ */ import_react32.default.createElement(
     UiButton,
     {
       size: "compact",
@@ -15500,7 +16035,7 @@ function TaskControls({ plan, step, act, busy, onOpen, locate, compact = false }
       onClick: () => act(plan, plan.state === "paused" ? "resume" : "pause")
     },
     plan.state === "paused" ? "\u7EE7\u7EED\u5269\u4F59\u6B65\u9AA4" : "\u6682\u505C"
-  ), /* @__PURE__ */ import_react29.default.createElement(
+  ), /* @__PURE__ */ import_react32.default.createElement(
     UiButton,
     {
       className: "wtt-task-stop",
@@ -15536,16 +16071,16 @@ function taskStatus(plan, next) {
   return next ? stepStatus(next) : statuses[plan.state];
 }
 function Plans({ plans, act, locate, busy, focusPlan, models, onPlanDialog }) {
-  const [initialPlan] = (0, import_react29.useState)(plans[0].id);
-  return /* @__PURE__ */ import_react29.default.createElement("div", { className: "wtt-agent-plans" }, plans.map((p, index2) => {
+  const [initialPlan] = (0, import_react32.useState)(plans[0].id);
+  return /* @__PURE__ */ import_react32.default.createElement("div", { className: "wtt-agent-plans" }, plans.map((p, index2) => {
     const next = p.steps.find((s) => s.stopTarget) || p.steps.find((s) => s.state !== "done" || s.handoff), ended = endedPlan(p);
     const targets = new Set(p.steps.map((step) => step.requirementId));
     const canvasLabel = targets.size === 1 ? "\u753B\u5E03 \xB7 " + p.steps[0].target : "\u6D89\u53CA " + targets.size + " \u4E2A\u753B\u5E03";
     const nextIndex = next ? p.steps.indexOf(next) + 1 : 0;
     const completed = p.steps.filter((step) => step.state === "done" && !step.handoff).length;
     const worker = next?.executor === "codex" ? "Codex CLI" : next?.modelSelection?.model;
-    const summary = /* @__PURE__ */ import_react29.default.createElement("summary", null, /* @__PURE__ */ import_react29.default.createElement("span", { className: "wtt-task-heading" }, /* @__PURE__ */ import_react29.default.createElement(UiIcon, { name: "chevronRight", size: 15 }), /* @__PURE__ */ import_react29.default.createElement("strong", null, p.title), /* @__PURE__ */ import_react29.default.createElement("small", null, taskStatus(p, next), p.state === "done" && " \xB7 \u5171 " + p.steps.length + " \u6B65")), /* @__PURE__ */ import_react29.default.createElement("span", { className: "wtt-task-meta" }, /* @__PURE__ */ import_react29.default.createElement("span", { className: "wtt-agent-plan-context", title: canvasLabel }, canvasLabel), !ended && /* @__PURE__ */ import_react29.default.createElement("span", { className: "wtt-agent-plan-progress" }, /* @__PURE__ */ import_react29.default.createElement("progress", { value: completed, max: p.steps.length || 1, "aria-label": p.title + "\u8FDB\u5EA6" }), /* @__PURE__ */ import_react29.default.createElement("span", null, completed, "/", p.steps.length, " \u6B65"))), !ended && next && (next.title !== p.title || worker) && /* @__PURE__ */ import_react29.default.createElement("span", { className: "wtt-agent-plan-next", "data-track": p.state === "running" && !canReview(p, next) || void 0 }, "\u7B2C ", nextIndex, " \u6B65 \xB7 ", next.title, worker && " \xB7 " + worker));
-    return /* @__PURE__ */ import_react29.default.createElement(import_react29.default.Fragment, { key: p.id }, (index2 === 0 || endedPlan(plans[index2 - 1]) !== ended) && /* @__PURE__ */ import_react29.default.createElement("h3", { className: "wtt-agent-list-heading" }, ended ? "\u5386\u53F2\u4EFB\u52A1" : "\u5F53\u524D\u4EFB\u52A1"), /* @__PURE__ */ import_react29.default.createElement(
+    const summary = /* @__PURE__ */ import_react32.default.createElement("summary", null, /* @__PURE__ */ import_react32.default.createElement("span", { className: "wtt-task-heading" }, /* @__PURE__ */ import_react32.default.createElement(UiIcon, { name: "chevronRight", size: 15 }), /* @__PURE__ */ import_react32.default.createElement("strong", null, p.title), /* @__PURE__ */ import_react32.default.createElement("small", null, taskStatus(p, next), p.state === "done" && " \xB7 \u5171 " + p.steps.length + " \u6B65")), /* @__PURE__ */ import_react32.default.createElement("span", { className: "wtt-task-meta" }, /* @__PURE__ */ import_react32.default.createElement("span", { className: "wtt-agent-plan-context", title: canvasLabel }, canvasLabel), !ended && /* @__PURE__ */ import_react32.default.createElement("span", { className: "wtt-agent-plan-progress" }, /* @__PURE__ */ import_react32.default.createElement("progress", { value: completed, max: p.steps.length || 1, "aria-label": p.title + "\u8FDB\u5EA6" }), /* @__PURE__ */ import_react32.default.createElement("span", null, completed, "/", p.steps.length, " \u6B65"))), !ended && next && (next.title !== p.title || worker) && /* @__PURE__ */ import_react32.default.createElement("span", { className: "wtt-agent-plan-next", "data-track": p.state === "running" && !canReview(p, next) || void 0 }, "\u7B2C ", nextIndex, " \u6B65 \xB7 ", next.title, worker && " \xB7 " + worker));
+    return /* @__PURE__ */ import_react32.default.createElement(import_react32.default.Fragment, { key: p.id }, (index2 === 0 || endedPlan(plans[index2 - 1]) !== ended) && /* @__PURE__ */ import_react32.default.createElement("h3", { className: "wtt-agent-list-heading" }, ended ? "\u5386\u53F2\u4EFB\u52A1" : "\u5F53\u524D\u4EFB\u52A1"), /* @__PURE__ */ import_react32.default.createElement(
       LazyDetails,
       {
         className: "wtt-agent-plan",
@@ -15554,7 +16089,7 @@ function Plans({ plans, act, locate, busy, focusPlan, models, onPlanDialog }) {
         summary,
         open: focusPlan === p.id || !focusPlan && !ended && p.id === initialPlan || void 0
       },
-      /* @__PURE__ */ import_react29.default.createElement(
+      /* @__PURE__ */ import_react32.default.createElement(
         PlanBody,
         {
           plan: p,
@@ -15574,16 +16109,16 @@ function PlanBody({ plan: p, next, showCanvas, act, locate, busy, models, onPlan
   const target = (ref) => locate(ref, p.id);
   const ended = endedPlan(p);
   const decision = canReview(p, next);
-  const reviewPanel = (0, import_react29.useRef)(null);
-  return /* @__PURE__ */ import_react29.default.createElement(import_react29.default.Fragment, null, !ended && /* @__PURE__ */ import_react29.default.createElement(TaskControls, { plan: p, step: next, act, busy, onOpen: onPlanDialog, locate: target }), decision && /* @__PURE__ */ import_react29.default.createElement(ResultDecision, { panelRef: reviewPanel, plan: p, step: next, act, locate: target, busy, onPlanDialog }), next?.revisionInstruction && !ended && /* @__PURE__ */ import_react29.default.createElement("details", { className: "wtt-revision-note" }, /* @__PURE__ */ import_react29.default.createElement("summary", null, "\u672C\u6B21\u4FEE\u6539\u610F\u89C1"), /* @__PURE__ */ import_react29.default.createElement("p", null, next.revisionInstruction)), p.brief && /* @__PURE__ */ import_react29.default.createElement("p", { className: "wtt-agent-step-note" }, "\u672C\u6B21\u8981\u6C42 \xB7 ", p.brief), /* @__PURE__ */ import_react29.default.createElement("ol", { className: "wtt-agent-plan-steps", "aria-label": "\u4EFB\u52A1\u6B65\u9AA4" }, p.steps.map((s, i) => {
+  const reviewPanel = (0, import_react32.useRef)(null);
+  return /* @__PURE__ */ import_react32.default.createElement(import_react32.default.Fragment, null, !ended && /* @__PURE__ */ import_react32.default.createElement(TaskControls, { plan: p, step: next, act, busy, onOpen: onPlanDialog, locate: target }), decision && /* @__PURE__ */ import_react32.default.createElement(ResultDecision, { panelRef: reviewPanel, plan: p, step: next, act, locate: target, busy, onPlanDialog }), next?.revisionInstruction && !ended && /* @__PURE__ */ import_react32.default.createElement("details", { className: "wtt-revision-note" }, /* @__PURE__ */ import_react32.default.createElement("summary", null, "\u672C\u6B21\u4FEE\u6539\u610F\u89C1"), /* @__PURE__ */ import_react32.default.createElement("p", null, next.revisionInstruction)), p.brief && /* @__PURE__ */ import_react32.default.createElement("p", { className: "wtt-agent-step-note" }, "\u672C\u6B21\u8981\u6C42 \xB7 ", p.brief), /* @__PURE__ */ import_react32.default.createElement("ol", { className: "wtt-agent-plan-steps", "aria-label": "\u4EFB\u52A1\u6B65\u9AA4" }, p.steps.map((s, i) => {
     const receipts = s.receipts || [s.receipt].filter(Boolean);
     const currentTarget = s.choice?.cardId || s.outputCardId;
     const context = s.choice ? { ...s, receipt: receipts.find((card) => card.cardId === s.choice.cardId) || s.receipt } : s;
     const here = decision && s === next;
-    return /* @__PURE__ */ import_react29.default.createElement("li", { key: s.id, className: "wtt-agent-step", "data-current": s === next && !ended || void 0, "data-state": s.state, "data-choice": !!s.choice || void 0 }, /* @__PURE__ */ import_react29.default.createElement(PlanStepDetails, { step: s, stepNumber: i + 1, showCanvas, locate: target, plan: p, act, models, busy, onPlanDialog }), here ? /* @__PURE__ */ import_react29.default.createElement(UiButton, { className: "wtt-agent-step-status", size: "compact", variant: "ghost", onClick: () => {
+    return /* @__PURE__ */ import_react32.default.createElement("li", { key: s.id, className: "wtt-agent-step", "data-current": s === next && !ended || void 0, "data-state": s.state, "data-choice": !!s.choice || void 0 }, /* @__PURE__ */ import_react32.default.createElement(PlanStepDetails, { step: s, stepNumber: i + 1, showCanvas, locate: target, plan: p, act, models, busy, onPlanDialog }), here ? /* @__PURE__ */ import_react32.default.createElement(UiButton, { className: "wtt-agent-step-status", size: "compact", variant: "ghost", onClick: () => {
       reviewPanel.current?.focus({ preventScroll: true });
       reviewPanel.current?.scrollIntoView({ block: "nearest" });
-    } }, "\u53BB\u786E\u8BA4", /* @__PURE__ */ import_react29.default.createElement(UiIcon, { name: "chevronRight", size: 14 })) : /* @__PURE__ */ import_react29.default.createElement("small", { className: "wtt-agent-step-status", role: s.id === next?.id ? "status" : void 0 }, s === next && p.state === "running" && s.state === "ready" && !s.authorized ? "\u7B49\u4F60\u786E\u8BA4\u5F00\u5DE5" : stepStatus(s)), s.skippedSkills && /* @__PURE__ */ import_react29.default.createElement(SkippedSkills, { steps: [s] }), s.error && !here && s.error !== "\u539F\u4EFB\u52A1\u5F85\u786E\u8BA4" && !(s === next && s.state === "blocked" && !s.handoff && !ended) && (s.handoff && s.error.length > 100 ? /* @__PURE__ */ import_react29.default.createElement("details", { className: "wtt-agent-step-note" }, /* @__PURE__ */ import_react29.default.createElement("summary", null, "\u67E5\u770B\u4E0A\u6B21\u5904\u7406\u8BE6\u60C5"), s.error) : /* @__PURE__ */ import_react29.default.createElement("div", { className: "wtt-agent-step-note" }, s.error)), !!receipts.length && !here && /* @__PURE__ */ import_react29.default.createElement("div", { className: "wtt-agent-step-results", "aria-label": s.title + "\u6210\u679C" }, /* @__PURE__ */ import_react29.default.createElement(ResultLinks, { receipts, locate: target })), s.taskId && s.outputCardId && !(s === next && !ended && p.state !== "stopping" && nativeWait(s)) && (!receipts.length || s.handoff || s.choice || s.interaction || s.error || s.state === "review-waiting") && /* @__PURE__ */ import_react29.default.createElement(UiButton, { size: "compact", onClick: () => target({ requirementId: s.requirementId, taskId: s.taskId, cardId: s.outputCardId, openChat: s.executor !== "codex" }) }, s.executor === "codex" ? "\u67E5\u770B\u6267\u884C\u5361" : s.interaction || s.error === "\u539F\u4EFB\u52A1\u5F85\u786E\u8BA4" ? "\u53BB\u5361\u7247\u56DE\u590D" : "\u6253\u5F00\u5361\u7247\u5BF9\u8BDD"), !ended && p.state !== "stopping" && /* @__PURE__ */ import_react29.default.createElement(
+    } }, "\u53BB\u786E\u8BA4", /* @__PURE__ */ import_react32.default.createElement(UiIcon, { name: "chevronRight", size: 14 })) : /* @__PURE__ */ import_react32.default.createElement("small", { className: "wtt-agent-step-status", role: s.id === next?.id ? "status" : void 0 }, s === next && p.state === "running" && s.state === "ready" && !s.authorized ? "\u7B49\u4F60\u786E\u8BA4\u5F00\u5DE5" : stepStatus(s)), s.skippedSkills && /* @__PURE__ */ import_react32.default.createElement(SkippedSkills, { steps: [s] }), s.error && !here && s.error !== "\u539F\u4EFB\u52A1\u5F85\u786E\u8BA4" && !(s === next && s.state === "blocked" && !s.handoff && !ended) && (s.handoff && s.error.length > 100 ? /* @__PURE__ */ import_react32.default.createElement("details", { className: "wtt-agent-step-note" }, /* @__PURE__ */ import_react32.default.createElement("summary", null, "\u67E5\u770B\u4E0A\u6B21\u5904\u7406\u8BE6\u60C5"), s.error) : /* @__PURE__ */ import_react32.default.createElement("div", { className: "wtt-agent-step-note" }, s.error)), !!receipts.length && !here && /* @__PURE__ */ import_react32.default.createElement("div", { className: "wtt-agent-step-results", "aria-label": s.title + "\u6210\u679C" }, /* @__PURE__ */ import_react32.default.createElement(ResultLinks, { receipts, locate: target })), s.taskId && s.outputCardId && !(s === next && !ended && p.state !== "stopping" && nativeWait(s)) && (!receipts.length || s.handoff || s.choice || s.interaction || s.error || s.state === "review-waiting") && /* @__PURE__ */ import_react32.default.createElement(UiButton, { size: "compact", onClick: () => target({ requirementId: s.requirementId, taskId: s.taskId, cardId: s.outputCardId, openChat: s.executor !== "codex" }) }, s.executor === "codex" ? "\u67E5\u770B\u6267\u884C\u5361" : s.interaction || s.error === "\u539F\u4EFB\u52A1\u5F85\u786E\u8BA4" ? "\u53BB\u5361\u7247\u56DE\u590D" : "\u6253\u5F00\u5361\u7247\u5BF9\u8BDD"), !ended && p.state !== "stopping" && /* @__PURE__ */ import_react32.default.createElement(
       StepHandoff,
       {
         step: context,
@@ -15592,10 +16127,10 @@ function PlanBody({ plan: p, next, showCanvas, act, locate, busy, models, onPlan
         onReplace: () => onPlanDialog("replacement", p, { step: s }),
         act: (command2) => act(p, command2, { stepId: s.id, cardId: currentTarget, requirementId: s.choice?.requirementId || s.requirementId, versionId: s.choice?.versionId })
       }
-    ), here && receipts.length > 0 && /* @__PURE__ */ import_react29.default.createElement(UiButton, { size: "compact", disabled: busy, onClick: () => onPlanDialog("replacement", p, { step: s }) }, "\u6362\u4E00\u5F20\u6210\u679C\u5361"));
-  })), !ended && p.state !== "stopping" && p.change && /* @__PURE__ */ import_react29.default.createElement("div", { className: "wtt-plan-change" }, /* @__PURE__ */ import_react29.default.createElement("strong", null, p.change.summary || "\u8303\u56F4\u53D8\u66F4 \xB7 \u4ECE\u7B2C " + p.change.start + " \u9879\u8D77"), !p.change.summary && !p.change.steps.length && /* @__PURE__ */ import_react29.default.createElement("p", null, "\u79FB\u9664\u7B2C ", p.change.start, " \u6B65\u53CA\u4E4B\u540E\u7684\u6B65\u9AA4"), p.change.steps.map((s, i) => /* @__PURE__ */ import_react29.default.createElement(PlanStepDetails, { key: p.change.id + ":" + i, step: s, locate: target, plan: p, act, models, busy, changeIndex: i, onPlanDialog })), /* @__PURE__ */ import_react29.default.createElement(ReviewActions, { kind: "change", plan: p, act, busy })), /* @__PURE__ */ import_react29.default.createElement("div", { className: "wtt-agent-actions wtt-task-footer" }, /* @__PURE__ */ import_react29.default.createElement(PlanActions, { plan: p, onOpen: onPlanDialog, busy }), !ended && /* @__PURE__ */ import_react29.default.createElement(import_react29.default.Fragment, null, p.state === "approval" && /* @__PURE__ */ import_react29.default.createElement(ReviewActions, { kind: "plan", plan: p, act, busy }), p.state !== "stopping" && /* @__PURE__ */ import_react29.default.createElement(ModeMenu, { plan: p, act, busy }))));
+    ), here && receipts.length > 0 && /* @__PURE__ */ import_react32.default.createElement(UiButton, { size: "compact", disabled: busy, onClick: () => onPlanDialog("replacement", p, { step: s }) }, "\u6362\u4E00\u5F20\u6210\u679C\u5361"));
+  })), !ended && p.state !== "stopping" && p.change && /* @__PURE__ */ import_react32.default.createElement("div", { className: "wtt-plan-change" }, /* @__PURE__ */ import_react32.default.createElement("strong", null, p.change.summary || "\u8303\u56F4\u53D8\u66F4 \xB7 \u4ECE\u7B2C " + p.change.start + " \u9879\u8D77"), !p.change.summary && !p.change.steps.length && /* @__PURE__ */ import_react32.default.createElement("p", null, "\u79FB\u9664\u7B2C ", p.change.start, " \u6B65\u53CA\u4E4B\u540E\u7684\u6B65\u9AA4"), p.change.steps.map((s, i) => /* @__PURE__ */ import_react32.default.createElement(PlanStepDetails, { key: p.change.id + ":" + i, step: s, locate: target, plan: p, act, models, busy, changeIndex: i, onPlanDialog })), /* @__PURE__ */ import_react32.default.createElement(ReviewActions, { kind: "change", plan: p, act, busy })), /* @__PURE__ */ import_react32.default.createElement("div", { className: "wtt-agent-actions wtt-task-footer" }, /* @__PURE__ */ import_react32.default.createElement(PlanActions, { plan: p, onOpen: onPlanDialog, busy }), !ended && /* @__PURE__ */ import_react32.default.createElement(import_react32.default.Fragment, null, p.state === "approval" && /* @__PURE__ */ import_react32.default.createElement(ReviewActions, { kind: "plan", plan: p, act, busy }), p.state !== "stopping" && /* @__PURE__ */ import_react32.default.createElement(ModeMenu, { plan: p, act, busy }))));
 }
-var ProjectAgentFloat = import_react29.default.memo(function ProjectAgentFloat2({
+var ProjectAgentFloat = import_react32.default.memo(function ProjectAgentFloat2({
   skillCatalog,
   skillCatalogError,
   skillCatalogLoading,
@@ -15624,37 +16159,37 @@ var ProjectAgentFloat = import_react29.default.memo(function ProjectAgentFloat2(
   onOpenModelSettings
 }) {
   const key = "wtt-project-agent:" + project.id;
-  const [tracking, setTracking] = (0, import_react29.useState)(() => stored(sessionStorage, key + ":tracking", false));
-  const [open, setOpen] = (0, import_react29.useState)(() => stored(sessionStorage, key + ":open", false)), [tab, setTab] = (0, import_react29.useState)(initialPlanId ? "plans" : "chat");
-  const [pinned, setPinned] = (0, import_react29.useState)(() => stored(sessionStorage, key + ":references", null));
-  const [mode, setMode] = (0, import_react29.useState)(() => stored(localStorage, key + ":mode", "smart"));
-  const [settingsOpen, setSettingsOpen] = (0, import_react29.useState)(false);
+  const [tracking, setTracking] = (0, import_react32.useState)(() => stored(sessionStorage, key + ":tracking", false));
+  const [open, setOpen] = (0, import_react32.useState)(() => stored(sessionStorage, key + ":open", false)), [tab, setTab] = (0, import_react32.useState)(initialPlanId ? "plans" : "chat");
+  const [pinned, setPinned] = (0, import_react32.useState)(() => stored(sessionStorage, key + ":references", null));
+  const [mode, setMode] = (0, import_react32.useState)(() => stored(localStorage, key + ":mode", "smart"));
+  const [settingsOpen, setSettingsOpen] = (0, import_react32.useState)(false);
   const changeMode = (v2) => {
     setMode(v2);
     persist(localStorage, key + ":mode", v2);
   };
-  (0, import_react29.useImperativeHandle)(settingsRef, () => () => setSettingsOpen(true), []);
-  const [position, setPosition] = (0, import_react29.useState)(() => stored(localStorage, key + ":pos", { x: 0.98, y: 0.66 }));
-  const [windowSize, setWindowSize] = (0, import_react29.useState)(() => stored(localStorage, key + ":size", { w: 540, h: 680 }));
-  const [size3, setSize] = (0, import_react29.useState)({ w: 0, h: 0 }), [session, setSession] = (0, import_react29.useState)(null), [state, setState] = (0, import_react29.useState)(null), [error, setError] = (0, import_react29.useState)(""), [busy, setBusy] = (0, import_react29.useState)(false);
-  const launcher = (0, import_react29.useRef)(null), drag = (0, import_react29.useRef)(null), resizeStart = (0, import_react29.useRef)(null), lastProgress = (0, import_react29.useRef)(null), alive = (0, import_react29.useRef)(true);
-  const panelId = (0, import_react29.useId)();
-  const [canvas, setCanvas] = (0, import_react29.useState)(null);
-  const call = (0, import_react29.useCallback)((action, data = {}) => request("project-agent-" + action, data), [request]);
+  (0, import_react32.useImperativeHandle)(settingsRef, () => () => setSettingsOpen(true), []);
+  const [position, setPosition] = (0, import_react32.useState)(() => stored(localStorage, key + ":pos", { x: 0.98, y: 0.66 }));
+  const [windowSize, setWindowSize] = (0, import_react32.useState)(() => stored(localStorage, key + ":size", { w: 540, h: 680 }));
+  const [size3, setSize] = (0, import_react32.useState)({ w: 0, h: 0 }), [session, setSession] = (0, import_react32.useState)(null), [state, setState] = (0, import_react32.useState)(null), [error, setError] = (0, import_react32.useState)(""), [busy, setBusy] = (0, import_react32.useState)(false);
+  const launcher = (0, import_react32.useRef)(null), drag = (0, import_react32.useRef)(null), resizeStart = (0, import_react32.useRef)(null), lastProgress = (0, import_react32.useRef)(null), alive = (0, import_react32.useRef)(true);
+  const panelId = (0, import_react32.useId)();
+  const [canvas, setCanvas] = (0, import_react32.useState)(null);
+  const call = (0, import_react32.useCallback)((action, data = {}) => request("project-agent-" + action, data), [request]);
   const team = useProjectAssistants(call, project.id, open);
-  const [expanded, setExpanded] = (0, import_react29.useState)(false);
-  const [page, setPage] = (0, import_react29.useState)(0), [reviewPage, setReviewPage] = (0, import_react29.useState)(0), [waiting2, setWaiting] = (0, import_react29.useState)(0);
-  const [returnPlan, setReturnPlan] = (0, import_react29.useState)(() => stored(sessionStorage, key + ":return-plan", null));
-  const [focusPlan, setFocusPlan] = (0, import_react29.useState)(initialPlanId || null);
-  const [filter2, setFilter] = (0, import_react29.useState)("all"), [query, setQuery] = (0, import_react29.useState)("");
-  const [search, setSearch] = (0, import_react29.useState)("");
-  const revision = (0, import_react29.useRef)(null);
-  const lastTasks = (0, import_react29.useRef)(null);
-  const [savedCursor] = (0, import_react29.useState)(() => stored(sessionStorage, key + ":output", null));
-  const outputCursor = (0, import_react29.useRef)(savedCursor);
-  const [delivery, setDelivery] = (0, import_react29.useState)(null);
-  const queue = (0, import_react29.useRef)(null);
-  (0, import_react29.useEffect)(() => {
+  const [expanded, setExpanded] = (0, import_react32.useState)(false);
+  const [page, setPage] = (0, import_react32.useState)(0), [reviewPage, setReviewPage] = (0, import_react32.useState)(0), [waiting2, setWaiting] = (0, import_react32.useState)(0);
+  const [returnPlan, setReturnPlan] = (0, import_react32.useState)(() => stored(sessionStorage, key + ":return-plan", null));
+  const [focusPlan, setFocusPlan] = (0, import_react32.useState)(initialPlanId || null);
+  const [filter2, setFilter] = (0, import_react32.useState)("all"), [query, setQuery] = (0, import_react32.useState)("");
+  const [search, setSearch] = (0, import_react32.useState)("");
+  const revision = (0, import_react32.useRef)(null);
+  const lastTasks = (0, import_react32.useRef)(null);
+  const [savedCursor] = (0, import_react32.useState)(() => stored(sessionStorage, key + ":output", null));
+  const outputCursor = (0, import_react32.useRef)(savedCursor);
+  const [delivery, setDelivery] = (0, import_react32.useState)(null);
+  const queue = (0, import_react32.useRef)(null);
+  (0, import_react32.useEffect)(() => {
     if (search.trim() === query) return;
     const timer2 = setTimeout(() => {
       setQuery(search.trim());
@@ -15663,8 +16198,8 @@ var ProjectAgentFloat = import_react29.default.memo(function ProjectAgentFloat2(
     }, 180);
     return () => clearTimeout(timer2);
   }, [search, query]);
-  const revisionIntent = (0, import_react29.useRef)(null);
-  const [followup, setFollowup] = (0, import_react29.useState)(0);
+  const revisionIntent = (0, import_react32.useRef)(null);
+  const [followup, setFollowup] = (0, import_react32.useState)(0);
   function showTasks(id2 = null, modify = null) {
     revisionIntent.current = modify;
     setFilter("all");
@@ -15674,15 +16209,15 @@ var ProjectAgentFloat = import_react29.default.memo(function ProjectAgentFloat2(
     setFocusPlan(id2);
     setTab("plans");
   }
-  const [planDialog, setPlanDialog] = (0, import_react29.useState)(null);
-  const [edit, setEdit] = (0, import_react29.useState)(null);
-  const postingEdit = (0, import_react29.useRef)(false);
+  const [planDialog, setPlanDialog] = (0, import_react32.useState)(null);
+  const [edit, setEdit] = (0, import_react32.useState)(null);
+  const postingEdit = (0, import_react32.useRef)(false);
   const openPlanDialog = (kind, plan, options) => setPlanDialog({ kind, plan, ...options });
-  const [starting, setStarting] = (0, import_react29.useState)(false), startPending = (0, import_react29.useRef)(false);
-  const readEpoch = (0, import_react29.useRef)(0), sendEpoch = (0, import_react29.useRef)(0), sending = (0, import_react29.useRef)(0);
-  const view = (0, import_react29.useRef)(null);
+  const [starting, setStarting] = (0, import_react32.useState)(false), startPending = (0, import_react32.useRef)(false);
+  const readEpoch = (0, import_react32.useRef)(0), sendEpoch = (0, import_react32.useRef)(0), sending = (0, import_react32.useRef)(0);
+  const view = (0, import_react32.useRef)(null);
   view.current = { tab, page, reviewPage, focusPlan, filter: filter2, query };
-  const refresh = (0, import_react29.useCallback)(async (full = true, conditional = false) => {
+  const refresh = (0, import_react32.useCallback)(async (full = true, conditional = false) => {
     const epoch = ++readEpoch.current, sent = sendEpoch.current;
     const { tab: tab2, page: page2, reviewPage: reviewPage2, focusPlan: focusPlan2, filter: filter3, query: query2 } = view.current;
     const cardRead = cardId ? canvasActions.current.cardRead() : null;
@@ -15727,14 +16262,14 @@ var ProjectAgentFloat = import_react29.default.memo(function ProjectAgentFloat2(
       setTracking(follow);
     }
   }, [call, key, cardId, requirement.id, canvasActions]);
-  (0, import_react29.useEffect)(() => persist(sessionStorage, key + ":tracking", tracking), [key, tracking]);
-  (0, import_react29.useEffect)(() => {
+  (0, import_react32.useEffect)(() => persist(sessionStorage, key + ":tracking", tracking), [key, tracking]);
+  (0, import_react32.useEffect)(() => {
     alive.current = true;
     return () => {
       alive.current = false;
     };
   }, []);
-  (0, import_react29.useEffect)(() => {
+  (0, import_react32.useEffect)(() => {
     if (!open) {
       lastTasks.current = null;
       return;
@@ -15753,7 +16288,7 @@ var ProjectAgentFloat = import_react29.default.memo(function ProjectAgentFloat2(
       live = false;
     };
   }, [open, call]);
-  (0, import_react29.useEffect)(() => {
+  (0, import_react32.useEffect)(() => {
     let live = true, timer2;
     let polling = false;
     async function poll(conditional) {
@@ -15781,7 +16316,7 @@ var ProjectAgentFloat = import_react29.default.memo(function ProjectAgentFloat2(
       document.removeEventListener("visibilitychange", visibility);
     };
   }, [open, tracking, cardId, refresh, call, requirement.id, canvasActions, key, tab, page, reviewPage, focusPlan, filter2, query]);
-  (0, import_react29.useLayoutEffect)(() => {
+  (0, import_react32.useLayoutEffect)(() => {
     if (!open) return;
     const el = launcher.current?.closest(".wtt-course-canvas");
     if (!el) return;
@@ -15986,7 +16521,7 @@ var ProjectAgentFloat = import_react29.default.memo(function ProjectAgentFloat2(
     toggle(false);
     canvasActions.current.locate(ref);
   };
-  const [handoff, setHandoff] = (0, import_react29.useState)(null);
+  const [handoff, setHandoff] = (0, import_react32.useState)(null);
   const owner2 = {
     handoff,
     finishHandoff(message2) {
@@ -15996,7 +16531,7 @@ var ProjectAgentFloat = import_react29.default.memo(function ProjectAgentFloat2(
     team,
     emptyChat: !!chat?.emptyChat && !chat.running,
     revising: editingHere,
-    revisionBanner: editingHere && /* @__PURE__ */ import_react29.default.createElement("div", { className: "wtt-chat-edit", role: "group", "aria-label": "\u6B63\u5728\u4FEE\u6539" }, /* @__PURE__ */ import_react29.default.createElement("span", null, "\u4FEE\u6539 \xB7 ", edit.step.title, " \xB7 V", card.number), /* @__PURE__ */ import_react29.default.createElement(UiButton, { variant: "ghost", size: "compact", disabled: busy, onClick: () => {
+    revisionBanner: editingHere && /* @__PURE__ */ import_react32.default.createElement("div", { className: "wtt-chat-edit", role: "group", "aria-label": "\u6B63\u5728\u4FEE\u6539" }, /* @__PURE__ */ import_react32.default.createElement("span", null, "\u4FEE\u6539 \xB7 ", edit.step.title, " \xB7 V", card.number), /* @__PURE__ */ import_react32.default.createElement(UiButton, { variant: "ghost", size: "compact", disabled: busy, onClick: () => {
       setEdit(null);
       setError("");
     } }, "\u53D6\u6D88\u4FEE\u6539")),
@@ -16018,7 +16553,7 @@ var ProjectAgentFloat = import_react29.default.memo(function ProjectAgentFloat2(
         postingEdit.current = false;
       }
     },
-    work: !editingHere && (item || activity) ? /* @__PURE__ */ import_react29.default.createElement(import_react29.default.Fragment, null, item && /* @__PURE__ */ import_react29.default.createElement(
+    work: !editingHere && (item || activity) ? /* @__PURE__ */ import_react32.default.createElement(import_react32.default.Fragment, null, item && /* @__PURE__ */ import_react32.default.createElement(
       ChatReview,
       {
         key: [item.plan.id, item.kind, item.stepId, item.plan.change?.id].join(":"),
@@ -16030,7 +16565,7 @@ var ProjectAgentFloat = import_react29.default.memo(function ProjectAgentFloat2(
         busy: busy || starting,
         onPage: setReviewPage
       }
-    ), activity && /* @__PURE__ */ import_react29.default.createElement(
+    ), activity && /* @__PURE__ */ import_react32.default.createElement(
       ConversationWork,
       {
         key: activity.id,
@@ -16089,7 +16624,7 @@ var ProjectAgentFloat = import_react29.default.memo(function ProjectAgentFloat2(
     } else if (!open) setTab("chat");
     toggle(!open);
   };
-  (0, import_react29.useImperativeHandle)(chatRef, () => (text2) => {
+  (0, import_react32.useImperativeHandle)(chatRef, () => (text2) => {
     setTab("chat");
     toggle(true);
     if (typeof text2 === "string" && text2.trim()) {
@@ -16109,7 +16644,7 @@ var ProjectAgentFloat = import_react29.default.memo(function ProjectAgentFloat2(
   const matched = list?.matched ?? list?.total ?? 0;
   const emptyText = { all: "\u8FD8\u6CA1\u6709\u4EFB\u52A1\u3002\u53BB\u804A\u5929\uFF0C\u544A\u8BC9" + projectAgentName + "\u4F60\u60F3\u505A\u4EC0\u4E48\u3002", waiting: "\u6CA1\u6709\u9700\u8981\u4F60\u5904\u7406\u7684\u4EFB\u52A1", history: "\u8FD8\u6CA1\u6709\u5386\u53F2\u4EFB\u52A1", running: "\u6CA1\u6709\u6B63\u5728\u6267\u884C\u7684\u4EFB\u52A1" };
   const focused = list?.plans.find((p) => p.id === focusPlan);
-  (0, import_react29.useLayoutEffect)(() => {
+  (0, import_react32.useLayoutEffect)(() => {
     const root2 = queue.current;
     if (!open || tab !== "plans" || !root2 || !list) return;
     root2.scrollTop = 0;
@@ -16123,7 +16658,7 @@ var ProjectAgentFloat = import_react29.default.memo(function ProjectAgentFloat2(
       root2.scrollTop += anchor.getBoundingClientRect().top - root2.getBoundingClientRect().top;
     }
   }, [open, tab, filter2, query, page, focusPlan, Boolean(list), followup]);
-  (0, import_react29.useEffect)(() => {
+  (0, import_react32.useEffect)(() => {
     const intent = revisionIntent.current;
     if (!list || !intent || intent.id !== focusPlan || tab !== "plans" || !open) return;
     revisionIntent.current = null;
@@ -16132,7 +16667,7 @@ var ProjectAgentFloat = import_react29.default.memo(function ProjectAgentFloat2(
       setPlanDialog({ kind: "revision", plan: focused, step });
     } else setError("\u4EFB\u52A1\u5DF2\u53D8\u5316\uFF0C\u8BF7\u5148\u6838\u5BF9\u5F53\u524D\u6210\u679C\u548C\u7248\u672C\u3002");
   }, [open, tab, list, focusPlan, focused]);
-  return /* @__PURE__ */ import_react29.default.createElement(import_react29.default.Fragment, null, delivery && !picking && !stacked && planDialog?.kind !== "use" && /* @__PURE__ */ import_react29.default.createElement(
+  return /* @__PURE__ */ import_react32.default.createElement(import_react32.default.Fragment, null, delivery && !picking && !stacked && planDialog?.kind !== "use" && /* @__PURE__ */ import_react32.default.createElement(
     OutputNotice,
     {
       key: delivery.seq,
@@ -16141,7 +16676,7 @@ var ProjectAgentFloat = import_react29.default.memo(function ProjectAgentFloat2(
       locate,
       dismiss: () => setDelivery((current) => current === delivery ? null : current)
     }
-  ), /* @__PURE__ */ import_react29.default.createElement(
+  ), /* @__PURE__ */ import_react32.default.createElement(
     ToolButton,
     {
       label: "\u6253\u5F00" + projectAgentName,
@@ -16153,11 +16688,11 @@ var ProjectAgentFloat = import_react29.default.memo(function ProjectAgentFloat2(
       hint: !open && returnPlan ? "\u8FD4\u56DE\u4EFB\u52A1" : void 0,
       onClick: openAssistant
     },
-    /* @__PURE__ */ import_react29.default.createElement(XiaowaLogo, null),
-    !open && returnPlan && /* @__PURE__ */ import_react29.default.createElement("span", { className: "wtt-agent-return", "aria-hidden": "true" }, "\u21A9"),
-    waiting2 > 0 && /* @__PURE__ */ import_react29.default.createElement("span", { className: "wtt-agent-badge", "aria-hidden": "true" }, waiting2)
+    /* @__PURE__ */ import_react32.default.createElement(XiaowaLogo, null),
+    !open && returnPlan && /* @__PURE__ */ import_react32.default.createElement("span", { className: "wtt-agent-return", "aria-hidden": "true" }, "\u21A9"),
+    waiting2 > 0 && /* @__PURE__ */ import_react32.default.createElement("span", { className: "wtt-agent-badge", "aria-hidden": "true" }, waiting2)
   ), settingsOpen && launcher.current?.closest(".wtt-course-canvas") && (0, import_react_dom2.createPortal)(
-    /* @__PURE__ */ import_react29.default.createElement(
+    /* @__PURE__ */ import_react32.default.createElement(
       WorkbenchSettings,
       {
         key: project.id,
@@ -16180,7 +16715,7 @@ var ProjectAgentFloat = import_react29.default.memo(function ProjectAgentFloat2(
       }
     ),
     launcher.current.closest(".wtt-course-canvas")
-  ), open && canvas && (0, import_react_dom2.createPortal)(/* @__PURE__ */ import_react29.default.createElement("div", { className: "wtt-agent-layer", "data-stacked": stacked || void 0, onClick: stacked ? releaseLayout : void 0 }, /* @__PURE__ */ import_react29.default.createElement(
+  ), open && canvas && (0, import_react_dom2.createPortal)(/* @__PURE__ */ import_react32.default.createElement("div", { className: "wtt-agent-layer", "data-stacked": stacked || void 0, onClick: stacked ? releaseLayout : void 0 }, /* @__PURE__ */ import_react32.default.createElement(
     "div",
     {
       id: panelId,
@@ -16193,7 +16728,7 @@ var ProjectAgentFloat = import_react29.default.memo(function ProjectAgentFloat2(
       onWheel: (e) => e.stopPropagation(),
       onKeyDown: (e) => e.stopPropagation()
     },
-    /* @__PURE__ */ import_react29.default.createElement(
+    /* @__PURE__ */ import_react32.default.createElement(
       AgentHeader,
       {
         ...{ grip, tab, session, call, waiting: waiting2, expanded },
@@ -16221,9 +16756,9 @@ var ProjectAgentFloat = import_react29.default.memo(function ProjectAgentFloat2(
         onSession: newConversation
       }
     ),
-    error && /* @__PURE__ */ import_react29.default.createElement("div", { className: "wtt-agent-feedback", role: "alert" }, /* @__PURE__ */ import_react29.default.createElement("span", null, error), /* @__PURE__ */ import_react29.default.createElement(UiButton, { size: "compact", onClick: () => setError("") }, "\u5173\u95ED\u63D0\u793A")),
-    /* @__PURE__ */ import_react29.default.createElement("section", { className: "wtt-agent-chat", "aria-label": projectAgentName + "\u5BF9\u8BDD", hidden: tab !== "chat" }, session ? /* @__PURE__ */ import_react29.default.createElement(ProjectInputContext.Provider, { key: session, value: owner2 }, renderConversation({ identity: "project-agent:" + session, sessionId: session, label: projectAgentName, editing: false, onSettled: () => refresh().catch((e) => setError(e.message)) })) : !error && /* @__PURE__ */ import_react29.default.createElement("p", { className: "wtt-agent-empty", role: "status" }, "\u6B63\u5728\u6253\u5F00\u5BF9\u8BDD\u2026")),
-    tab === "plans" && /* @__PURE__ */ import_react29.default.createElement("section", { className: "wtt-agent-queue", "aria-label": "\u9879\u76EE\u4EFB\u52A1\u8FDB\u5EA6" }, /* @__PURE__ */ import_react29.default.createElement("div", { className: "wtt-task-tools" }, /* @__PURE__ */ import_react29.default.createElement("div", { className: "wtt-task-search" }, /* @__PURE__ */ import_react29.default.createElement(UiIcon, { name: "search" }), /* @__PURE__ */ import_react29.default.createElement(
+    error && /* @__PURE__ */ import_react32.default.createElement("div", { className: "wtt-agent-feedback", role: "alert" }, /* @__PURE__ */ import_react32.default.createElement("span", null, error), /* @__PURE__ */ import_react32.default.createElement(UiButton, { size: "compact", onClick: () => setError("") }, "\u5173\u95ED\u63D0\u793A")),
+    /* @__PURE__ */ import_react32.default.createElement("section", { className: "wtt-agent-chat", "aria-label": projectAgentName + "\u5BF9\u8BDD", hidden: tab !== "chat" }, session ? /* @__PURE__ */ import_react32.default.createElement(ProjectInputContext.Provider, { key: session, value: owner2 }, renderConversation({ identity: "project-agent:" + session, sessionId: session, label: projectAgentName, editing: false, onSettled: () => refresh().catch((e) => setError(e.message)) })) : !error && /* @__PURE__ */ import_react32.default.createElement("p", { className: "wtt-agent-empty", role: "status" }, "\u6B63\u5728\u6253\u5F00\u5BF9\u8BDD\u2026")),
+    tab === "plans" && /* @__PURE__ */ import_react32.default.createElement("section", { className: "wtt-agent-queue", "aria-label": "\u9879\u76EE\u4EFB\u52A1\u8FDB\u5EA6" }, /* @__PURE__ */ import_react32.default.createElement("div", { className: "wtt-task-tools" }, /* @__PURE__ */ import_react32.default.createElement("div", { className: "wtt-task-search" }, /* @__PURE__ */ import_react32.default.createElement(UiIcon, { name: "search" }), /* @__PURE__ */ import_react32.default.createElement(
       "input",
       {
         type: "search",
@@ -16233,7 +16768,7 @@ var ProjectAgentFloat = import_react29.default.memo(function ProjectAgentFloat2(
         maxLength: 160,
         onChange: (e) => setSearch(e.target.value)
       }
-    )), /* @__PURE__ */ import_react29.default.createElement(UiButton, { size: "compact", disabled: !session, onClick: () => openPlanDialog("use") }, "\u4ECE\u6A21\u677F\u65B0\u5EFA\u4EFB\u52A1")), /* @__PURE__ */ import_react29.default.createElement("div", { className: "wtt-task-filter", role: "group", "aria-label": "\u7B5B\u9009\u4EFB\u52A1" }, Object.entries({ all: "\u5168\u90E8", waiting: "\u5F85\u5904\u7406", running: "\u6267\u884C\u4E2D", history: "\u5386\u53F2" }).map(([value, label2]) => /* @__PURE__ */ import_react29.default.createElement(
+    )), /* @__PURE__ */ import_react32.default.createElement(UiButton, { size: "compact", disabled: !session, onClick: () => openPlanDialog("use") }, "\u4ECE\u6A21\u677F\u65B0\u5EFA\u4EFB\u52A1")), /* @__PURE__ */ import_react32.default.createElement("div", { className: "wtt-task-filter", role: "group", "aria-label": "\u7B5B\u9009\u4EFB\u52A1" }, Object.entries({ all: "\u5168\u90E8", waiting: "\u5F85\u5904\u7406", running: "\u6267\u884C\u4E2D", history: "\u5386\u53F2" }).map(([value, label2]) => /* @__PURE__ */ import_react32.default.createElement(
       UiButton,
       {
         variant: "ghost",
@@ -16247,10 +16782,10 @@ var ProjectAgentFloat = import_react29.default.memo(function ProjectAgentFloat2(
         }
       },
       label2,
-      value === "waiting" && !query && waiting2 > 0 && /* @__PURE__ */ import_react29.default.createElement("span", null, waiting2)
-    ))), /* @__PURE__ */ import_react29.default.createElement("div", { className: "wtt-task-list", ref: queue, "aria-busy": !list }, !matched && /* @__PURE__ */ import_react29.default.createElement("p", { className: "wtt-agent-empty", role: "status" }, !list ? "\u6B63\u5728\u8BFB\u53D6\u4EFB\u52A1\u2026" : query ? "\u6CA1\u6709\u627E\u5230\u5339\u914D\u7684\u4EFB\u52A1" : emptyText[filter2]), !!list?.plans.length && /* @__PURE__ */ import_react29.default.createElement(Plans, { key: page, onPlanDialog: openPlanDialog, plans: list.plans, act, locate, models, busy, focusPlan }), matched > 20 && /* @__PURE__ */ import_react29.default.createElement("div", { className: "wtt-agent-actions", "aria-label": "\u4EFB\u52A1\u5206\u9875" }, /* @__PURE__ */ import_react29.default.createElement(UiButton, { size: "compact", disabled: page === 0, onClick: () => pageTo(page - 1) }, "\u4E0A\u4E00\u9875"), /* @__PURE__ */ import_react29.default.createElement("span", null, page + 1, " / ", Math.ceil(matched / 20)), /* @__PURE__ */ import_react29.default.createElement(UiButton, { size: "compact", disabled: (page + 1) * 20 >= matched, onClick: () => pageTo(page + 1) }, "\u4E0B\u4E00\u9875")))),
-    tab === "memory" && /* @__PURE__ */ import_react29.default.createElement(import_react29.default.Fragment, null, /* @__PURE__ */ import_react29.default.createElement(ProjectMemoryPanel, { call, onChanged: () => refresh().catch((e) => setError(e.message)), suggestions: state?.suggestions, onLocate: locate }), session && /* @__PURE__ */ import_react29.default.createElement("div", { className: "wtt-agent-footer" }, /* @__PURE__ */ import_react29.default.createElement(UiButton, { size: "compact", disabled: starting || busy || state?.running, onClick: () => newConversation() }, "\u5E26\u4E0A\u9879\u76EE\u7B14\u8BB0\u5F00\u59CB\u804A\u5929"))),
-    planDialog?.kind === "control" ? /* @__PURE__ */ import_react29.default.createElement(
+      value === "waiting" && !query && waiting2 > 0 && /* @__PURE__ */ import_react32.default.createElement("span", null, waiting2)
+    ))), /* @__PURE__ */ import_react32.default.createElement("div", { className: "wtt-task-list", ref: queue, "aria-busy": !list }, !matched && /* @__PURE__ */ import_react32.default.createElement("p", { className: "wtt-agent-empty", role: "status" }, !list ? "\u6B63\u5728\u8BFB\u53D6\u4EFB\u52A1\u2026" : query ? "\u6CA1\u6709\u627E\u5230\u5339\u914D\u7684\u4EFB\u52A1" : emptyText[filter2]), !!list?.plans.length && /* @__PURE__ */ import_react32.default.createElement(Plans, { key: page, onPlanDialog: openPlanDialog, plans: list.plans, act, locate, models, busy, focusPlan }), matched > 20 && /* @__PURE__ */ import_react32.default.createElement("div", { className: "wtt-agent-actions", "aria-label": "\u4EFB\u52A1\u5206\u9875" }, /* @__PURE__ */ import_react32.default.createElement(UiButton, { size: "compact", disabled: page === 0, onClick: () => pageTo(page - 1) }, "\u4E0A\u4E00\u9875"), /* @__PURE__ */ import_react32.default.createElement("span", null, page + 1, " / ", Math.ceil(matched / 20)), /* @__PURE__ */ import_react32.default.createElement(UiButton, { size: "compact", disabled: (page + 1) * 20 >= matched, onClick: () => pageTo(page + 1) }, "\u4E0B\u4E00\u9875")))),
+    tab === "memory" && /* @__PURE__ */ import_react32.default.createElement(import_react32.default.Fragment, null, /* @__PURE__ */ import_react32.default.createElement(ProjectMemoryPanel, { call, onChanged: () => refresh().catch((e) => setError(e.message)), suggestions: state?.suggestions, onLocate: locate }), session && /* @__PURE__ */ import_react32.default.createElement("div", { className: "wtt-agent-footer" }, /* @__PURE__ */ import_react32.default.createElement(UiButton, { size: "compact", disabled: starting || busy || state?.running, onClick: () => newConversation() }, "\u5E26\u4E0A\u9879\u76EE\u7B14\u8BB0\u5F00\u59CB\u804A\u5929"))),
+    planDialog?.kind === "control" ? /* @__PURE__ */ import_react32.default.createElement(
       TaskControlDialog,
       {
         taskId: planDialog.step.stopTarget || planDialog.step.taskId,
@@ -16263,7 +16798,7 @@ var ProjectAgentFloat = import_react29.default.memo(function ProjectAgentFloat2(
         onClose: () => setPlanDialog(null),
         onChanged: () => refresh()
       }
-    ) : planDialog?.kind === "replacement" ? /* @__PURE__ */ import_react29.default.createElement(ReplacementDialog, { ...planDialog, call, act, busy, onClose: () => setPlanDialog(null) }) : planDialog?.kind === "revision" ? /* @__PURE__ */ import_react29.default.createElement(RevisionDialog, { ...planDialog, act, busy, onClose: () => setPlanDialog(null) }) : planDialog?.kind === "step" ? /* @__PURE__ */ import_react29.default.createElement(
+    ) : planDialog?.kind === "replacement" ? /* @__PURE__ */ import_react32.default.createElement(ReplacementDialog, { ...planDialog, call, act, busy, onClose: () => setPlanDialog(null) }) : planDialog?.kind === "revision" ? /* @__PURE__ */ import_react32.default.createElement(RevisionDialog, { ...planDialog, act, busy, onClose: () => setPlanDialog(null) }) : planDialog?.kind === "step" ? /* @__PURE__ */ import_react32.default.createElement(
       StepSettings,
       {
         ...planDialog,
@@ -16275,7 +16810,7 @@ var ProjectAgentFloat = import_react29.default.memo(function ProjectAgentFloat2(
         busy,
         onClose: () => setPlanDialog(null)
       }
-    ) : planDialog && /* @__PURE__ */ import_react29.default.createElement(
+    ) : planDialog && /* @__PURE__ */ import_react32.default.createElement(
       PlanDialog,
       {
         ...planDialog,
@@ -16288,13 +16823,13 @@ var ProjectAgentFloat = import_react29.default.memo(function ProjectAgentFloat2(
         onClose: () => setPlanDialog(null)
       }
     ),
-    /* @__PURE__ */ import_react29.default.createElement(AssistantManager, { team, models, projectName: project.name, catalog: skillCatalog, catalogLoading: skillCatalogLoading, catalogError: skillCatalogError, onRefreshSkills }),
-    !expanded && /* @__PURE__ */ import_react29.default.createElement(UiButton, { variant: "custom", className: "wtt-agent-resize", "aria-label": "\u8C03\u6574\u6D6E\u7A97\u5927\u5C0F", title: "\u62D6\u52A8\u8C03\u6574\u6D6E\u7A97\u5927\u5C0F", ...resizeGrip })
+    /* @__PURE__ */ import_react32.default.createElement(AssistantManager, { team, models, projectName: project.name, catalog: skillCatalog, catalogLoading: skillCatalogLoading, catalogError: skillCatalogError, onRefreshSkills }),
+    !expanded && /* @__PURE__ */ import_react32.default.createElement(UiButton, { variant: "custom", className: "wtt-agent-resize", "aria-label": "\u8C03\u6574\u6D6E\u7A97\u5927\u5C0F", title: "\u62D6\u52A8\u8C03\u6574\u6D6E\u7A97\u5927\u5C0F", ...resizeGrip })
   )), canvas));
 });
 
 // src/canvas-reference-picker.jsx
-var import_react30 = __toESM(require("react"), 1);
+var import_react33 = __toESM(require("react"), 1);
 
 // src/card-capabilities.mjs
 var TEXT_FILE = /\.(md|markdown|txt)$/i;
@@ -16390,12 +16925,12 @@ function cardCapabilities(card) {
 }
 
 // src/canvas-reference-picker.jsx
-var CanvasReferencePickerContext = (0, import_react30.createContext)(null);
+var CanvasReferencePickerContext = (0, import_react33.createContext)(null);
 function ReferencePickOverlay({ nodeId }) {
-  const picker = (0, import_react30.useContext)(CanvasReferencePickerContext);
-  const control = (0, import_react30.useRef)(null);
+  const picker = (0, import_react33.useContext)(CanvasReferencePickerContext);
+  const control = (0, import_react33.useRef)(null);
   const option = picker?.options.get(nodeId);
-  (0, import_react30.useEffect)(() => {
+  (0, import_react33.useEffect)(() => {
     if (!picker || !control.current) return;
     const siblings = [...control.current.parentElement.children].filter((element) => element !== control.current);
     const previous = siblings.map((element) => element.inert);
@@ -16410,7 +16945,7 @@ function ReferencePickOverlay({ nodeId }) {
   const title = cardDisplayTitle(option?.card) || "\u6B64\u5361\u7247";
   const reason = option?.reason || (!option ? "\u6B64\u5361\u7247\u6CA1\u6709\u53EF\u5F15\u7528\u5185\u5BB9" : "");
   const disabled = picker.busy || option?.pinned || Boolean(reason && !option?.checked);
-  return /* @__PURE__ */ import_react30.default.createElement(
+  return /* @__PURE__ */ import_react33.default.createElement(
     UiButton,
     {
       ref: control,
@@ -16432,8 +16967,8 @@ function ReferencePickOverlay({ nodeId }) {
         if (!disabled) picker.onToggle(nodeId);
       }
     },
-    /* @__PURE__ */ import_react30.default.createElement("span", { className: "wcc-reference-pick-check", "aria-hidden": "true" }, option?.pinned ? /* @__PURE__ */ import_react30.default.createElement("svg", { width: "16", height: "16", viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "2" }, /* @__PURE__ */ import_react30.default.createElement("rect", { x: "5", y: "10", width: "14", height: "11", rx: "2" }), /* @__PURE__ */ import_react30.default.createElement("path", { d: "M8 10V7a4 4 0 0 1 8 0v3" })) : option?.checked ? "\u2713" : ""),
-    (reason || option?.pinned) && /* @__PURE__ */ import_react30.default.createElement("span", { className: "wcc-reference-pick-reason" }, option?.pinned ? "\u6765\u6E90\u5361\u7247" : reason)
+    /* @__PURE__ */ import_react33.default.createElement("span", { className: "wcc-reference-pick-check", "aria-hidden": "true" }, option?.pinned ? /* @__PURE__ */ import_react33.default.createElement("svg", { width: "16", height: "16", viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "2" }, /* @__PURE__ */ import_react33.default.createElement("rect", { x: "5", y: "10", width: "14", height: "11", rx: "2" }), /* @__PURE__ */ import_react33.default.createElement("path", { d: "M8 10V7a4 4 0 0 1 8 0v3" })) : option?.checked ? "\u2713" : ""),
+    (reason || option?.pinned) && /* @__PURE__ */ import_react33.default.createElement("span", { className: "wcc-reference-pick-reason" }, option?.pinned ? "\u6765\u6E90\u5361\u7247" : reason)
   );
 }
 
@@ -16495,17 +17030,17 @@ function togglePickedReference(references, card, context) {
 }
 
 // src/canvas-recycle.jsx
-var import_react31 = __toESM(require("react"), 1);
+var import_react34 = __toESM(require("react"), 1);
 function RecycleContents({ items }) {
-  const [page, setPage] = (0, import_react31.useState)(0), count2 = 100, pages = Math.max(1, Math.ceil(items.length / count2)), current = Math.min(page, pages - 1);
-  return /* @__PURE__ */ import_react31.default.createElement(import_react31.default.Fragment, null, /* @__PURE__ */ import_react31.default.createElement("ul", { className: "wtt-delete-files" }, items.slice(current * count2, (current + 1) * count2).map((item, index2) => /* @__PURE__ */ import_react31.default.createElement("li", { key: item.path || index2 }, item.label && /* @__PURE__ */ import_react31.default.createElement("small", null, item.label), /* @__PURE__ */ import_react31.default.createElement("code", null, item.path), item.target && /* @__PURE__ */ import_react31.default.createElement("code", null, "\u2192 ", item.target)))), pages > 1 && /* @__PURE__ */ import_react31.default.createElement("nav", { className: "wtt-recycle-pages", "aria-label": "\u8303\u56F4\u6E05\u5355\u7FFB\u9875" }, /* @__PURE__ */ import_react31.default.createElement(UiButton, { size: "compact", disabled: current === 0, onClick: () => setPage(current - 1) }, "\u4E0A\u4E00\u9875"), /* @__PURE__ */ import_react31.default.createElement("span", null, current + 1, " / ", pages, " \xB7 \u5171 ", items.length, " \u9879"), /* @__PURE__ */ import_react31.default.createElement(UiButton, { size: "compact", disabled: current === pages - 1, onClick: () => setPage(current + 1) }, "\u4E0B\u4E00\u9875")));
+  const [page, setPage] = (0, import_react34.useState)(0), count2 = 100, pages = Math.max(1, Math.ceil(items.length / count2)), current = Math.min(page, pages - 1);
+  return /* @__PURE__ */ import_react34.default.createElement(import_react34.default.Fragment, null, /* @__PURE__ */ import_react34.default.createElement("ul", { className: "wtt-delete-files" }, items.slice(current * count2, (current + 1) * count2).map((item, index2) => /* @__PURE__ */ import_react34.default.createElement("li", { key: item.path || index2 }, item.label && /* @__PURE__ */ import_react34.default.createElement("small", null, item.label), /* @__PURE__ */ import_react34.default.createElement("code", null, item.path), item.target && /* @__PURE__ */ import_react34.default.createElement("code", null, "\u2192 ", item.target)))), pages > 1 && /* @__PURE__ */ import_react34.default.createElement("nav", { className: "wtt-recycle-pages", "aria-label": "\u8303\u56F4\u6E05\u5355\u7FFB\u9875" }, /* @__PURE__ */ import_react34.default.createElement(UiButton, { size: "compact", disabled: current === 0, onClick: () => setPage(current - 1) }, "\u4E0A\u4E00\u9875"), /* @__PURE__ */ import_react34.default.createElement("span", null, current + 1, " / ", pages, " \xB7 \u5171 ", items.length, " \u9879"), /* @__PURE__ */ import_react34.default.createElement(UiButton, { size: "compact", disabled: current === pages - 1, onClick: () => setPage(current + 1) }, "\u4E0B\u4E00\u9875")));
 }
 function DeleteProjectFilesDialog({ plan, request, onClose, onDone }) {
-  const dialog = (0, import_react31.useRef)(null), [busy, setBusy] = (0, import_react31.useState)(false), [error, setError] = (0, import_react31.useState)(""), [removed, setRemoved] = (0, import_react31.useState)(false);
-  (0, import_react31.useEffect)(() => {
+  const dialog = (0, import_react34.useRef)(null), [busy, setBusy] = (0, import_react34.useState)(false), [error, setError] = (0, import_react34.useState)(""), [removed, setRemoved] = (0, import_react34.useState)(false);
+  (0, import_react34.useEffect)(() => {
     dialog.current?.showModal();
   }, []);
-  (0, import_react31.useEffect)(() => {
+  (0, import_react34.useEffect)(() => {
     if (!busy) dialog.current?.querySelector("[data-file-delete-cancel]")?.focus();
   }, [busy]);
   async function submit(e) {
@@ -16527,20 +17062,20 @@ function DeleteProjectFilesDialog({ plan, request, onClose, onDone }) {
       setBusy(false);
     }
   }
-  return /* @__PURE__ */ import_react31.default.createElement("dialog", { className: "wtt-recycle-dialog", ref: dialog, "aria-labelledby": "wtt-file-delete-title", onCancel: (e) => {
+  return /* @__PURE__ */ import_react34.default.createElement("dialog", { className: "wtt-recycle-dialog", ref: dialog, "aria-labelledby": "wtt-file-delete-title", onCancel: (e) => {
     e.preventDefault();
     if (!busy) onClose();
-  } }, /* @__PURE__ */ import_react31.default.createElement("form", { onSubmit: submit }, /* @__PURE__ */ import_react31.default.createElement(DialogHeader, { title: "\u79FB\u5230\u56DE\u6536\u7AD9", titleId: "wtt-file-delete-title", onClose, closeLabel: "\u5173\u95ED\u6587\u4EF6\u5220\u9664\u786E\u8BA4", busy }), /* @__PURE__ */ import_react31.default.createElement("div", { className: "wtt-recycle-body" }, /* @__PURE__ */ import_react31.default.createElement("strong", null, plan.target.name), plan.target.path !== plan.target.name && /* @__PURE__ */ import_react31.default.createElement("code", null, plan.target.path), /* @__PURE__ */ import_react31.default.createElement("p", null, [plan.files.length && `${plan.files.length} \u4E2A\u6587\u4EF6`, plan.directories.length && `${plan.directories.length} \u4E2A\u6587\u4EF6\u5939`, plan.links?.length && `${plan.links.length} \u4E2A\u7B26\u53F7\u94FE\u63A5`, plan.nodes.length && `${plan.nodes.length} \u5F20\u5173\u8054\u5361\u7247`].filter(Boolean).join(" \xB7 ")), /* @__PURE__ */ import_react31.default.createElement("details", { open: true, hidden: !plan.target.directory && !plan.target.symbolicLink }, /* @__PURE__ */ import_react31.default.createElement("summary", null, "\u5305\u542B\u7684\u5185\u5BB9"), plan.files.length === 0 && !plan.links?.length && plan.directories.length === 1 && /* @__PURE__ */ import_react31.default.createElement("p", null, "\u6587\u4EF6\u5939\u4E3A\u7A7A"), /* @__PURE__ */ import_react31.default.createElement(RecycleContents, { items: [...plan.directories.filter((d) => d.path !== plan.target.path).map((d) => ({ ...d, label: "\u6587\u4EF6\u5939" })), ...plan.files, ...(plan.links || []).map((l) => ({ ...l, label: "\u7B26\u53F7\u94FE\u63A5 \xB7 \u53EA\u5220\u9664\u94FE\u63A5\uFF0C\u76EE\u6807\u4FDD\u7559" }))] })), plan.nodes.length > 0 && /* @__PURE__ */ import_react31.default.createElement("details", { open: true }, /* @__PURE__ */ import_react31.default.createElement("summary", null, "\u540C\u65F6\u79FB\u9664\u7684\u753B\u5E03\u5361\u7247"), /* @__PURE__ */ import_react31.default.createElement("ul", { className: "wtt-delete-files" }, plan.nodes.map((n) => /* @__PURE__ */ import_react31.default.createElement("li", { key: `${n.requirementId}:${n.nodeId}` }, /* @__PURE__ */ import_react31.default.createElement("strong", null, n.title), /* @__PURE__ */ import_react31.default.createElement("small", null, n.course))))), /* @__PURE__ */ import_react31.default.createElement("p", null, plan.nodes.length ? "\u53EF\u4ECE\u9879\u76EE\u56DE\u6536\u7AD9\u4E00\u8D77\u6062\u590D\u6587\u4EF6\u548C\u5361\u7247\u3002" : "\u53EF\u4ECE\u9879\u76EE\u56DE\u6536\u7AD9\u6062\u590D\u3002"), error && /* @__PURE__ */ import_react31.default.createElement(UserError, { error }), " ", removed && /* @__PURE__ */ import_react31.default.createElement("p", { role: "status" }, "\u6587\u4EF6\u5DF2\u79FB\u5165\u56DE\u6536\u7AD9\u3002")), /* @__PURE__ */ import_react31.default.createElement(DialogFooter, null, /* @__PURE__ */ import_react31.default.createElement(UiButton, { "data-file-delete-cancel": true, disabled: busy, onClick: onClose }, "\u53D6\u6D88"), /* @__PURE__ */ import_react31.default.createElement(UiButton, { variant: removed ? "primary" : "danger", type: "submit", disabled: busy }, busy ? "\u6B63\u5728\u5904\u7406\u2026" : removed ? "\u5237\u65B0\u5217\u8868" : "\u79FB\u5230\u56DE\u6536\u7AD9"))));
+  } }, /* @__PURE__ */ import_react34.default.createElement("form", { onSubmit: submit }, /* @__PURE__ */ import_react34.default.createElement(DialogHeader, { title: "\u79FB\u5230\u56DE\u6536\u7AD9", titleId: "wtt-file-delete-title", onClose, closeLabel: "\u5173\u95ED\u6587\u4EF6\u5220\u9664\u786E\u8BA4", busy }), /* @__PURE__ */ import_react34.default.createElement("div", { className: "wtt-recycle-body" }, /* @__PURE__ */ import_react34.default.createElement("strong", null, plan.target.name), plan.target.path !== plan.target.name && /* @__PURE__ */ import_react34.default.createElement("code", null, plan.target.path), /* @__PURE__ */ import_react34.default.createElement("p", null, [plan.files.length && `${plan.files.length} \u4E2A\u6587\u4EF6`, plan.directories.length && `${plan.directories.length} \u4E2A\u6587\u4EF6\u5939`, plan.links?.length && `${plan.links.length} \u4E2A\u7B26\u53F7\u94FE\u63A5`, plan.nodes.length && `${plan.nodes.length} \u5F20\u5173\u8054\u5361\u7247`].filter(Boolean).join(" \xB7 ")), /* @__PURE__ */ import_react34.default.createElement("details", { open: true, hidden: !plan.target.directory && !plan.target.symbolicLink }, /* @__PURE__ */ import_react34.default.createElement("summary", null, "\u5305\u542B\u7684\u5185\u5BB9"), plan.files.length === 0 && !plan.links?.length && plan.directories.length === 1 && /* @__PURE__ */ import_react34.default.createElement("p", null, "\u6587\u4EF6\u5939\u4E3A\u7A7A"), /* @__PURE__ */ import_react34.default.createElement(RecycleContents, { items: [...plan.directories.filter((d) => d.path !== plan.target.path).map((d) => ({ ...d, label: "\u6587\u4EF6\u5939" })), ...plan.files, ...(plan.links || []).map((l) => ({ ...l, label: "\u7B26\u53F7\u94FE\u63A5 \xB7 \u53EA\u5220\u9664\u94FE\u63A5\uFF0C\u76EE\u6807\u4FDD\u7559" }))] })), plan.nodes.length > 0 && /* @__PURE__ */ import_react34.default.createElement("details", { open: true }, /* @__PURE__ */ import_react34.default.createElement("summary", null, "\u540C\u65F6\u79FB\u9664\u7684\u753B\u5E03\u5361\u7247"), /* @__PURE__ */ import_react34.default.createElement("ul", { className: "wtt-delete-files" }, plan.nodes.map((n) => /* @__PURE__ */ import_react34.default.createElement("li", { key: `${n.requirementId}:${n.nodeId}` }, /* @__PURE__ */ import_react34.default.createElement("strong", null, n.title), /* @__PURE__ */ import_react34.default.createElement("small", null, n.course))))), /* @__PURE__ */ import_react34.default.createElement("p", null, plan.nodes.length ? "\u53EF\u4ECE\u9879\u76EE\u56DE\u6536\u7AD9\u4E00\u8D77\u6062\u590D\u6587\u4EF6\u548C\u5361\u7247\u3002" : "\u53EF\u4ECE\u9879\u76EE\u56DE\u6536\u7AD9\u6062\u590D\u3002"), error && /* @__PURE__ */ import_react34.default.createElement(UserError, { error }), " ", removed && /* @__PURE__ */ import_react34.default.createElement("p", { role: "status" }, "\u6587\u4EF6\u5DF2\u79FB\u5165\u56DE\u6536\u7AD9\u3002")), /* @__PURE__ */ import_react34.default.createElement(DialogFooter, null, /* @__PURE__ */ import_react34.default.createElement(UiButton, { "data-file-delete-cancel": true, disabled: busy, onClick: onClose }, "\u53D6\u6D88"), /* @__PURE__ */ import_react34.default.createElement(UiButton, { variant: removed ? "primary" : "danger", type: "submit", disabled: busy }, busy ? "\u6B63\u5728\u5904\u7406\u2026" : removed ? "\u5237\u65B0\u5217\u8868" : "\u79FB\u5230\u56DE\u6536\u7AD9"))));
 }
 function DeleteNodesDialog({ plan, request, onClose, onDone }) {
-  const dialog = (0, import_react31.useRef)(null);
-  const [deleteFiles, setDeleteFiles] = (0, import_react31.useState)(false);
-  const [busy, setBusy] = (0, import_react31.useState)(false);
-  const [error, setError] = (0, import_react31.useState)("");
+  const dialog = (0, import_react34.useRef)(null);
+  const [deleteFiles, setDeleteFiles] = (0, import_react34.useState)(false);
+  const [busy, setBusy] = (0, import_react34.useState)(false);
+  const [error, setError] = (0, import_react34.useState)("");
   const planning = Boolean(plan.loading);
   const executionWarnings = [...new Set(plan.nodes.map((node) => node.executionWarning).filter(Boolean))];
   const unavailable = plan.files.some((file) => file.error) || executionWarnings.length > 0;
-  (0, import_react31.useEffect)(() => {
+  (0, import_react34.useEffect)(() => {
     dialog.current?.showModal();
   }, []);
   async function remove2(event) {
@@ -16557,7 +17092,7 @@ function DeleteNodesDialog({ plan, request, onClose, onDone }) {
       setBusy(false);
     }
   }
-  return /* @__PURE__ */ import_react31.default.createElement(
+  return /* @__PURE__ */ import_react34.default.createElement(
     "dialog",
     {
       className: "wtt-recycle-dialog",
@@ -16569,7 +17104,7 @@ function DeleteNodesDialog({ plan, request, onClose, onDone }) {
         if (!busy) onClose();
       }
     },
-    /* @__PURE__ */ import_react31.default.createElement("form", { onSubmit: remove2 }, /* @__PURE__ */ import_react31.default.createElement(
+    /* @__PURE__ */ import_react34.default.createElement("form", { onSubmit: remove2 }, /* @__PURE__ */ import_react34.default.createElement(
       DialogHeader,
       {
         title: plan.nodes.length > 1 ? "\u5220\u9664 " + plan.nodes.length + " \u4E2A\u8282\u70B9" : "\u5220\u9664\u8282\u70B9",
@@ -16578,7 +17113,7 @@ function DeleteNodesDialog({ plan, request, onClose, onDone }) {
         closeLabel: "\u5173\u95ED\u5220\u9664\u786E\u8BA4",
         busy
       }
-    ), /* @__PURE__ */ import_react31.default.createElement("div", { className: "wtt-recycle-body" }, /* @__PURE__ */ import_react31.default.createElement("ul", { className: "wtt-delete-names" }, plan.nodes.map((node) => /* @__PURE__ */ import_react31.default.createElement("li", { key: node.nodeId }, node.title))), planning ? /* @__PURE__ */ import_react31.default.createElement("p", { role: "status" }, "\u6B63\u5728\u6838\u5BF9\u5220\u9664\u8303\u56F4\u2026") : /* @__PURE__ */ import_react31.default.createElement(import_react31.default.Fragment, null, executionWarnings.map((warning) => /* @__PURE__ */ import_react31.default.createElement("p", { key: warning, role: "note" }, warning, " \u4EC5\u79FB\u9664\u753B\u5E03\u5361\u7247\uFF0C\u4EFB\u52A1\u548C\u6587\u4EF6\u4FDD\u7559\uFF0C\u4E0D\u4F1A\u91CD\u65B0\u63D0\u4EA4\u3002")), /* @__PURE__ */ import_react31.default.createElement("fieldset", null, /* @__PURE__ */ import_react31.default.createElement("legend", { className: "wtt-visually-hidden" }, "\u5220\u9664\u8303\u56F4"), /* @__PURE__ */ import_react31.default.createElement("label", null, /* @__PURE__ */ import_react31.default.createElement(
+    ), /* @__PURE__ */ import_react34.default.createElement("div", { className: "wtt-recycle-body" }, /* @__PURE__ */ import_react34.default.createElement("ul", { className: "wtt-delete-names" }, plan.nodes.map((node) => /* @__PURE__ */ import_react34.default.createElement("li", { key: node.nodeId }, node.title))), planning ? /* @__PURE__ */ import_react34.default.createElement("p", { role: "status" }, "\u6B63\u5728\u6838\u5BF9\u5220\u9664\u8303\u56F4\u2026") : /* @__PURE__ */ import_react34.default.createElement(import_react34.default.Fragment, null, executionWarnings.map((warning) => /* @__PURE__ */ import_react34.default.createElement("p", { key: warning, role: "note" }, warning, " \u4EC5\u79FB\u9664\u753B\u5E03\u5361\u7247\uFF0C\u4EFB\u52A1\u548C\u6587\u4EF6\u4FDD\u7559\uFF0C\u4E0D\u4F1A\u91CD\u65B0\u63D0\u4EA4\u3002")), /* @__PURE__ */ import_react34.default.createElement("fieldset", null, /* @__PURE__ */ import_react34.default.createElement("legend", { className: "wtt-visually-hidden" }, "\u5220\u9664\u8303\u56F4"), /* @__PURE__ */ import_react34.default.createElement("label", null, /* @__PURE__ */ import_react34.default.createElement(
       "input",
       {
         type: "radio",
@@ -16587,7 +17122,7 @@ function DeleteNodesDialog({ plan, request, onClose, onDone }) {
         disabled: busy,
         onChange: () => setDeleteFiles(false)
       }
-    ), /* @__PURE__ */ import_react31.default.createElement("span", null, "\u53EA\u79FB\u9664\u753B\u5E03\u8282\u70B9")), plan.files.length > 0 && /* @__PURE__ */ import_react31.default.createElement("label", null, /* @__PURE__ */ import_react31.default.createElement(
+    ), /* @__PURE__ */ import_react34.default.createElement("span", null, "\u53EA\u79FB\u9664\u753B\u5E03\u8282\u70B9")), plan.files.length > 0 && /* @__PURE__ */ import_react34.default.createElement("label", null, /* @__PURE__ */ import_react34.default.createElement(
       "input",
       {
         type: "radio",
@@ -16596,7 +17131,7 @@ function DeleteNodesDialog({ plan, request, onClose, onDone }) {
         disabled: busy || unavailable,
         onChange: () => setDeleteFiles(true)
       }
-    ), /* @__PURE__ */ import_react31.default.createElement("span", null, "\u540C\u65F6\u5C06\u6E90\u6587\u4EF6\u79FB\u5230\u9879\u76EE\u56DE\u6536\u7AD9"))), /* @__PURE__ */ import_react31.default.createElement("p", null, deleteFiles ? "\u4EC5\u56DE\u6536\u4E0B\u9762\u5217\u51FA\u7684\u5F53\u524D\u6587\u4EF6\uFF0C\u5176\u4ED6\u7248\u672C\u4FDD\u7559\u3002" : "\u6587\u4EF6\u548C\u7248\u672C\u4FDD\u7559\uFF0C\u53EF\u4ECE\u9879\u76EE\u56DE\u6536\u7AD9\u6062\u590D\u8282\u70B9\u3002"), plan.files.length > 0 && /* @__PURE__ */ import_react31.default.createElement("details", { open: deleteFiles || unavailable }, /* @__PURE__ */ import_react31.default.createElement("summary", null, "\u6D89\u53CA\u6587\u4EF6 \xB7 ", plan.files.length), /* @__PURE__ */ import_react31.default.createElement("ul", { className: "wtt-delete-files" }, plan.files.map((file) => /* @__PURE__ */ import_react31.default.createElement("li", { key: file.path }, /* @__PURE__ */ import_react31.default.createElement("code", null, file.path), /* @__PURE__ */ import_react31.default.createElement("small", null, file.role), file.error && /* @__PURE__ */ import_react31.default.createElement("p", { role: "alert" }, file.error), file.references.length > 0 && /* @__PURE__ */ import_react31.default.createElement("div", { className: "wtt-recycle-shared" }, "\u8FD8\u6709 ", file.references.length, " \u5F20\u5361\u7247\u5F15\u7528\u6B64\u6587\u4EF6", /* @__PURE__ */ import_react31.default.createElement("ul", null, file.references.map((reference) => /* @__PURE__ */ import_react31.default.createElement("li", { key: reference.requirementId + ":" + reference.nodeId }, reference.course, " \xB7 ", reference.title))))))))), error && /* @__PURE__ */ import_react31.default.createElement(UserError, { error })), /* @__PURE__ */ import_react31.default.createElement(DialogFooter, null, /* @__PURE__ */ import_react31.default.createElement(UiButton, { variant: "quiet", type: "button", disabled: busy, onClick: onClose }, "\u53D6\u6D88"), /* @__PURE__ */ import_react31.default.createElement(
+    ), /* @__PURE__ */ import_react34.default.createElement("span", null, "\u540C\u65F6\u5C06\u6E90\u6587\u4EF6\u79FB\u5230\u9879\u76EE\u56DE\u6536\u7AD9"))), /* @__PURE__ */ import_react34.default.createElement("p", null, deleteFiles ? "\u4EC5\u56DE\u6536\u4E0B\u9762\u5217\u51FA\u7684\u5F53\u524D\u6587\u4EF6\uFF0C\u5176\u4ED6\u7248\u672C\u4FDD\u7559\u3002" : "\u6587\u4EF6\u548C\u7248\u672C\u4FDD\u7559\uFF0C\u53EF\u4ECE\u9879\u76EE\u56DE\u6536\u7AD9\u6062\u590D\u8282\u70B9\u3002"), plan.files.length > 0 && /* @__PURE__ */ import_react34.default.createElement("details", { open: deleteFiles || unavailable }, /* @__PURE__ */ import_react34.default.createElement("summary", null, "\u6D89\u53CA\u6587\u4EF6 \xB7 ", plan.files.length), /* @__PURE__ */ import_react34.default.createElement("ul", { className: "wtt-delete-files" }, plan.files.map((file) => /* @__PURE__ */ import_react34.default.createElement("li", { key: file.path }, /* @__PURE__ */ import_react34.default.createElement("code", null, file.path), /* @__PURE__ */ import_react34.default.createElement("small", null, file.role), file.error && /* @__PURE__ */ import_react34.default.createElement("p", { role: "alert" }, file.error), file.references.length > 0 && /* @__PURE__ */ import_react34.default.createElement("div", { className: "wtt-recycle-shared" }, "\u8FD8\u6709 ", file.references.length, " \u5F20\u5361\u7247\u5F15\u7528\u6B64\u6587\u4EF6", /* @__PURE__ */ import_react34.default.createElement("ul", null, file.references.map((reference) => /* @__PURE__ */ import_react34.default.createElement("li", { key: reference.requirementId + ":" + reference.nodeId }, reference.course, " \xB7 ", reference.title))))))))), error && /* @__PURE__ */ import_react34.default.createElement(UserError, { error })), /* @__PURE__ */ import_react34.default.createElement(DialogFooter, null, /* @__PURE__ */ import_react34.default.createElement(UiButton, { variant: "quiet", type: "button", disabled: busy, onClick: onClose }, "\u53D6\u6D88"), /* @__PURE__ */ import_react34.default.createElement(
       UiButton,
       {
         variant: deleteFiles ? "danger" : "primary",
@@ -16609,15 +17144,15 @@ function DeleteNodesDialog({ plan, request, onClose, onDone }) {
   );
 }
 function ProjectRecycleDialog({ request, endpoint: endpoint2, onClose, onChanged }) {
-  const dialog = (0, import_react31.useRef)(null), mounted = (0, import_react31.useRef)(false);
-  const [entries, setEntries] = (0, import_react31.useState)(null), [error, setError] = (0, import_react31.useState)(""), [busy, setBusy] = (0, import_react31.useState)(null);
-  const [plan, setPlan] = (0, import_react31.useState)(null), [confirmed, setConfirmed] = (0, import_react31.useState)(false), [notice, setNotice] = (0, import_react31.useState)("");
+  const dialog = (0, import_react34.useRef)(null), mounted = (0, import_react34.useRef)(false);
+  const [entries, setEntries] = (0, import_react34.useState)(null), [error, setError] = (0, import_react34.useState)(""), [busy, setBusy] = (0, import_react34.useState)(null);
+  const [plan, setPlan] = (0, import_react34.useState)(null), [confirmed, setConfirmed] = (0, import_react34.useState)(false), [notice, setNotice] = (0, import_react34.useState)("");
   async function load() {
     const r = await fetch(endpoint2({ recycleEntries: "1" }), { credentials: "same-origin" }), d = await r.json();
     if (!r.ok) throw new Error(d.error || "\u56DE\u6536\u7AD9\u8BFB\u53D6\u5931\u8D25");
     if (mounted.current) setEntries(d.entries);
   }
-  (0, import_react31.useEffect)(() => {
+  (0, import_react34.useEffect)(() => {
     mounted.current = true;
     dialog.current?.showModal();
     void load().catch((e) => {
@@ -16627,7 +17162,7 @@ function ProjectRecycleDialog({ request, endpoint: endpoint2, onClose, onChanged
       mounted.current = false;
     };
   }, []);
-  (0, import_react31.useEffect)(() => {
+  (0, import_react34.useEffect)(() => {
     if (plan && !busy) dialog.current?.querySelector("[data-purge-cancel]")?.focus();
   }, [plan, busy]);
   function close2() {
@@ -16695,34 +17230,34 @@ function ProjectRecycleDialog({ request, endpoint: endpoint2, onClose, onChanged
     }
   }
   const available = entries?.filter((e) => ["removed", "error", "purging"].includes(e.state)) || [];
-  return /* @__PURE__ */ import_react31.default.createElement("dialog", { className: "wtt-recycle-dialog", ref: dialog, "aria-labelledby": "wtt-recycle-heading", onCancel: (e) => {
+  return /* @__PURE__ */ import_react34.default.createElement("dialog", { className: "wtt-recycle-dialog", ref: dialog, "aria-labelledby": "wtt-recycle-heading", onCancel: (e) => {
     e.preventDefault();
     close2();
-  } }, /* @__PURE__ */ import_react31.default.createElement(DialogHeader, { title: plan ? plan.all ? "\u6E05\u7A7A\u56DE\u6536\u7AD9" : "\u6C38\u4E45\u5220\u9664" : "\u9879\u76EE\u56DE\u6536\u7AD9", titleId: "wtt-recycle-heading", onClose: close2, closeLabel: plan ? "\u5173\u95ED\u5220\u9664\u786E\u8BA4" : "\u5173\u95ED\u9879\u76EE\u56DE\u6536\u7AD9", busy: !!busy }), plan ? /* @__PURE__ */ import_react31.default.createElement("form", { onSubmit: purge }, /* @__PURE__ */ import_react31.default.createElement("div", { className: "wtt-recycle-body" }, /* @__PURE__ */ import_react31.default.createElement("p", { className: "wtt-purge-warning", role: "note" }, "\u6C38\u4E45\u5220\u9664\u540E\u65E0\u6CD5\u6062\u590D\u3002"), /* @__PURE__ */ import_react31.default.createElement("p", null, [plan.nodeCount && `${plan.nodeCount} \u4E2A\u8282\u70B9`, plan.fileCount && `${plan.fileCount} \u4E2A\u56DE\u6536\u6587\u4EF6`, plan.linkCount && `${plan.linkCount} \u4E2A\u7B26\u53F7\u94FE\u63A5`, plan.directoryCount && `${plan.directoryCount} \u4E2A\u6587\u4EF6\u5939`].filter(Boolean).join(" \xB7 "), plan.bytes > 0 ? ` \xB7 ${(plan.bytes / 1024).toFixed(1)} KB` : ""), /* @__PURE__ */ import_react31.default.createElement("ul", { className: "wtt-purge-scope" }, plan.entries.map((entry) => /* @__PURE__ */ import_react31.default.createElement("li", { key: entry.id }, /* @__PURE__ */ import_react31.default.createElement("strong", null, entry.label || entry.target?.name || entry.nodes.map((n) => n.title).join("\u3001") || "\u56DE\u6536\u8BB0\u5F55"), entry.directoryCount > 0 && /* @__PURE__ */ import_react31.default.createElement("small", null, entry.directoryCount, " \u4E2A\u6587\u4EF6\u5939\u7684\u6062\u590D\u4FE1\u606F"), /* @__PURE__ */ import_react31.default.createElement(RecycleContents, { items: [...entry.files.map((f) => ({ path: f.originalPath, label: f.missing ? "\u539F\u4F4D\u7F6E \xB7 \u56DE\u6536\u526F\u672C\u5DF2\u7F3A\u5931" : "\u539F\u4F4D\u7F6E", target: f.path })), ...(entry.links || []).map((l) => ({ ...l, label: "\u4EC5\u6E05\u7406\u94FE\u63A5\u6062\u590D\u4FE1\u606F\uFF0C\u76EE\u6807\u4FDD\u7559" }))] }), !entry.files.length && !entry.links?.length && /* @__PURE__ */ import_react31.default.createElement("small", null, entry.directoryCount ? "\u6E05\u7406\u7A7A\u76EE\u5F55\u4E0E\u5173\u8054\u8282\u70B9\u7684\u6062\u590D\u4FE1\u606F" : "\u4EC5\u6E05\u7406\u8282\u70B9\u6062\u590D\u8BB0\u5F55\uFF0C\u539F\u6587\u4EF6\u4FDD\u7559")))), /* @__PURE__ */ import_react31.default.createElement("p", null, "\u53EA\u5904\u7406\u4EE5\u4E0A\u56DE\u6536\u5185\u5BB9\uFF1B\u672A\u56DE\u6536\u7684\u6E90\u6587\u4EF6\u548C\u5176\u4ED6\u7248\u672C\u4FDD\u7559\u3002")), /* @__PURE__ */ import_react31.default.createElement(DialogFooter, { className: "wtt-purge-footer" }, /* @__PURE__ */ import_react31.default.createElement("label", { className: "wtt-purge-confirm" }, /* @__PURE__ */ import_react31.default.createElement("input", { type: "checkbox", checked: confirmed, disabled: !!busy, onChange: (e) => setConfirmed(e.target.checked) }), /* @__PURE__ */ import_react31.default.createElement("span", null, "\u6211\u786E\u8BA4\u6C38\u4E45\u5220\u9664\uFF0C\u65E0\u6CD5\u6062\u590D")), /* @__PURE__ */ import_react31.default.createElement("div", { className: "wtt-purge-actions" }, /* @__PURE__ */ import_react31.default.createElement(UiButton, { "data-purge-cancel": true, disabled: !!busy, onClick: close2 }, "\u53D6\u6D88"), /* @__PURE__ */ import_react31.default.createElement(UiButton, { variant: "danger", type: "submit", disabled: !confirmed || !!busy }, busy === "purge" ? "\u6B63\u5728\u5220\u9664\u2026" : "\u786E\u8BA4\u6C38\u4E45\u5220\u9664")))) : /* @__PURE__ */ import_react31.default.createElement(import_react31.default.Fragment, null, /* @__PURE__ */ import_react31.default.createElement("div", { className: "wtt-recycle-body" }, error && /* @__PURE__ */ import_react31.default.createElement(UserError, { error }), notice && /* @__PURE__ */ import_react31.default.createElement("p", { role: "status" }, notice), entries === null ? /* @__PURE__ */ import_react31.default.createElement("p", { role: "status" }, "\u6B63\u5728\u8BFB\u53D6\u56DE\u6536\u7AD9\u2026") : entries.length === 0 ? /* @__PURE__ */ import_react31.default.createElement("p", null, "\u56DE\u6536\u7AD9\u4E3A\u7A7A") : entries.map((entry) => /* @__PURE__ */ import_react31.default.createElement("article", { key: entry.id }, /* @__PURE__ */ import_react31.default.createElement("div", null, /* @__PURE__ */ import_react31.default.createElement("strong", null, entry.label || entry.target?.name || entry.nodes.map((n) => n.title).join("\u3001") || "\u56DE\u6536\u8BB0\u5F55"), /* @__PURE__ */ import_react31.default.createElement("small", null, entry.target ? [entry.files.length && `${entry.files.length} \u4E2A\u6587\u4EF6`, entry.directories.length && `${entry.directories.length} \u4E2A\u6587\u4EF6\u5939`, entry.links?.length && `${entry.links.length} \u4E2A\u7B26\u53F7\u94FE\u63A5`, entry.nodes.length && `${entry.nodes.length} \u5F20\u5361\u7247`].filter(Boolean).join(" \xB7 ") : entry.deleteFiles ? `\u542B ${entry.files.length} \u4E2A\u56DE\u6536\u6587\u4EF6` : "\u4EC5\u753B\u5E03\u8282\u70B9"), entry.deleteFiles && entry.files.length > 0 && /* @__PURE__ */ import_react31.default.createElement("details", null, /* @__PURE__ */ import_react31.default.createElement("summary", null, "\u6587\u4EF6\u8DEF\u5F84"), /* @__PURE__ */ import_react31.default.createElement(RecycleContents, { items: entry.files })), entry.error ? /* @__PURE__ */ import_react31.default.createElement("p", { role: "alert" }, entry.error) : entry.state === "purging" ? /* @__PURE__ */ import_react31.default.createElement("p", null, "\u5220\u9664\u672A\u5B8C\u6210\uFF0C\u53EF\u91CD\u65B0\u6838\u5BF9\u540E\u7EE7\u7EED\u3002") : !["removed", "error"].includes(entry.state) && /* @__PURE__ */ import_react31.default.createElement("p", { role: "status" }, "\u6B63\u5728\u5904\u7406\uFF0C\u8BF7\u7A0D\u540E\u5237\u65B0\u3002")), /* @__PURE__ */ import_react31.default.createElement("div", { className: "wtt-recycle-entry-actions" }, /* @__PURE__ */ import_react31.default.createElement(UiButton, { disabled: !!busy || !["removed", "error"].includes(entry.state), onClick: () => void restore(entry.id) }, busy === entry.id ? "\u5904\u7406\u4E2D\u2026" : "\u6062\u590D"), /* @__PURE__ */ import_react31.default.createElement(UiButton, { variant: "ghost", disabled: !!busy || !["removed", "error", "purging"].includes(entry.state), "aria-label": `\u6C38\u4E45\u5220\u9664\uFF1A${entry.label || entry.target?.name || entry.nodes.map((n) => n.title).join("\u3001") || "\u56DE\u6536\u8BB0\u5F55"}`, onClick: () => void prepare(entry.id) }, entry.state === "purging" ? "\u7EE7\u7EED\u5220\u9664" : "\u6C38\u4E45\u5220\u9664"))))), /* @__PURE__ */ import_react31.default.createElement(DialogFooter, null, error && entries === null && /* @__PURE__ */ import_react31.default.createElement(UiButton, { disabled: !!busy, onClick: () => void load().catch((e) => setError(e.message)) }, "\u91CD\u65B0\u8BFB\u53D6"), /* @__PURE__ */ import_react31.default.createElement(UiButton, { variant: "danger", disabled: !!busy || !available.length || available.length !== entries?.length, onClick: () => void prepare() }, busy === "all" ? "\u6B63\u5728\u6838\u5BF9\u2026" : "\u6E05\u7A7A\u56DE\u6536\u7AD9"), /* @__PURE__ */ import_react31.default.createElement(UiButton, { disabled: !!busy, onClick: close2 }, "\u5173\u95ED"))));
+  } }, /* @__PURE__ */ import_react34.default.createElement(DialogHeader, { title: plan ? plan.all ? "\u6E05\u7A7A\u56DE\u6536\u7AD9" : "\u6C38\u4E45\u5220\u9664" : "\u9879\u76EE\u56DE\u6536\u7AD9", titleId: "wtt-recycle-heading", onClose: close2, closeLabel: plan ? "\u5173\u95ED\u5220\u9664\u786E\u8BA4" : "\u5173\u95ED\u9879\u76EE\u56DE\u6536\u7AD9", busy: !!busy }), plan ? /* @__PURE__ */ import_react34.default.createElement("form", { onSubmit: purge }, /* @__PURE__ */ import_react34.default.createElement("div", { className: "wtt-recycle-body" }, /* @__PURE__ */ import_react34.default.createElement("p", { className: "wtt-purge-warning", role: "note" }, "\u6C38\u4E45\u5220\u9664\u540E\u65E0\u6CD5\u6062\u590D\u3002"), /* @__PURE__ */ import_react34.default.createElement("p", null, [plan.nodeCount && `${plan.nodeCount} \u4E2A\u8282\u70B9`, plan.fileCount && `${plan.fileCount} \u4E2A\u56DE\u6536\u6587\u4EF6`, plan.linkCount && `${plan.linkCount} \u4E2A\u7B26\u53F7\u94FE\u63A5`, plan.directoryCount && `${plan.directoryCount} \u4E2A\u6587\u4EF6\u5939`].filter(Boolean).join(" \xB7 "), plan.bytes > 0 ? ` \xB7 ${(plan.bytes / 1024).toFixed(1)} KB` : ""), /* @__PURE__ */ import_react34.default.createElement("ul", { className: "wtt-purge-scope" }, plan.entries.map((entry) => /* @__PURE__ */ import_react34.default.createElement("li", { key: entry.id }, /* @__PURE__ */ import_react34.default.createElement("strong", null, entry.label || entry.target?.name || entry.nodes.map((n) => n.title).join("\u3001") || "\u56DE\u6536\u8BB0\u5F55"), entry.directoryCount > 0 && /* @__PURE__ */ import_react34.default.createElement("small", null, entry.directoryCount, " \u4E2A\u6587\u4EF6\u5939\u7684\u6062\u590D\u4FE1\u606F"), /* @__PURE__ */ import_react34.default.createElement(RecycleContents, { items: [...entry.files.map((f) => ({ path: f.originalPath, label: f.missing ? "\u539F\u4F4D\u7F6E \xB7 \u56DE\u6536\u526F\u672C\u5DF2\u7F3A\u5931" : "\u539F\u4F4D\u7F6E", target: f.path })), ...(entry.links || []).map((l) => ({ ...l, label: "\u4EC5\u6E05\u7406\u94FE\u63A5\u6062\u590D\u4FE1\u606F\uFF0C\u76EE\u6807\u4FDD\u7559" }))] }), !entry.files.length && !entry.links?.length && /* @__PURE__ */ import_react34.default.createElement("small", null, entry.directoryCount ? "\u6E05\u7406\u7A7A\u76EE\u5F55\u4E0E\u5173\u8054\u8282\u70B9\u7684\u6062\u590D\u4FE1\u606F" : "\u4EC5\u6E05\u7406\u8282\u70B9\u6062\u590D\u8BB0\u5F55\uFF0C\u539F\u6587\u4EF6\u4FDD\u7559")))), /* @__PURE__ */ import_react34.default.createElement("p", null, "\u53EA\u5904\u7406\u4EE5\u4E0A\u56DE\u6536\u5185\u5BB9\uFF1B\u672A\u56DE\u6536\u7684\u6E90\u6587\u4EF6\u548C\u5176\u4ED6\u7248\u672C\u4FDD\u7559\u3002")), /* @__PURE__ */ import_react34.default.createElement(DialogFooter, { className: "wtt-purge-footer" }, /* @__PURE__ */ import_react34.default.createElement("label", { className: "wtt-purge-confirm" }, /* @__PURE__ */ import_react34.default.createElement("input", { type: "checkbox", checked: confirmed, disabled: !!busy, onChange: (e) => setConfirmed(e.target.checked) }), /* @__PURE__ */ import_react34.default.createElement("span", null, "\u6211\u786E\u8BA4\u6C38\u4E45\u5220\u9664\uFF0C\u65E0\u6CD5\u6062\u590D")), /* @__PURE__ */ import_react34.default.createElement("div", { className: "wtt-purge-actions" }, /* @__PURE__ */ import_react34.default.createElement(UiButton, { "data-purge-cancel": true, disabled: !!busy, onClick: close2 }, "\u53D6\u6D88"), /* @__PURE__ */ import_react34.default.createElement(UiButton, { variant: "danger", type: "submit", disabled: !confirmed || !!busy }, busy === "purge" ? "\u6B63\u5728\u5220\u9664\u2026" : "\u786E\u8BA4\u6C38\u4E45\u5220\u9664")))) : /* @__PURE__ */ import_react34.default.createElement(import_react34.default.Fragment, null, /* @__PURE__ */ import_react34.default.createElement("div", { className: "wtt-recycle-body" }, error && /* @__PURE__ */ import_react34.default.createElement(UserError, { error }), notice && /* @__PURE__ */ import_react34.default.createElement("p", { role: "status" }, notice), entries === null ? /* @__PURE__ */ import_react34.default.createElement("p", { role: "status" }, "\u6B63\u5728\u8BFB\u53D6\u56DE\u6536\u7AD9\u2026") : entries.length === 0 ? /* @__PURE__ */ import_react34.default.createElement("p", null, "\u56DE\u6536\u7AD9\u4E3A\u7A7A") : entries.map((entry) => /* @__PURE__ */ import_react34.default.createElement("article", { key: entry.id }, /* @__PURE__ */ import_react34.default.createElement("div", null, /* @__PURE__ */ import_react34.default.createElement("strong", null, entry.label || entry.target?.name || entry.nodes.map((n) => n.title).join("\u3001") || "\u56DE\u6536\u8BB0\u5F55"), /* @__PURE__ */ import_react34.default.createElement("small", null, entry.target ? [entry.files.length && `${entry.files.length} \u4E2A\u6587\u4EF6`, entry.directories.length && `${entry.directories.length} \u4E2A\u6587\u4EF6\u5939`, entry.links?.length && `${entry.links.length} \u4E2A\u7B26\u53F7\u94FE\u63A5`, entry.nodes.length && `${entry.nodes.length} \u5F20\u5361\u7247`].filter(Boolean).join(" \xB7 ") : entry.deleteFiles ? `\u542B ${entry.files.length} \u4E2A\u56DE\u6536\u6587\u4EF6` : "\u4EC5\u753B\u5E03\u8282\u70B9"), entry.deleteFiles && entry.files.length > 0 && /* @__PURE__ */ import_react34.default.createElement("details", null, /* @__PURE__ */ import_react34.default.createElement("summary", null, "\u6587\u4EF6\u8DEF\u5F84"), /* @__PURE__ */ import_react34.default.createElement(RecycleContents, { items: entry.files })), entry.error ? /* @__PURE__ */ import_react34.default.createElement("p", { role: "alert" }, entry.error) : entry.state === "purging" ? /* @__PURE__ */ import_react34.default.createElement("p", null, "\u5220\u9664\u672A\u5B8C\u6210\uFF0C\u53EF\u91CD\u65B0\u6838\u5BF9\u540E\u7EE7\u7EED\u3002") : !["removed", "error"].includes(entry.state) && /* @__PURE__ */ import_react34.default.createElement("p", { role: "status" }, "\u6B63\u5728\u5904\u7406\uFF0C\u8BF7\u7A0D\u540E\u5237\u65B0\u3002")), /* @__PURE__ */ import_react34.default.createElement("div", { className: "wtt-recycle-entry-actions" }, /* @__PURE__ */ import_react34.default.createElement(UiButton, { disabled: !!busy || !["removed", "error"].includes(entry.state), onClick: () => void restore(entry.id) }, busy === entry.id ? "\u5904\u7406\u4E2D\u2026" : "\u6062\u590D"), /* @__PURE__ */ import_react34.default.createElement(UiButton, { variant: "ghost", disabled: !!busy || !["removed", "error", "purging"].includes(entry.state), "aria-label": `\u6C38\u4E45\u5220\u9664\uFF1A${entry.label || entry.target?.name || entry.nodes.map((n) => n.title).join("\u3001") || "\u56DE\u6536\u8BB0\u5F55"}`, onClick: () => void prepare(entry.id) }, entry.state === "purging" ? "\u7EE7\u7EED\u5220\u9664" : "\u6C38\u4E45\u5220\u9664"))))), /* @__PURE__ */ import_react34.default.createElement(DialogFooter, null, error && entries === null && /* @__PURE__ */ import_react34.default.createElement(UiButton, { disabled: !!busy, onClick: () => void load().catch((e) => setError(e.message)) }, "\u91CD\u65B0\u8BFB\u53D6"), /* @__PURE__ */ import_react34.default.createElement(UiButton, { variant: "danger", disabled: !!busy || !available.length || available.length !== entries?.length, onClick: () => void prepare() }, busy === "all" ? "\u6B63\u5728\u6838\u5BF9\u2026" : "\u6E05\u7A7A\u56DE\u6536\u7AD9"), /* @__PURE__ */ import_react34.default.createElement(UiButton, { disabled: !!busy, onClick: close2 }, "\u5173\u95ED"))));
 }
 
 // src/card-name-dialog.jsx
-var import_react32 = __toESM(require("react"), 1);
+var import_react35 = __toESM(require("react"), 1);
 function CardNameDialog({ title, busy, error, onSave, onClose }) {
-  const ref = (0, import_react32.useRef)(null), id2 = (0, import_react32.useId)();
-  const [value, setValue] = (0, import_react32.useState)(title);
-  (0, import_react32.useEffect)(() => {
+  const ref = (0, import_react35.useRef)(null), id2 = (0, import_react35.useId)();
+  const [value, setValue] = (0, import_react35.useState)(title);
+  (0, import_react35.useEffect)(() => {
     ref.current?.showModal();
   }, []);
-  return /* @__PURE__ */ import_react32.default.createElement("dialog", { ref, className: "wtt-dialog", "aria-labelledby": id2, onCancel: (event) => {
+  return /* @__PURE__ */ import_react35.default.createElement("dialog", { ref, className: "wtt-dialog", "aria-labelledby": id2, onCancel: (event) => {
     event.preventDefault();
     if (!busy) onClose();
-  } }, /* @__PURE__ */ import_react32.default.createElement("form", { onSubmit: (event) => {
+  } }, /* @__PURE__ */ import_react35.default.createElement("form", { onSubmit: (event) => {
     event.preventDefault();
     if (value.trim()) onSave(value.trim());
-  } }, /* @__PURE__ */ import_react32.default.createElement(DialogHeader, { title: "\u91CD\u547D\u540D\u5361\u7247", titleId: id2, busy, onClose }), /* @__PURE__ */ import_react32.default.createElement(DialogBody, null, /* @__PURE__ */ import_react32.default.createElement("label", null, "\u540D\u79F0", /* @__PURE__ */ import_react32.default.createElement("input", { autoFocus: true, required: true, maxLength: 200, value, disabled: busy, onChange: (event) => setValue(event.target.value) })), error && /* @__PURE__ */ import_react32.default.createElement(UserError, { error })), /* @__PURE__ */ import_react32.default.createElement(DialogFooter, null, /* @__PURE__ */ import_react32.default.createElement(UiButton, { variant: "quiet", disabled: busy, onClick: onClose }, "\u53D6\u6D88"), /* @__PURE__ */ import_react32.default.createElement(UiButton, { variant: "primary", type: "submit", disabled: busy || !value.trim() }, busy ? "\u4FDD\u5B58\u4E2D\u2026" : "\u4FDD\u5B58"))));
+  } }, /* @__PURE__ */ import_react35.default.createElement(DialogHeader, { title: "\u91CD\u547D\u540D\u5361\u7247", titleId: id2, busy, onClose }), /* @__PURE__ */ import_react35.default.createElement(DialogBody, null, /* @__PURE__ */ import_react35.default.createElement("label", null, "\u540D\u79F0", /* @__PURE__ */ import_react35.default.createElement("input", { autoFocus: true, required: true, maxLength: 200, value, disabled: busy, onChange: (event) => setValue(event.target.value) })), error && /* @__PURE__ */ import_react35.default.createElement(UserError, { error })), /* @__PURE__ */ import_react35.default.createElement(DialogFooter, null, /* @__PURE__ */ import_react35.default.createElement(UiButton, { variant: "quiet", disabled: busy, onClick: onClose }, "\u53D6\u6D88"), /* @__PURE__ */ import_react35.default.createElement(UiButton, { variant: "primary", type: "submit", disabled: busy || !value.trim() }, busy ? "\u4FDD\u5B58\u4E2D\u2026" : "\u4FDD\u5B58"))));
 }
 
 // src/project-explorer.jsx
-var import_react38 = __toESM(require("react"), 1);
+var import_react40 = __toESM(require("react"), 1);
 
 // src/project-file-navigation.jsx
-var import_react33 = require("react");
+var import_react36 = require("react");
 
 // src/project-file-paths.mjs
 var withinProjectPath = (entry, parent) => entry === parent || entry.startsWith(parent + "/");
@@ -16736,25 +17271,25 @@ function remapProjectFilePath(path, changes) {
 // src/project-file-navigation.jsx
 var projectFileParent = (path) => path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "";
 function useProjectFileNavigation({ projectId, active, refreshSignal, revealRequest, onLocated }) {
-  const [tree, setTree] = (0, import_react33.useState)(() => /* @__PURE__ */ new Map());
-  const [expanded, setExpanded] = (0, import_react33.useState)(() => /* @__PURE__ */ new Set([""]));
-  const [errors, setErrors] = (0, import_react33.useState)(() => /* @__PURE__ */ new Map());
-  const [searchOpen, setSearchOpen] = (0, import_react33.useState)(false);
-  const [query, setQuery] = (0, import_react33.useState)("");
-  const [composing, setComposing] = (0, import_react33.useState)(false);
-  const [search, setSearch] = (0, import_react33.useState)(null);
-  const [searchRefresh, setSearchRefresh] = (0, import_react33.useState)(0);
-  const [locating, setLocating] = (0, import_react33.useState)(false);
-  const [navigationError, setNavigationError] = (0, import_react33.useState)("");
-  const treeRef = (0, import_react33.useRef)(tree);
+  const [tree, setTree] = (0, import_react36.useState)(() => /* @__PURE__ */ new Map());
+  const [expanded, setExpanded] = (0, import_react36.useState)(() => /* @__PURE__ */ new Set([""]));
+  const [errors, setErrors] = (0, import_react36.useState)(() => /* @__PURE__ */ new Map());
+  const [searchOpen, setSearchOpen] = (0, import_react36.useState)(false);
+  const [query, setQuery] = (0, import_react36.useState)("");
+  const [composing, setComposing] = (0, import_react36.useState)(false);
+  const [search, setSearch] = (0, import_react36.useState)(null);
+  const [searchRefresh, setSearchRefresh] = (0, import_react36.useState)(0);
+  const [locating, setLocating] = (0, import_react36.useState)(false);
+  const [navigationError, setNavigationError] = (0, import_react36.useState)("");
+  const treeRef = (0, import_react36.useRef)(tree);
   treeRef.current = tree;
-  const expandedRef = (0, import_react33.useRef)(expanded);
+  const expandedRef = (0, import_react36.useRef)(expanded);
   expandedRef.current = expanded;
-  const requests = (0, import_react33.useRef)(/* @__PURE__ */ new Map());
-  const navigation = (0, import_react33.useRef)(null);
-  const searchRequest = (0, import_react33.useRef)(null);
-  const handled = (0, import_react33.useRef)(null);
-  const read = (0, import_react33.useCallback)(async (params, signal) => {
+  const requests = (0, import_react36.useRef)(/* @__PURE__ */ new Map());
+  const navigation = (0, import_react36.useRef)(null);
+  const searchRequest = (0, import_react36.useRef)(null);
+  const handled = (0, import_react36.useRef)(null);
+  const read = (0, import_react36.useCallback)(async (params, signal) => {
     const url = new URL("api/wtt-creation-workbench", document.baseURI);
     url.searchParams.set("projectId", projectId);
     for (const [name2, value] of Object.entries(params)) url.searchParams.set(name2, value);
@@ -16763,7 +17298,7 @@ function useProjectFileNavigation({ projectId, active, refreshSignal, revealRequ
     if (!response.ok) throw Object.assign(new Error(data.error || "\u9879\u76EE\u6587\u4EF6\u8BFB\u53D6\u5931\u8D25"), { status: response.status });
     return data;
   }, [projectId]);
-  const load = (0, import_react33.useCallback)(async (path = "", { offset: offset3, around, append: append2 = false } = {}) => {
+  const load = (0, import_react36.useCallback)(async (path = "", { offset: offset3, around, append: append2 = false } = {}) => {
     requests.current.get(path)?.abort();
     const controller = new AbortController();
     requests.current.set(path, controller);
@@ -16802,7 +17337,7 @@ function useProjectFileNavigation({ projectId, active, refreshSignal, revealRequ
       if (requests.current.get(path) === controller) requests.current.delete(path);
     }
   }, [read]);
-  (0, import_react33.useEffect)(() => {
+  (0, import_react36.useEffect)(() => {
     if (!active) return;
     setLocating(false);
     void load();
@@ -16813,7 +17348,7 @@ function useProjectFileNavigation({ projectId, active, refreshSignal, revealRequ
       pending.clear();
     };
   }, [active, load]);
-  const refresh = (0, import_react33.useCallback)(async () => {
+  const refresh = (0, import_react36.useCallback)(async () => {
     if (navigation.current) return;
     const paths = [...expandedRef.current].filter((path) => {
       for (let parent = projectFileParent(path); parent; parent = projectFileParent(parent)) {
@@ -16830,24 +17365,24 @@ function useProjectFileNavigation({ projectId, active, refreshSignal, revealRequ
     }
     await Promise.all(Array.from({ length: Math.min(paths.length, 4) }, worker));
   }, [load]);
-  (0, import_react33.useEffect)(() => {
+  (0, import_react36.useEffect)(() => {
     if (!active) return;
     const changed = () => void refresh();
     window.addEventListener("focus", changed);
     return () => window.removeEventListener("focus", changed);
   }, [active, refresh]);
-  (0, import_react33.useEffect)(() => {
+  (0, import_react36.useEffect)(() => {
     if (active && refreshSignal) void refresh();
   }, [refreshSignal]);
-  const showDirectory = (0, import_react33.useCallback)((path) => {
+  const showDirectory = (0, import_react36.useCallback)((path) => {
     setExpanded((current) => /* @__PURE__ */ new Set([...current, path]));
     if (!treeRef.current.has(path)) void load(path);
   }, [load]);
-  const toggleDirectory = (0, import_react33.useCallback)((path, open) => {
+  const toggleDirectory = (0, import_react36.useCallback)((path, open) => {
     if (open) showDirectory(path);
     else setExpanded((current) => new Set([...current].filter((key) => key !== path)));
   }, [showDirectory]);
-  const locate = (0, import_react33.useCallback)(async (path) => {
+  const locate = (0, import_react36.useCallback)(async (path) => {
     const intent = Symbol();
     navigation.current = intent;
     setLocating(true);
@@ -16878,13 +17413,13 @@ function useProjectFileNavigation({ projectId, active, refreshSignal, revealRequ
       }
     }
   }, [load, onLocated]);
-  (0, import_react33.useEffect)(() => {
+  (0, import_react36.useEffect)(() => {
     if (active && revealRequest && handled.current !== revealRequest.token) {
       handled.current = revealRequest.token;
       void locate(revealRequest.path);
     }
   }, [active, revealRequest, locate]);
-  (0, import_react33.useEffect)(() => {
+  (0, import_react36.useEffect)(() => {
     if (!active || !searchOpen || !query.trim() || composing) return;
     const controller = new AbortController();
     searchRequest.current = controller;
@@ -16948,22 +17483,22 @@ function useProjectFileNavigation({ projectId, active, refreshSignal, revealRequ
 }
 
 // src/project-file-organize.jsx
-var import_react34 = __toESM(require("react"), 1);
+var import_react37 = __toESM(require("react"), 1);
 var PROJECT_TREE_DRAG = "application/x-wtt-project-tree";
 var chunkSize = 4 * 1024 * 1024;
 var parentName = (path) => path.split("/").at(-1);
 function useFileOrganizer({ projectId, active, disabled, request, clipboard, setClipboard, onChanged, onExpand, expanded, onRecovered }) {
-  const [status, setStatus] = (0, import_react34.useState)(null);
-  const [working, setWorking] = (0, import_react34.useState)("");
-  const [feedback, setFeedback] = (0, import_react34.useState)(null);
-  const [conflicts, setConflicts] = (0, import_react34.useState)(null);
-  const [dropTarget, setDropTarget] = (0, import_react34.useState)(null);
-  const mounted = (0, import_react34.useRef)(false), lock = (0, import_react34.useRef)(false), hover = (0, import_react34.useRef)(null), dragging = (0, import_react34.useRef)(null);
-  const uploadAbort = (0, import_react34.useRef)(null);
-  const activeRef = (0, import_react34.useRef)(active);
+  const [status, setStatus] = (0, import_react37.useState)(null);
+  const [working, setWorking] = (0, import_react37.useState)("");
+  const [feedback, setFeedback] = (0, import_react37.useState)(null);
+  const [conflicts, setConflicts] = (0, import_react37.useState)(null);
+  const [dropTarget, setDropTarget] = (0, import_react37.useState)(null);
+  const mounted = (0, import_react37.useRef)(false), lock = (0, import_react37.useRef)(false), hover = (0, import_react37.useRef)(null), dragging = (0, import_react37.useRef)(null);
+  const uploadAbort = (0, import_react37.useRef)(null);
+  const activeRef = (0, import_react37.useRef)(active);
   activeRef.current = active;
-  const statusVersion = (0, import_react34.useRef)(0);
-  const readStatus = (0, import_react34.useCallback)(async () => {
+  const statusVersion = (0, import_react37.useRef)(0);
+  const readStatus = (0, import_react37.useCallback)(async () => {
     const version2 = ++statusVersion.current;
     const url = new URL("api/wtt-creation-workbench", document.baseURI);
     url.searchParams.set("projectId", projectId);
@@ -16979,7 +17514,7 @@ function useFileOrganizer({ projectId, active, disabled, request, clipboard, set
       return null;
     }
   }, [projectId]);
-  (0, import_react34.useEffect)(() => {
+  (0, import_react37.useEffect)(() => {
     mounted.current = true;
     return () => {
       mounted.current = false;
@@ -16987,7 +17522,7 @@ function useFileOrganizer({ projectId, active, disabled, request, clipboard, set
       uploadAbort.current?.abort();
     };
   }, []);
-  (0, import_react34.useEffect)(() => {
+  (0, import_react37.useEffect)(() => {
     if (active) void readStatus();
     else uploadAbort.current?.abort();
   }, [active, readStatus]);
@@ -17216,19 +17751,19 @@ function useFileOrganizer({ projectId, active, disabled, request, clipboard, set
 }
 function FileOrganizeNotice({ organizer }) {
   const { working, feedback, status } = organizer;
-  if (working) return /* @__PURE__ */ import_react34.default.createElement("div", { className: "wtt-file-batch-status", role: "status" }, working);
+  if (working) return /* @__PURE__ */ import_react37.default.createElement("div", { className: "wtt-file-batch-status", role: "status" }, working);
   if (!feedback && !status?.attention.length) return null;
   const labels4 = { move: "\u5DF2\u79FB\u52A8", copy: "\u5DF2\u590D\u5236", rename: "\u5DF2\u91CD\u547D\u540D", import: "\u5DF2\u5BFC\u5165", undo: "\u5DF2\u64A4\u9500" };
   const changed = feedback?.result?.results.filter((item) => item.mode !== "unchanged") || [];
   const failed = feedback?.result?.failed || [];
-  return /* @__PURE__ */ import_react34.default.createElement("div", { className: "wtt-file-batch-status wtt-file-organize-feedback" }, feedback?.error && /* @__PURE__ */ import_react34.default.createElement(UserError, { error: feedback.error }), feedback?.message && /* @__PURE__ */ import_react34.default.createElement("span", { role: "status" }, feedback.message), feedback?.clipboard && /* @__PURE__ */ import_react34.default.createElement("span", { role: "status" }, feedback.clipboard.mode === "move" ? "\u5DF2\u526A\u5207 " : "\u5DF2\u590D\u5236 ", feedback.clipboard.count, " \u9879\uFF0C\u53EF\u7C98\u8D34\u5230\u76EE\u5F55"), feedback?.result && /* @__PURE__ */ import_react34.default.createElement("span", { role: "status" }, changed.length ? (labels4[feedback.mode] || "\u5DF2\u5B8C\u6210") + " " + changed.length + " \u9879" : failed.length ? "\u6587\u4EF6\u6574\u7406\u672A\u5B8C\u6210" : feedback.mode === "undo" ? "\u5F53\u524D\u6CA1\u6709\u5F85\u64A4\u9500\u7684\u6587\u4EF6\u64CD\u4F5C" : "\u6587\u4EF6\u5DF2\u5728\u76EE\u6807\u4F4D\u7F6E", changed.length && failed.length ? "\uFF0C" + failed.length + " \u9879\u672A\u5904\u7406" : ""), feedback?.retry && /* @__PURE__ */ import_react34.default.createElement(UiButton, { variant: "ghost", size: "compact", onClick: feedback.retry }, "\u91CD\u8BD5"), changed.length > 0 && feedback.mode !== "undo" && status?.undoBatch && /* @__PURE__ */ import_react34.default.createElement(UiButton, { variant: "ghost", size: "compact", onClick: organizer.undo }, "\u64A4\u9500"), feedback && /* @__PURE__ */ import_react34.default.createElement(UiButton, { variant: "ghost", size: "compact", iconOnly: true, "aria-label": "\u5173\u95ED\u6574\u7406\u7ED3\u679C", onClick: () => organizer.setFeedback(null) }, /* @__PURE__ */ import_react34.default.createElement(UiIcon, { name: "close", size: 14 })), failed.length > 0 && /* @__PURE__ */ import_react34.default.createElement("details", { className: "wtt-file-batch-errors" }, /* @__PURE__ */ import_react34.default.createElement("summary", null, "\u67E5\u770B\u672A\u5904\u7406\u7684\u6587\u4EF6"), /* @__PURE__ */ import_react34.default.createElement("ul", null, failed.map((item, index2) => /* @__PURE__ */ import_react34.default.createElement("li", { key: index2 }, /* @__PURE__ */ import_react34.default.createElement("strong", null, item.name || parentName(item.source)), /* @__PURE__ */ import_react34.default.createElement("span", null, item.error))))), status?.attention.length > 0 && /* @__PURE__ */ import_react34.default.createElement("details", { className: "wtt-file-batch-errors" }, /* @__PURE__ */ import_react34.default.createElement("summary", null, "\u5F85\u6838\u5BF9\u7684\u6587\u4EF6\u64CD\u4F5C"), /* @__PURE__ */ import_react34.default.createElement("ul", null, status.attention.map((item) => /* @__PURE__ */ import_react34.default.createElement("li", { key: item.id }, /* @__PURE__ */ import_react34.default.createElement("strong", null, item.from || item.to), /* @__PURE__ */ import_react34.default.createElement("span", null, item.reason), /* @__PURE__ */ import_react34.default.createElement("code", null, item.staging), /* @__PURE__ */ import_react34.default.createElement(UiButton, { variant: "ghost", size: "compact", onClick: () => void organizer.recover(item.id) }, "\u91CD\u8BD5\u6062\u590D"))))));
+  return /* @__PURE__ */ import_react37.default.createElement("div", { className: "wtt-file-batch-status wtt-file-organize-feedback" }, feedback?.error && /* @__PURE__ */ import_react37.default.createElement(UserError, { error: feedback.error }), feedback?.message && /* @__PURE__ */ import_react37.default.createElement("span", { role: "status" }, feedback.message), feedback?.clipboard && /* @__PURE__ */ import_react37.default.createElement("span", { role: "status" }, feedback.clipboard.mode === "move" ? "\u5DF2\u526A\u5207 " : "\u5DF2\u590D\u5236 ", feedback.clipboard.count, " \u9879\uFF0C\u53EF\u7C98\u8D34\u5230\u76EE\u5F55"), feedback?.result && /* @__PURE__ */ import_react37.default.createElement("span", { role: "status" }, changed.length ? (labels4[feedback.mode] || "\u5DF2\u5B8C\u6210") + " " + changed.length + " \u9879" : failed.length ? "\u6587\u4EF6\u6574\u7406\u672A\u5B8C\u6210" : feedback.mode === "undo" ? "\u5F53\u524D\u6CA1\u6709\u5F85\u64A4\u9500\u7684\u6587\u4EF6\u64CD\u4F5C" : "\u6587\u4EF6\u5DF2\u5728\u76EE\u6807\u4F4D\u7F6E", changed.length && failed.length ? "\uFF0C" + failed.length + " \u9879\u672A\u5904\u7406" : ""), feedback?.retry && /* @__PURE__ */ import_react37.default.createElement(UiButton, { variant: "ghost", size: "compact", onClick: feedback.retry }, "\u91CD\u8BD5"), changed.length > 0 && feedback.mode !== "undo" && status?.undoBatch && /* @__PURE__ */ import_react37.default.createElement(UiButton, { variant: "ghost", size: "compact", onClick: organizer.undo }, "\u64A4\u9500"), feedback && /* @__PURE__ */ import_react37.default.createElement(UiButton, { variant: "ghost", size: "compact", iconOnly: true, "aria-label": "\u5173\u95ED\u6574\u7406\u7ED3\u679C", onClick: () => organizer.setFeedback(null) }, /* @__PURE__ */ import_react37.default.createElement(UiIcon, { name: "close", size: 14 })), failed.length > 0 && /* @__PURE__ */ import_react37.default.createElement("details", { className: "wtt-file-batch-errors" }, /* @__PURE__ */ import_react37.default.createElement("summary", null, "\u67E5\u770B\u672A\u5904\u7406\u7684\u6587\u4EF6"), /* @__PURE__ */ import_react37.default.createElement("ul", null, failed.map((item, index2) => /* @__PURE__ */ import_react37.default.createElement("li", { key: index2 }, /* @__PURE__ */ import_react37.default.createElement("strong", null, item.name || parentName(item.source)), /* @__PURE__ */ import_react37.default.createElement("span", null, item.error))))), status?.attention.length > 0 && /* @__PURE__ */ import_react37.default.createElement("details", { className: "wtt-file-batch-errors" }, /* @__PURE__ */ import_react37.default.createElement("summary", null, "\u5F85\u6838\u5BF9\u7684\u6587\u4EF6\u64CD\u4F5C"), /* @__PURE__ */ import_react37.default.createElement("ul", null, status.attention.map((item) => /* @__PURE__ */ import_react37.default.createElement("li", { key: item.id }, /* @__PURE__ */ import_react37.default.createElement("strong", null, item.from || item.to), /* @__PURE__ */ import_react37.default.createElement("span", null, item.reason), /* @__PURE__ */ import_react37.default.createElement("code", null, item.staging), /* @__PURE__ */ import_react37.default.createElement(UiButton, { variant: "ghost", size: "compact", onClick: () => void organizer.recover(item.id) }, "\u91CD\u8BD5\u6062\u590D"))))));
 }
 function FileConflictDialog({ matches: matches3, onResolve }) {
-  const dialog = (0, import_react34.useRef)(null), title = (0, import_react34.useId)();
-  (0, import_react34.useEffect)(() => {
+  const dialog = (0, import_react37.useRef)(null), title = (0, import_react37.useId)();
+  (0, import_react37.useEffect)(() => {
     dialog.current?.showModal();
   }, []);
-  return /* @__PURE__ */ import_react34.default.createElement(
+  return /* @__PURE__ */ import_react37.default.createElement(
     "dialog",
     {
       ref: dialog,
@@ -17239,14 +17774,14 @@ function FileConflictDialog({ matches: matches3, onResolve }) {
         onResolve(null);
       }
     },
-    /* @__PURE__ */ import_react34.default.createElement(DialogHeader, { title: "\u76EE\u6807\u4F4D\u7F6E\u542B\u540C\u540D\u6587\u4EF6", titleId: title, onClose: () => onResolve(null) }),
-    /* @__PURE__ */ import_react34.default.createElement(DialogBody, null, /* @__PURE__ */ import_react34.default.createElement("ul", { className: "wtt-file-conflict-list" }, matches3.map((item) => /* @__PURE__ */ import_react34.default.createElement("li", { key: item.source }, item.targetPath || item.name || parentName(item.source)))), /* @__PURE__ */ import_react34.default.createElement("p", null, "\u4FDD\u7559\u526F\u672C\u4F1A\u4E3A\u65B0\u6587\u4EF6\u6DFB\u52A0\u526F\u672C\u540E\u7F00\u3002")),
-    /* @__PURE__ */ import_react34.default.createElement(DialogFooter, null, /* @__PURE__ */ import_react34.default.createElement(UiButton, { autoFocus: true, variant: "ghost", onClick: () => onResolve(null) }, "\u53D6\u6D88"), /* @__PURE__ */ import_react34.default.createElement(UiButton, { onClick: () => onResolve("skip") }, "\u8DF3\u8FC7\u540C\u540D"), /* @__PURE__ */ import_react34.default.createElement(UiButton, { variant: "primary", onClick: () => onResolve("keep-both") }, "\u4FDD\u7559\u526F\u672C"))
+    /* @__PURE__ */ import_react37.default.createElement(DialogHeader, { title: "\u76EE\u6807\u4F4D\u7F6E\u542B\u540C\u540D\u6587\u4EF6", titleId: title, onClose: () => onResolve(null) }),
+    /* @__PURE__ */ import_react37.default.createElement(DialogBody, null, /* @__PURE__ */ import_react37.default.createElement("ul", { className: "wtt-file-conflict-list" }, matches3.map((item) => /* @__PURE__ */ import_react37.default.createElement("li", { key: item.source }, item.targetPath || item.name || parentName(item.source)))), /* @__PURE__ */ import_react37.default.createElement("p", null, "\u4FDD\u7559\u526F\u672C\u4F1A\u4E3A\u65B0\u6587\u4EF6\u6DFB\u52A0\u526F\u672C\u540E\u7F00\u3002")),
+    /* @__PURE__ */ import_react37.default.createElement(DialogFooter, null, /* @__PURE__ */ import_react37.default.createElement(UiButton, { autoFocus: true, variant: "ghost", onClick: () => onResolve(null) }, "\u53D6\u6D88"), /* @__PURE__ */ import_react37.default.createElement(UiButton, { onClick: () => onResolve("skip") }, "\u8DF3\u8FC7\u540C\u540D"), /* @__PURE__ */ import_react37.default.createElement(UiButton, { variant: "primary", onClick: () => onResolve("keep-both") }, "\u4FDD\u7559\u526F\u672C"))
   );
 }
 
 // src/project-file-tree-window.jsx
-var import_react35 = require("react");
+var import_react38 = require("react");
 var overscanRows = 8;
 var windowThreshold = 120;
 function firstAt(rows, pixel) {
@@ -17280,16 +17815,16 @@ function fileTreeRows(tree, expanded, errors, createParent) {
   return { rows, entries };
 }
 function useFileTreeWindow(rows, { visible, editing, pinned }) {
-  const treeElement = (0, import_react35.useRef)(null);
-  const frame2 = (0, import_react35.useRef)(null);
-  const [viewport, setViewport] = (0, import_react35.useState)({ top: 0, height: 0, mobile: false });
-  const sync = (0, import_react35.useCallback)(() => {
+  const treeElement = (0, import_react38.useRef)(null);
+  const frame2 = (0, import_react38.useRef)(null);
+  const [viewport, setViewport] = (0, import_react38.useState)({ top: 0, height: 0, mobile: false });
+  const sync = (0, import_react38.useCallback)(() => {
     const tree = treeElement.current;
     if (!tree) return;
     const next = { top: tree.scrollTop, height: tree.clientHeight, mobile: matchMedia("(max-width:700px)").matches };
     setViewport((current) => current.top === next.top && current.height === next.height && current.mobile === next.mobile ? current : next);
   }, []);
-  (0, import_react35.useLayoutEffect)(() => {
+  (0, import_react38.useLayoutEffect)(() => {
     if (!visible) return;
     sync();
     const observer = new ResizeObserver(sync);
@@ -17308,7 +17843,7 @@ function useFileTreeWindow(rows, { visible, editing, pinned }) {
     });
   }
   const rowHeight = viewport.mobile ? 40 : 30;
-  const layout = (0, import_react35.useMemo)(() => {
+  const layout = (0, import_react38.useMemo)(() => {
     const byKey = /* @__PURE__ */ new Map();
     if (!visible) return { positioned: [], height: 0, byKey };
     let height = 0;
@@ -17322,7 +17857,7 @@ function useFileTreeWindow(rows, { visible, editing, pinned }) {
     });
     return { positioned, height, byKey };
   }, [rows, rowHeight, viewport.mobile, editing, visible]);
-  const items = (0, import_react35.useMemo)(() => {
+  const items = (0, import_react38.useMemo)(() => {
     if (!visible) return [];
     const { positioned, byKey } = layout;
     if (positioned.length <= windowThreshold) return positioned;
@@ -17336,7 +17871,7 @@ function useFileTreeWindow(rows, { visible, editing, pinned }) {
     }
     return [...shown.values()].sort((a, b2) => a.index - b2.index);
   }, [visible, layout, rowHeight, viewport.top, viewport.height, pinned]);
-  const reveal = (0, import_react35.useCallback)((key) => {
+  const reveal = (0, import_react38.useCallback)((key) => {
     const tree = treeElement.current;
     const row = layout.byKey.get(key);
     if (!tree || !row) return false;
@@ -17350,92 +17885,8 @@ function useFileTreeWindow(rows, { visible, editing, pinned }) {
   return { treeElement, items, height: layout.height, onScroll, reveal };
 }
 
-// src/video-preview.jsx
-var import_react36 = __toESM(require("react"), 1);
-function VideoPreview({ src, deferDesktopSeek = false, ...props }) {
-  if (src?.startsWith("dsh-app://") && new URL(src).searchParams.get("preview") === "1") {
-    return /* @__PURE__ */ import_react36.default.createElement(DesktopVideo, { key: src, src, deferSeek: deferDesktopSeek, ...props });
-  }
-  return /* @__PURE__ */ import_react36.default.createElement("video", { src, controls: true, preload: "metadata", playsInline: true, ...props });
-}
-function DesktopVideo({ src, deferSeek, onPointerDown: onPointerDown2, onFocus, onPlay, onLoadedMetadata, ...props }) {
-  const player = (0, import_react36.useRef)(null);
-  const preparation = (0, import_react36.useRef)(null);
-  const [objectUrl, setObjectUrl] = (0, import_react36.useState)("");
-  const [preparing, setPreparing] = (0, import_react36.useState)(false);
-  function prepare() {
-    if (preparation.current) return;
-    const operation = { controller: new AbortController() };
-    preparation.current = operation;
-    const { signal } = operation.controller;
-    setPreparing(true);
-    fetch(src, { credentials: "same-origin", signal }).then((response) => {
-      if (!response.ok || !response.headers.get("Content-Type")?.startsWith("video/")) throw new Error("\u89C6\u9891\u9884\u89C8\u8BFB\u53D6\u5931\u8D25");
-      return response.blob();
-    }).then((blob) => {
-      if (signal.aborted || !player.current || !blob.size) return;
-      operation.url = URL.createObjectURL(blob);
-      const { currentTime, paused, playbackRate } = player.current;
-      operation.restore = { currentTime, paused, playbackRate };
-      setObjectUrl(operation.url);
-    }).catch(() => {
-    }).finally(() => {
-      if (signal.aborted) return;
-      if (!operation.url) preparation.current = null;
-      setPreparing(false);
-    });
-  }
-  (0, import_react36.useEffect)(() => {
-    if (!deferSeek) prepare();
-    return () => {
-      const operation = preparation.current;
-      preparation.current = null;
-      operation?.controller.abort();
-      if (operation?.url) URL.revokeObjectURL(operation.url);
-    };
-  }, []);
-  function restorePlayback(event) {
-    const video = event.currentTarget;
-    const operation = preparation.current;
-    if (operation?.restore && operation.url === video.currentSrc) {
-      const { currentTime, paused, playbackRate } = operation.restore;
-      operation.restore = null;
-      if (currentTime > 0) video.currentTime = Math.min(currentTime, video.duration);
-      video.playbackRate = playbackRate;
-      if (!paused) void video.play().catch(() => {
-      });
-    }
-    onLoadedMetadata?.(event);
-  }
-  return /* @__PURE__ */ import_react36.default.createElement(
-    "video",
-    {
-      ref: player,
-      src: objectUrl || src,
-      controls: true,
-      preload: "metadata",
-      playsInline: true,
-      ...props,
-      "aria-busy": preparing || void 0,
-      onLoadedMetadata: restorePlayback,
-      onPointerDown: (event) => {
-        prepare();
-        onPointerDown2?.(event);
-      },
-      onFocus: (event) => {
-        prepare();
-        onFocus?.(event);
-      },
-      onPlay: (event) => {
-        prepare();
-        onPlay?.(event);
-      }
-    }
-  );
-}
-
 // node_modules/@tiptap/react/dist/index.js
-var import_react37 = __toESM(require("react"), 1);
+var import_react39 = __toESM(require("react"), 1);
 
 // node_modules/orderedmap/dist/index.js
 function OrderedMap(content) {
@@ -36141,10 +36592,10 @@ function createContentComponent() {
     }
   };
 }
-var PureEditorContent = class extends import_react37.default.Component {
+var PureEditorContent = class extends import_react39.default.Component {
   constructor(props) {
     super(props);
-    this.editorContentRef = import_react37.default.createRef();
+    this.editorContentRef = import_react39.default.createRef();
   }
   componentDidMount() {
     this.init();
@@ -36196,18 +36647,18 @@ var PureEditorContent = class extends import_react37.default.Component {
     }), (editor === null || editor === void 0 ? void 0 : editor.contentComponent) && /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Portals, { contentComponent: editor.contentComponent })] });
   }
 };
-var EditorContentWithKey = (0, import_react37.forwardRef)((props, ref) => {
-  const key = import_react37.default.useMemo(() => {
+var EditorContentWithKey = (0, import_react39.forwardRef)((props, ref) => {
+  const key = import_react39.default.useMemo(() => {
     return Math.floor(Math.random() * 4294967295).toString();
   }, [props.editor]);
-  return import_react37.default.createElement(PureEditorContent, {
+  return import_react39.default.createElement(PureEditorContent, {
     key,
     innerRef: ref,
     ...props
   });
 });
-var EditorContent = import_react37.default.memo(EditorContentWithKey);
-var useIsomorphicLayoutEffect2 = typeof window !== "undefined" ? import_react37.useLayoutEffect : import_react37.useEffect;
+var EditorContent = import_react39.default.memo(EditorContentWithKey);
+var useIsomorphicLayoutEffect2 = typeof window !== "undefined" ? import_react39.useLayoutEffect : import_react39.useEffect;
 var EditorStateManager = class {
   constructor(initialEditor) {
     this.transactionNumber = 0;
@@ -36278,12 +36729,12 @@ var EditorStateManager = class {
 };
 function useEditorState(options) {
   var _options$equalityFn;
-  const [editorStateManager] = (0, import_react37.useState)(() => new EditorStateManager(options.editor));
+  const [editorStateManager] = (0, import_react39.useState)(() => new EditorStateManager(options.editor));
   const selectedState = (0, import_with_selector2.useSyncExternalStoreWithSelector)(editorStateManager.subscribe, editorStateManager.getSnapshot, editorStateManager.getServerSnapshot, options.selector, (_options$equalityFn = options.equalityFn) !== null && _options$equalityFn !== void 0 ? _options$equalityFn : circularDeepEqual);
   useIsomorphicLayoutEffect2(() => {
     return editorStateManager.watch(options.editor);
   }, [options.editor, editorStateManager]);
-  (0, import_react37.useDebugValue)(selectedState);
+  (0, import_react39.useDebugValue)(selectedState);
   return selectedState;
 }
 var isDev2 = true;
@@ -36495,12 +36946,12 @@ var EditorInstanceManager = class EditorInstanceManager2 {
   }
 };
 function useEditor(options = {}, deps = []) {
-  const mostRecentOptions = (0, import_react37.useRef)(options);
+  const mostRecentOptions = (0, import_react39.useRef)(options);
   mostRecentOptions.current = options;
-  const [instanceManager] = (0, import_react37.useState)(() => new EditorInstanceManager(mostRecentOptions));
+  const [instanceManager] = (0, import_react39.useState)(() => new EditorInstanceManager(mostRecentOptions));
   const editor = (0, import_shim.useSyncExternalStore)(instanceManager.subscribe, instanceManager.getEditor, instanceManager.getServerSnapshot);
-  (0, import_react37.useDebugValue)(editor);
-  (0, import_react37.useEffect)(instanceManager.onRender(deps));
+  (0, import_react39.useDebugValue)(editor);
+  (0, import_react39.useEffect)(instanceManager.onRender(deps));
   useEditorState({
     editor,
     selector: ({ transactionNumber }) => {
@@ -36511,17 +36962,17 @@ function useEditor(options = {}, deps = []) {
   });
   return editor;
 }
-var EditorContext = (0, import_react37.createContext)({ editor: null });
+var EditorContext = (0, import_react39.createContext)({ editor: null });
 var EditorConsumer = EditorContext.Consumer;
-var ReactNodeViewContext = (0, import_react37.createContext)({
+var ReactNodeViewContext = (0, import_react39.createContext)({
   onDragStart: () => {
   },
   nodeViewContentChildren: void 0,
   nodeViewContentRef: () => {
   }
 });
-var useReactNodeView = () => (0, import_react37.useContext)(ReactNodeViewContext);
-var NodeViewWrapper = import_react37.default.forwardRef((props, ref) => {
+var useReactNodeView = () => (0, import_react39.useContext)(ReactNodeViewContext);
+var NodeViewWrapper = import_react39.default.forwardRef((props, ref) => {
   const { onDragStart } = useReactNodeView();
   const Tag = props.as || "div";
   return /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Tag, {
@@ -36535,19 +36986,19 @@ var NodeViewWrapper = import_react37.default.forwardRef((props, ref) => {
     }
   });
 });
-var ReactMarkViewContext = import_react37.default.createContext({ markViewContentRef: () => {
+var ReactMarkViewContext = import_react39.default.createContext({ markViewContentRef: () => {
 } });
 var WIDGET_CACHE = Symbol("tiptapReactWidgetCache");
-var TiptapContext = (0, import_react37.createContext)({ get editor() {
+var TiptapContext = (0, import_react39.createContext)({ get editor() {
   throw new Error("useTiptap must be used within a <Tiptap> provider");
 } });
 TiptapContext.displayName = "TiptapContext";
-var useTiptap = () => (0, import_react37.useContext)(TiptapContext);
+var useTiptap = () => (0, import_react39.useContext)(TiptapContext);
 function TiptapWrapper({ children: children2, ...props }) {
   const resolvedEditor = "editor" in props ? props.editor : props.instance;
   if (!resolvedEditor) throw new Error("Tiptap: An editor instance is required. Pass a non-null `editor` prop.");
-  const tiptapContextValue = (0, import_react37.useMemo)(() => ({ editor: resolvedEditor }), [resolvedEditor]);
-  const legacyContextValue = (0, import_react37.useMemo)(() => ({ editor: resolvedEditor }), [resolvedEditor]);
+  const tiptapContextValue = (0, import_react39.useMemo)(() => ({ editor: resolvedEditor }), [resolvedEditor]);
+  const legacyContextValue = (0, import_react39.useMemo)(() => ({ editor: resolvedEditor }), [resolvedEditor]);
   return /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(EditorContext.Provider, {
     value: legacyContextValue,
     children: /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(TiptapContext.Provider, {
@@ -46525,38 +46976,38 @@ var Markdown = Extension.create({
 var PROJECT_FILE_DRAG = "application/x-wtt-project-file";
 function MarkdownView({ content }) {
   const editor = useEditor({ editable: false, extensions: [src_default, TableKit, Markdown.configure({ html: false })], content, contentType: "markdown" });
-  return /* @__PURE__ */ import_react38.default.createElement(EditorContent, { editor, className: "wtt-file-md tiptap" });
+  return /* @__PURE__ */ import_react40.default.createElement(EditorContent, { editor, className: "wtt-file-md tiptap" });
 }
 function ProjectExplorer({ project, request, active, onClose, onChooseProject, onOpenProject, onPreview, previewPath, onAdd: onAdd2, canAdd, onRecycle, refreshSignal, onChanged, revealRequest, clipboard, setClipboard, onOrganized }) {
-  const [selection2, setSelection] = (0, import_react38.useState)([]);
-  const [focused, setFocused] = (0, import_react38.useState)("");
-  const [creating, setCreating] = (0, import_react38.useState)(null);
-  const [name2, setName] = (0, import_react38.useState)("");
-  const [error, setError] = (0, import_react38.useState)("");
-  const [feedback, setFeedback] = (0, import_react38.useState)(null);
-  const [busy, setBusy] = (0, import_react38.useState)(false);
-  const [deletePlan, setDeletePlan] = (0, import_react38.useState)(null);
-  const [menu, setMenu] = (0, import_react38.useState)(null);
-  const [match, setMatch] = (0, import_react38.useState)(0);
-  const [width, setWidth] = (0, import_react38.useState)(() => {
+  const [selection2, setSelection] = (0, import_react40.useState)([]);
+  const [focused, setFocused] = (0, import_react40.useState)("");
+  const [creating, setCreating] = (0, import_react40.useState)(null);
+  const [name2, setName] = (0, import_react40.useState)("");
+  const [error, setError] = (0, import_react40.useState)("");
+  const [feedback, setFeedback] = (0, import_react40.useState)(null);
+  const [busy, setBusy] = (0, import_react40.useState)(false);
+  const [deletePlan, setDeletePlan] = (0, import_react40.useState)(null);
+  const [menu, setMenu] = (0, import_react40.useState)(null);
+  const [match, setMatch] = (0, import_react40.useState)(0);
+  const [width, setWidth] = (0, import_react40.useState)(() => {
     try {
       return Math.max(200, Math.min(480, Number(localStorage.getItem("wtt-explorer-width")) || 260));
     } catch {
       return 260;
     }
   });
-  const mounted = (0, import_react38.useRef)(false), creatingBusy = (0, import_react38.useRef)(false), drag = (0, import_react38.useRef)(null), batch = (0, import_react38.useRef)(null);
-  const rowElements = (0, import_react38.useRef)(/* @__PURE__ */ new Map()), rangeAnchor = (0, import_react38.useRef)("");
-  const searchInput = (0, import_react38.useRef)(null), searchTrigger = (0, import_react38.useRef)(null), menuFirst = (0, import_react38.useRef)(null);
-  const [located, setLocated] = (0, import_react38.useState)(null);
-  const [renaming, setRenaming] = (0, import_react38.useState)(null);
-  const [newName, setNewName] = (0, import_react38.useState)("");
-  const renameInput = (0, import_react38.useRef)(null);
-  const importInput = (0, import_react38.useRef)(null), importTarget = (0, import_react38.useRef)("");
-  const focusIntent = (0, import_react38.useRef)(null);
-  const [dragPath, setDragPath] = (0, import_react38.useState)(null);
+  const mounted = (0, import_react40.useRef)(false), creatingBusy = (0, import_react40.useRef)(false), drag = (0, import_react40.useRef)(null), batch = (0, import_react40.useRef)(null);
+  const rowElements = (0, import_react40.useRef)(/* @__PURE__ */ new Map()), rangeAnchor = (0, import_react40.useRef)("");
+  const searchInput = (0, import_react40.useRef)(null), searchTrigger = (0, import_react40.useRef)(null), menuFirst = (0, import_react40.useRef)(null);
+  const [located, setLocated] = (0, import_react40.useState)(null);
+  const [renaming, setRenaming] = (0, import_react40.useState)(null);
+  const [newName, setNewName] = (0, import_react40.useState)("");
+  const renameInput = (0, import_react40.useRef)(null);
+  const importInput = (0, import_react40.useRef)(null), importTarget = (0, import_react40.useRef)("");
+  const focusIntent = (0, import_react40.useRef)(null);
+  const [dragPath, setDragPath] = (0, import_react40.useState)(null);
   const root2 = { name: project.name, path: "", directory: true };
-  const onLocated = (0, import_react38.useCallback)((path) => {
+  const onLocated = (0, import_react40.useCallback)((path) => {
     setLocated({ path });
     focusIntent.current = path;
     setFocused(path);
@@ -46589,9 +47040,9 @@ function ProjectExplorer({ project, request, active, onClose, onChooseProject, o
       else setSelection((current) => current.map((path) => remapProjectFilePath(path, changes)).filter(Boolean));
     }
   });
-  const { rows, entries } = (0, import_react38.useMemo)(() => fileTreeRows(tree, expanded, errors, creating?.parent), [tree, expanded, errors, creating?.parent]);
-  const selectedPaths = (0, import_react38.useMemo)(() => new Set(selection2), [selection2]);
-  const selected2 = (0, import_react38.useMemo)(() => entries.filter((entry) => selectedPaths.has(entry.path)), [entries, selectedPaths]);
+  const { rows, entries } = (0, import_react40.useMemo)(() => fileTreeRows(tree, expanded, errors, creating?.parent), [tree, expanded, errors, creating?.parent]);
+  const selectedPaths = (0, import_react40.useMemo)(() => new Set(selection2), [selection2]);
+  const selected2 = (0, import_react40.useMemo)(() => entries.filter((entry) => selectedPaths.has(entry.path)), [entries, selectedPaths]);
   const primary = selected2.length === 1 ? selected2[0] : null;
   const files = selected2.filter((entry) => !entry.directory && !entry.symbolicLink);
   const eligible = selected2.filter((entry) => !entry.symbolicLink);
@@ -46600,25 +47051,25 @@ function ProjectExplorer({ project, request, active, onClose, onChooseProject, o
   const focusPath = entries.some((entry) => entry.path === focused) ? focused : entries[0]?.path;
   const isResults = searchOpen && Boolean(query.trim());
   const matches3 = search?.entries || [];
-  const pinned = (0, import_react38.useMemo)(() => [
+  const pinned = (0, import_react40.useMemo)(() => [
     ...[focusPath, renaming?.path, menu?.entry?.path, dragPath].filter(Boolean).map((path) => "entry:" + path),
     ...creating ? ["create:" + creating.parent] : []
   ], [focusPath, renaming?.path, menu?.entry?.path, dragPath, creating]);
   const treeWindow = useFileTreeWindow(rows, { visible: active && !isResults, editing: renaming?.path, pinned });
-  const cutPaths = (0, import_react38.useMemo)(() => new Set(clipboard?.mode === "move" ? clipboard.paths : []), [clipboard]);
-  (0, import_react38.useEffect)(() => {
+  const cutPaths = (0, import_react40.useMemo)(() => new Set(clipboard?.mode === "move" ? clipboard.paths : []), [clipboard]);
+  (0, import_react40.useEffect)(() => {
     mounted.current = true;
     return () => {
       mounted.current = false;
     };
   }, []);
-  (0, import_react38.useEffect)(() => {
+  (0, import_react40.useEffect)(() => {
     if (organizer.working || organizer.feedback) setFeedback(null);
   }, [organizer.working, organizer.feedback]);
-  (0, import_react38.useEffect)(() => {
+  (0, import_react40.useEffect)(() => {
     if (searchOpen) searchInput.current?.focus();
   }, [searchOpen]);
-  (0, import_react38.useEffect)(() => {
+  (0, import_react40.useEffect)(() => {
     if (!renaming) return;
     const input = renameInput.current;
     if (!input) return;
@@ -46627,7 +47078,7 @@ function ProjectExplorer({ project, request, active, onClose, onChooseProject, o
     input.focus({ preventScroll: true });
     input.setSelectionRange(0, extension > 0 ? extension : renaming.name.length);
   }, [renaming]);
-  (0, import_react38.useLayoutEffect)(() => {
+  (0, import_react40.useLayoutEffect)(() => {
     if (!active || isResults || focusIntent.current !== focused) return;
     const target = rowElements.current.get(focused);
     if (!target) return;
@@ -46635,7 +47086,7 @@ function ProjectExplorer({ project, request, active, onClose, onChooseProject, o
     treeWindow.reveal("entry:" + focused);
     target.focus({ preventScroll: true });
   }, [active, focused, entries, isResults, located, treeWindow.reveal]);
-  (0, import_react38.useEffect)(() => {
+  (0, import_react40.useEffect)(() => {
     const visible = new Set(entries.map((entry) => entry.path));
     setSelection((current) => current.every((path) => visible.has(path)) ? current : current.filter((path) => visible.has(path)));
   }, [entries]);
@@ -46831,7 +47282,7 @@ function ProjectExplorer({ project, request, active, onClose, onChooseProject, o
     organizer.copy(items, mode);
   }
   function renameRow(entry) {
-    return /* @__PURE__ */ import_react38.default.createElement(
+    return /* @__PURE__ */ import_react40.default.createElement(
       "form",
       {
         className: "wtt-file-inline-create",
@@ -46851,9 +47302,9 @@ function ProjectExplorer({ project, request, active, onClose, onChooseProject, o
           if (event.key === "Enter" && event.nativeEvent.isComposing) event.preventDefault();
         }
       },
-      /* @__PURE__ */ import_react38.default.createElement(ProjectFileIcon, { entry }),
-      /* @__PURE__ */ import_react38.default.createElement("input", { ref: renameInput, "aria-label": "\u65B0\u540D\u79F0", value: newName, maxLength: 180, readOnly: locked2, onChange: (event) => setNewName(event.target.value), required: true }),
-      /* @__PURE__ */ import_react38.default.createElement(UiButton, { variant: "ghost", size: "compact", type: "submit", title: "\u786E\u8BA4\u6539\u540D", "aria-label": "\u786E\u8BA4\u6539\u540D", disabled: locked2 || !newName.trim() }, /* @__PURE__ */ import_react38.default.createElement(UiIcon, { name: "check" }))
+      /* @__PURE__ */ import_react40.default.createElement(ProjectFileIcon, { entry }),
+      /* @__PURE__ */ import_react40.default.createElement("input", { ref: renameInput, "aria-label": "\u65B0\u540D\u79F0", value: newName, maxLength: 180, readOnly: locked2, onChange: (event) => setNewName(event.target.value), required: true }),
+      /* @__PURE__ */ import_react40.default.createElement(UiButton, { variant: "ghost", size: "compact", type: "submit", title: "\u786E\u8BA4\u6539\u540D", "aria-label": "\u786E\u8BA4\u6539\u540D", disabled: locked2 || !newName.trim() }, /* @__PURE__ */ import_react40.default.createElement(UiIcon, { name: "check" }))
     );
   }
   function treeKey(event) {
@@ -46911,7 +47362,7 @@ function ProjectExplorer({ project, request, active, onClose, onChooseProject, o
     if (!creating || creating.parent !== parent) return null;
     const label2 = creating.kind === "file" ? "\u6587\u4EF6\u540D" : creating.kind === "project" ? "\u9879\u76EE\u6587\u4EF6\u5939\u540D" : "\u6587\u4EF6\u5939\u540D";
     const location2 = "\u65B0\u5EFA\u4F4D\u7F6E\uFF1A" + project.name + (parent ? "/" + parent : "");
-    return /* @__PURE__ */ import_react38.default.createElement(
+    return /* @__PURE__ */ import_react40.default.createElement(
       "form",
       {
         className: "wtt-file-inline-create",
@@ -46927,16 +47378,16 @@ function ProjectExplorer({ project, request, active, onClose, onChooseProject, o
           } else if (event.key === "Enter" && event.nativeEvent.isComposing) event.preventDefault();
         }
       },
-      /* @__PURE__ */ import_react38.default.createElement(ProjectFileIcon, { entry: { directory: creating.kind !== "file", name: "" } }),
-      /* @__PURE__ */ import_react38.default.createElement("input", { autoFocus: true, "aria-label": label2, title: location2, required: true, maxLength: 180, disabled: busy, value: name2, onChange: (event) => setName(event.target.value), placeholder: label2 }),
-      /* @__PURE__ */ import_react38.default.createElement(UiButton, { variant: "ghost", size: "compact", type: "submit", title: "\u521B\u5EFA\uFF08Enter\uFF09", "aria-label": "\u786E\u8BA4\u521B\u5EFA", disabled: busy || !name2.trim() }, /* @__PURE__ */ import_react38.default.createElement(UiIcon, { name: "check" })),
-      /* @__PURE__ */ import_react38.default.createElement(UiButton, { variant: "ghost", size: "compact", title: "\u53D6\u6D88\uFF08Esc\uFF09", "aria-label": "\u53D6\u6D88\u521B\u5EFA", disabled: busy, onClick: cancelCreate }, /* @__PURE__ */ import_react38.default.createElement(UiIcon, { name: "close" }))
+      /* @__PURE__ */ import_react40.default.createElement(ProjectFileIcon, { entry: { directory: creating.kind !== "file", name: "" } }),
+      /* @__PURE__ */ import_react40.default.createElement("input", { autoFocus: true, "aria-label": label2, title: location2, required: true, maxLength: 180, disabled: busy, value: name2, onChange: (event) => setName(event.target.value), placeholder: label2 }),
+      /* @__PURE__ */ import_react40.default.createElement(UiButton, { variant: "ghost", size: "compact", type: "submit", title: "\u521B\u5EFA\uFF08Enter\uFF09", "aria-label": "\u786E\u8BA4\u521B\u5EFA", disabled: busy || !name2.trim() }, /* @__PURE__ */ import_react40.default.createElement(UiIcon, { name: "check" })),
+      /* @__PURE__ */ import_react40.default.createElement(UiButton, { variant: "ghost", size: "compact", title: "\u53D6\u6D88\uFF08Esc\uFF09", "aria-label": "\u53D6\u6D88\u521B\u5EFA", disabled: busy, onClick: cancelCreate }, /* @__PURE__ */ import_react40.default.createElement(UiIcon, { name: "close" }))
     );
   }
   function renderTreeRow(row) {
     const { key, kind, parent, level, entry, offset: offset3, top, height } = row;
     const slot = { top, height };
-    if (kind === "entry") return /* @__PURE__ */ import_react38.default.createElement(
+    if (kind === "entry") return /* @__PURE__ */ import_react40.default.createElement(
       "div",
       {
         key,
@@ -46950,7 +47401,7 @@ function ProjectExplorer({ project, request, active, onClose, onChooseProject, o
         "aria-selected": selectedPaths.has(entry.path),
         "aria-expanded": entry.directory ? expanded.has(entry.path) : void 0
       },
-      /* @__PURE__ */ import_react38.default.createElement(
+      /* @__PURE__ */ import_react40.default.createElement(
         "div",
         {
           className: "wtt-file-row" + (selectedPaths.has(entry.path) ? " is-selected" : "") + (organizer.dropTarget?.path === entry.path ? " is-file-drop-target" : "") + (cutPaths.has(entry.path) ? " is-cut" : ""),
@@ -46960,7 +47411,7 @@ function ProjectExplorer({ project, request, active, onClose, onChooseProject, o
           onDragLeave: entry.directory ? organizer.dragLeave : void 0,
           onDrop: entry.directory ? (event) => organizer.drop(event, entry.path) : void 0
         },
-        entry.directory ? /* @__PURE__ */ import_react38.default.createElement(
+        entry.directory ? /* @__PURE__ */ import_react40.default.createElement(
           UiButton,
           {
             variant: "custom",
@@ -46972,9 +47423,9 @@ function ProjectExplorer({ project, request, active, onClose, onChooseProject, o
               expand(entry);
             }
           },
-          /* @__PURE__ */ import_react38.default.createElement(UiIcon, { size: 12, name: expanded.has(entry.path) ? "chevronDown" : "chevronRight" })
-        ) : /* @__PURE__ */ import_react38.default.createElement("span", { className: "wtt-file-chevron" }),
-        renaming?.path === entry.path ? renameRow(entry) : /* @__PURE__ */ import_react38.default.createElement(
+          /* @__PURE__ */ import_react40.default.createElement(UiIcon, { size: 12, name: expanded.has(entry.path) ? "chevronDown" : "chevronRight" })
+        ) : /* @__PURE__ */ import_react40.default.createElement("span", { className: "wtt-file-chevron" }),
+        renaming?.path === entry.path ? renameRow(entry) : /* @__PURE__ */ import_react40.default.createElement(
           UiButton,
           {
             variant: "custom",
@@ -47000,13 +47451,13 @@ function ProjectExplorer({ project, request, active, onClose, onChooseProject, o
               else if (!entry.symbolicLink) onPreview(entry, { pinned: true });
             }
           },
-          /* @__PURE__ */ import_react38.default.createElement(ProjectFileIcon, { entry }),
-          /* @__PURE__ */ import_react38.default.createElement("span", null, entry.name)
+          /* @__PURE__ */ import_react40.default.createElement(ProjectFileIcon, { entry }),
+          /* @__PURE__ */ import_react40.default.createElement("span", null, entry.name)
         ),
-        organizer.dropTarget?.path === entry.path && /* @__PURE__ */ import_react38.default.createElement("small", { className: "wtt-file-drop-label" }, organizer.dropTarget.copy ? "\u590D\u5236\u5230\u6B64" : "\u79FB\u52A8\u5230\u6B64")
+        organizer.dropTarget?.path === entry.path && /* @__PURE__ */ import_react40.default.createElement("small", { className: "wtt-file-drop-label" }, organizer.dropTarget.copy ? "\u590D\u5236\u5230\u6B64" : "\u79FB\u52A8\u5230\u6B64")
       )
     );
-    return /* @__PURE__ */ import_react38.default.createElement("div", { key, role: "none", className: "wtt-file-tree-slot wtt-file-tree-control", style: slot }, kind === "create" && creationRow(parent, level), kind === "error" && /* @__PURE__ */ import_react38.default.createElement("div", { className: "wtt-file-branch-status" }, /* @__PURE__ */ import_react38.default.createElement("span", { role: "status", title: row.error }, row.error), /* @__PURE__ */ import_react38.default.createElement(UiButton, { variant: "ghost", size: "compact", onClick: () => void navigation.load(parent, { offset: offset3 }) }, "\u91CD\u8BD5")), kind === "loading" && /* @__PURE__ */ import_react38.default.createElement("p", { className: "wtt-file-empty", role: "status" }, "\u8BFB\u53D6\u4E2D\u2026"), kind === "empty" && /* @__PURE__ */ import_react38.default.createElement("p", { className: "wtt-file-empty" }, "\u7A7A\u6587\u4EF6\u5939"), (kind === "previous" || kind === "next") && /* @__PURE__ */ import_react38.default.createElement(
+    return /* @__PURE__ */ import_react40.default.createElement("div", { key, role: "none", className: "wtt-file-tree-slot wtt-file-tree-control", style: slot }, kind === "create" && creationRow(parent, level), kind === "error" && /* @__PURE__ */ import_react40.default.createElement("div", { className: "wtt-file-branch-status" }, /* @__PURE__ */ import_react40.default.createElement("span", { role: "status", title: row.error }, row.error), /* @__PURE__ */ import_react40.default.createElement(UiButton, { variant: "ghost", size: "compact", onClick: () => void navigation.load(parent, { offset: offset3 }) }, "\u91CD\u8BD5")), kind === "loading" && /* @__PURE__ */ import_react40.default.createElement("p", { className: "wtt-file-empty", role: "status" }, "\u8BFB\u53D6\u4E2D\u2026"), kind === "empty" && /* @__PURE__ */ import_react40.default.createElement("p", { className: "wtt-file-empty" }, "\u7A7A\u6587\u4EF6\u5939"), (kind === "previous" || kind === "next") && /* @__PURE__ */ import_react40.default.createElement(
       UiButton,
       {
         variant: "ghost",
@@ -47027,7 +47478,7 @@ function ProjectExplorer({ project, request, active, onClose, onChooseProject, o
     } catch {
     }
   }
-  const searchId = (0, import_react38.useId)();
+  const searchId = (0, import_react40.useId)();
   const rowMenuEntry = menu?.kind === "row" ? menu.entry : null;
   const menuItems = menu?.kind === "project" ? [
     ["\u6253\u5F00\u9879\u76EE\u2026", () => {
@@ -47075,11 +47526,11 @@ function ProjectExplorer({ project, request, active, onClose, onChooseProject, o
       ...rowMenuEntry.path ? [["\u5220\u9664\u2026", () => void prepareDelete(rowMenuEntry), busy || Boolean(creating)]] : []
     ] : []
   ] : [];
-  return /* @__PURE__ */ import_react38.default.createElement("aside", { className: "wtt-project-explorer", "aria-label": "\u9879\u76EE\u6587\u4EF6", style: { width } }, /* @__PURE__ */ import_react38.default.createElement("input", { type: "file", hidden: true, multiple: true, ref: importInput, onChange: (event) => {
+  return /* @__PURE__ */ import_react40.default.createElement("aside", { className: "wtt-project-explorer", "aria-label": "\u9879\u76EE\u6587\u4EF6", style: { width } }, /* @__PURE__ */ import_react40.default.createElement("input", { type: "file", hidden: true, multiple: true, ref: importInput, onChange: (event) => {
     const files2 = Array.from(event.target.files);
     event.target.value = "";
     void organizer.uploadFiles(files2, importTarget.current);
-  } }), /* @__PURE__ */ import_react38.default.createElement("header", { className: "wtt-file-header" }, /* @__PURE__ */ import_react38.default.createElement(
+  } }), /* @__PURE__ */ import_react40.default.createElement("header", { className: "wtt-file-header" }, /* @__PURE__ */ import_react40.default.createElement(
     UiButton,
     {
       variant: "ghost",
@@ -47090,9 +47541,9 @@ function ProjectExplorer({ project, request, active, onClose, onChooseProject, o
       "aria-expanded": menu?.kind === "project",
       onClick: (event) => toggleMenu(event, "project")
     },
-    /* @__PURE__ */ import_react38.default.createElement("span", null, project.name),
-    /* @__PURE__ */ import_react38.default.createElement(UiIcon, { name: "chevronDown", size: 12 })
-  ), /* @__PURE__ */ import_react38.default.createElement(UiButton, { variant: "ghost", size: "compact", title: "\u65B0\u5EFA\u6587\u4EF6", "aria-label": "\u65B0\u5EFA\u6587\u4EF6", disabled: busy, onClick: () => start2("file") }, /* @__PURE__ */ import_react38.default.createElement(UiIcon, { name: "file" })), /* @__PURE__ */ import_react38.default.createElement(UiButton, { variant: "ghost", size: "compact", title: "\u65B0\u5EFA\u6587\u4EF6\u5939", "aria-label": "\u65B0\u5EFA\u6587\u4EF6\u5939", disabled: busy, onClick: () => start2("folder") }, /* @__PURE__ */ import_react38.default.createElement(UiIcon, { name: "folder" })), /* @__PURE__ */ import_react38.default.createElement(
+    /* @__PURE__ */ import_react40.default.createElement("span", null, project.name),
+    /* @__PURE__ */ import_react40.default.createElement(UiIcon, { name: "chevronDown", size: 12 })
+  ), /* @__PURE__ */ import_react40.default.createElement(UiButton, { variant: "ghost", size: "compact", title: "\u65B0\u5EFA\u6587\u4EF6", "aria-label": "\u65B0\u5EFA\u6587\u4EF6", disabled: busy, onClick: () => start2("file") }, /* @__PURE__ */ import_react40.default.createElement(UiIcon, { name: "file" })), /* @__PURE__ */ import_react40.default.createElement(UiButton, { variant: "ghost", size: "compact", title: "\u65B0\u5EFA\u6587\u4EF6\u5939", "aria-label": "\u65B0\u5EFA\u6587\u4EF6\u5939", disabled: busy, onClick: () => start2("folder") }, /* @__PURE__ */ import_react40.default.createElement(UiIcon, { name: "folder" })), /* @__PURE__ */ import_react40.default.createElement(
     UiButton,
     {
       variant: "ghost",
@@ -47103,8 +47554,8 @@ function ProjectExplorer({ project, request, active, onClose, onChooseProject, o
       ref: searchTrigger,
       onClick: () => searchOpen ? closeSearch() : navigation.setSearchOpen(true)
     },
-    /* @__PURE__ */ import_react38.default.createElement(UiIcon, { name: "search" })
-  ), /* @__PURE__ */ import_react38.default.createElement(
+    /* @__PURE__ */ import_react40.default.createElement(UiIcon, { name: "search" })
+  ), /* @__PURE__ */ import_react40.default.createElement(
     UiButton,
     {
       variant: "ghost",
@@ -47115,8 +47566,8 @@ function ProjectExplorer({ project, request, active, onClose, onChooseProject, o
       "aria-expanded": menu?.kind === "panel",
       onClick: (event) => toggleMenu(event, "panel")
     },
-    /* @__PURE__ */ import_react38.default.createElement(UiIcon, { name: "more" })
-  ), /* @__PURE__ */ import_react38.default.createElement(UiButton, { variant: "ghost", size: "compact", title: "\u6536\u8D77\u6587\u4EF6\u680F", "aria-label": "\u6536\u8D77\u6587\u4EF6\u680F", onClick: onClose }, /* @__PURE__ */ import_react38.default.createElement(UiIcon, { name: "close" }))), searchOpen && /* @__PURE__ */ import_react38.default.createElement("div", { className: "wtt-file-search" }, /* @__PURE__ */ import_react38.default.createElement(
+    /* @__PURE__ */ import_react40.default.createElement(UiIcon, { name: "more" })
+  ), /* @__PURE__ */ import_react40.default.createElement(UiButton, { variant: "ghost", size: "compact", title: "\u6536\u8D77\u6587\u4EF6\u680F", "aria-label": "\u6536\u8D77\u6587\u4EF6\u680F", onClick: onClose }, /* @__PURE__ */ import_react40.default.createElement(UiIcon, { name: "close" }))), searchOpen && /* @__PURE__ */ import_react40.default.createElement("div", { className: "wtt-file-search" }, /* @__PURE__ */ import_react40.default.createElement(
     "input",
     {
       ref: searchInput,
@@ -47138,7 +47589,7 @@ function ProjectExplorer({ project, request, active, onClose, onChooseProject, o
         setMatch(0);
       }
     }
-  )), menu && /* @__PURE__ */ import_react38.default.createElement(
+  )), menu && /* @__PURE__ */ import_react40.default.createElement(
     CanvasPopover,
     {
       anchor: menu.anchor,
@@ -47166,7 +47617,7 @@ function ProjectExplorer({ project, request, active, onClose, onChooseProject, o
     (menuItems.length ? menuItems : [["\u6E05\u9664\u9009\u62E9", () => {
       setSelection([]);
       closeMenu(true);
-    }]]).map(([label2, action, disabled], index2) => /* @__PURE__ */ import_react38.default.createElement(
+    }]]).map(([label2, action, disabled], index2) => /* @__PURE__ */ import_react40.default.createElement(
       UiButton,
       {
         key: label2,
@@ -47178,7 +47629,7 @@ function ProjectExplorer({ project, request, active, onClose, onChooseProject, o
       },
       label2
     ))
-  ), (error || navigation.navigationError) && /* @__PURE__ */ import_react38.default.createElement(UserError, { error: error || navigation.navigationError }), /* @__PURE__ */ import_react38.default.createElement(
+  ), (error || navigation.navigationError) && /* @__PURE__ */ import_react40.default.createElement(UserError, { error: error || navigation.navigationError }), /* @__PURE__ */ import_react40.default.createElement(
     "div",
     {
       hidden: isResults,
@@ -47194,9 +47645,9 @@ function ProjectExplorer({ project, request, active, onClose, onChooseProject, o
       onDragLeave: organizer.dragLeave,
       onDrop: (event) => organizer.drop(event, "")
     },
-    organizer.dropTarget?.path === "" && /* @__PURE__ */ import_react38.default.createElement("div", { className: "wtt-file-root-drop-label" }, /* @__PURE__ */ import_react38.default.createElement("small", { className: "wtt-file-drop-label" }, organizer.dropTarget.copy ? "\u590D\u5236\u5230\u9879\u76EE\u6839\u76EE\u5F55" : "\u79FB\u52A8\u5230\u9879\u76EE\u6839\u76EE\u5F55")),
-    /* @__PURE__ */ import_react38.default.createElement("div", { className: "wtt-file-tree-space", role: "presentation", style: { height: active && !isResults ? treeWindow.height : 0 } }, treeWindow.items.map(renderTreeRow))
-  ), isResults && /* @__PURE__ */ import_react38.default.createElement("div", { className: "wtt-file-results" }, /* @__PURE__ */ import_react38.default.createElement("div", { id: searchId, role: "listbox", "aria-label": "\u67E5\u627E\u7ED3\u679C" }, matches3.map((entry, index2) => /* @__PURE__ */ import_react38.default.createElement(
+    organizer.dropTarget?.path === "" && /* @__PURE__ */ import_react40.default.createElement("div", { className: "wtt-file-root-drop-label" }, /* @__PURE__ */ import_react40.default.createElement("small", { className: "wtt-file-drop-label" }, organizer.dropTarget.copy ? "\u590D\u5236\u5230\u9879\u76EE\u6839\u76EE\u5F55" : "\u79FB\u52A8\u5230\u9879\u76EE\u6839\u76EE\u5F55")),
+    /* @__PURE__ */ import_react40.default.createElement("div", { className: "wtt-file-tree-space", role: "presentation", style: { height: active && !isResults ? treeWindow.height : 0 } }, treeWindow.items.map(renderTreeRow))
+  ), isResults && /* @__PURE__ */ import_react40.default.createElement("div", { className: "wtt-file-results" }, /* @__PURE__ */ import_react40.default.createElement("div", { id: searchId, role: "listbox", "aria-label": "\u67E5\u627E\u7ED3\u679C" }, matches3.map((entry, index2) => /* @__PURE__ */ import_react40.default.createElement(
     UiButton,
     {
       key: entry.path,
@@ -47210,9 +47661,9 @@ function ProjectExplorer({ project, request, active, onClose, onChooseProject, o
       onMouseEnter: () => setMatch(index2),
       onClick: () => void navigation.locate(entry.path)
     },
-    /* @__PURE__ */ import_react38.default.createElement(ProjectFileIcon, { entry }),
-    /* @__PURE__ */ import_react38.default.createElement("span", null, /* @__PURE__ */ import_react38.default.createElement("strong", null, entry.name), /* @__PURE__ */ import_react38.default.createElement("small", null, projectFileParent(entry.path) || project.name))
-  ))), locating && /* @__PURE__ */ import_react38.default.createElement("p", { className: "wtt-file-empty", role: "status" }, "\u5B9A\u4F4D\u4E2D\u2026"), !search && !locating && /* @__PURE__ */ import_react38.default.createElement("p", { className: "wtt-file-empty", role: "status" }, "\u67E5\u627E\u4E2D\u2026"), search?.error && /* @__PURE__ */ import_react38.default.createElement("div", { className: "wtt-file-branch-status" }, /* @__PURE__ */ import_react38.default.createElement(UserError, { error: search.error }), /* @__PURE__ */ import_react38.default.createElement(UiButton, { variant: "ghost", onClick: navigation.refreshSearch }, "\u91CD\u8BD5")), search && !search.error && (!matches3.length || search.truncated) && /* @__PURE__ */ import_react38.default.createElement("p", { className: "wtt-file-empty", role: "status" }, search.truncated ? "\u8BF7\u589E\u52A0\u6587\u4EF6\u540D\u6216\u8DEF\u5F84\u6761\u4EF6\uFF0C\u67E5\u770B\u66F4\u51C6\u786E\u7684\u7ED3\u679C\u3002" : "\u6CA1\u6709\u627E\u5230\u6587\u4EF6")), !isResults && Boolean(selected2.length) && /* @__PURE__ */ import_react38.default.createElement("footer", null, selected2.length > 1 && /* @__PURE__ */ import_react38.default.createElement("span", { role: "status" }, "\u5DF2\u9009 ", selected2.length, " \u9879"), files.length > 0 && /* @__PURE__ */ import_react38.default.createElement(UiButton, { variant: "quiet", disabled: !canAdd || busy, onClick: () => addEntries(files) }, "\u6DFB\u52A0\u5230\u753B\u5E03"), primary && !primary.directory && !primary.symbolicLink && /* @__PURE__ */ import_react38.default.createElement(UiButton, { className: "wtt-file-mobile-preview", onClick: () => onPreview(primary) }, "\u9884\u89C8"), primary?.directory && /* @__PURE__ */ import_react38.default.createElement(UiButton, { variant: "quiet", onClick: () => switchProject(primary) }, "\u6253\u5F00\u4E3A\u9879\u76EE"), /* @__PURE__ */ import_react38.default.createElement(
+    /* @__PURE__ */ import_react40.default.createElement(ProjectFileIcon, { entry }),
+    /* @__PURE__ */ import_react40.default.createElement("span", null, /* @__PURE__ */ import_react40.default.createElement("strong", null, entry.name), /* @__PURE__ */ import_react40.default.createElement("small", null, projectFileParent(entry.path) || project.name))
+  ))), locating && /* @__PURE__ */ import_react40.default.createElement("p", { className: "wtt-file-empty", role: "status" }, "\u5B9A\u4F4D\u4E2D\u2026"), !search && !locating && /* @__PURE__ */ import_react40.default.createElement("p", { className: "wtt-file-empty", role: "status" }, "\u67E5\u627E\u4E2D\u2026"), search?.error && /* @__PURE__ */ import_react40.default.createElement("div", { className: "wtt-file-branch-status" }, /* @__PURE__ */ import_react40.default.createElement(UserError, { error: search.error }), /* @__PURE__ */ import_react40.default.createElement(UiButton, { variant: "ghost", onClick: navigation.refreshSearch }, "\u91CD\u8BD5")), search && !search.error && (!matches3.length || search.truncated) && /* @__PURE__ */ import_react40.default.createElement("p", { className: "wtt-file-empty", role: "status" }, search.truncated ? "\u8BF7\u589E\u52A0\u6587\u4EF6\u540D\u6216\u8DEF\u5F84\u6761\u4EF6\uFF0C\u67E5\u770B\u66F4\u51C6\u786E\u7684\u7ED3\u679C\u3002" : "\u6CA1\u6709\u627E\u5230\u6587\u4EF6")), !isResults && Boolean(selected2.length) && /* @__PURE__ */ import_react40.default.createElement("footer", null, selected2.length > 1 && /* @__PURE__ */ import_react40.default.createElement("span", { role: "status" }, "\u5DF2\u9009 ", selected2.length, " \u9879"), files.length > 0 && /* @__PURE__ */ import_react40.default.createElement(UiButton, { variant: "quiet", disabled: !canAdd || busy, onClick: () => addEntries(files) }, "\u6DFB\u52A0\u5230\u753B\u5E03"), primary && !primary.directory && !primary.symbolicLink && /* @__PURE__ */ import_react40.default.createElement(UiButton, { className: "wtt-file-mobile-preview", onClick: () => onPreview(primary) }, "\u9884\u89C8"), primary?.directory && /* @__PURE__ */ import_react40.default.createElement(UiButton, { variant: "quiet", onClick: () => switchProject(primary) }, "\u6253\u5F00\u4E3A\u9879\u76EE"), /* @__PURE__ */ import_react40.default.createElement(
     UiButton,
     {
       variant: "ghost",
@@ -47222,8 +47673,8 @@ function ProjectExplorer({ project, request, active, onClose, onChooseProject, o
       disabled: busy,
       onClick: (event) => setMenu({ kind: "row", anchor: event.currentTarget, entry: primary || selected2[0] })
     },
-    /* @__PURE__ */ import_react38.default.createElement(UiIcon, { name: "more" })
-  )), !isResults && feedback && /* @__PURE__ */ import_react38.default.createElement("div", { className: "wtt-file-batch-status" }, /* @__PURE__ */ import_react38.default.createElement("span", { role: "status" }, feedback.done ? "\u5DF2" + (feedback.references ? "\u5F15\u7528 " : "\u6DFB\u52A0 ") + feedback.done + " \u9879" : "", feedback.failed.length > 0 && (feedback.done ? "\uFF0C" : "") + feedback.failed.length + " \u9879\u9700\u91CD\u8BD5"), feedback.failed.length > 0 && /* @__PURE__ */ import_react38.default.createElement(UiButton, { variant: "ghost", size: "compact", onClick: () => addEntries(feedback.failed, feedback.references) }, "\u91CD\u8BD5"), /* @__PURE__ */ import_react38.default.createElement(UiButton, { variant: "ghost", size: "compact", iconOnly: true, "aria-label": "\u5173\u95ED\u6587\u4EF6\u64CD\u4F5C\u53CD\u9988", onClick: () => setFeedback(null) }, /* @__PURE__ */ import_react38.default.createElement(UiIcon, { name: "close", size: 14 })), feedback.failed.length > 0 && /* @__PURE__ */ import_react38.default.createElement("details", { className: "wtt-file-batch-errors" }, /* @__PURE__ */ import_react38.default.createElement("summary", null, "\u67E5\u770B\u5931\u8D25\u6587\u4EF6"), /* @__PURE__ */ import_react38.default.createElement("ul", null, feedback.failed.map((item) => /* @__PURE__ */ import_react38.default.createElement("li", { key: item.path }, /* @__PURE__ */ import_react38.default.createElement("strong", null, item.name || item.path), /* @__PURE__ */ import_react38.default.createElement("span", null, item.error)))))), deletePlan && /* @__PURE__ */ import_react38.default.createElement(DeleteProjectFilesDialog, { plan: deletePlan, request, onClose: () => setDeletePlan(null), onDone: deleted }), /* @__PURE__ */ import_react38.default.createElement(FileOrganizeNotice, { organizer }), organizer.conflicts && /* @__PURE__ */ import_react38.default.createElement(FileConflictDialog, { matches: organizer.conflicts.matches, onResolve: organizer.resolveConflicts }), /* @__PURE__ */ import_react38.default.createElement(
+    /* @__PURE__ */ import_react40.default.createElement(UiIcon, { name: "more" })
+  )), !isResults && feedback && /* @__PURE__ */ import_react40.default.createElement("div", { className: "wtt-file-batch-status" }, /* @__PURE__ */ import_react40.default.createElement("span", { role: "status" }, feedback.done ? "\u5DF2" + (feedback.references ? "\u5F15\u7528 " : "\u6DFB\u52A0 ") + feedback.done + " \u9879" : "", feedback.failed.length > 0 && (feedback.done ? "\uFF0C" : "") + feedback.failed.length + " \u9879\u9700\u91CD\u8BD5"), feedback.failed.length > 0 && /* @__PURE__ */ import_react40.default.createElement(UiButton, { variant: "ghost", size: "compact", onClick: () => addEntries(feedback.failed, feedback.references) }, "\u91CD\u8BD5"), /* @__PURE__ */ import_react40.default.createElement(UiButton, { variant: "ghost", size: "compact", iconOnly: true, "aria-label": "\u5173\u95ED\u6587\u4EF6\u64CD\u4F5C\u53CD\u9988", onClick: () => setFeedback(null) }, /* @__PURE__ */ import_react40.default.createElement(UiIcon, { name: "close", size: 14 })), feedback.failed.length > 0 && /* @__PURE__ */ import_react40.default.createElement("details", { className: "wtt-file-batch-errors" }, /* @__PURE__ */ import_react40.default.createElement("summary", null, "\u67E5\u770B\u5931\u8D25\u6587\u4EF6"), /* @__PURE__ */ import_react40.default.createElement("ul", null, feedback.failed.map((item) => /* @__PURE__ */ import_react40.default.createElement("li", { key: item.path }, /* @__PURE__ */ import_react40.default.createElement("strong", null, item.name || item.path), /* @__PURE__ */ import_react40.default.createElement("span", null, item.error)))))), deletePlan && /* @__PURE__ */ import_react40.default.createElement(DeleteProjectFilesDialog, { plan: deletePlan, request, onClose: () => setDeletePlan(null), onDone: deleted }), /* @__PURE__ */ import_react40.default.createElement(FileOrganizeNotice, { organizer }), organizer.conflicts && /* @__PURE__ */ import_react40.default.createElement(FileConflictDialog, { matches: organizer.conflicts.matches, onResolve: organizer.resolveConflicts }), /* @__PURE__ */ import_react40.default.createElement(
     "div",
     {
       className: "wtt-file-resize",
@@ -47262,15 +47713,15 @@ function ProjectExplorer({ project, request, active, onClose, onChooseProject, o
 function ProjectFileIcon({ entry }) {
   const format = entry.name.split(".").at(-1).toLowerCase();
   const icon = entry.directory ? "directory" : entry.symbolicLink ? "link" : /^(png|jpe?g|gif|webp|svg|bmp|avif|heic)$/.test(format) ? "image" : /^(mp4|mov|webm|m4v|avi|mkv)$/.test(format) ? "video" : /^(pptx?|odp|key)$/.test(format) ? "slides" : /^(csv|xlsx?|numbers)$/.test(format) ? "table" : /^(mp3|wav|m4a|aac|ogg|flac)$/.test(format) ? "audio" : "document";
-  return /* @__PURE__ */ import_react38.default.createElement(UiIcon, { name: icon, className: "wtt-file-type is-" + icon, size: 15 });
+  return /* @__PURE__ */ import_react40.default.createElement(UiIcon, { name: icon, className: "wtt-file-type is-" + icon, size: 15 });
 }
 function ProjectFilePreview({ selection: selection2, endpoint: endpoint2, onClose, onAdd: onAdd2, onToggleWidth, widthExpanded, onPin, onLocate }) {
-  const [localExpanded, setLocalExpanded] = (0, import_react38.useState)(false);
+  const [localExpanded, setLocalExpanded] = (0, import_react40.useState)(false);
   const expanded = onToggleWidth ? widthExpanded : localExpanded;
-  const [data, setData] = (0, import_react38.useState)(null), [error, setError] = (0, import_react38.useState)(""), [pages, setPages] = (0, import_react38.useState)(null), [page, setPage] = (0, import_react38.useState)(1), [pageError, setPageError] = (0, import_react38.useState)("");
-  const [refreshTick, setRefreshTick] = (0, import_react38.useState)(0), [externalNotice, setExternalNotice] = (0, import_react38.useState)(""), [statInfo, setStatInfo] = (0, import_react38.useState)(null);
-  const [textView, setTextView] = (0, import_react38.useState)(null), [textPageNo, setTextPageNo] = (0, import_react38.useState)(1), [textError, setTextError] = (0, import_react38.useState)(""), [wrap2, setWrap] = (0, import_react38.useState)(false);
-  (0, import_react38.useEffect)(() => {
+  const [data, setData] = (0, import_react40.useState)(null), [error, setError] = (0, import_react40.useState)(""), [pages, setPages] = (0, import_react40.useState)(null), [page, setPage] = (0, import_react40.useState)(1), [pageError, setPageError] = (0, import_react40.useState)("");
+  const [refreshTick, setRefreshTick] = (0, import_react40.useState)(0), [externalNotice, setExternalNotice] = (0, import_react40.useState)(""), [statInfo, setStatInfo] = (0, import_react40.useState)(null);
+  const [textView, setTextView] = (0, import_react40.useState)(null), [textPageNo, setTextPageNo] = (0, import_react40.useState)(1), [textError, setTextError] = (0, import_react40.useState)(""), [wrap2, setWrap] = (0, import_react40.useState)(false);
+  (0, import_react40.useEffect)(() => {
     let live = true;
     setData(null);
     setError("");
@@ -47293,7 +47744,7 @@ function ProjectFilePreview({ selection: selection2, endpoint: endpoint2, onClos
       live = false;
     };
   }, [selection2.path, selection2.token, refreshTick]);
-  (0, import_react38.useEffect)(() => {
+  (0, import_react40.useEffect)(() => {
     let live = true;
     setPages(null);
     setPage(1);
@@ -47312,11 +47763,11 @@ function ProjectFilePreview({ selection: selection2, endpoint: endpoint2, onClos
   const isMarkdown = data?.format === "md" || data?.format === "markdown";
   const bigMarkdown = isMarkdown && data?.content && data.content.length > 15e4;
   const isText2 = data?.mime === "text/plain" && data.content !== void 0 && !data.empty && !isMarkdown || Boolean(bigMarkdown);
-  (0, import_react38.useEffect)(() => {
+  (0, import_react40.useEffect)(() => {
     setPageNo(1);
     setTextView(null);
   }, [selection2.path, data?.hash, refreshTick]);
-  (0, import_react38.useEffect)(() => {
+  (0, import_react40.useEffect)(() => {
     if (!isText2) return;
     let live = true;
     setTextError("");
@@ -47331,7 +47782,7 @@ function ProjectFilePreview({ selection: selection2, endpoint: endpoint2, onClos
       live = false;
     };
   }, [isText2, textPageNo, selection2.path, data?.hash, refreshTick]);
-  (0, import_react38.useEffect)(() => {
+  (0, import_react40.useEffect)(() => {
     if (!statInfo) return;
     let live = true;
     const timer2 = setInterval(async () => {
@@ -47362,19 +47813,19 @@ function ProjectFilePreview({ selection: selection2, endpoint: endpoint2, onClos
     };
   }, [selection2.path, statInfo]);
   const href = data ? endpoint2({ projectFileDownload: data.path, hash: data.hash }).href : null, preview = data ? endpoint2({ projectFileDownload: data.path, hash: data.hash, preview: "1" }).href : null;
-  const textViewBar = /* @__PURE__ */ import_react38.default.createElement("div", { className: "wtt-file-textbar" }, /* @__PURE__ */ import_react38.default.createElement("span", { className: "wtt-file-textbar-info", role: "status" }, textView ? `${textView.startLine}\u2013${textView.startLine + textView.lines.length - 1} \u884C \xB7 \u5171 ${textView.lineCount} \u884C` : "\u6B63\u5728\u8BFB\u53D6\u6587\u672C\u2026"), /* @__PURE__ */ import_react38.default.createElement(UiButton, { variant: "custom", type: "button", size: "compact", "aria-pressed": wrap2, title: "\u5207\u6362\u81EA\u52A8\u6362\u884C", onClick: () => setWrap((v2) => !v2) }, "\u81EA\u52A8\u6362\u884C"), /* @__PURE__ */ import_react38.default.createElement("nav", { "aria-label": "\u6587\u672C\u9875\u7801", className: "wtt-file-textnav" }, /* @__PURE__ */ import_react38.default.createElement(UiButton, { variant: "custom", type: "button", size: "compact", disabled: !textView || textView.page <= 1, onClick: () => setTextPageNo(textView.page - 1) }, "\u4E0A\u4E00\u9875"), /* @__PURE__ */ import_react38.default.createElement("span", null, textView ? `${textView.page} / ${textView.pageCount}` : ""), /* @__PURE__ */ import_react38.default.createElement(UiButton, { variant: "custom", type: "button", size: "compact", disabled: !textView || textView.page >= textView.pageCount, onClick: () => setTextPageNo(textView.page + 1) }, "\u4E0B\u4E00\u9875")));
-  const textViewBody = textError ? /* @__PURE__ */ import_react38.default.createElement(UserError, { error: textError }) : !textView ? /* @__PURE__ */ import_react38.default.createElement("p", { role: "status" }, "\u6B63\u5728\u8BFB\u53D6\u6587\u672C\u2026") : /* @__PURE__ */ import_react38.default.createElement("div", { className: `wtt-file-textview${wrap2 ? " is-wrap" : ""}`, role: "document" }, textView.lines.map((line, i) => /* @__PURE__ */ import_react38.default.createElement("div", { key: i, className: "wtt-file-line" }, /* @__PURE__ */ import_react38.default.createElement("span", { className: "wtt-file-line-no", "aria-hidden": "true" }, textView.startLine + i), /* @__PURE__ */ import_react38.default.createElement("span", { className: "wtt-file-line-text" }, line || "\u200B"))));
-  return /* @__PURE__ */ import_react38.default.createElement("aside", { className: "wtt-project-file-preview", "data-expanded": expanded || void 0, "aria-label": "\u9879\u76EE\u6587\u4EF6\u9884\u89C8" }, /* @__PURE__ */ import_react38.default.createElement(PanelHeader, { title: selection2.name, subtitle: selection2.path, format: data?.format?.toUpperCase(), downloadHref: href, expanded, onToggleWidth: onToggleWidth || (() => setLocalExpanded((v2) => !v2)), onClose, closeLabel: "\u5173\u95ED\u6587\u4EF6\u9884\u89C8" }), /* @__PURE__ */ import_react38.default.createElement(PanelToolbar, null, onPin && /* @__PURE__ */ import_react38.default.createElement(UiButton, { variant: "quiet", "aria-pressed": Boolean(selection2.pinned), onClick: onPin }, selection2.pinned ? "\u53D6\u6D88\u56FA\u5B9A" : "\u56FA\u5B9A\u9884\u89C8"), onLocate && /* @__PURE__ */ import_react38.default.createElement(UiButton, { variant: "quiet", onClick: onLocate }, "\u5728\u9879\u76EE\u6587\u4EF6\u4E2D\u5B9A\u4F4D"), onAdd2 && /* @__PURE__ */ import_react38.default.createElement(UiButton, { disabled: !data || data.empty || Boolean(data.error), onClick: () => onAdd2({ ...selection2, hash: data.hash }) }, "\u6DFB\u52A0\u5230\u753B\u5E03")), error && /* @__PURE__ */ import_react38.default.createElement(UserError, { error }), externalNotice && /* @__PURE__ */ import_react38.default.createElement("div", { className: "wtt-file-notice", role: "status" }, externalNotice), /* @__PURE__ */ import_react38.default.createElement("div", { className: "wtt-file-preview-body" }, !data && !error ? /* @__PURE__ */ import_react38.default.createElement("p", { role: "status" }, "\u6B63\u5728\u9884\u89C8\u2026") : data?.empty ? /* @__PURE__ */ import_react38.default.createElement("p", null, "\u7A7A\u6587\u4EF6") : data?.mime.startsWith("image/") && data.media?.validated ? /* @__PURE__ */ import_react38.default.createElement("img", { src: preview, alt: selection2.name }) : data?.mime.startsWith("video/") && data.media?.validated ? /* @__PURE__ */ import_react38.default.createElement(VideoPreview, { src: preview, "aria-label": selection2.name }) : data && ["pdf", "docx", "pptx"].includes(data.format) ? /* @__PURE__ */ import_react38.default.createElement(import_react38.default.Fragment, null, pages ? /* @__PURE__ */ import_react38.default.createElement(import_react38.default.Fragment, null, /* @__PURE__ */ import_react38.default.createElement("nav", { "aria-label": "\u6587\u4EF6\u9875\u7801" }, /* @__PURE__ */ import_react38.default.createElement(UiButton, { variant: "custom", type: "button", disabled: page <= 1, onClick: () => setPage(page - 1) }, "\u4E0A\u4E00\u9875"), /* @__PURE__ */ import_react38.default.createElement("span", null, page, " / ", pages.pageCount), /* @__PURE__ */ import_react38.default.createElement(UiButton, { variant: "custom", type: "button", disabled: page >= pages.pageCount, onClick: () => setPage(page + 1) }, "\u4E0B\u4E00\u9875")), /* @__PURE__ */ import_react38.default.createElement("img", { src: endpoint2({ projectFilePage: selection2.path, hash: data.hash, page: String(page) }).href, alt: `${selection2.name} \u7B2C${page}\u9875` })) : pageError ? /* @__PURE__ */ import_react38.default.createElement(UserError, { error: pageError }) : /* @__PURE__ */ import_react38.default.createElement("p", { role: "status" }, "\u6B63\u5728\u51C6\u5907\u5B9E\u9645\u5206\u9875\u2026")) : isMarkdown && data?.content && !bigMarkdown ? /* @__PURE__ */ import_react38.default.createElement("div", { className: "wtt-file-md", key: data.hash }, /* @__PURE__ */ import_react38.default.createElement(MarkdownView, { content: data.content })) : isText2 ? /* @__PURE__ */ import_react38.default.createElement(import_react38.default.Fragment, null, " ", textViewBar, textViewBody) : data?.content ? /* @__PURE__ */ import_react38.default.createElement(import_react38.default.Fragment, null, /* @__PURE__ */ import_react38.default.createElement("small", null, ["docx", "pptx"].includes(data.format) ? "\u6B63\u6587\u9884\u89C8" : ""), /* @__PURE__ */ import_react38.default.createElement("pre", null, data.content), data.truncated && /* @__PURE__ */ import_react38.default.createElement("p", null, "\u6B63\u6587\u5DF2\u622A\u53D6\uFF0C\u4E0B\u8F7D\u67E5\u770B\u5B8C\u6574\u6587\u4EF6\u3002")) : data && /* @__PURE__ */ import_react38.default.createElement("p", null, data.error || data.extractionError || "\u6B64\u683C\u5F0F\u6682\u65E0\u9884\u89C8\uFF0C\u53EF\u4E0B\u8F7D\u67E5\u770B\u3002")));
+  const textViewBar = /* @__PURE__ */ import_react40.default.createElement("div", { className: "wtt-file-textbar" }, /* @__PURE__ */ import_react40.default.createElement("span", { className: "wtt-file-textbar-info", role: "status" }, textView ? `${textView.startLine}\u2013${textView.startLine + textView.lines.length - 1} \u884C \xB7 \u5171 ${textView.lineCount} \u884C` : "\u6B63\u5728\u8BFB\u53D6\u6587\u672C\u2026"), /* @__PURE__ */ import_react40.default.createElement(UiButton, { variant: "custom", type: "button", size: "compact", "aria-pressed": wrap2, title: "\u5207\u6362\u81EA\u52A8\u6362\u884C", onClick: () => setWrap((v2) => !v2) }, "\u81EA\u52A8\u6362\u884C"), /* @__PURE__ */ import_react40.default.createElement("nav", { "aria-label": "\u6587\u672C\u9875\u7801", className: "wtt-file-textnav" }, /* @__PURE__ */ import_react40.default.createElement(UiButton, { variant: "custom", type: "button", size: "compact", disabled: !textView || textView.page <= 1, onClick: () => setTextPageNo(textView.page - 1) }, "\u4E0A\u4E00\u9875"), /* @__PURE__ */ import_react40.default.createElement("span", null, textView ? `${textView.page} / ${textView.pageCount}` : ""), /* @__PURE__ */ import_react40.default.createElement(UiButton, { variant: "custom", type: "button", size: "compact", disabled: !textView || textView.page >= textView.pageCount, onClick: () => setTextPageNo(textView.page + 1) }, "\u4E0B\u4E00\u9875")));
+  const textViewBody = textError ? /* @__PURE__ */ import_react40.default.createElement(UserError, { error: textError }) : !textView ? /* @__PURE__ */ import_react40.default.createElement("p", { role: "status" }, "\u6B63\u5728\u8BFB\u53D6\u6587\u672C\u2026") : /* @__PURE__ */ import_react40.default.createElement("div", { className: `wtt-file-textview${wrap2 ? " is-wrap" : ""}`, role: "document" }, textView.lines.map((line, i) => /* @__PURE__ */ import_react40.default.createElement("div", { key: i, className: "wtt-file-line" }, /* @__PURE__ */ import_react40.default.createElement("span", { className: "wtt-file-line-no", "aria-hidden": "true" }, textView.startLine + i), /* @__PURE__ */ import_react40.default.createElement("span", { className: "wtt-file-line-text" }, line || "\u200B"))));
+  return /* @__PURE__ */ import_react40.default.createElement("aside", { className: "wtt-project-file-preview", "data-expanded": expanded || void 0, "aria-label": "\u9879\u76EE\u6587\u4EF6\u9884\u89C8" }, /* @__PURE__ */ import_react40.default.createElement(PanelHeader, { title: selection2.name, subtitle: selection2.path, format: data?.format?.toUpperCase(), downloadHref: href, expanded, onToggleWidth: onToggleWidth || (() => setLocalExpanded((v2) => !v2)), onClose, closeLabel: "\u5173\u95ED\u6587\u4EF6\u9884\u89C8" }), /* @__PURE__ */ import_react40.default.createElement(PanelToolbar, null, onPin && /* @__PURE__ */ import_react40.default.createElement(UiButton, { variant: "quiet", "aria-pressed": Boolean(selection2.pinned), onClick: onPin }, selection2.pinned ? "\u53D6\u6D88\u56FA\u5B9A" : "\u56FA\u5B9A\u9884\u89C8"), onLocate && /* @__PURE__ */ import_react40.default.createElement(UiButton, { variant: "quiet", onClick: onLocate }, "\u5728\u9879\u76EE\u6587\u4EF6\u4E2D\u5B9A\u4F4D"), onAdd2 && /* @__PURE__ */ import_react40.default.createElement(UiButton, { disabled: !data || data.empty || Boolean(data.error), onClick: () => onAdd2({ ...selection2, hash: data.hash }) }, "\u6DFB\u52A0\u5230\u753B\u5E03")), error && /* @__PURE__ */ import_react40.default.createElement(UserError, { error }), externalNotice && /* @__PURE__ */ import_react40.default.createElement("div", { className: "wtt-file-notice", role: "status" }, externalNotice), /* @__PURE__ */ import_react40.default.createElement("div", { className: "wtt-file-preview-body" }, !data && !error ? /* @__PURE__ */ import_react40.default.createElement("p", { role: "status" }, "\u6B63\u5728\u9884\u89C8\u2026") : data?.empty ? /* @__PURE__ */ import_react40.default.createElement("p", null, "\u7A7A\u6587\u4EF6") : data?.mime.startsWith("image/") && data.media?.validated ? /* @__PURE__ */ import_react40.default.createElement("img", { src: preview, alt: selection2.name }) : data?.mime.startsWith("video/") && data.media?.validated ? /* @__PURE__ */ import_react40.default.createElement(VideoPreview, { src: preview, "aria-label": selection2.name }) : data && ["pdf", "docx", "pptx"].includes(data.format) ? /* @__PURE__ */ import_react40.default.createElement(import_react40.default.Fragment, null, pages ? /* @__PURE__ */ import_react40.default.createElement(import_react40.default.Fragment, null, /* @__PURE__ */ import_react40.default.createElement("nav", { "aria-label": "\u6587\u4EF6\u9875\u7801" }, /* @__PURE__ */ import_react40.default.createElement(UiButton, { variant: "custom", type: "button", disabled: page <= 1, onClick: () => setPage(page - 1) }, "\u4E0A\u4E00\u9875"), /* @__PURE__ */ import_react40.default.createElement("span", null, page, " / ", pages.pageCount), /* @__PURE__ */ import_react40.default.createElement(UiButton, { variant: "custom", type: "button", disabled: page >= pages.pageCount, onClick: () => setPage(page + 1) }, "\u4E0B\u4E00\u9875")), /* @__PURE__ */ import_react40.default.createElement("img", { src: endpoint2({ projectFilePage: selection2.path, hash: data.hash, page: String(page) }).href, alt: `${selection2.name} \u7B2C${page}\u9875` })) : pageError ? /* @__PURE__ */ import_react40.default.createElement(UserError, { error: pageError }) : /* @__PURE__ */ import_react40.default.createElement("p", { role: "status" }, "\u6B63\u5728\u51C6\u5907\u5B9E\u9645\u5206\u9875\u2026")) : isMarkdown && data?.content && !bigMarkdown ? /* @__PURE__ */ import_react40.default.createElement("div", { className: "wtt-file-md", key: data.hash }, /* @__PURE__ */ import_react40.default.createElement(MarkdownView, { content: data.content })) : isText2 ? /* @__PURE__ */ import_react40.default.createElement(import_react40.default.Fragment, null, " ", textViewBar, textViewBody) : data?.content ? /* @__PURE__ */ import_react40.default.createElement(import_react40.default.Fragment, null, /* @__PURE__ */ import_react40.default.createElement("small", null, ["docx", "pptx"].includes(data.format) ? "\u6B63\u6587\u9884\u89C8" : ""), /* @__PURE__ */ import_react40.default.createElement("pre", null, data.content), data.truncated && /* @__PURE__ */ import_react40.default.createElement("p", null, "\u6B63\u6587\u5DF2\u622A\u53D6\uFF0C\u4E0B\u8F7D\u67E5\u770B\u5B8C\u6574\u6587\u4EF6\u3002")) : data && /* @__PURE__ */ import_react40.default.createElement("p", null, data.error || data.extractionError || "\u6B64\u683C\u5F0F\u6682\u65E0\u9884\u89C8\uFF0C\u53EF\u4E0B\u8F7D\u67E5\u770B\u3002")));
 }
 
 // src/svg-source-view.jsx
-var import_react44 = __toESM(require("react"), 1);
+var import_react46 = __toESM(require("react"), 1);
 
 // src/svg-inline-page.jsx
-var import_react41 = __toESM(require("react"), 1);
+var import_react43 = __toESM(require("react"), 1);
 
 // src/ppt-inline-editor.jsx
-var import_react40 = __toESM(require("react"), 1);
+var import_react42 = __toESM(require("react"), 1);
 
 // src/ppt-editor-state.mjs
 var clone = (value) => JSON.parse(JSON.stringify(value));
@@ -47505,12 +47956,12 @@ function pptInlineStyle(document2, element, { editing = false } = {}) {
 
 // src/ppt-inline-editor.jsx
 function InlineText({ document: document2, element, onChange, onFinish }) {
-  const input = (0, import_react40.useRef)(null), initial = (0, import_react40.useRef)(element.text), composing = (0, import_react40.useRef)(false), cancelled = (0, import_react40.useRef)(false);
-  (0, import_react40.useEffect)(() => {
+  const input = (0, import_react42.useRef)(null), initial = (0, import_react42.useRef)(element.text), composing = (0, import_react42.useRef)(false), cancelled = (0, import_react42.useRef)(false);
+  (0, import_react42.useEffect)(() => {
     input.current?.focus({ preventScroll: true });
     input.current?.setSelectionRange(initial.current.length, initial.current.length);
   }, []);
-  return /* @__PURE__ */ import_react40.default.createElement(
+  return /* @__PURE__ */ import_react42.default.createElement(
     "textarea",
     {
       ref: input,
@@ -47551,8 +48002,8 @@ function InlineText({ document: document2, element, onChange, onFinish }) {
   );
 }
 function PptTextLayer({ document: document2, slide, renderedSlide, selectedId, disabled, showBounds, onSelect, onEdit, onCommit, onEditingChange }) {
-  const [editingId, setEditingId] = (0, import_react40.useState)(null);
-  (0, import_react40.useEffect)(() => () => onEditingChange?.(false), []);
+  const [editingId, setEditingId] = (0, import_react42.useState)(null);
+  (0, import_react42.useEffect)(() => () => onEditingChange?.(false), []);
   function finish(result) {
     setEditingId(null);
     onEditingChange?.(false);
@@ -47565,7 +48016,7 @@ function PptTextLayer({ document: document2, slide, renderedSlide, selectedId, d
     const editable2 = element.editable !== false;
     const rendered = renderedSlide?.elements.find((item) => item.id === element.id);
     const changed = editable2 && rendered && rendered.text !== element.text;
-    if (editingId === element.id && editable2 && !disabled) return /* @__PURE__ */ import_react40.default.createElement(
+    if (editingId === element.id && editable2 && !disabled) return /* @__PURE__ */ import_react42.default.createElement(
       InlineText,
       {
         key: element.id,
@@ -47575,7 +48026,7 @@ function PptTextLayer({ document: document2, slide, renderedSlide, selectedId, d
         onFinish: finish
       }
     );
-    return /* @__PURE__ */ import_react40.default.createElement(import_react40.default.Fragment, { key: element.id }, changed && /* @__PURE__ */ import_react40.default.createElement("div", { className: "wtt-ppt-inline-draft", style: pptInlineStyle(document2, element), "aria-hidden": "true" }, element.text), /* @__PURE__ */ import_react40.default.createElement(
+    return /* @__PURE__ */ import_react42.default.createElement(import_react42.default.Fragment, { key: element.id }, changed && /* @__PURE__ */ import_react42.default.createElement("div", { className: "wtt-ppt-inline-draft", style: pptInlineStyle(document2, element), "aria-hidden": "true" }, element.text), /* @__PURE__ */ import_react42.default.createElement(
       UiButton,
       {
         variant: "custom",
@@ -47600,9 +48051,9 @@ function PptTextLayer({ document: document2, slide, renderedSlide, selectedId, d
 
 // src/svg-inline-page.jsx
 function SvgInlinePage({ document: document2, slide, renderedSlide, manifest, api, selectedId, marks, plus, onPlusToggle, onSelect, onEdit, onCommit, onEditingChange, disabled, readOnly, showBounds, onError, onObjectSelect }) {
-  const host = (0, import_react41.useRef)(null), [displayed, setDisplayed] = (0, import_react41.useState)(null), [geometry, setGeometry] = (0, import_react41.useState)(null);
+  const host = (0, import_react43.useRef)(null), [displayed, setDisplayed] = (0, import_react43.useState)(null), [geometry, setGeometry] = (0, import_react43.useState)(null);
   const href = slide && manifest?.status === "ready" ? api.getPageHref({ draftId: manifest.draftId, revision: manifest.revision, page: slide.number }) : null;
-  (0, import_react41.useEffect)(() => {
+  (0, import_react43.useEffect)(() => {
     if (!href) return;
     const controller = new AbortController();
     fetch(href, { credentials: "same-origin", signal: controller.signal }).then(async (response) => {
@@ -47615,7 +48066,7 @@ function SvgInlinePage({ document: document2, slide, renderedSlide, manifest, ap
     return () => controller.abort();
   }, [href]);
   const visible = displayed?.slideId === slide?.id ? displayed : null;
-  (0, import_react41.useLayoutEffect)(() => {
+  (0, import_react43.useLayoutEffect)(() => {
     if (!visible || !host.current) return;
     const measure = () => {
       const svg = host.current?.querySelector("svg"), rect = svg?.getBoundingClientRect();
@@ -47636,7 +48087,7 @@ function SvgInlinePage({ document: document2, slide, renderedSlide, manifest, ap
     globalThis.document.fonts?.ready?.then?.(measure);
     return () => observer.disconnect();
   }, [visible?.href]);
-  (0, import_react41.useEffect)(() => {
+  (0, import_react43.useEffect)(() => {
     if (!host.current) return;
     for (const node of host.current.querySelectorAll("[data-wtt-selected]")) node.removeAttribute("data-wtt-selected");
     if (selectedId) {
@@ -47644,44 +48095,44 @@ function SvgInlinePage({ document: document2, slide, renderedSlide, manifest, ap
     }
   }, [selectedId, visible?.href]);
   const page = geometry?.slideId === slide?.id ? { ...slide, elements: slide.elements.map((e) => ({ ...geometry.elements.find((g2) => g2.id === e.id), ...e, bounds: geometry.elements.find((g2) => g2.id === e.id)?.bounds, textStyle: geometry.elements.find((g2) => g2.id === e.id)?.textStyle })) } : null;
-  return /* @__PURE__ */ import_react41.default.createElement("div", { className: `wtt-ppt-page-wrap${showBounds ? " show-object-bounds" : ""}` }, /* @__PURE__ */ import_react41.default.createElement("div", { className: "wtt-ppt-page wtt-svg-page", style: { aspectRatio: `${document2.width} / ${document2.height}` }, "aria-label": `\u7B2C ${slide?.number || 1} \u9875SVG\u9884\u89C8` }, /* @__PURE__ */ import_react41.default.createElement("div", { ref: host, className: `wtt-svg-page-art${onObjectSelect ? " is-selectable" : ""}`, "aria-hidden": "true", onClick: (event) => {
+  return /* @__PURE__ */ import_react43.default.createElement("div", { className: `wtt-ppt-page-wrap${showBounds ? " show-object-bounds" : ""}` }, /* @__PURE__ */ import_react43.default.createElement("div", { className: "wtt-ppt-page wtt-svg-page", style: { aspectRatio: `${document2.width} / ${document2.height}` }, "aria-label": `\u7B2C ${slide?.number || 1} \u9875SVG\u9884\u89C8` }, /* @__PURE__ */ import_react43.default.createElement("div", { ref: host, className: `wtt-svg-page-art${onObjectSelect ? " is-selectable" : ""}`, "aria-hidden": "true", onClick: (event) => {
     const target = event.target.closest?.("[data-wtt-svg-id]");
     const objectId = target?.getAttribute("data-wtt-svg-id");
     if (objectId && objectId !== "n") onObjectSelect?.(objectId);
-  }, dangerouslySetInnerHTML: { __html: visible?.markup || "" } }), !visible && /* @__PURE__ */ import_react41.default.createElement("div", { className: "wtt-ppt-page-empty", role: "status" }, "\u6B63\u5728\u8BFB\u53D6\u6E90\u7A3F\u2026"), !readOnly && visible && page && marks && [...marks.entries()].map(([id2, n]) => {
+  }, dangerouslySetInnerHTML: { __html: visible?.markup || "" } }), !visible && /* @__PURE__ */ import_react43.default.createElement("div", { className: "wtt-ppt-page-empty", role: "status" }, "\u6B63\u5728\u8BFB\u53D6\u6E90\u7A3F\u2026"), !readOnly && visible && page && marks && [...marks.entries()].map(([id2, n]) => {
     const el = page.elements.find((e) => e.id === id2);
     if (!el) return null;
     const base2 = pptObjectStyle(document2, el);
     if (!base2) return null;
-    return /* @__PURE__ */ import_react41.default.createElement("span", { key: id2, className: `wtt-svg-badge${selectedId === id2 ? " is-active" : ""}`, style: { left: base2.left, top: base2.top } }, n);
+    return /* @__PURE__ */ import_react43.default.createElement("span", { key: id2, className: `wtt-svg-badge${selectedId === id2 ? " is-active" : ""}`, style: { left: base2.left, top: base2.top } }, n);
   }), !readOnly && visible && page && plus && (() => {
     const el = page.elements.find((e) => e.id === plus.id);
     if (!el) return null;
     const base2 = pptObjectStyle(document2, el);
     if (!base2) return null;
     const corner = `calc(${parseFloat(base2.left) + parseFloat(base2.width)}%)`;
-    return /* @__PURE__ */ import_react41.default.createElement(UiButton, { variant: "custom", className: `wtt-svg-plus${plus.active ? " is-on" : ""}`, style: { left: corner, top: base2.top }, "aria-label": plus.active ? "\u79FB\u51FA\u5F15\u7528" : "\u52A0\u5165\u5F15\u7528", onClick: (event) => {
+    return /* @__PURE__ */ import_react43.default.createElement(UiButton, { variant: "custom", className: `wtt-svg-plus${plus.active ? " is-on" : ""}`, style: { left: corner, top: base2.top }, "aria-label": plus.active ? "\u79FB\u51FA\u5F15\u7528" : "\u52A0\u5165\u5F15\u7528", onClick: (event) => {
       event.stopPropagation();
       onPlusToggle?.(plus.id);
     } }, plus.active ? "\u2212" : "\uFF0B");
-  })(), !readOnly && visible && page && /* @__PURE__ */ import_react41.default.createElement(PptTextLayer, { key: slide.id, document: document2, slide: page, renderedSlide: visible.renderedSlide, ...{ selectedId, onSelect, onEdit, onCommit, onEditingChange, disabled } })));
+  })(), !readOnly && visible && page && /* @__PURE__ */ import_react43.default.createElement(PptTextLayer, { key: slide.id, document: document2, slide: page, renderedSlide: visible.renderedSlide, ...{ selectedId, onSelect, onEdit, onCommit, onEditingChange, disabled } })));
 }
 
 // src/svg-page-rail.jsx
-var import_react42 = __toESM(require("react"), 1);
+var import_react44 = __toESM(require("react"), 1);
 function SvgPageRail({ document: document2, pageId, pageHref, onSelect }) {
-  const rail = (0, import_react42.useRef)(null), [failed, setFailed] = import_react42.default.useState({});
-  (0, import_react42.useEffect)(() => {
+  const rail = (0, import_react44.useRef)(null), [failed, setFailed] = import_react44.default.useState({});
+  (0, import_react44.useEffect)(() => {
     rail.current?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [pageId]);
-  return /* @__PURE__ */ import_react42.default.createElement("nav", { ref: rail, className: "wtt-svg-page-rail", "aria-label": "\u9010\u9875\u9884\u89C8" }, document2.slides.map((page, index2) => /* @__PURE__ */ import_react42.default.createElement(UiButton, { key: page.id, variant: "custom", className: "wtt-svg-thumbnail", "aria-current": page.id === pageId ? "page" : void 0, "aria-label": `\u7B2C${index2 + 1}\u9875\uFF1A${page.title || "\u672A\u547D\u540D\u9875"}`, title: page.title, onClick: () => onSelect(page.id) }, /* @__PURE__ */ import_react42.default.createElement("span", { className: "wtt-svg-thumbnail-image", style: { aspectRatio: `${document2.width}/${document2.height}` } }, failed[pageHref(page)] ? /* @__PURE__ */ import_react42.default.createElement("span", null, "\u9884\u89C8\u6682\u4E0D\u53EF\u7528") : /* @__PURE__ */ import_react42.default.createElement("img", { src: pageHref(page), alt: "", loading: "lazy", decoding: "async", onError: () => setFailed((previous) => ({ ...previous, [pageHref(page)]: true })) })), /* @__PURE__ */ import_react42.default.createElement("span", null, index2 + 1))));
+  return /* @__PURE__ */ import_react44.default.createElement("nav", { ref: rail, className: "wtt-svg-page-rail", "aria-label": "\u9010\u9875\u9884\u89C8" }, document2.slides.map((page, index2) => /* @__PURE__ */ import_react44.default.createElement(UiButton, { key: page.id, variant: "custom", className: "wtt-svg-thumbnail", "aria-current": page.id === pageId ? "page" : void 0, "aria-label": `\u7B2C${index2 + 1}\u9875\uFF1A${page.title || "\u672A\u547D\u540D\u9875"}`, title: page.title, onClick: () => onSelect(page.id) }, /* @__PURE__ */ import_react44.default.createElement("span", { className: "wtt-svg-thumbnail-image", style: { aspectRatio: `${document2.width}/${document2.height}` } }, failed[pageHref(page)] ? /* @__PURE__ */ import_react44.default.createElement("span", null, "\u9884\u89C8\u6682\u4E0D\u53EF\u7528") : /* @__PURE__ */ import_react44.default.createElement("img", { src: pageHref(page), alt: "", loading: "lazy", decoding: "async", onError: () => setFailed((previous) => ({ ...previous, [pageHref(page)]: true })) })), /* @__PURE__ */ import_react44.default.createElement("span", null, index2 + 1))));
 }
 
 // src/editor-exit-dialog.jsx
-var import_react43 = __toESM(require("react"), 1);
+var import_react45 = __toESM(require("react"), 1);
 function EditorExitDialog({ onCancel, onKeep, onSave, canSave = true, working = false, pending = false }) {
-  const dialog = (0, import_react43.useRef)(null), heading = (0, import_react43.useId)(), [action, setAction] = (0, import_react43.useState)(""), [error, setError] = (0, import_react43.useState)("");
-  (0, import_react43.useEffect)(() => {
+  const dialog = (0, import_react45.useRef)(null), heading = (0, import_react45.useId)(), [action, setAction] = (0, import_react45.useState)(""), [error, setError] = (0, import_react45.useState)("");
+  (0, import_react45.useEffect)(() => {
     dialog.current?.showModal();
     dialog.current?.querySelector("[data-continue-editing]")?.focus();
   }, []);
@@ -47697,10 +48148,10 @@ function EditorExitDialog({ onCancel, onKeep, onSave, canSave = true, working = 
       setAction("");
     }
   }
-  return /* @__PURE__ */ import_react43.default.createElement("dialog", { ref: dialog, className: "wtt-editor-exit", "aria-labelledby": heading, onCancel: (event) => {
+  return /* @__PURE__ */ import_react45.default.createElement("dialog", { ref: dialog, className: "wtt-editor-exit", "aria-labelledby": heading, onCancel: (event) => {
     event.preventDefault();
     if (!busy) onCancel();
-  }, onKeyDown: (event) => event.stopPropagation() }, /* @__PURE__ */ import_react43.default.createElement(DialogHeader, { title: "\u9000\u51FA\u7F16\u8F91\uFF1F", titleId: heading, onClose: onCancel, closeLabel: "\u7EE7\u7EED\u7F16\u8F91", busy }), /* @__PURE__ */ import_react43.default.createElement(DialogBody, null, /* @__PURE__ */ import_react43.default.createElement("p", null, working ? "\u6B63\u5728\u4FDD\u5B58\u65B0\u7248\u672C\uFF0C\u8BF7\u7B49\u5F85\u5B8C\u6210\u3002" : pending ? "AI\u4EFB\u52A1\u6216\u5F85\u786E\u8BA4\u65B9\u6848\u4F1A\u4FDD\u7559\uFF0C\u53EF\u56DE\u5230\u767D\u677F\u7EE7\u7EED\u5904\u7406\u3002" : "\u53EF\u4FDD\u5B58\u4E3A\u65B0\u7248\u672C\uFF0C\u6216\u4FDD\u7559\u8349\u7A3F\u540E\u8FD4\u56DE\u767D\u677F\u3002"), error && /* @__PURE__ */ import_react43.default.createElement(UserError, { error })), /* @__PURE__ */ import_react43.default.createElement(DialogFooter, null, /* @__PURE__ */ import_react43.default.createElement(UiButton, { "data-continue-editing": true, disabled: busy, onClick: onCancel }, "\u7EE7\u7EED\u7F16\u8F91"), /* @__PURE__ */ import_react43.default.createElement(UiButton, { disabled: busy, onClick: () => void run3("keep", onKeep) }, action === "keep" ? "\u6B63\u5728\u4FDD\u5B58\u8349\u7A3F\u2026" : "\u4FDD\u7559\u8349\u7A3F\u9000\u51FA"), /* @__PURE__ */ import_react43.default.createElement(UiButton, { variant: "primary", disabled: busy || !canSave, onClick: () => void run3("save", onSave) }, action === "save" ? "\u6B63\u5728\u4FDD\u5B58\u2026" : "\u4FDD\u5B58\u65B0\u7248\u672C\u5E76\u9000\u51FA")));
+  }, onKeyDown: (event) => event.stopPropagation() }, /* @__PURE__ */ import_react45.default.createElement(DialogHeader, { title: "\u9000\u51FA\u7F16\u8F91\uFF1F", titleId: heading, onClose: onCancel, closeLabel: "\u7EE7\u7EED\u7F16\u8F91", busy }), /* @__PURE__ */ import_react45.default.createElement(DialogBody, null, /* @__PURE__ */ import_react45.default.createElement("p", null, working ? "\u6B63\u5728\u4FDD\u5B58\u65B0\u7248\u672C\uFF0C\u8BF7\u7B49\u5F85\u5B8C\u6210\u3002" : pending ? "AI\u4EFB\u52A1\u6216\u5F85\u786E\u8BA4\u65B9\u6848\u4F1A\u4FDD\u7559\uFF0C\u53EF\u56DE\u5230\u767D\u677F\u7EE7\u7EED\u5904\u7406\u3002" : "\u53EF\u4FDD\u5B58\u4E3A\u65B0\u7248\u672C\uFF0C\u6216\u4FDD\u7559\u8349\u7A3F\u540E\u8FD4\u56DE\u767D\u677F\u3002"), error && /* @__PURE__ */ import_react45.default.createElement(UserError, { error })), /* @__PURE__ */ import_react45.default.createElement(DialogFooter, null, /* @__PURE__ */ import_react45.default.createElement(UiButton, { "data-continue-editing": true, disabled: busy, onClick: onCancel }, "\u7EE7\u7EED\u7F16\u8F91"), /* @__PURE__ */ import_react45.default.createElement(UiButton, { disabled: busy, onClick: () => void run3("keep", onKeep) }, action === "keep" ? "\u6B63\u5728\u4FDD\u5B58\u8349\u7A3F\u2026" : "\u4FDD\u7559\u8349\u7A3F\u9000\u51FA"), /* @__PURE__ */ import_react45.default.createElement(UiButton, { variant: "primary", disabled: busy || !canSave, onClick: () => void run3("save", onSave) }, action === "save" ? "\u6B63\u5728\u4FDD\u5B58\u2026" : "\u4FDD\u5B58\u65B0\u7248\u672C\u5E76\u9000\u51FA")));
 }
 
 // src/svg-source-view.jsx
@@ -47712,18 +48163,18 @@ var waiting = (turn) => turn && turn.status === "submitted" && !terminal.has(tur
 var turnLabel = (turn) => turn.status === "applied" ? "\u5DF2\u5E94\u7528\u5230\u6E90\u7A3F" : turn.status === "discarded" ? "\u672A\u91C7\u7528" : turn.status === "pending" ? "\u5F85\u5E94\u7528" : turn.task.status === "failed" ? "\u4FEE\u6539\u5931\u8D25" : turn.task.status === "unknown" ? "\u53D1\u9001\u72B6\u6001\u5F85\u6838\u5BF9" : turn.task.runtimeState?.phase === "awaiting-approval" ? "\u7B49\u5F85\u6388\u6743" : turn.task.runtimeState?.phase === "awaiting-input" ? "\u7B49\u5F85\u4F60\u56DE\u7B54" : turn.task.status === "draft" || turn.task.status === "submitting" ? "\u6B63\u5728\u63D0\u4EA4\u2026" : turn.task.runtimeState?.phase === "idle" && Date.now() - Date.parse(turn.createdAt) > 1e4 ? "\u672C\u8F6E\u5DF2\u7ED3\u675F\uFF0C\u5C1A\u672A\u63D0\u4EA4\u4FEE\u6539\u65B9\u6848" : "\u6B63\u5728\u4FEE\u6539\u2026";
 function SvgSourceView({ scope, api, onAiTask, onPublished, onBackgroundStatus, onClose, onToggleWidth, widthExpanded, closeRequestRef, downloadHref, renderEditorConversation, savedPreview }) {
   const identity4 = JSON.stringify([scope.projectId, scope.cardId, scope.artifactId, scope.hash]), saved = copies.get(identity4) || {};
-  const [exitOpen, setExitOpen] = (0, import_react44.useState)(false), [pagesOpen, setPagesOpen] = (0, import_react44.useState)(null), [viewMode, setViewMode] = (0, import_react44.useState)("edit"), [previewOpened, setPreviewOpened] = (0, import_react44.useState)(false), [historyOpen, setHistoryOpen] = (0, import_react44.useState)(false), [nativeDraft, setNativeDraft] = (0, import_react44.useState)("");
-  const [data, setData] = (0, import_react44.useState)(null), [localDocument, setLocalDocument] = (0, import_react44.useState)(null), [error, setError] = (0, import_react44.useState)(""), [busy, setBusy] = (0, import_react44.useState)(""), [pollError, setPollError] = (0, import_react44.useState)(""), [pollKey, setPollKey] = (0, import_react44.useState)(0);
-  const [pageScope, setPageScope] = (0, import_react44.useState)(saved.scope || "page"), [refs, setRefs] = (0, import_react44.useState)(Array.isArray(saved.refs) ? saved.refs.filter((r) => r && typeof r === "object") : []), [selectedRefs, setSelectedRefs] = (0, import_react44.useState)(saved.selectedRefs || []), [pageId, setPageId] = (0, import_react44.useState)(saved.pageId || null), [elementId, setElementId] = (0, import_react44.useState)(null);
-  const [preview, setPreview] = (0, import_react44.useState)(null), [candidate, setCandidate] = (0, import_react44.useState)(null), [mobileTab, setMobileTab] = (0, import_react44.useState)("page"), [compact, setCompact] = (0, import_react44.useState)(false), [chatWidth, setChatWidth] = (0, import_react44.useState)(() => {
+  const [exitOpen, setExitOpen] = (0, import_react46.useState)(false), [pagesOpen, setPagesOpen] = (0, import_react46.useState)(null), [viewMode, setViewMode] = (0, import_react46.useState)("edit"), [previewOpened, setPreviewOpened] = (0, import_react46.useState)(false), [historyOpen, setHistoryOpen] = (0, import_react46.useState)(false), [nativeDraft, setNativeDraft] = (0, import_react46.useState)("");
+  const [data, setData] = (0, import_react46.useState)(null), [localDocument, setLocalDocument] = (0, import_react46.useState)(null), [error, setError] = (0, import_react46.useState)(""), [busy, setBusy] = (0, import_react46.useState)(""), [pollError, setPollError] = (0, import_react46.useState)(""), [pollKey, setPollKey] = (0, import_react46.useState)(0);
+  const [pageScope, setPageScope] = (0, import_react46.useState)(saved.scope || "page"), [refs, setRefs] = (0, import_react46.useState)(Array.isArray(saved.refs) ? saved.refs.filter((r) => r && typeof r === "object") : []), [selectedRefs, setSelectedRefs] = (0, import_react46.useState)(saved.selectedRefs || []), [pageId, setPageId] = (0, import_react46.useState)(saved.pageId || null), [elementId, setElementId] = (0, import_react46.useState)(null);
+  const [preview, setPreview] = (0, import_react46.useState)(null), [candidate, setCandidate] = (0, import_react46.useState)(null), [mobileTab, setMobileTab] = (0, import_react46.useState)("page"), [compact, setCompact] = (0, import_react46.useState)(false), [chatWidth, setChatWidth] = (0, import_react46.useState)(() => {
     try {
       const stored2 = Number(localStorage.getItem("wtt-svg-chat-width")) || 0;
       return Math.max(260, Math.min(640, stored2 >= 520 ? stored2 : 560));
     } catch {
       return 560;
     }
-  }), [availableWidth, setAvailableWidth] = (0, import_react44.useState)(1e3);
-  const host = (0, import_react44.useRef)(null), mounted = (0, import_react44.useRef)(true), current = (0, import_react44.useRef)(null), documentRef = (0, import_react44.useRef)(null), saving = (0, import_react44.useRef)(null), dirtyRef = (0, import_react44.useRef)(false), lastProposal = (0, import_react44.useRef)(null), drag = (0, import_react44.useRef)(null), publish = (0, import_react44.useRef)(null);
+  }), [availableWidth, setAvailableWidth] = (0, import_react46.useState)(1e3);
+  const host = (0, import_react46.useRef)(null), mounted = (0, import_react46.useRef)(true), current = (0, import_react46.useRef)(null), documentRef = (0, import_react46.useRef)(null), saving = (0, import_react46.useRef)(null), dirtyRef = (0, import_react46.useRef)(false), lastProposal = (0, import_react46.useRef)(null), drag = (0, import_react46.useRef)(null), publish = (0, import_react46.useRef)(null);
   const accept = (value) => {
     if (!mounted.current) return;
     const reset2 = !current.current || value.revision !== current.current.revision || !dirtyRef.current;
@@ -47735,7 +48186,7 @@ function SvgSourceView({ scope, api, onAiTask, onPublished, onBackgroundStatus, 
       setLocalDocument(value.document);
     }
   };
-  (0, import_react44.useEffect)(() => {
+  (0, import_react46.useEffect)(() => {
     mounted.current = true;
     let live = true;
     api.open(scope).then((value) => {
@@ -47748,10 +48199,10 @@ function SvgSourceView({ scope, api, onAiTask, onPublished, onBackgroundStatus, 
       live = false;
     };
   }, [identity4]);
-  (0, import_react44.useEffect)(() => {
+  (0, import_react46.useEffect)(() => {
     copies.set(identity4, { scope: pageScope, refs, selectedRefs, pageId });
   }, [pageScope, refs, selectedRefs, pageId, identity4]);
-  (0, import_react44.useLayoutEffect)(() => {
+  (0, import_react46.useLayoutEffect)(() => {
     if (!host.current) return;
     const measure = () => {
       const width = host.current.getBoundingClientRect().width;
@@ -47765,7 +48216,7 @@ function SvgSourceView({ scope, api, onAiTask, onPublished, onBackgroundStatus, 
   }, []);
   const pending = data?.turns.find((t) => t.status === "pending"), running = data?.turns.find(waiting), latest = data?.turns.at(-1), legacy = data?.legacy;
   const hasPending = Boolean(pending || running), activeTurn = running || pending || latest;
-  (0, import_react44.useEffect)(() => {
+  (0, import_react46.useEffect)(() => {
     if (!data) return;
     let live = true, timer2;
     const query = async () => {
@@ -47785,13 +48236,13 @@ function SvgSourceView({ scope, api, onAiTask, onPublished, onBackgroundStatus, 
       clearTimeout(timer2);
     };
   }, [data?.id, pollKey]);
-  (0, import_react44.useEffect)(() => {
+  (0, import_react46.useEffect)(() => {
     if (!data) return;
     const timer2 = setTimeout(() => setPollKey((n) => n + 1), 8e3);
     return () => clearTimeout(timer2);
   }, [data, pollKey]);
-  const autoEnded = (0, import_react44.useRef)(/* @__PURE__ */ new Set());
-  (0, import_react44.useEffect)(() => {
+  const autoEnded = (0, import_react46.useRef)(/* @__PURE__ */ new Set());
+  (0, import_react46.useEffect)(() => {
     if (!data) return;
     const stale = data.turns.filter((t) => waiting(t) && !t.proposal && t.task.runtimeState?.phase === "idle" && Date.now() - Date.parse(t.createdAt) > 1e4 && !autoEnded.current.has(t.taskId));
     if (!stale.length) return;
@@ -47809,14 +48260,14 @@ function SvgSourceView({ scope, api, onAiTask, onPublished, onBackgroundStatus, 
       live = false;
     };
   }, [data]);
-  (0, import_react44.useEffect)(() => {
+  (0, import_react46.useEffect)(() => {
     if (pending && pending.proposal.id !== lastProposal.current) {
       lastProposal.current = pending.proposal.id;
       setPreview({ sourceId: pending.proposal.sourceId, id: pending.proposal.id, kind: "proposal" });
       setMobileTab("page");
     }
   }, [pending?.proposal.id]);
-  (0, import_react44.useEffect)(() => {
+  (0, import_react46.useEffect)(() => {
     if (!preview || preview.sourceId === data?.sourceId) {
       setCandidate(null);
       return;
@@ -47999,7 +48450,7 @@ function SvgSourceView({ scope, api, onAiTask, onPublished, onBackgroundStatus, 
     if (data?.dirty || dirtyRef.current || hasPending || busy || nativeDraft.trim() || legacy?.status === "pending") setExitOpen(true);
     else onClose?.();
   }
-  (0, import_react44.useEffect)(() => {
+  (0, import_react46.useEffect)(() => {
     if (!closeRequestRef) return;
     closeRequestRef.current = close2;
     return () => {
@@ -48014,20 +48465,20 @@ function SvgSourceView({ scope, api, onAiTask, onPublished, onBackgroundStatus, 
     setPreview(null);
     setCandidate(null);
   };
-  return /* @__PURE__ */ import_react44.default.createElement("aside", { ref: host, className: `wtt-svg-editor nodrag nopan nowheel${compact ? " is-compact" : ""}`, "aria-label": "\u6E90\u6587\u4EF6\u7F16\u8F91\u5668", onPointerDown: (e) => e.stopPropagation(), onWheel: (e) => e.stopPropagation(), onKeyDown: (e) => e.stopPropagation() }, /* @__PURE__ */ import_react44.default.createElement(PanelHeader, { title: scope.title || "\u8BFE\u4EF6\u6E90\u6587\u4EF6", format: "\u6E90\u6587\u4EF6", downloadHref, downloadLabel: "\u4E0B\u8F7D\u5DF2\u4FDD\u5B58PPT", expanded: widthExpanded, expandLabel: "\u5168\u5C4F", restoreLabel: "\u7F29\u5C0F", onToggleWidth, onClose: () => void close2(), closeLabel: "\u5173\u95ED\u6E90\u6587\u4EF6\u7F16\u8F91\u5668" }), /* @__PURE__ */ import_react44.default.createElement(PanelToolbar, null, /* @__PURE__ */ import_react44.default.createElement("span", { className: "wtt-svg-save-state", role: "status" }, !data ? "\u6B63\u5728\u8BFB\u53D6\u6E90\u6587\u4EF6\u2026" : busy === "save" ? "\u6B63\u5728\u5BFC\u51FAPPT\uFF0C\u53EF\u7EE7\u7EED\u6D4F\u89C8" : dirtyRef.current ? "\u6709\u672A\u4FDD\u5B58\u4FEE\u6539" : data.dirty ? "\u6E90\u7A3F\u8349\u7A3F\u5DF2\u4FDD\u5B58" : "\u4E0E\u5DF2\u4FDD\u5B58\u7248\u672C\u4E00\u81F4"), /* @__PURE__ */ import_react44.default.createElement(UiButton, { size: "compact", disabled: !data || data.revision === 0 || Boolean(busy) || hasPending, title: "\u64A4\u9500\u4E0A\u4E00\u6B21\u4FEE\u6539\uFF08\u6539\u5B57\u3001\u5907\u6CE8\u6216\u5DF2\u5E94\u7528\u7684AI\u65B9\u6848\uFF09\uFF0C\u53EF\u8FDE\u7EED\u64A4\u9500", onClick: () => void action("undo", async () => {
+  return /* @__PURE__ */ import_react46.default.createElement("aside", { ref: host, className: `wtt-svg-editor nodrag nopan nowheel${compact ? " is-compact" : ""}`, "aria-label": "\u6E90\u6587\u4EF6\u7F16\u8F91\u5668", onPointerDown: (e) => e.stopPropagation(), onWheel: (e) => e.stopPropagation(), onKeyDown: (e) => e.stopPropagation() }, /* @__PURE__ */ import_react46.default.createElement(PanelHeader, { title: scope.title || "\u8BFE\u4EF6\u6E90\u6587\u4EF6", format: "\u6E90\u6587\u4EF6", downloadHref, downloadLabel: "\u4E0B\u8F7D\u5DF2\u4FDD\u5B58PPT", expanded: widthExpanded, expandLabel: "\u5168\u5C4F", restoreLabel: "\u7F29\u5C0F", onToggleWidth, onClose: () => void close2(), closeLabel: "\u5173\u95ED\u6E90\u6587\u4EF6\u7F16\u8F91\u5668" }), /* @__PURE__ */ import_react46.default.createElement(PanelToolbar, null, /* @__PURE__ */ import_react46.default.createElement("span", { className: "wtt-svg-save-state", role: "status" }, !data ? "\u6B63\u5728\u8BFB\u53D6\u6E90\u6587\u4EF6\u2026" : busy === "save" ? "\u6B63\u5728\u5BFC\u51FAPPT\uFF0C\u53EF\u7EE7\u7EED\u6D4F\u89C8" : dirtyRef.current ? "\u6709\u672A\u4FDD\u5B58\u4FEE\u6539" : data.dirty ? "\u6E90\u7A3F\u8349\u7A3F\u5DF2\u4FDD\u5B58" : "\u4E0E\u5DF2\u4FDD\u5B58\u7248\u672C\u4E00\u81F4"), /* @__PURE__ */ import_react46.default.createElement(UiButton, { size: "compact", disabled: !data || data.revision === 0 || Boolean(busy) || hasPending, title: "\u64A4\u9500\u4E0A\u4E00\u6B21\u4FEE\u6539\uFF08\u6539\u5B57\u3001\u5907\u6CE8\u6216\u5DF2\u5E94\u7528\u7684AI\u65B9\u6848\uFF09\uFF0C\u53EF\u8FDE\u7EED\u64A4\u9500", onClick: () => void action("undo", async () => {
     accept(await api.undo({ draftId: data.id, revision: data.revision }));
     currentView();
-  }) }, "\u64A4\u9500"), /* @__PURE__ */ import_react44.default.createElement(UiButton, { variant: "primary", disabled: !data || Boolean(busy) || hasPending || !data.dirty && !dirtyRef.current, onClick: () => void save().catch(() => {
-  }) }, busy === "save" ? "\u6B63\u5728\u4FDD\u5B58\u2026" : "\u4FDD\u5B58\u65B0\u7248\u672C")), error && /* @__PURE__ */ import_react44.default.createElement(UserError, { error, className: "wtt-svg-error" }), compact && /* @__PURE__ */ import_react44.default.createElement("div", { className: "wtt-svg-tabs", role: "tablist", "aria-label": "\u6E90\u6587\u4EF6\u5DE5\u4F5C\u533A" }, /* @__PURE__ */ import_react44.default.createElement(UiButton, { role: "tab", "aria-selected": mobileTab === "page", onClick: () => setMobileTab("page") }, "\u9875\u9762"), /* @__PURE__ */ import_react44.default.createElement(UiButton, { role: "tab", "aria-selected": mobileTab === "chat", onClick: () => setMobileTab("chat") }, "\u5BF9\u8BDD", pending ? " \xB7 \u5F85\u5E94\u7528" : running ? " \xB7 \u4FEE\u6539\u4E2D" : "")), /* @__PURE__ */ import_react44.default.createElement("div", { className: "wtt-svg-layout", style: { gridTemplateColumns: compact ? void 0 : `${effectiveChat}px 8px minmax(0,1fr)` } }, /* @__PURE__ */ import_react44.default.createElement("section", { className: "wtt-svg-chat-pane", hidden: compact && mobileTab !== "chat", "aria-label": "\u539F\u751F\u8BFE\u4EF6\u5BF9\u8BDD" }, activeTurn?.task.sessionId && activeTurn.task.sessionId !== data?.conversationSessionId && /* @__PURE__ */ import_react44.default.createElement("div", { className: "wtt-svg-chat-header" }, /* @__PURE__ */ import_react44.default.createElement(UiButton, { size: "compact", onClick: () => setHistoryOpen((value) => !value) }, historyOpen ? "\u8FD4\u56DE\u8BFE\u4EF6\u4FEE\u6539" : "\u67E5\u770B\u539F\u4EFB\u52A1")), data && renderEditorConversation?.({ identity: `svg:${data.id}:${historyOpen ? activeTurn?.task.sessionId : "edit"}`, sessionId: historyOpen ? activeTurn?.task.sessionId : data.conversationSessionId || void 0, onSession: historyOpen ? void 0 : (sessionId) => api.bindConversation({ draftId: data.id, sessionId }), owner: historyOpen ? void 0 : { ready: Boolean(data && !busy), autoCommand: true, uiKey: JSON.stringify([refs, elementId, selectedRefs]), label: refs.length ? `\u5DF2\u9009${refs.length}\u4E2A\u5BF9\u8C61\uFF08\u53EF\u8DE8\u9875\uFF09` : pageScope === "deck" ? "\u6574\u5957\u8BFE\u4EF6" : `\u7B2C${pageIndex + 1}\u9875 \xB7 ${page?.title || ""}`, prepare: prepareNative, submit: submitNative, onDraft: setNativeDraft, controls: /* @__PURE__ */ import_react44.default.createElement("div", { className: "wtt-svg-native-controls" }, /* @__PURE__ */ import_react44.default.createElement("div", { className: "wtt-svg-refs", role: "list", "aria-label": "\u5F15\u7528\u5BF9\u8C61" }, refs.map((r, i) => {
+  }) }, "\u64A4\u9500"), /* @__PURE__ */ import_react46.default.createElement(UiButton, { variant: "primary", disabled: !data || Boolean(busy) || hasPending || !data.dirty && !dirtyRef.current, onClick: () => void save().catch(() => {
+  }) }, busy === "save" ? "\u6B63\u5728\u4FDD\u5B58\u2026" : "\u4FDD\u5B58\u65B0\u7248\u672C")), error && /* @__PURE__ */ import_react46.default.createElement(UserError, { error, className: "wtt-svg-error" }), compact && /* @__PURE__ */ import_react46.default.createElement("div", { className: "wtt-svg-tabs", role: "tablist", "aria-label": "\u6E90\u6587\u4EF6\u5DE5\u4F5C\u533A" }, /* @__PURE__ */ import_react46.default.createElement(UiButton, { role: "tab", "aria-selected": mobileTab === "page", onClick: () => setMobileTab("page") }, "\u9875\u9762"), /* @__PURE__ */ import_react46.default.createElement(UiButton, { role: "tab", "aria-selected": mobileTab === "chat", onClick: () => setMobileTab("chat") }, "\u5BF9\u8BDD", pending ? " \xB7 \u5F85\u5E94\u7528" : running ? " \xB7 \u4FEE\u6539\u4E2D" : "")), /* @__PURE__ */ import_react46.default.createElement("div", { className: "wtt-svg-layout", style: { gridTemplateColumns: compact ? void 0 : `${effectiveChat}px 8px minmax(0,1fr)` } }, /* @__PURE__ */ import_react46.default.createElement("section", { className: "wtt-svg-chat-pane", hidden: compact && mobileTab !== "chat", "aria-label": "\u539F\u751F\u8BFE\u4EF6\u5BF9\u8BDD" }, activeTurn?.task.sessionId && activeTurn.task.sessionId !== data?.conversationSessionId && /* @__PURE__ */ import_react46.default.createElement("div", { className: "wtt-svg-chat-header" }, /* @__PURE__ */ import_react46.default.createElement(UiButton, { size: "compact", onClick: () => setHistoryOpen((value) => !value) }, historyOpen ? "\u8FD4\u56DE\u8BFE\u4EF6\u4FEE\u6539" : "\u67E5\u770B\u539F\u4EFB\u52A1")), data && renderEditorConversation?.({ identity: `svg:${data.id}:${historyOpen ? activeTurn?.task.sessionId : "edit"}`, sessionId: historyOpen ? activeTurn?.task.sessionId : data.conversationSessionId || void 0, onSession: historyOpen ? void 0 : (sessionId) => api.bindConversation({ draftId: data.id, sessionId }), owner: historyOpen ? void 0 : { ready: Boolean(data && !busy), autoCommand: true, uiKey: JSON.stringify([refs, elementId, selectedRefs]), label: refs.length ? `\u5DF2\u9009${refs.length}\u4E2A\u5BF9\u8C61\uFF08\u53EF\u8DE8\u9875\uFF09` : pageScope === "deck" ? "\u6574\u5957\u8BFE\u4EF6" : `\u7B2C${pageIndex + 1}\u9875 \xB7 ${page?.title || ""}`, prepare: prepareNative, submit: submitNative, onDraft: setNativeDraft, controls: /* @__PURE__ */ import_react46.default.createElement("div", { className: "wtt-svg-native-controls" }, /* @__PURE__ */ import_react46.default.createElement("div", { className: "wtt-svg-refs", role: "list", "aria-label": "\u5F15\u7528\u5BF9\u8C61" }, refs.map((r, i) => {
     const pageNo = viewDocument ? viewDocument.slides.findIndex((s) => s.id === r.pageId) + 1 : null, el = viewDocument?.slides.find((s) => s.id === r.pageId)?.elements.find((e) => e.id === r.elementId);
-    return /* @__PURE__ */ import_react44.default.createElement("span", { key: `${r.pageId}:${r.elementId}`, className: "wtt-svg-ref-chip", role: "listitem" }, /* @__PURE__ */ import_react44.default.createElement("b", null, i + 1), /* @__PURE__ */ import_react44.default.createElement("span", null, pageNo ? `P${pageNo}\xB7` : "", (el?.text || "").replace(/\s+/g, " ").trim().slice(0, 10) || "\u5BF9\u8C61"), /* @__PURE__ */ import_react44.default.createElement(UiButton, { variant: "custom", className: "wtt-svg-ref-x", "aria-label": `\u79FB\u51FA\u5F15\u7528\u5BF9\u8C61${i + 1}`, onClick: () => setRefs((previous) => previous.filter((x2) => !(x2.pageId === r.pageId && x2.elementId === r.elementId))) }, "\xD7"));
-  })), /* @__PURE__ */ import_react44.default.createElement("div", { className: "wtt-svg-range", role: "group", "aria-label": "AI\u4FEE\u6539\u8303\u56F4" }, /* @__PURE__ */ import_react44.default.createElement(UiButton, { size: "compact", "aria-pressed": !refs.length && pageScope === "page", disabled: Boolean(busy), onClick: () => {
+    return /* @__PURE__ */ import_react46.default.createElement("span", { key: `${r.pageId}:${r.elementId}`, className: "wtt-svg-ref-chip", role: "listitem" }, /* @__PURE__ */ import_react46.default.createElement("b", null, i + 1), /* @__PURE__ */ import_react46.default.createElement("span", null, pageNo ? `P${pageNo}\xB7` : "", (el?.text || "").replace(/\s+/g, " ").trim().slice(0, 10) || "\u5BF9\u8C61"), /* @__PURE__ */ import_react46.default.createElement(UiButton, { variant: "custom", className: "wtt-svg-ref-x", "aria-label": `\u79FB\u51FA\u5F15\u7528\u5BF9\u8C61${i + 1}`, onClick: () => setRefs((previous) => previous.filter((x2) => !(x2.pageId === r.pageId && x2.elementId === r.elementId))) }, "\xD7"));
+  })), /* @__PURE__ */ import_react46.default.createElement("div", { className: "wtt-svg-range", role: "group", "aria-label": "AI\u4FEE\u6539\u8303\u56F4" }, /* @__PURE__ */ import_react46.default.createElement(UiButton, { size: "compact", "aria-pressed": !refs.length && pageScope === "page", disabled: Boolean(busy), onClick: () => {
     setPageScope("page");
     setRefs([]);
-  } }, "\u5F53\u524D\u9875"), /* @__PURE__ */ import_react44.default.createElement(UiButton, { size: "compact", "aria-pressed": !refs.length && pageScope === "deck", disabled: Boolean(busy), onClick: () => {
+  } }, "\u5F53\u524D\u9875"), /* @__PURE__ */ import_react46.default.createElement(UiButton, { size: "compact", "aria-pressed": !refs.length && pageScope === "deck", disabled: Boolean(busy), onClick: () => {
     setPageScope("deck");
     setRefs([]);
-  } }, "\u6574\u5957\u8BFE\u4EF6")), elementId && /* @__PURE__ */ import_react44.default.createElement(UiButton, { size: "compact", onClick: () => setElementId(null) }, "\u53D6\u6D88\u9009\u62E9"), !!referenceList.length && /* @__PURE__ */ import_react44.default.createElement("details", null, /* @__PURE__ */ import_react44.default.createElement("summary", null, "\u56FE\u7247\u53C2\u8003 \xB7 ", selectedRefs.length), referenceList.map((ref) => /* @__PURE__ */ import_react44.default.createElement("label", { key: ref.id }, /* @__PURE__ */ import_react44.default.createElement("input", { type: "checkbox", checked: selectedRefs.includes(ref.id), onChange: (event) => setSelectedRefs((previous) => event.target.checked ? [...previous, ref.id] : previous.filter((id2) => id2 !== ref.id)) }), ref.name)))) }, onSettled: () => setPollKey((n) => n + 1) })), !compact && /* @__PURE__ */ import_react44.default.createElement("div", { className: "wtt-svg-splitter", role: "separator", tabIndex: 0, "aria-label": "\u8C03\u6574\u9884\u89C8\u4E0E\u5BF9\u8BDD\u5BBD\u5EA6", "aria-orientation": "vertical", "aria-valuemin": 260, "aria-valuemax": Math.round(maxChat), "aria-valuenow": Math.round(effectiveChat), onKeyDown: resizeKey, onPointerDown: (event) => {
+  } }, "\u6574\u5957\u8BFE\u4EF6")), elementId && /* @__PURE__ */ import_react46.default.createElement(UiButton, { size: "compact", onClick: () => setElementId(null) }, "\u53D6\u6D88\u9009\u62E9"), !!referenceList.length && /* @__PURE__ */ import_react46.default.createElement("details", null, /* @__PURE__ */ import_react46.default.createElement("summary", null, "\u56FE\u7247\u53C2\u8003 \xB7 ", selectedRefs.length), referenceList.map((ref) => /* @__PURE__ */ import_react46.default.createElement("label", { key: ref.id }, /* @__PURE__ */ import_react46.default.createElement("input", { type: "checkbox", checked: selectedRefs.includes(ref.id), onChange: (event) => setSelectedRefs((previous) => event.target.checked ? [...previous, ref.id] : previous.filter((id2) => id2 !== ref.id)) }), ref.name)))) }, onSettled: () => setPollKey((n) => n + 1) })), !compact && /* @__PURE__ */ import_react46.default.createElement("div", { className: "wtt-svg-splitter", role: "separator", tabIndex: 0, "aria-label": "\u8C03\u6574\u9884\u89C8\u4E0E\u5BF9\u8BDD\u5BBD\u5EA6", "aria-orientation": "vertical", "aria-valuemin": 260, "aria-valuemax": Math.round(maxChat), "aria-valuenow": Math.round(effectiveChat), onKeyDown: resizeKey, onPointerDown: (event) => {
     event.preventDefault();
     event.currentTarget.setPointerCapture(event.pointerId);
     drag.current = { x: event.clientX, width: effectiveChat };
@@ -48040,52 +48491,52 @@ function SvgSourceView({ scope, api, onAiTask, onPublished, onBackgroundStatus, 
     }
   }, onPointerCancel: () => {
     drag.current = null;
-  } }), /* @__PURE__ */ import_react44.default.createElement("section", { className: "wtt-svg-preview-pane", hidden: compact && mobileTab !== "page", "aria-label": "\u6E90\u6587\u4EF6\u9875\u9762" }, pending && /* @__PURE__ */ import_react44.default.createElement("div", { className: "wtt-svg-proposal-bar", role: "status", "aria-label": "\u63D0\u6848\u5F85\u786E\u8BA4" }, /* @__PURE__ */ import_react44.default.createElement("div", { className: "wtt-svg-proposal-bar-text" }, /* @__PURE__ */ import_react44.default.createElement("strong", null, "\u63D0\u6848\u5F85\u786E\u8BA4"), /* @__PURE__ */ import_react44.default.createElement("span", { title: pending.proposal.summary }, pending.proposal.summary), pending.baseRevision !== data.revision && /* @__PURE__ */ import_react44.default.createElement("span", { className: "wtt-svg-stale" }, "\u57FA\u4E8E\u8F83\u65E9\u8349\u7A3F")), /* @__PURE__ */ import_react44.default.createElement("div", { className: "wtt-svg-proposal-bar-actions" }, /* @__PURE__ */ import_react44.default.createElement(UiButton, { size: "compact", "aria-pressed": previewing, onClick: () => {
+  } }), /* @__PURE__ */ import_react46.default.createElement("section", { className: "wtt-svg-preview-pane", hidden: compact && mobileTab !== "page", "aria-label": "\u6E90\u6587\u4EF6\u9875\u9762" }, pending && /* @__PURE__ */ import_react46.default.createElement("div", { className: "wtt-svg-proposal-bar", role: "status", "aria-label": "\u63D0\u6848\u5F85\u786E\u8BA4" }, /* @__PURE__ */ import_react46.default.createElement("div", { className: "wtt-svg-proposal-bar-text" }, /* @__PURE__ */ import_react46.default.createElement("strong", null, "\u63D0\u6848\u5F85\u786E\u8BA4"), /* @__PURE__ */ import_react46.default.createElement("span", { title: pending.proposal.summary }, pending.proposal.summary), pending.baseRevision !== data.revision && /* @__PURE__ */ import_react46.default.createElement("span", { className: "wtt-svg-stale" }, "\u57FA\u4E8E\u8F83\u65E9\u8349\u7A3F")), /* @__PURE__ */ import_react46.default.createElement("div", { className: "wtt-svg-proposal-bar-actions" }, /* @__PURE__ */ import_react46.default.createElement(UiButton, { size: "compact", "aria-pressed": previewing, onClick: () => {
     if (pending) setPreview({ sourceId: pending.proposal.sourceId, id: pending.proposal.id, kind: "proposal" });
     else if (legacy?.sourceId) setPreview({ sourceId: legacy.sourceId, kind: "legacy" });
-  } }, "\u4FEE\u6539\u9884\u89C8"), /* @__PURE__ */ import_react44.default.createElement(UiButton, { size: "compact", variant: previewing ? "primary" : "quiet", "aria-pressed": !previewing, onClick: currentView }, "\u5F53\u524D\u8349\u7A3F"), /* @__PURE__ */ import_react44.default.createElement(UiButton, { size: "compact", variant: "primary", disabled: Boolean(busy) || pending.baseRevision !== data.revision, onClick: () => void applyProposal(pending) }, "\u5E94\u7528\u5230\u6E90\u7A3F"), /* @__PURE__ */ import_react44.default.createElement(UiButton, { size: "compact", disabled: Boolean(busy), onClick: () => void action("discard", async () => {
+  } }, "\u4FEE\u6539\u9884\u89C8"), /* @__PURE__ */ import_react46.default.createElement(UiButton, { size: "compact", variant: previewing ? "primary" : "quiet", "aria-pressed": !previewing, onClick: currentView }, "\u5F53\u524D\u8349\u7A3F"), /* @__PURE__ */ import_react46.default.createElement(UiButton, { size: "compact", variant: "primary", disabled: Boolean(busy) || pending.baseRevision !== data.revision, onClick: () => void applyProposal(pending) }, "\u5E94\u7528\u5230\u6E90\u7A3F"), /* @__PURE__ */ import_react46.default.createElement(UiButton, { size: "compact", disabled: Boolean(busy), onClick: () => void action("discard", async () => {
     accept(await api.discard({ draftId: data.id, proposalId: pending.proposal.id }));
     currentView();
-  }) }, "\u4E0D\u91C7\u7528"))), /* @__PURE__ */ import_react44.default.createElement(PanelToolbar, null, /* @__PURE__ */ import_react44.default.createElement(UiButton, { size: "compact", "aria-pressed": viewMode === "preview", disabled: !scope.artifactId, onClick: () => {
+  }) }, "\u4E0D\u91C7\u7528"))), /* @__PURE__ */ import_react46.default.createElement(PanelToolbar, null, /* @__PURE__ */ import_react46.default.createElement(UiButton, { size: "compact", "aria-pressed": viewMode === "preview", disabled: !scope.artifactId, onClick: () => {
     setViewMode("preview");
     setPreviewOpened(true);
-  } }, "\u9884\u89C8"), /* @__PURE__ */ import_react44.default.createElement(UiButton, { size: "compact", "aria-pressed": viewMode === "edit", onClick: () => setViewMode("edit") }, "\u7F16\u8F91"), viewMode === "preview" && /* @__PURE__ */ import_react44.default.createElement("span", null, "\u5DF2\u4FDD\u5B58PPT", data?.dirty ? " \xB7 \u6E90\u7A3F\u8349\u7A3F\u5C1A\u672A\u5BFC\u51FA" : "")), /* @__PURE__ */ import_react44.default.createElement("div", { className: "wtt-svg-native-file", hidden: viewMode !== "preview" }, previewOpened && savedPreview), /* @__PURE__ */ import_react44.default.createElement("div", { className: "wtt-svg-source-body", hidden: viewMode !== "edit" }, legacy?.taskId && /* @__PURE__ */ import_react44.default.createElement("details", { className: "wtt-svg-legacy" }, /* @__PURE__ */ import_react44.default.createElement("summary", null, "\u65E7\u7248\u6587\u5B57\u4FEE\u6539 \xB7 \u5DF2\u4FDD\u7559"), legacy.changes?.map((change, index2) => /* @__PURE__ */ import_react44.default.createElement("p", { key: index2 }, change.before, " \u2192 ", change.after)), /* @__PURE__ */ import_react44.default.createElement(UiButton, { size: "compact", disabled: !legacy.sourceId, onClick: () => setPreview({ sourceId: legacy.sourceId, kind: "legacy" }) }, "\u9884\u89C8\u65E7\u65B9\u6848"), /* @__PURE__ */ import_react44.default.createElement(UiButton, { size: "compact", disabled: Boolean(busy) || legacy.status !== "pending" || data.revision !== 0, onClick: () => void action("legacy", async () => {
+  } }, "\u9884\u89C8"), /* @__PURE__ */ import_react46.default.createElement(UiButton, { size: "compact", "aria-pressed": viewMode === "edit", onClick: () => setViewMode("edit") }, "\u7F16\u8F91"), viewMode === "preview" && /* @__PURE__ */ import_react46.default.createElement("span", null, "\u5DF2\u4FDD\u5B58PPT", data?.dirty ? " \xB7 \u6E90\u7A3F\u8349\u7A3F\u5C1A\u672A\u5BFC\u51FA" : "")), /* @__PURE__ */ import_react46.default.createElement("div", { className: "wtt-svg-native-file", hidden: viewMode !== "preview" }, previewOpened && savedPreview), /* @__PURE__ */ import_react46.default.createElement("div", { className: "wtt-svg-source-body", hidden: viewMode !== "edit" }, legacy?.taskId && /* @__PURE__ */ import_react46.default.createElement("details", { className: "wtt-svg-legacy" }, /* @__PURE__ */ import_react46.default.createElement("summary", null, "\u65E7\u7248\u6587\u5B57\u4FEE\u6539 \xB7 \u5DF2\u4FDD\u7559"), legacy.changes?.map((change, index2) => /* @__PURE__ */ import_react46.default.createElement("p", { key: index2 }, change.before, " \u2192 ", change.after)), /* @__PURE__ */ import_react46.default.createElement(UiButton, { size: "compact", disabled: !legacy.sourceId, onClick: () => setPreview({ sourceId: legacy.sourceId, kind: "legacy" }) }, "\u9884\u89C8\u65E7\u65B9\u6848"), /* @__PURE__ */ import_react46.default.createElement(UiButton, { size: "compact", disabled: Boolean(busy) || legacy.status !== "pending" || data.revision !== 0, onClick: () => void action("legacy", async () => {
     accept(await api.applyLegacy({ draftId: data.id, revision: data.revision }));
     currentView();
-  }) }, "\u5E94\u7528\u5230\u6E90\u7A3F")), !!data?.turns.length && /* @__PURE__ */ import_react44.default.createElement("details", { className: "wtt-svg-proposals", open: Boolean(pending) }, /* @__PURE__ */ import_react44.default.createElement("summary", null, "\u4FEE\u6539\u65B9\u6848", pending ? " \xB7 \u5F85\u786E\u8BA4" : ""), data.turns.map((turn) => /* @__PURE__ */ import_react44.default.createElement("div", { key: turn.id }, /* @__PURE__ */ import_react44.default.createElement("span", null, turnLabel(turn), turn.status === "pending" && turn.baseRevision !== data.revision ? " \xB7 \u57FA\u4E8E\u8F83\u65E9\u8349\u7A3F" : ""), turn.proposal ? /* @__PURE__ */ import_react44.default.createElement(import_react44.default.Fragment, null, /* @__PURE__ */ import_react44.default.createElement("p", null, turn.proposal.summary), /* @__PURE__ */ import_react44.default.createElement(UiButton, { size: "compact", onClick: () => {
+  }) }, "\u5E94\u7528\u5230\u6E90\u7A3F")), !!data?.turns.length && /* @__PURE__ */ import_react46.default.createElement("details", { className: "wtt-svg-proposals", open: Boolean(pending) }, /* @__PURE__ */ import_react46.default.createElement("summary", null, "\u4FEE\u6539\u65B9\u6848", pending ? " \xB7 \u5F85\u786E\u8BA4" : ""), data.turns.map((turn) => /* @__PURE__ */ import_react46.default.createElement("div", { key: turn.id }, /* @__PURE__ */ import_react46.default.createElement("span", null, turnLabel(turn), turn.status === "pending" && turn.baseRevision !== data.revision ? " \xB7 \u57FA\u4E8E\u8F83\u65E9\u8349\u7A3F" : ""), turn.proposal ? /* @__PURE__ */ import_react46.default.createElement(import_react46.default.Fragment, null, /* @__PURE__ */ import_react46.default.createElement("p", null, turn.proposal.summary), /* @__PURE__ */ import_react46.default.createElement(UiButton, { size: "compact", onClick: () => {
     setPreview({ sourceId: turn.proposal.sourceId, id: turn.proposal.id, kind: "proposal" });
     setViewMode("edit");
-  } }, "\u9884\u89C8\u4FEE\u6539"), turn.status === "pending" && /* @__PURE__ */ import_react44.default.createElement(import_react44.default.Fragment, null, /* @__PURE__ */ import_react44.default.createElement(UiButton, { size: "compact", variant: "primary", disabled: Boolean(busy) || turn.baseRevision !== data.revision, onClick: () => void applyProposal(turn) }, "\u5E94\u7528\u5230\u6E90\u7A3F"), /* @__PURE__ */ import_react44.default.createElement(UiButton, { size: "compact", disabled: Boolean(busy), onClick: () => void action("discard", async () => {
+  } }, "\u9884\u89C8\u4FEE\u6539"), turn.status === "pending" && /* @__PURE__ */ import_react46.default.createElement(import_react46.default.Fragment, null, /* @__PURE__ */ import_react46.default.createElement(UiButton, { size: "compact", variant: "primary", disabled: Boolean(busy) || turn.baseRevision !== data.revision, onClick: () => void applyProposal(turn) }, "\u5E94\u7528\u5230\u6E90\u7A3F"), /* @__PURE__ */ import_react46.default.createElement(UiButton, { size: "compact", disabled: Boolean(busy), onClick: () => void action("discard", async () => {
     accept(await api.discard({ draftId: data.id, proposalId: turn.proposal.id }));
     currentView();
-  }) }, "\u4E0D\u91C7\u7528"))) : waiting(turn) && turn.task.runtimeState?.phase === "idle" && /* @__PURE__ */ import_react44.default.createElement(UiButton, { size: "compact", onClick: () => void action("end-turn", async () => accept(await api.endTurn({ draftId: data.id, taskId: turn.taskId }))) }, "\u7ED3\u675F\u672C\u8F6E")))), pollError && /* @__PURE__ */ import_react44.default.createElement(UserError, { error: pollError }), /* @__PURE__ */ import_react44.default.createElement("div", { className: "wtt-svg-page-tools" }, /* @__PURE__ */ import_react44.default.createElement(UiButton, { size: "compact", "aria-label": showPages ? "\u6536\u8D77\u9010\u9875\u9884\u89C8" : "\u663E\u793A\u9010\u9875\u9884\u89C8", "aria-expanded": showPages, onClick: () => setPagesOpen(!showPages) }, "\u9875\u9762"), /* @__PURE__ */ import_react44.default.createElement(UiButton, { iconOnly: true, "aria-label": "\u4E0A\u4E00\u9875", disabled: !viewDocument || pageIndex <= 0, onClick: () => {
+  }) }, "\u4E0D\u91C7\u7528"))) : waiting(turn) && turn.task.runtimeState?.phase === "idle" && /* @__PURE__ */ import_react46.default.createElement(UiButton, { size: "compact", onClick: () => void action("end-turn", async () => accept(await api.endTurn({ draftId: data.id, taskId: turn.taskId }))) }, "\u7ED3\u675F\u672C\u8F6E")))), pollError && /* @__PURE__ */ import_react46.default.createElement(UserError, { error: pollError }), /* @__PURE__ */ import_react46.default.createElement("div", { className: "wtt-svg-page-tools" }, /* @__PURE__ */ import_react46.default.createElement(UiButton, { size: "compact", "aria-label": showPages ? "\u6536\u8D77\u9010\u9875\u9884\u89C8" : "\u663E\u793A\u9010\u9875\u9884\u89C8", "aria-expanded": showPages, onClick: () => setPagesOpen(!showPages) }, "\u9875\u9762"), /* @__PURE__ */ import_react46.default.createElement(UiButton, { iconOnly: true, "aria-label": "\u4E0A\u4E00\u9875", disabled: !viewDocument || pageIndex <= 0, onClick: () => {
     setPageId(viewDocument.slides[pageIndex - 1].id);
     setElementId(null);
-  } }, "\u2039"), /* @__PURE__ */ import_react44.default.createElement("select", { "aria-label": "\u5F53\u524D\u9875\u9762", value: page?.id || "", onChange: (e) => {
+  } }, "\u2039"), /* @__PURE__ */ import_react46.default.createElement("select", { "aria-label": "\u5F53\u524D\u9875\u9762", value: page?.id || "", onChange: (e) => {
     setPageId(e.target.value);
     setElementId(null);
-  } }, viewDocument?.slides.map((p, i) => /* @__PURE__ */ import_react44.default.createElement("option", { key: p.id, value: p.id }, i + 1, " \xB7 ", p.title || "\u672A\u547D\u540D\u9875"))), /* @__PURE__ */ import_react44.default.createElement(UiButton, { iconOnly: true, "aria-label": "\u4E0B\u4E00\u9875", disabled: !viewDocument || pageIndex >= viewDocument.slides.length - 1, onClick: () => {
+  } }, viewDocument?.slides.map((p, i) => /* @__PURE__ */ import_react46.default.createElement("option", { key: p.id, value: p.id }, i + 1, " \xB7 ", p.title || "\u672A\u547D\u540D\u9875"))), /* @__PURE__ */ import_react46.default.createElement(UiButton, { iconOnly: true, "aria-label": "\u4E0B\u4E00\u9875", disabled: !viewDocument || pageIndex >= viewDocument.slides.length - 1, onClick: () => {
     setPageId(viewDocument.slides[pageIndex + 1].id);
     setElementId(null);
-  } }, "\u203A")), /* @__PURE__ */ import_react44.default.createElement("div", { className: "wtt-svg-page-content" }, showPages && viewDocument && /* @__PURE__ */ import_react44.default.createElement(SvgPageRail, { document: viewDocument, pageId: page?.id, pageHref: (p) => api.pageHref({ draftId: data.id, sourceId, page: p.number }), onSelect: selectPage }), /* @__PURE__ */ import_react44.default.createElement("div", { className: "wtt-svg-art-space" }, viewDocument && page ? /* @__PURE__ */ import_react44.default.createElement(SvgInlinePage, { document: viewDocument, slide: page, renderedSlide: (previewing ? candidate : data.document)?.slides.find((p) => p.id === page.id), manifest: { status: "ready", draftId: data.id, revision: data.revision }, api: pageApi, selectedId: elementId, marks: !previewing && page && refs.length ? new Map(refs.map((r, i) => [r, i + 1]).filter(([r]) => r.pageId === page.id).map(([r, i]) => [r.elementId, i + 1])) : null, plus: !previewing && elementId ? { id: elementId, active: refs.some((r) => r.pageId === page.id && r.elementId === elementId) } : null, onPlusToggle: (id2) => setRefs((previous) => {
+  } }, "\u203A")), /* @__PURE__ */ import_react46.default.createElement("div", { className: "wtt-svg-page-content" }, showPages && viewDocument && /* @__PURE__ */ import_react46.default.createElement(SvgPageRail, { document: viewDocument, pageId: page?.id, pageHref: (p) => api.pageHref({ draftId: data.id, sourceId, page: p.number }), onSelect: selectPage }), /* @__PURE__ */ import_react46.default.createElement("div", { className: "wtt-svg-art-space" }, viewDocument && page ? /* @__PURE__ */ import_react46.default.createElement(SvgInlinePage, { document: viewDocument, slide: page, renderedSlide: (previewing ? candidate : data.document)?.slides.find((p) => p.id === page.id), manifest: { status: "ready", draftId: data.id, revision: data.revision }, api: pageApi, selectedId: elementId, marks: !previewing && page && refs.length ? new Map(refs.map((r, i) => [r, i + 1]).filter(([r]) => r.pageId === page.id).map(([r, i]) => [r.elementId, i + 1])) : null, plus: !previewing && elementId ? { id: elementId, active: refs.some((r) => r.pageId === page.id && r.elementId === elementId) } : null, onPlusToggle: (id2) => setRefs((previous) => {
     const on = previous.some((r) => r.pageId === page.id && r.elementId === id2);
     return on ? previous.filter((r) => !(r.pageId === page.id && r.elementId === id2)) : [...previous, { pageId: page.id, elementId: id2 }];
   }), onSelect: (id2) => setElementId(id2), onObjectSelect: !previewing && !blocked ? (id2) => setElementId(id2) : void 0, onEdit: changeText, onCommit: () => void persist2().catch(() => {
-  }), disabled: blocked, readOnly: previewing, onError: setError }) : /* @__PURE__ */ import_react44.default.createElement("p", { role: "status" }, previewing ? "\u6B63\u5728\u8BFB\u53D6\u4FEE\u6539\u9884\u89C8\u2026" : "\u6B63\u5728\u8BFB\u53D6\u6E90\u6587\u4EF6\u2026"))), page && /* @__PURE__ */ import_react44.default.createElement("details", { className: "wtt-svg-notes" }, /* @__PURE__ */ import_react44.default.createElement("summary", null, "\u8BB2\u5E08\u5907\u6CE8"), /* @__PURE__ */ import_react44.default.createElement("textarea", { "aria-label": "\u8BB2\u5E08\u5907\u6CE8", value: page.notes || "", readOnly: previewing || blocked, onChange: (event) => {
+  }), disabled: blocked, readOnly: previewing, onError: setError }) : /* @__PURE__ */ import_react46.default.createElement("p", { role: "status" }, previewing ? "\u6B63\u5728\u8BFB\u53D6\u4FEE\u6539\u9884\u89C8\u2026" : "\u6B63\u5728\u8BFB\u53D6\u6E90\u6587\u4EF6\u2026"))), page && /* @__PURE__ */ import_react46.default.createElement("details", { className: "wtt-svg-notes" }, /* @__PURE__ */ import_react46.default.createElement("summary", null, "\u8BB2\u5E08\u5907\u6CE8"), /* @__PURE__ */ import_react46.default.createElement("textarea", { "aria-label": "\u8BB2\u5E08\u5907\u6CE8", value: page.notes || "", readOnly: previewing || blocked, onChange: (event) => {
     const next = patchPptText(documentRef.current, page.id, null, event.target.value);
     documentRef.current = next;
     dirtyRef.current = Boolean(pptDocumentChanges(current.current.document, next).length);
     setLocalDocument(next);
   }, onBlur: () => void persist2().catch(() => {
-  }) }))))), exitOpen && /* @__PURE__ */ import_react44.default.createElement(EditorExitDialog, { onCancel: () => setExitOpen(false), onKeep: keepAndExit, onSave: () => save({ exit: true }), canSave: Boolean(data?.dirty || dirtyRef.current) && !hasPending, working: Boolean(busy), pending: hasPending || legacy?.status === "pending" }));
+  }) }))))), exitOpen && /* @__PURE__ */ import_react46.default.createElement(EditorExitDialog, { onCancel: () => setExitOpen(false), onKeep: keepAndExit, onSave: () => save({ exit: true }), canSave: Boolean(data?.dirty || dirtyRef.current) && !hasPending, working: Boolean(busy), pending: hasPending || legacy?.status === "pending" }));
 }
 
 // src/saved-ppt-preview.jsx
-var import_react45 = __toESM(require("react"), 1);
+var import_react47 = __toESM(require("react"), 1);
 function SavedPptPreview({ scope, endpoint: endpoint2, renderNativePreview }) {
-  const [source, setSource] = (0, import_react45.useState)(null), [error, setError] = (0, import_react45.useState)("");
+  const [source, setSource] = (0, import_react47.useState)(null), [error, setError] = (0, import_react47.useState)("");
   const identity4 = JSON.stringify([scope.artifactId, scope.hash, scope.requirementId]);
-  (0, import_react45.useEffect)(() => {
+  (0, import_react47.useEffect)(() => {
     let live = true;
     setSource(null);
     setError("");
@@ -48101,18 +48552,18 @@ function SavedPptPreview({ scope, endpoint: endpoint2, renderNativePreview }) {
       live = false;
     };
   }, [identity4]);
-  return /* @__PURE__ */ import_react45.default.createElement("section", { className: "wtt-saved-ppt-preview", "aria-label": "\u5DF2\u4FDD\u5B58PPT\u9884\u89C8" }, error ? /* @__PURE__ */ import_react45.default.createElement(UserError, { error }) : source ? renderNativePreview?.(source) || /* @__PURE__ */ import_react45.default.createElement(UserError, { error: "DSH\u539F\u751F\u9884\u89C8\u672A\u8FDE\u63A5" }) : /* @__PURE__ */ import_react45.default.createElement("p", { role: "status" }, scope.artifactId ? "\u6B63\u5728\u6253\u5F00\u5DF2\u4FDD\u5B58PPT\u9884\u89C8\u2026" : "\u5C1A\u672A\u4FDD\u5B58PPT\uFF0C\u8BF7\u5148\u7F16\u8F91\u6E90\u7A3F\u5E76\u4FDD\u5B58\u65B0\u7248\u672C\u3002"));
+  return /* @__PURE__ */ import_react47.default.createElement("section", { className: "wtt-saved-ppt-preview", "aria-label": "\u5DF2\u4FDD\u5B58PPT\u9884\u89C8" }, error ? /* @__PURE__ */ import_react47.default.createElement(UserError, { error }) : source ? renderNativePreview?.(source) || /* @__PURE__ */ import_react47.default.createElement(UserError, { error: "DSH\u539F\u751F\u9884\u89C8\u672A\u8FDE\u63A5" }) : /* @__PURE__ */ import_react47.default.createElement("p", { role: "status" }, scope.artifactId ? "\u6B63\u5728\u6253\u5F00\u5DF2\u4FDD\u5B58PPT\u9884\u89C8\u2026" : "\u5C1A\u672A\u4FDD\u5B58PPT\uFF0C\u8BF7\u5148\u7F16\u8F91\u6E90\u7A3F\u5E76\u4FDD\u5B58\u65B0\u7248\u672C\u3002"));
 }
 
 // src/outcome-viewer.jsx
-var import_react48 = __toESM(require("react"), 1);
+var import_react49 = __toESM(require("react"), 1);
 
 // src/document-preview.jsx
-var import_react46 = __toESM(require("react"), 1);
+var import_react48 = __toESM(require("react"), 1);
 function DocumentViewer({ sourceRef, hash, title, endpoint: endpoint2, requirementId, cardId, versionId, onClose, onSaved, onToggleWidth, widthExpanded, active = true, downloadHref, outcome = false, outcomeRole, fileActions, renderNativePreview }) {
-  const [data, setData] = (0, import_react46.useState)(null), [error, setError] = (0, import_react46.useState)(""), [notice, setNotice] = (0, import_react46.useState)(""), [busy, setBusy] = (0, import_react46.useState)(""), [menu, setMenu] = (0, import_react46.useState)(false);
-  const [manifest, setManifest] = (0, import_react46.useState)(null), [page, setPage] = (0, import_react46.useState)(1), [previewBusy, setPreviewBusy] = (0, import_react46.useState)(false), [previewError, setPreviewError] = (0, import_react46.useState)(""), [retry, setRetry] = (0, import_react46.useState)(0);
-  const mounted = (0, import_react46.useRef)(true), current = (0, import_react46.useRef)(null), polling = (0, import_react46.useRef)(null), previewRequest = (0, import_react46.useRef)(0), actions = (0, import_react46.useRef)(null), attempt = (0, import_react46.useRef)(null), chosenApp = (0, import_react46.useRef)("default");
+  const [data, setData] = (0, import_react48.useState)(null), [error, setError] = (0, import_react48.useState)(""), [notice, setNotice] = (0, import_react48.useState)(""), [busy, setBusy] = (0, import_react48.useState)(""), [menu, setMenu] = (0, import_react48.useState)(false);
+  const [manifest, setManifest] = (0, import_react48.useState)(null), [page, setPage] = (0, import_react48.useState)(1), [previewBusy, setPreviewBusy] = (0, import_react48.useState)(false), [previewError, setPreviewError] = (0, import_react48.useState)(""), [retry, setRetry] = (0, import_react48.useState)(0);
+  const mounted = (0, import_react48.useRef)(true), current = (0, import_react48.useRef)(null), polling = (0, import_react48.useRef)(null), previewRequest = (0, import_react48.useRef)(0), actions = (0, import_react48.useRef)(null), attempt = (0, import_react48.useRef)(null), chosenApp = (0, import_react48.useRef)("default");
   const send = async (action, input) => {
     const response = await fetch(endpoint2({}), { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action, data: input }) });
     const result = await response.json();
@@ -48141,7 +48592,7 @@ function DocumentViewer({ sourceRef, hash, title, endpoint: endpoint2, requireme
     polling.current = pending;
     return pending;
   }
-  (0, import_react46.useEffect)(() => {
+  (0, import_react48.useEffect)(() => {
     mounted.current = true;
     send("document-external-open", { sourceRef, hash, requirementId, cardId, versionId, ...outcome ? { outcome: true } : {} }).then((result) => {
       if (mounted.current) accept(result);
@@ -48153,7 +48604,7 @@ function DocumentViewer({ sourceRef, hash, title, endpoint: endpoint2, requireme
       previewRequest.current++;
     };
   }, []);
-  (0, import_react46.useEffect)(() => {
+  (0, import_react48.useEffect)(() => {
     if (!active || !data?.workingFile) return;
     const timer2 = setInterval(() => {
       if (!document.hidden) void refresh().catch(() => {
@@ -48167,7 +48618,7 @@ function DocumentViewer({ sourceRef, hash, title, endpoint: endpoint2, requireme
       window.removeEventListener("focus", focus2);
     };
   }, [active, data?.workingFile]);
-  (0, import_react46.useEffect)(() => {
+  (0, import_react48.useEffect)(() => {
     if (!menu) return;
     const close2 = (event) => {
       if (!actions.current?.contains(event.target)) setMenu(false);
@@ -48181,7 +48632,7 @@ function DocumentViewer({ sourceRef, hash, title, endpoint: endpoint2, requireme
       document.removeEventListener("keydown", key);
     };
   }, [menu]);
-  (0, import_react46.useEffect)(() => {
+  (0, import_react48.useEffect)(() => {
     if (!data || data.format === "csv" || renderNativePreview) return;
     const token = ++previewRequest.current, revision = data.revision;
     let cancelled = false;
@@ -48270,144 +48721,8 @@ function DocumentViewer({ sourceRef, hash, title, endpoint: endpoint2, requireme
   const status = !data ? "\u6B63\u5728\u51C6\u5907\u9884\u89C8\u2026" : data.state === "writing" ? "\u672C\u673A\u5E94\u7528\u6B63\u5728\u4FDD\u5B58\u2026" : data.state === "invalid" ? "\u5DE5\u4F5C\u526F\u672C\u672A\u80FD\u66F4\u65B0" : previewBusy ? "\u6B63\u5728\u66F4\u65B0\u9884\u89C8\u2026" : data.dirty ? "\u5DE5\u4F5C\u7A3F\u5DF2\u66F4\u65B0 \xB7 \u5C1A\u672A\u5F52\u6863" : data.workingFile ? "\u5DE5\u4F5C\u526F\u672C\u5C31\u7EEA \xB7 \u5C1A\u672A\u68C0\u6D4B\u5230\u65B0\u4FEE\u6539" : outcomeRole === "attachment" ? "\u9644\u4EF6 \xB7 \u539F\u6587\u4EF6\u4FDD\u7559" : "\u5F53\u524D\u6B63\u5F0F\u7248\u672C";
   const canSave = data?.dirty && !busy && !error && !["writing", "invalid"].includes(data.state) && (Boolean(renderNativePreview) || data.format === "csv" || !previewBusy && manifest?.revision === data.revision);
   const fileHref = data ? endpoint2({ documentDownload: data.id, revision: String(data.revision) }).href : downloadHref;
-  return /* @__PURE__ */ import_react46.default.createElement("aside", { className: "wtt-document-viewer wtt-document-external nodrag nopan nowheel", "aria-label": "\u6587\u6863\u9884\u89C8", onPointerDown: (e) => e.stopPropagation(), onKeyDown: (e) => e.stopPropagation() }, /* @__PURE__ */ import_react46.default.createElement(PanelHeader, { title, format: data?.format.toUpperCase() || "\u6587\u6863", downloadHref: fileHref, downloadLabel: data?.workingFile ? "\u4E0B\u8F7D\u5F53\u524D\u5DE5\u4F5C\u526F\u672C" : "\u4E0B\u8F7D\u5F53\u524D\u7248\u672C", expanded: widthExpanded, onToggleWidth, onClose, closeLabel: "\u5173\u95ED\u6587\u6863\u9884\u89C8" }), /* @__PURE__ */ import_react46.default.createElement(PanelToolbar, null, fileActions?.(Boolean(busy)), /* @__PURE__ */ import_react46.default.createElement("div", { className: "wtt-document-open", ref: actions }, /* @__PURE__ */ import_react46.default.createElement("div", { className: "wtt-document-open-split" }, /* @__PURE__ */ import_react46.default.createElement(UiButton, { variant: "quiet", type: "button", disabled: !data || !!busy || !data.nativeAvailable, onClick: () => void open() }, busy === "open" ? "\u6B63\u5728\u6253\u5F00\u2026" : data?.format === "pptx" ? "\u6253\u5F00 PPT" : "\u7528\u672C\u673A\u5E94\u7528\u7F16\u8F91"), /* @__PURE__ */ import_react46.default.createElement(UiButton, { variant: "quiet", type: "button", "aria-label": "\u9009\u62E9\u6253\u5F00\u65B9\u5F0F", "aria-expanded": menu, disabled: !data || !!busy || !data.nativeAvailable, onClick: () => setMenu(!menu) }, "\u2304")), menu && /* @__PURE__ */ import_react46.default.createElement("div", { className: "wtt-document-open-menu", role: "menu", "aria-label": "\u6253\u5F00\u65B9\u5F0F" }, data.applications.map((app) => /* @__PURE__ */ import_react46.default.createElement(UiButton, { variant: "custom", type: "button", role: "menuitem", key: app.id, onClick: () => void open(app.id) }, app.name)), /* @__PURE__ */ import_react46.default.createElement("hr", null), /* @__PURE__ */ import_react46.default.createElement(UiButton, { variant: "custom", type: "button", role: "menuitem", onClick: () => void reveal() }, data.workingFile ? "\u6253\u5F00\u5DE5\u4F5C\u7A3F\u6587\u4EF6\u5939" : "\u6253\u5F00\u6240\u5728\u6587\u4EF6\u5939"), /* @__PURE__ */ import_react46.default.createElement("a", { role: "menuitem", href: fileHref, download: true, onClick: () => setMenu(false) }, "\u4E0B\u8F7D\u9884\u89C8\u6587\u4EF6"), data.state === "invalid" && /* @__PURE__ */ import_react46.default.createElement(UiButton, { variant: "custom", type: "button", role: "menuitem", onClick: () => void open("default", true) }, "\u4ECE\u5F53\u524D\u9884\u89C8\u53E6\u5EFA\u526F\u672C"))), "    "), /* @__PURE__ */ import_react46.default.createElement("div", { className: "wtt-document-status" }, /* @__PURE__ */ import_react46.default.createElement("span", { role: "status" }, status), /* @__PURE__ */ import_react46.default.createElement(UiButton, { variant: "quiet", type: "button", "aria-label": "\u68C0\u67E5\u6587\u4EF6\u66F4\u65B0", disabled: !data || !!busy, onClick: () => void refresh().catch(() => {
-  }) }, "\u21BB"), data?.dirty && /* @__PURE__ */ import_react46.default.createElement(UiButton, { variant: "quiet", type: "button", disabled: !canSave, onClick: () => void save() }, busy === "save" ? "\u4FDD\u5B58\u4E2D\u2026" : outcome && !versionId ? "\u4FDD\u5B58\u4E3A\u6B63\u5F0F\u7248\u672C" : "\u4FDD\u5B58\u65B0\u7248\u672C")), (error || data?.error) && /* @__PURE__ */ import_react46.default.createElement(UserError, { error: error || data.error }), notice && /* @__PURE__ */ import_react46.default.createElement("p", { className: "wtt-document-notice", role: "status" }, notice, /* @__PURE__ */ import_react46.default.createElement(UiButton, { variant: "ghost", size: "compact", type: "button", "aria-label": "\u5173\u95ED\u6253\u5F00\u63D0\u793A", onClick: () => setNotice("") }, "\xD7")), /* @__PURE__ */ import_react46.default.createElement("div", { className: "wtt-document-preview-body" }, data && renderNativePreview ? renderNativePreview(data.previewSource) : data?.format === "csv" ? /* @__PURE__ */ import_react46.default.createElement(import_react46.default.Fragment, null, /* @__PURE__ */ import_react46.default.createElement("small", null, data.rows.length, " \u884C \xD7 ", data.rows[0]?.length || 0, " \u5217"), /* @__PURE__ */ import_react46.default.createElement("div", { className: "wtt-document-csv-readonly" }, /* @__PURE__ */ import_react46.default.createElement("table", { "aria-label": "CSV \u53EA\u8BFB\u9884\u89C8" }, /* @__PURE__ */ import_react46.default.createElement("tbody", null, data.rows.map((row, r) => /* @__PURE__ */ import_react46.default.createElement("tr", { key: r }, /* @__PURE__ */ import_react46.default.createElement("th", null, r + 1), row.map((cell, c) => /* @__PURE__ */ import_react46.default.createElement("td", { key: c }, cell)))))))) : data && /* @__PURE__ */ import_react46.default.createElement(import_react46.default.Fragment, null, previewError && /* @__PURE__ */ import_react46.default.createElement("div", null, /* @__PURE__ */ import_react46.default.createElement(UserError, { error: previewError }), /* @__PURE__ */ import_react46.default.createElement(UiButton, { variant: "quiet", type: "button", onClick: () => setRetry((n) => n + 1) }, "\u91CD\u65B0\u9884\u89C8")), manifest ? /* @__PURE__ */ import_react46.default.createElement(import_react46.default.Fragment, null, /* @__PURE__ */ import_react46.default.createElement("nav", { "aria-label": "\u6587\u6863\u9875\u7801" }, /* @__PURE__ */ import_react46.default.createElement(UiButton, { variant: "custom", type: "button", disabled: page <= 1, onClick: () => setPage(page - 1) }, "\u4E0A\u4E00\u9875"), /* @__PURE__ */ import_react46.default.createElement("span", null, "\u7B2C ", page, " / ", manifest.pageCount, " \u9875"), /* @__PURE__ */ import_react46.default.createElement(UiButton, { variant: "custom", type: "button", disabled: page >= manifest.pageCount, onClick: () => setPage(page + 1) }, "\u4E0B\u4E00\u9875")), /* @__PURE__ */ import_react46.default.createElement("img", { className: "wtt-document-preview-image", src: endpoint2({ documentDraftPage: data.id, revision: String(manifest.revision), page: String(page) }).href, alt: `${title} \xB7 \u7B2C${page}\u9875\u5B9E\u9645\u9884\u89C8` })) : !previewError && /* @__PURE__ */ import_react46.default.createElement("p", { role: "status" }, "\u6B63\u5728\u51C6\u5907\u5B9E\u9645\u5206\u9875\u2026"))), data && /* @__PURE__ */ import_react46.default.createElement("footer", { className: "wtt-document-file" }, /* @__PURE__ */ import_react46.default.createElement("span", { title: data.workingFile || data.fileName }, data.fileName, data.dirty ? " \xB7 \u5DE5\u4F5C\u7A3F" : ""), data.workingFile && /* @__PURE__ */ import_react46.default.createElement(UiButton, { variant: "quiet", type: "button", onClick: () => void reveal() }, "\u6587\u4EF6\u4F4D\u7F6E")));
-}
-
-// src/output-preview.jsx
-var import_react47 = __toESM(require("react"), 1);
-var fileBlocked = (status) => ["missing", "changed", "modified", "unavailable"].includes(status);
-var messageOf = (value) => value?.message || value?.error?.message || value?.error || String(value);
-function useDeckManifest({ artifactId, hash, loadPreview, enabled = true }) {
-  const identity4 = `${artifactId || ""}:${hash || ""}`;
-  const loader = (0, import_react47.useRef)(loadPreview);
-  loader.current = loadPreview;
-  const [attempt, setAttempt] = (0, import_react47.useState)(0);
-  const [result, setResult] = (0, import_react47.useState)(null);
-  const canLoad = Boolean(enabled && artifactId && hash && loadPreview);
-  (0, import_react47.useEffect)(() => {
-    if (!canLoad) return;
-    let disposed = false;
-    const controller = new AbortController();
-    Promise.resolve().then(() => loader.current({ artifactId, hash, signal: controller.signal })).then((manifest) => {
-      if (disposed) return;
-      if (manifest?.artifactId !== artifactId || manifest?.hash !== hash) throw new Error("\u8BFE\u4EF6\u9884\u89C8\u4E0E\u5F53\u524D\u6587\u4EF6\u7248\u672C\u4E0D\u4E00\u81F4\uFF0C\u8BF7\u91CD\u65B0\u8BFB\u53D6\u3002");
-      if (manifest.status !== "ready") throw new Error(messageOf(manifest.error || "\u6B64\u7248\u672C\u7684\u8BFE\u4EF6\u9884\u89C8\u672A\u80FD\u751F\u6210\u3002"));
-      const pages = manifest.pages;
-      if (!Array.isArray(pages) || !pages.length || manifest.pageCount !== pages.length || pages.some((page) => !Number.isInteger(page.number) || page.number < 1) || new Set(pages.map((page) => page.number)).size !== pages.length) throw new Error("\u8BFE\u4EF6\u9884\u89C8\u9875\u4FE1\u606F\u4E0D\u5B8C\u6574\uFF0C\u8BF7\u91CD\u65B0\u8BFB\u53D6\u3002");
-      setResult({ identity: identity4, attempt, manifest: { ...manifest, pages: [...pages].sort((a, b2) => a.number - b2.number) } });
-    }).catch((cause) => {
-      if (!disposed) setResult({ identity: identity4, attempt, error: messageOf(cause) });
-    });
-    return () => {
-      disposed = true;
-      controller.abort();
-    };
-  }, [artifactId, hash, canLoad, attempt]);
-  const current = result?.identity === identity4 && result.attempt === attempt ? result : null;
-  return {
-    identity: identity4,
-    attempt,
-    manifest: current?.manifest,
-    error: current?.error,
-    loading: canLoad && !current,
-    unavailable: !canLoad,
-    retry: () => setAttempt((value) => value + 1)
-  };
-}
-function PptCover({ artifactId, hash, loadPreview, getPageHref, src, title, onOpen, disabled, compact }) {
-  const preview = useDeckManifest({ artifactId, hash, loadPreview, enabled: !src && !disabled });
-  const [imageError, setImageError] = (0, import_react47.useState)("");
-  const page = preview.manifest?.pages.find((item) => item.number === preview.manifest.coverPage) || preview.manifest?.pages[0];
-  const image = src || page && getPageHref?.({ artifactId, hash, page: page.number });
-  const imageKey = `${image || ""}:${preview.attempt}`;
-  const failed = imageError === imageKey;
-  return /* @__PURE__ */ import_react47.default.createElement(UiButton, { variant: "custom", type: "button", className: "wtt-output-ppt-cover", disabled: disabled || !onOpen, onClick: (event) => {
-    if (!compact || event.detail === 0) {
-      event.stopPropagation();
-      onOpen?.();
-    }
-  }, onDoubleClick: compact ? (event) => {
-    event.stopPropagation();
-    onOpen?.();
-  } : void 0, "aria-label": `${compact ? "\u53CC\u51FB\u9010\u9875\u9884\u89C8" : "\u9010\u9875\u9884\u89C8"}\uFF1A${title || "PPT"}` }, image && !failed ? /* @__PURE__ */ import_react47.default.createElement("img", { key: imageKey, src: image, alt: `${title || "PPT"}\u5C01\u9762`, loading: "lazy", draggable: false, onError: () => setImageError(imageKey) }) : /* @__PURE__ */ import_react47.default.createElement("span", { className: "wtt-output-ppt-placeholder" }, preview.loading ? "\u6B63\u5728\u751F\u6210\u5C01\u9762\u2026" : preview.error ? "\u5C01\u9762\u6682\u4E0D\u53EF\u7528\uFF0C\u8BF7\u6253\u5F00\u8BFE\u4EF6\u67E5\u770B" : failed ? "\u5C01\u9762\u6682\u4E0D\u53EF\u7528" : "PPT \u8BFE\u4EF6"), /* @__PURE__ */ import_react47.default.createElement("span", { className: "wtt-output-ppt-caption" }, preview.manifest ? `${preview.manifest.pageCount} \u9875 \xB7 ` : "", compact ? "\u53CC\u51FB\u9010\u9875\u67E5\u770B" : "\u9010\u9875\u67E5\u770B"));
-}
-function OutputPreview({
-  type = "text",
-  title,
-  content,
-  extracted = true,
-  mime,
-  src,
-  downloadHref,
-  status = "ready",
-  onOpenDeck,
-  artifactId,
-  hash,
-  loadPreview,
-  getPageHref,
-  compact = false,
-  deferDesktopSeek = compact,
-  emptyMessage,
-  onOpenMedia
-}) {
-  const [mediaError, setMediaError] = (0, import_react47.useState)("");
-  const identity4 = `${type}:${src || ""}`;
-  const unavailable = fileBlocked(status);
-  const failed = mediaError === identity4;
-  const hasText = extracted !== false && typeof content === "string" && content.trim();
-  const previewText = compact && hasText && content.length > 600 ? content.slice(0, 600).replace(/[\uD800-\uDBFF]$/, "") + "\u2026" : content;
-  return /* @__PURE__ */ import_react47.default.createElement("section", { className: `wtt-output-preview is-${type}${compact ? " is-compact" : ""}`, "aria-label": `${title || "\u6210\u679C\u6587\u4EF6"}\u9884\u89C8` }, unavailable ? /* @__PURE__ */ import_react47.default.createElement("p", { className: "wtt-output-preview-note", role: "status" }, "\u6B64\u7248\u672C\u6587\u4EF6\u5DF2\u7F3A\u5931\u6216\u53D8\u5316\uFF0C\u65E0\u6CD5\u6CBF\u7528\u65E7\u9884\u89C8\uFF0C\u8BF7\u6838\u5BF9\u539F\u6587\u4EF6\u3002") : type === "pptx" ? /* @__PURE__ */ import_react47.default.createElement(PptCover, { artifactId, hash, loadPreview, getPageHref, src, title, onOpen: onOpenDeck, compact }) : type === "image" && src && !failed ? /* @__PURE__ */ import_react47.default.createElement("img", { key: identity4, className: "wtt-output-image", src, alt: title || "\u751F\u6210\u56FE\u7247", loading: "lazy", decoding: "async", draggable: false, onError: () => setMediaError(identity4) }) : type === "video" && src && !failed ? /* @__PURE__ */ import_react47.default.createElement(
-    VideoPreview,
-    {
-      key: identity4,
-      className: "wtt-output-video nodrag nopan nowheel",
-      src,
-      deferDesktopSeek,
-      "aria-label": title || "\u751F\u6210\u89C6\u9891",
-      onError: () => setMediaError(identity4),
-      onPointerDown: (event) => event.stopPropagation(),
-      onClick: (event) => event.stopPropagation(),
-      onDoubleClickCapture: (event) => {
-        if (compact && onOpenMedia) {
-          event.preventDefault();
-          event.stopPropagation();
-          onOpenMedia();
-        }
-      },
-      onDoubleClick: (event) => event.stopPropagation(),
-      onKeyDown: (event) => event.stopPropagation()
-    }
-  ) : ["image", "video"].includes(type) ? /* @__PURE__ */ import_react47.default.createElement("p", { className: "wtt-output-preview-note", role: "status" }, failed ? type === "video" ? "\u6D4F\u89C8\u5668\u65E0\u6CD5\u64AD\u653E\u6B64\u7248\u672C\uFF0C\u53EF\u4E0B\u8F7D\u539F\u89C6\u9891\u67E5\u770B\u3002" : "\u6B64\u7248\u672C\u56FE\u7247\u672A\u80FD\u52A0\u8F7D\uFF0C\u53EF\u4E0B\u8F7D\u539F\u56FE\u67E5\u770B\u3002" : emptyMessage || "\u5C1A\u672A\u53D6\u5F97\u53EF\u9884\u89C8\u7684\u6587\u4EF6\u3002") : hasText ? /* @__PURE__ */ import_react47.default.createElement("pre", { className: `wtt-output-text${compact ? "" : " nodrag nowheel"}` }, previewText) : /* @__PURE__ */ import_react47.default.createElement("p", { className: "wtt-output-preview-note" }, emptyMessage || (extracted === false ? "\u6B64\u683C\u5F0F\u5C1A\u672A\u63D0\u53D6\u53EF\u8BFB\u6B63\u6587\uFF0C\u53EF\u4E0B\u8F7D\u539F\u6587\u4EF6\u67E5\u770B\u3002" : "\u5C1A\u65E0\u5DF2\u4FDD\u5B58\u7684\u6587\u672C\u6210\u679C\u3002")), !compact && downloadHref && /* @__PURE__ */ import_react47.default.createElement("a", { className: "wtt-output-download", href: downloadHref, download: true, onClick: (event) => event.stopPropagation() }, "\u4E0B\u8F7D\u5F53\u524D\u7248\u672C"));
-}
-function DeckPreview({ artifactId, hash, title = "\u8BFE\u4EF6\u9884\u89C8", loadPreview, getPageHref, downloadHref, onClose }) {
-  const preview = useDeckManifest({ artifactId, hash, loadPreview });
-  const [selection2, setSelection] = (0, import_react47.useState)(null);
-  const [pageErrors, setPageErrors] = (0, import_react47.useState)(() => /* @__PURE__ */ new Set());
-  const identity4 = `${preview.identity}:${preview.attempt}`;
-  const pages = preview.manifest?.pages || [];
-  const selectedNumber = selection2?.identity === identity4 ? selection2.number : preview.manifest?.coverPage || pages[0]?.number;
-  const currentIndex = Math.max(0, pages.findIndex((page) => page.number === selectedNumber));
-  const current = pages[currentIndex];
-  const pageHref = (page) => getPageHref?.({ artifactId, hash, page: page.number });
-  const choose = (index2) => {
-    if (pages[index2]) setSelection({ identity: identity4, number: pages[index2].number });
-  };
-  const failPage = (number) => setPageErrors((previous) => new Set(previous).add(`${identity4}:${number}`));
-  function onKeyDown(event) {
-    event.stopPropagation();
-    if (event.key === "Escape" && onClose) {
-      event.preventDefault();
-      onClose();
-      return;
-    }
-    if (event.target?.closest("input,textarea,select,video") || !pages.length) return;
-    const target = { ArrowLeft: currentIndex - 1, ArrowRight: currentIndex + 1, Home: 0, End: pages.length - 1 }[event.key];
-    if (target === void 0) return;
-    event.preventDefault();
-    choose(Math.max(0, Math.min(pages.length - 1, target)));
-  }
-  return /* @__PURE__ */ import_react47.default.createElement("aside", { className: "wtt-deck-preview nodrag nopan nowheel", "aria-label": "PPT \u9010\u9875\u9884\u89C8", onPointerDown: (event) => event.stopPropagation(), onClick: (event) => event.stopPropagation(), onDoubleClick: (event) => event.stopPropagation(), onKeyDown }, /* @__PURE__ */ import_react47.default.createElement(PanelHeader, { title, subtitle: "PPT \xB7 \u5B9E\u9645\u8BFE\u4EF6\u9884\u89C8", downloadHref, onClose, closeLabel: "\u5173\u95ED\u8BFE\u4EF6\u9884\u89C8" }), preview.loading ? /* @__PURE__ */ import_react47.default.createElement("div", { className: "wtt-deck-feedback", role: "status" }, /* @__PURE__ */ import_react47.default.createElement("span", { className: "wtt-deck-loading", "aria-hidden": "true" }), /* @__PURE__ */ import_react47.default.createElement("p", null, "\u6B63\u5728\u8BFB\u53D6\u6B64\u7248\u672C\u7684\u5B9E\u9645\u5E7B\u706F\u7247\u2026"), /* @__PURE__ */ import_react47.default.createElement("small", null, "\u9996\u6B21\u9884\u89C8\u4F1A\u5728\u672C\u673A\u8F6C\u6362\uFF0C\u4E0D\u8C03\u7528\u6A21\u578B\u3002")) : preview.error || preview.unavailable ? /* @__PURE__ */ import_react47.default.createElement("div", { className: "wtt-deck-feedback", role: "alert" }, /* @__PURE__ */ import_react47.default.createElement("strong", null, "\u8BFE\u4EF6\u9884\u89C8\u6682\u4E0D\u53EF\u7528"), /* @__PURE__ */ import_react47.default.createElement("p", null, preview.error || "\u5F53\u524D\u6587\u4EF6\u7F3A\u5C11\u9884\u89C8\u4FE1\u606F\u3002"), /* @__PURE__ */ import_react47.default.createElement(UiButton, { variant: "quiet", type: "button", onClick: preview.retry, disabled: preview.unavailable }, "\u91CD\u65B0\u8BFB\u53D6\u9884\u89C8"), /* @__PURE__ */ import_react47.default.createElement("small", null, "\u6B63\u5F0F PPTX \u4FDD\u7559\uFF0C\u53EF\u4E0B\u8F7D\u539F\u6587\u4EF6\u67E5\u770B\u3002")) : /* @__PURE__ */ import_react47.default.createElement("div", { className: "wtt-deck-body" }, /* @__PURE__ */ import_react47.default.createElement("nav", { className: "wtt-deck-thumbnails", "aria-label": "\u5E7B\u706F\u7247\u7F29\u7565\u56FE" }, pages.map((page, index2) => /* @__PURE__ */ import_react47.default.createElement(UiButton, { variant: "custom", type: "button", key: `${identity4}:${page.number}`, "aria-label": `\u7B2C ${page.number} \u9875`, "aria-current": index2 === currentIndex ? "page" : void 0, onClick: () => choose(index2) }, /* @__PURE__ */ import_react47.default.createElement("span", null, page.number), /* @__PURE__ */ import_react47.default.createElement("img", { src: pageHref(page), alt: `\u7B2C ${page.number} \u9875\u7F29\u7565\u56FE`, loading: "lazy", decoding: "async", draggable: false })))), /* @__PURE__ */ import_react47.default.createElement("div", { className: "wtt-deck-stage" }, /* @__PURE__ */ import_react47.default.createElement("div", { className: "wtt-deck-page", tabIndex: 0, "aria-label": `\u7B2C ${current?.number || 1} \u9875\uFF0C\u5DE6\u53F3\u952E\u7FFB\u9875` }, current && !pageErrors.has(`${identity4}:${current.number}`) ? /* @__PURE__ */ import_react47.default.createElement("img", { key: `${identity4}:${current.number}`, src: pageHref(current), alt: `${title} \xB7 \u7B2C ${current.number} \u9875`, draggable: false, onError: () => failPage(current.number) }) : /* @__PURE__ */ import_react47.default.createElement("div", { className: "wtt-deck-feedback", role: "alert" }, /* @__PURE__ */ import_react47.default.createElement("p", null, "\u6B64\u9875\u9884\u89C8\u52A0\u8F7D\u5931\u8D25\u3002"), /* @__PURE__ */ import_react47.default.createElement(UiButton, { variant: "quiet", type: "button", onClick: preview.retry }, "\u91CD\u65B0\u8BFB\u53D6\u9884\u89C8"))), /* @__PURE__ */ import_react47.default.createElement("footer", { className: "wtt-deck-navigation" }, /* @__PURE__ */ import_react47.default.createElement(UiButton, { variant: "quiet", type: "button", onClick: () => choose(currentIndex - 1), disabled: currentIndex === 0 }, "\u4E0A\u4E00\u9875"), /* @__PURE__ */ import_react47.default.createElement("span", { "aria-live": "polite" }, "\u7B2C ", current?.number || 1, " \u9875 / \u5171 ", pages.length, " \u9875"), /* @__PURE__ */ import_react47.default.createElement(UiButton, { variant: "quiet", type: "button", onClick: () => choose(currentIndex + 1), disabled: currentIndex >= pages.length - 1 }, "\u4E0B\u4E00\u9875")), /* @__PURE__ */ import_react47.default.createElement("p", { className: "wtt-deck-derived-note" }, "\u6309\u6B64\u7248\u672C PPTX \u6E32\u67D3\uFF1B\u9884\u89C8\u56FE\u4E0D\u66FF\u4EE3\u53EF\u7F16\u8F91\u8BFE\u4EF6\u3002"), !!preview.manifest?.warnings?.length && /* @__PURE__ */ import_react47.default.createElement("details", { className: "wtt-deck-render-notes" }, /* @__PURE__ */ import_react47.default.createElement("summary", null, "\u6E32\u67D3\u63D0\u793A \xB7 ", preview.manifest.warnings.length), preview.manifest.warnings.map((warning, index2) => /* @__PURE__ */ import_react47.default.createElement("p", { key: index2 }, typeof warning === "string" ? warning : [warning.source, warning.message].filter(Boolean).join("\uFF1A")))))));
+  return /* @__PURE__ */ import_react48.default.createElement("aside", { className: "wtt-document-viewer wtt-document-external nodrag nopan nowheel", "aria-label": "\u6587\u6863\u9884\u89C8", onPointerDown: (e) => e.stopPropagation(), onKeyDown: (e) => e.stopPropagation() }, /* @__PURE__ */ import_react48.default.createElement(PanelHeader, { title, format: data?.format.toUpperCase() || "\u6587\u6863", downloadHref: fileHref, downloadLabel: data?.workingFile ? "\u4E0B\u8F7D\u5F53\u524D\u5DE5\u4F5C\u526F\u672C" : "\u4E0B\u8F7D\u5F53\u524D\u7248\u672C", expanded: widthExpanded, onToggleWidth, onClose, closeLabel: "\u5173\u95ED\u6587\u6863\u9884\u89C8" }), /* @__PURE__ */ import_react48.default.createElement(PanelToolbar, null, fileActions?.(Boolean(busy)), /* @__PURE__ */ import_react48.default.createElement("div", { className: "wtt-document-open", ref: actions }, /* @__PURE__ */ import_react48.default.createElement("div", { className: "wtt-document-open-split" }, /* @__PURE__ */ import_react48.default.createElement(UiButton, { variant: "quiet", type: "button", disabled: !data || !!busy || !data.nativeAvailable, onClick: () => void open() }, busy === "open" ? "\u6B63\u5728\u6253\u5F00\u2026" : data?.format === "pptx" ? "\u6253\u5F00 PPT" : "\u7528\u672C\u673A\u5E94\u7528\u7F16\u8F91"), /* @__PURE__ */ import_react48.default.createElement(UiButton, { variant: "quiet", type: "button", "aria-label": "\u9009\u62E9\u6253\u5F00\u65B9\u5F0F", "aria-expanded": menu, disabled: !data || !!busy || !data.nativeAvailable, onClick: () => setMenu(!menu) }, "\u2304")), menu && /* @__PURE__ */ import_react48.default.createElement("div", { className: "wtt-document-open-menu", role: "menu", "aria-label": "\u6253\u5F00\u65B9\u5F0F" }, data.applications.map((app) => /* @__PURE__ */ import_react48.default.createElement(UiButton, { variant: "custom", type: "button", role: "menuitem", key: app.id, onClick: () => void open(app.id) }, app.name)), /* @__PURE__ */ import_react48.default.createElement("hr", null), /* @__PURE__ */ import_react48.default.createElement(UiButton, { variant: "custom", type: "button", role: "menuitem", onClick: () => void reveal() }, data.workingFile ? "\u6253\u5F00\u5DE5\u4F5C\u7A3F\u6587\u4EF6\u5939" : "\u6253\u5F00\u6240\u5728\u6587\u4EF6\u5939"), /* @__PURE__ */ import_react48.default.createElement("a", { role: "menuitem", href: fileHref, download: true, onClick: () => setMenu(false) }, "\u4E0B\u8F7D\u9884\u89C8\u6587\u4EF6"), data.state === "invalid" && /* @__PURE__ */ import_react48.default.createElement(UiButton, { variant: "custom", type: "button", role: "menuitem", onClick: () => void open("default", true) }, "\u4ECE\u5F53\u524D\u9884\u89C8\u53E6\u5EFA\u526F\u672C"))), "    "), /* @__PURE__ */ import_react48.default.createElement("div", { className: "wtt-document-status" }, /* @__PURE__ */ import_react48.default.createElement("span", { role: "status" }, status), /* @__PURE__ */ import_react48.default.createElement(UiButton, { variant: "quiet", type: "button", "aria-label": "\u68C0\u67E5\u6587\u4EF6\u66F4\u65B0", disabled: !data || !!busy, onClick: () => void refresh().catch(() => {
+  }) }, "\u21BB"), data?.dirty && /* @__PURE__ */ import_react48.default.createElement(UiButton, { variant: "quiet", type: "button", disabled: !canSave, onClick: () => void save() }, busy === "save" ? "\u4FDD\u5B58\u4E2D\u2026" : outcome && !versionId ? "\u4FDD\u5B58\u4E3A\u6B63\u5F0F\u7248\u672C" : "\u4FDD\u5B58\u65B0\u7248\u672C")), (error || data?.error) && /* @__PURE__ */ import_react48.default.createElement(UserError, { error: error || data.error }), notice && /* @__PURE__ */ import_react48.default.createElement("p", { className: "wtt-document-notice", role: "status" }, notice, /* @__PURE__ */ import_react48.default.createElement(UiButton, { variant: "ghost", size: "compact", type: "button", "aria-label": "\u5173\u95ED\u6253\u5F00\u63D0\u793A", onClick: () => setNotice("") }, "\xD7")), /* @__PURE__ */ import_react48.default.createElement("div", { className: "wtt-document-preview-body" }, data && renderNativePreview ? renderNativePreview(data.previewSource) : data?.format === "csv" ? /* @__PURE__ */ import_react48.default.createElement(import_react48.default.Fragment, null, /* @__PURE__ */ import_react48.default.createElement("small", null, data.rows.length, " \u884C \xD7 ", data.rows[0]?.length || 0, " \u5217"), /* @__PURE__ */ import_react48.default.createElement("div", { className: "wtt-document-csv-readonly" }, /* @__PURE__ */ import_react48.default.createElement("table", { "aria-label": "CSV \u53EA\u8BFB\u9884\u89C8" }, /* @__PURE__ */ import_react48.default.createElement("tbody", null, data.rows.map((row, r) => /* @__PURE__ */ import_react48.default.createElement("tr", { key: r }, /* @__PURE__ */ import_react48.default.createElement("th", null, r + 1), row.map((cell, c) => /* @__PURE__ */ import_react48.default.createElement("td", { key: c }, cell)))))))) : data && /* @__PURE__ */ import_react48.default.createElement(import_react48.default.Fragment, null, previewError && /* @__PURE__ */ import_react48.default.createElement("div", null, /* @__PURE__ */ import_react48.default.createElement(UserError, { error: previewError }), /* @__PURE__ */ import_react48.default.createElement(UiButton, { variant: "quiet", type: "button", onClick: () => setRetry((n) => n + 1) }, "\u91CD\u65B0\u9884\u89C8")), manifest ? /* @__PURE__ */ import_react48.default.createElement(import_react48.default.Fragment, null, /* @__PURE__ */ import_react48.default.createElement("nav", { "aria-label": "\u6587\u6863\u9875\u7801" }, /* @__PURE__ */ import_react48.default.createElement(UiButton, { variant: "custom", type: "button", disabled: page <= 1, onClick: () => setPage(page - 1) }, "\u4E0A\u4E00\u9875"), /* @__PURE__ */ import_react48.default.createElement("span", null, "\u7B2C ", page, " / ", manifest.pageCount, " \u9875"), /* @__PURE__ */ import_react48.default.createElement(UiButton, { variant: "custom", type: "button", disabled: page >= manifest.pageCount, onClick: () => setPage(page + 1) }, "\u4E0B\u4E00\u9875")), /* @__PURE__ */ import_react48.default.createElement("img", { className: "wtt-document-preview-image", src: endpoint2({ documentDraftPage: data.id, revision: String(manifest.revision), page: String(page) }).href, alt: `${title} \xB7 \u7B2C${page}\u9875\u5B9E\u9645\u9884\u89C8` })) : !previewError && /* @__PURE__ */ import_react48.default.createElement("p", { role: "status" }, "\u6B63\u5728\u51C6\u5907\u5B9E\u9645\u5206\u9875\u2026"))), data && /* @__PURE__ */ import_react48.default.createElement("footer", { className: "wtt-document-file" }, /* @__PURE__ */ import_react48.default.createElement("span", { title: data.workingFile || data.fileName }, data.fileName, data.dirty ? " \xB7 \u5DE5\u4F5C\u7A3F" : ""), data.workingFile && /* @__PURE__ */ import_react48.default.createElement(UiButton, { variant: "quiet", type: "button", onClick: () => void reveal() }, "\u6587\u4EF6\u4F4D\u7F6E")));
 }
 
 // src/outcome-viewer.jsx
@@ -48429,9 +48744,9 @@ function OutcomeViewer({
   onPinProjectFile,
   onLocateProjectFile
 }) {
-  const [manifest, setManifest] = (0, import_react48.useState)(null), [selected2, setSelected] = (0, import_react48.useState)(""), [sourceBinding, setSource] = (0, import_react48.useState)(null);
-  const [error, setError] = (0, import_react48.useState)("");
-  const [svgBinding, setSvgBinding] = (0, import_react48.useState)(null), [svgChoice, setSvgChoice] = (0, import_react48.useState)("");
+  const [manifest, setManifest] = (0, import_react49.useState)(null), [selected2, setSelected] = (0, import_react49.useState)(""), [sourceBinding, setSource] = (0, import_react49.useState)(null);
+  const [error, setError] = (0, import_react49.useState)("");
+  const [svgBinding, setSvgBinding] = (0, import_react49.useState)(null), [svgChoice, setSvgChoice] = (0, import_react49.useState)("");
   const identity4 = JSON.stringify({ ...target, title: void 0, displayTitle: void 0 });
   const read = async (query) => {
     const response = await fetch(endpoint2(query), { credentials: "same-origin" });
@@ -48439,7 +48754,7 @@ function OutcomeViewer({
     if (!response.ok) throw new Error(result.error || "\u6587\u4EF6\u8BFB\u53D6\u5931\u8D25\u3002");
     return result;
   };
-  (0, import_react48.useEffect)(() => {
+  (0, import_react49.useEffect)(() => {
     let live = true;
     setManifest(null);
     setSource(null);
@@ -48469,7 +48784,7 @@ function OutcomeViewer({
   const file = manifest?.files.find((item) => item.sourceRef === selected2);
   const selectionKey = `${identity4}:${selected2}:${file?.hash || ""}`;
   const source = sourceBinding?.key === selectionKey ? sourceBinding.value : null;
-  (0, import_react48.useEffect)(() => {
+  (0, import_react49.useEffect)(() => {
     if (!file) return;
     let live = true;
     setSource(null);
@@ -48488,7 +48803,7 @@ function OutcomeViewer({
       live = false;
     };
   }, [selectionKey, Boolean(file)]);
-  (0, import_react48.useEffect)(() => {
+  (0, import_react49.useEffect)(() => {
     if (!source || !active) return;
     const textLike = ["md", "markdown", "txt", "csv", "json", "jsonl", "yaml", "yml", "html", "css", "js", "mjs", "py", "xml", "log"].includes(source.format);
     if (target.projectPath ? !textLike : !["html", "htm", "md", "markdown"].includes(source.format)) return;
@@ -48510,7 +48825,7 @@ function OutcomeViewer({
   }, [source?.path, source?.hash, active, target.projectPath]);
   const editScope = source?.format === "pptx" && file?.artifactId && manifest?.cardId ? { requirementId: target.requirementId, cardId: manifest.cardId, versionId: manifest.versionId, artifactId: file.artifactId, hash: source.hash, outcome: true } : null;
   const svg = svgBinding?.key === selectionKey ? svgBinding.value : null;
-  (0, import_react48.useEffect)(() => {
+  (0, import_react49.useEffect)(() => {
     if (!editScope) return;
     let live = true;
     setSvgBinding(null);
@@ -48535,7 +48850,7 @@ function OutcomeViewer({
   const isImage = source && (source.mime?.startsWith("image/") || ["png", "jpg", "jpeg", "webp", "gif"].includes(source.format?.toLowerCase()));
   const imageHref = isImage && target.projectPath ? endpoint2({ reviewImage: source.originalPath, hash: source.hash }).href : downloadHref;
   const otherWebProject = source?.format === "pptx" && manifest?.slideProject?.artifactId !== file?.artifactId;
-  const choices = (disabled) => /* @__PURE__ */ import_react48.default.createElement(import_react48.default.Fragment, null, manifest?.files.length > 1 && /* @__PURE__ */ import_react48.default.createElement("div", { className: "wtt-outcome-picker" }, /* @__PURE__ */ import_react48.default.createElement("select", { "aria-label": "\u9009\u62E9\u6210\u679C\u6587\u4EF6", value: selected2, disabled, onChange: (e) => setSelected(e.target.value) }, manifest.files.map((item) => /* @__PURE__ */ import_react48.default.createElement("option", { key: item.sourceRef, value: item.sourceRef }, item.format?.toUpperCase(), " \xB7 ", item.name, item.role === "attachment" ? " \xB7 \u9644\u4EF6" : "")))), editScope && /* @__PURE__ */ import_react48.default.createElement(
+  const choices = (disabled) => /* @__PURE__ */ import_react49.default.createElement(import_react49.default.Fragment, null, manifest?.files.length > 1 && /* @__PURE__ */ import_react49.default.createElement("div", { className: "wtt-outcome-picker" }, /* @__PURE__ */ import_react49.default.createElement("select", { "aria-label": "\u9009\u62E9\u6210\u679C\u6587\u4EF6", value: selected2, disabled, onChange: (e) => setSelected(e.target.value) }, manifest.files.map((item) => /* @__PURE__ */ import_react49.default.createElement("option", { key: item.sourceRef, value: item.sourceRef }, item.format?.toUpperCase(), " \xB7 ", item.name, item.role === "attachment" ? " \xB7 \u9644\u4EF6" : "")))), editScope && /* @__PURE__ */ import_react49.default.createElement(
     UiButton,
     {
       variant: "quiet",
@@ -48547,8 +48862,8 @@ function OutcomeViewer({
       }
     },
     "\u7F16\u8F91\u6E90\u6587\u4EF6"
-  ), editScope && svg?.candidates?.length > 1 && /* @__PURE__ */ import_react48.default.createElement("select", { "aria-label": "\u9009\u62E9SVG\u6E90\u5DE5\u7A0B", value: svgChoice, disabled, onChange: (e) => setSvgChoice(e.target.value) }, /* @__PURE__ */ import_react48.default.createElement("option", { value: "" }, "\u9009\u62E9\u6E90\u5DE5\u7A0B\u2026"), svg.candidates.map((c) => /* @__PURE__ */ import_react48.default.createElement("option", { key: c.id, value: c.id }, c.path))), !editScope && manifest?.slideProject && /* @__PURE__ */ import_react48.default.createElement(UiButton, { variant: "quiet", disabled, onClick: () => onOpenSlides?.(manifest) }, "\u7F16\u8F91\u6E90\u6587\u4EF6"));
-  if (canModify) return /* @__PURE__ */ import_react48.default.createElement(
+  ), editScope && svg?.candidates?.length > 1 && /* @__PURE__ */ import_react49.default.createElement("select", { "aria-label": "\u9009\u62E9SVG\u6E90\u5DE5\u7A0B", value: svgChoice, disabled, onChange: (e) => setSvgChoice(e.target.value) }, /* @__PURE__ */ import_react49.default.createElement("option", { value: "" }, "\u9009\u62E9\u6E90\u5DE5\u7A0B\u2026"), svg.candidates.map((c) => /* @__PURE__ */ import_react49.default.createElement("option", { key: c.id, value: c.id }, c.path))), !editScope && manifest?.slideProject && /* @__PURE__ */ import_react49.default.createElement(UiButton, { variant: "quiet", disabled, onClick: () => onOpenSlides?.(manifest) }, "\u7F16\u8F91\u6E90\u6587\u4EF6"));
+  if (canModify) return /* @__PURE__ */ import_react49.default.createElement(
     DocumentViewer,
     {
       key: selectionKey,
@@ -48571,7 +48886,7 @@ function OutcomeViewer({
       widthExpanded
     }
   );
-  return /* @__PURE__ */ import_react48.default.createElement("aside", { className: "wtt-outcome-viewer nodrag nopan nowheel", "aria-label": target.reviewDraft ? "\u5F85\u5BA1\u7A3F\u9884\u89C8" : "\u6210\u679C\u6587\u4EF6\u9884\u89C8", onPointerDown: (e) => e.stopPropagation(), onKeyDown: (e) => e.stopPropagation() }, /* @__PURE__ */ import_react48.default.createElement(
+  return /* @__PURE__ */ import_react49.default.createElement("aside", { className: "wtt-outcome-viewer nodrag nopan nowheel", "aria-label": target.reviewDraft ? "\u5F85\u5BA1\u7A3F\u9884\u89C8" : "\u6210\u679C\u6587\u4EF6\u9884\u89C8", onPointerDown: (e) => e.stopPropagation(), onKeyDown: (e) => e.stopPropagation() }, /* @__PURE__ */ import_react49.default.createElement(
     PanelHeader,
     {
       title: target.displayTitle || manifest?.displayTitle || file?.name || target.title || "\u6210\u679C\u6587\u4EF6",
@@ -48582,7 +48897,7 @@ function OutcomeViewer({
       onClose,
       closeLabel: "\u5173\u95ED\u6210\u679C\u9884\u89C8"
     }
-  ), /* @__PURE__ */ import_react48.default.createElement(PanelToolbar, null, choices(false), onPinProjectFile && /* @__PURE__ */ import_react48.default.createElement(UiButton, { variant: "quiet", "aria-pressed": Boolean(projectFilePinned), onClick: onPinProjectFile }, projectFilePinned ? "\u53D6\u6D88\u56FA\u5B9A" : "\u56FA\u5B9A\u9884\u89C8"), onLocateProjectFile && /* @__PURE__ */ import_react48.default.createElement(UiButton, { variant: "quiet", onClick: onLocateProjectFile }, "\u5728\u9879\u76EE\u6587\u4EF6\u4E2D\u5B9A\u4F4D"), onAdd2 && source && /* @__PURE__ */ import_react48.default.createElement(UiButton, { variant: "quiet", onClick: () => onAdd2({ path: target.projectPath, name: source.name, hash: source.hash, directory: false }) }, "\u6DFB\u52A0\u5230\u753B\u5E03")), file?.role === "attachment" && /* @__PURE__ */ import_react48.default.createElement("div", { className: "wtt-outcome-status", role: "status" }, "\u9644\u4EF6 \xB7 \u672A\u4F5C\u4E3A\u6B63\u5F0F\u7248\u672C\u5F52\u6863"), /* @__PURE__ */ import_react48.default.createElement("div", { className: "wtt-outcome-viewer-body" }, error ? /* @__PURE__ */ import_react48.default.createElement(UserError, { error }) : source ? isImage ? /* @__PURE__ */ import_react48.default.createElement(OutputPreview, { type: "image", title: source.name, src: imageHref, status: source.status }) : seekableVideo ? /* @__PURE__ */ import_react48.default.createElement(
+  ), /* @__PURE__ */ import_react49.default.createElement(PanelToolbar, null, choices(false), onPinProjectFile && /* @__PURE__ */ import_react49.default.createElement(UiButton, { variant: "quiet", "aria-pressed": Boolean(projectFilePinned), onClick: onPinProjectFile }, projectFilePinned ? "\u53D6\u6D88\u56FA\u5B9A" : "\u56FA\u5B9A\u9884\u89C8"), onLocateProjectFile && /* @__PURE__ */ import_react49.default.createElement(UiButton, { variant: "quiet", onClick: onLocateProjectFile }, "\u5728\u9879\u76EE\u6587\u4EF6\u4E2D\u5B9A\u4F4D"), onAdd2 && source && /* @__PURE__ */ import_react49.default.createElement(UiButton, { variant: "quiet", onClick: () => onAdd2({ path: target.projectPath, name: source.name, hash: source.hash, directory: false }) }, "\u6DFB\u52A0\u5230\u753B\u5E03")), file?.role === "attachment" && /* @__PURE__ */ import_react49.default.createElement("div", { className: "wtt-outcome-status", role: "status" }, "\u9644\u4EF6 \xB7 \u672A\u4F5C\u4E3A\u6B63\u5F0F\u7248\u672C\u5F52\u6863"), /* @__PURE__ */ import_react49.default.createElement("div", { className: "wtt-outcome-viewer-body" }, error ? /* @__PURE__ */ import_react49.default.createElement(UserError, { error }) : source ? isImage ? /* @__PURE__ */ import_react49.default.createElement(OutputPreview, { type: "image", title: source.name, src: imageHref, status: source.status }) : seekableVideo ? /* @__PURE__ */ import_react49.default.createElement(
     OutputPreview,
     {
       type: "video",
@@ -48591,14 +48906,14 @@ function OutcomeViewer({
       deferDesktopSeek: Boolean(target.projectPath),
       emptyMessage: source.videoError ? `${source.videoError}\u3002\u53EF\u4E0B\u8F7D\u539F\u89C6\u9891\u67E5\u770B\u3002` : void 0
     }
-  ) : source.format === "mov" ? /* @__PURE__ */ import_react48.default.createElement(VideoPreview, { key: selectionKey, src: videoHref, "aria-label": source.name }) : renderNativePreview?.(source) || /* @__PURE__ */ import_react48.default.createElement(UserError, { error: "DSH \u539F\u751F\u6587\u4EF6\u9884\u89C8\u5C1A\u672A\u8FDE\u63A5\u3002" }) : /* @__PURE__ */ import_react48.default.createElement("p", { role: "status" }, "\u6B63\u5728\u8BFB\u53D6\u6210\u679C\u6587\u4EF6\u2026")));
+  ) : source.format === "mov" ? /* @__PURE__ */ import_react49.default.createElement(VideoPreview, { key: selectionKey, src: videoHref, "aria-label": source.name }) : renderNativePreview?.(source) || /* @__PURE__ */ import_react49.default.createElement(UserError, { error: "DSH \u539F\u751F\u6587\u4EF6\u9884\u89C8\u5C1A\u672A\u8FDE\u63A5\u3002" }) : /* @__PURE__ */ import_react49.default.createElement("p", { role: "status" }, "\u6B63\u5728\u8BFB\u53D6\u6210\u679C\u6587\u4EF6\u2026")));
 }
 
 // src/canvas.jsx
 var import_react72 = __toESM(require("react"), 1);
 
 // src/whiteboard-nodes.jsx
-var import_react49 = __toESM(require("react"), 1);
+var import_react50 = __toESM(require("react"), 1);
 var COLOURS = {
   cream: { label: "\u7C73\u9EC4", paper: "#fff4cb", line: "#eadba7" },
   blue: { label: "\u6D45\u84DD", paper: "#e6efff", line: "#bdcfee" },
@@ -48608,25 +48923,25 @@ var COLOURS = {
 };
 var KINDS2 = { text: "\u6587\u5B57", note: "\u4FBF\u7B7E", shape: "\u56FE\u5F62" };
 var stop2 = (event) => event.stopPropagation();
-var WhiteboardNode = (0, import_react49.memo)(function WhiteboardNode2({ id: id2, data, selected: selected2, isConnectable }) {
-  const [editing, setEditing] = (0, import_react49.useState)(false);
-  const [draft, setDraft] = (0, import_react49.useState)(data.text || "");
-  const editor = (0, import_react49.useRef)(null);
-  const closed = (0, import_react49.useRef)(null);
-  const autoEditStarted = (0, import_react49.useRef)(false);
-  const editingRef = (0, import_react49.useRef)(false);
+var WhiteboardNode = (0, import_react50.memo)(function WhiteboardNode2({ id: id2, data, selected: selected2, isConnectable }) {
+  const [editing, setEditing] = (0, import_react50.useState)(false);
+  const [draft, setDraft] = (0, import_react50.useState)(data.text || "");
+  const editor = (0, import_react50.useRef)(null);
+  const closed = (0, import_react50.useRef)(null);
+  const autoEditStarted = (0, import_react50.useRef)(false);
+  const editingRef = (0, import_react50.useRef)(false);
   const kind = KINDS2[data.elementKind] ? data.elementKind : "note";
   const text2 = typeof data.text === "string" ? data.text : "";
   const colour = COLOURS[data.colour] || COLOURS.cream;
   const ellipse = kind === "shape" && data.shape === "ellipse";
   const label2 = KINDS2[kind];
-  (0, import_react49.useEffect)(() => {
+  (0, import_react50.useEffect)(() => {
     if (!editing) setDraft(text2);
   }, [text2, editing]);
-  (0, import_react49.useEffect)(() => () => {
+  (0, import_react50.useEffect)(() => () => {
     if (editingRef.current) data.onEditEnd?.();
   }, []);
-  (0, import_react49.useEffect)(() => {
+  (0, import_react50.useEffect)(() => {
     if (!data.autoEdit || autoEditStarted.current) return;
     autoEditStarted.current = true;
     data.onEditStart?.();
@@ -48635,7 +48950,7 @@ var WhiteboardNode = (0, import_react49.memo)(function WhiteboardNode2({ id: id2
     setDraft(text2);
     setEditing(true);
   }, [data.autoEdit]);
-  (0, import_react49.useEffect)(() => {
+  (0, import_react50.useEffect)(() => {
     if (!editing) return;
     editor.current?.focus();
     editor.current?.setSelectionRange(draft.length, draft.length);
@@ -48670,7 +48985,7 @@ var WhiteboardNode = (0, import_react49.memo)(function WhiteboardNode2({ id: id2
       finishEdit(true);
     }
   }
-  return /* @__PURE__ */ import_react49.default.createElement(
+  return /* @__PURE__ */ import_react50.default.createElement(
     "article",
     {
       className: `wcc-element wcc-element-${kind}${ellipse ? " is-ellipse" : ""}${selected2 ? " is-selected" : ""}${editing ? " is-editing" : ""}`,
@@ -48679,8 +48994,8 @@ var WhiteboardNode = (0, import_react49.memo)(function WhiteboardNode2({ id: id2
       style: { "--wcc-element-paper": colour.paper, "--wcc-element-line": colour.line },
       onDoubleClick: beginEdit
     },
-    /* @__PURE__ */ import_react49.default.createElement(ReferencePickOverlay, { nodeId: id2 }),
-    /* @__PURE__ */ import_react49.default.createElement(
+    /* @__PURE__ */ import_react50.default.createElement(ReferencePickOverlay, { nodeId: id2 }),
+    /* @__PURE__ */ import_react50.default.createElement(
       NodeResizer,
       {
         nodeId: id2,
@@ -48696,9 +49011,9 @@ var WhiteboardNode = (0, import_react49.memo)(function WhiteboardNode2({ id: id2
         onResizeEnd: (_event, { width, height }) => data.onChange?.(id2, { width, height })
       }
     ),
-    /* @__PURE__ */ import_react49.default.createElement(Handle, { type: "target", position: Position.Left, isConnectable: isConnectable && !editing, "aria-label": `\u8FDE\u63A5\u5230${label2}` }),
-    /* @__PURE__ */ import_react49.default.createElement("div", { className: "wcc-element-grip", "aria-label": `\u62D6\u52A8${label2}` }, /* @__PURE__ */ import_react49.default.createElement("span", { className: "wcc-element-grip-lines", "aria-hidden": "true" }), /* @__PURE__ */ import_react49.default.createElement(UiButton, { variant: "custom", type: "button", className: "wcc-element-edit nodrag nopan", "aria-label": `\u7F16\u8F91${label2}\u6587\u5B57`, onPointerDown: stop2, onClick: beginEdit }, "\u7F16\u8F91")),
-    editing ? /* @__PURE__ */ import_react49.default.createElement(
+    /* @__PURE__ */ import_react50.default.createElement(Handle, { type: "target", position: Position.Left, isConnectable: isConnectable && !editing, "aria-label": `\u8FDE\u63A5\u5230${label2}` }),
+    /* @__PURE__ */ import_react50.default.createElement("div", { className: "wcc-element-grip", "aria-label": `\u62D6\u52A8${label2}` }, /* @__PURE__ */ import_react50.default.createElement("span", { className: "wcc-element-grip-lines", "aria-hidden": "true" }), /* @__PURE__ */ import_react50.default.createElement(UiButton, { variant: "custom", type: "button", className: "wcc-element-edit nodrag nopan", "aria-label": `\u7F16\u8F91${label2}\u6587\u5B57`, onPointerDown: stop2, onClick: beginEdit }, "\u7F16\u8F91")),
+    editing ? /* @__PURE__ */ import_react50.default.createElement(
       "textarea",
       {
         ref: editor,
@@ -48717,13 +49032,13 @@ var WhiteboardNode = (0, import_react49.memo)(function WhiteboardNode2({ id: id2
         onWheel: stop2,
         spellCheck: false
       }
-    ) : /* @__PURE__ */ import_react49.default.createElement("div", { className: `wcc-element-content${text2 ? "" : " is-empty"}` }, text2 || `\u53CC\u51FB\u8F93\u5165${label2 === "\u56FE\u5F62" ? "\u6587\u5B57" : label2}`),
-    /* @__PURE__ */ import_react49.default.createElement(Handle, { type: "source", position: Position.Right, isConnectable: isConnectable && !editing, "aria-label": `\u4ECE${label2}\u8FDE\u7EBF` })
+    ) : /* @__PURE__ */ import_react50.default.createElement("div", { className: `wcc-element-content${text2 ? "" : " is-empty"}` }, text2 || `\u53CC\u51FB\u8F93\u5165${label2 === "\u56FE\u5F62" ? "\u6587\u5B57" : label2}`),
+    /* @__PURE__ */ import_react50.default.createElement(Handle, { type: "source", position: Position.Right, isConnectable: isConnectable && !editing, "aria-label": `\u4ECE${label2}\u8FDE\u7EBF` })
   );
 });
 function WhiteboardStyleControls({ element, onChange }) {
   const kind = element.elementKind || element.kind;
-  return /* @__PURE__ */ import_react49.default.createElement("div", { className: "wcc-element-style-controls", "aria-label": "\u767D\u677F\u5143\u7D20\u6837\u5F0F" }, /* @__PURE__ */ import_react49.default.createElement("div", { className: "wcc-element-colours", role: "group", "aria-label": "\u5143\u7D20\u989C\u8272" }, Object.entries(COLOURS).map(([key, colour]) => /* @__PURE__ */ import_react49.default.createElement(
+  return /* @__PURE__ */ import_react50.default.createElement("div", { className: "wcc-element-style-controls", "aria-label": "\u767D\u677F\u5143\u7D20\u6837\u5F0F" }, /* @__PURE__ */ import_react50.default.createElement("div", { className: "wcc-element-colours", role: "group", "aria-label": "\u5143\u7D20\u989C\u8272" }, Object.entries(COLOURS).map(([key, colour]) => /* @__PURE__ */ import_react50.default.createElement(
     UiButton,
     {
       variant: "custom",
@@ -48736,8 +49051,8 @@ function WhiteboardStyleControls({ element, onChange }) {
       style: { "--wcc-swatch": colour.paper, "--wcc-swatch-line": colour.line },
       onClick: () => onChange({ colour: key })
     },
-    /* @__PURE__ */ import_react49.default.createElement("span", { "aria-hidden": "true" })
-  ))), kind === "shape" && /* @__PURE__ */ import_react49.default.createElement("div", { className: "wcc-element-shape-controls", role: "group", "aria-label": "\u56FE\u5F62\u5F62\u72B6" }, /* @__PURE__ */ import_react49.default.createElement(UiButton, { variant: "custom", type: "button", "aria-label": "\u56FE\u5F62\u8BBE\u4E3A\u77E9\u5F62", "aria-pressed": element.shape !== "ellipse", onClick: () => onChange({ shape: "rectangle" }) }, "\u77E9\u5F62"), /* @__PURE__ */ import_react49.default.createElement(UiButton, { variant: "custom", type: "button", "aria-label": "\u56FE\u5F62\u8BBE\u4E3A\u692D\u5706", "aria-pressed": element.shape === "ellipse", onClick: () => onChange({ shape: "ellipse" }) }, "\u692D\u5706")));
+    /* @__PURE__ */ import_react50.default.createElement("span", { "aria-hidden": "true" })
+  ))), kind === "shape" && /* @__PURE__ */ import_react50.default.createElement("div", { className: "wcc-element-shape-controls", role: "group", "aria-label": "\u56FE\u5F62\u5F62\u72B6" }, /* @__PURE__ */ import_react50.default.createElement(UiButton, { variant: "custom", type: "button", "aria-label": "\u56FE\u5F62\u8BBE\u4E3A\u77E9\u5F62", "aria-pressed": element.shape !== "ellipse", onClick: () => onChange({ shape: "rectangle" }) }, "\u77E9\u5F62"), /* @__PURE__ */ import_react50.default.createElement(UiButton, { variant: "custom", type: "button", "aria-label": "\u56FE\u5F62\u8BBE\u4E3A\u692D\u5706", "aria-pressed": element.shape === "ellipse", onClick: () => onChange({ shape: "ellipse" }) }, "\u692D\u5706")));
 }
 
 // src/canvas-history.mjs
@@ -49080,7 +49395,7 @@ function arrangeCardBlocks(blocks, fixed, relations = []) {
 }
 
 // src/outline-desk.jsx
-var import_react51 = __toESM(require("react"), 1);
+var import_react52 = __toESM(require("react"), 1);
 
 // src/text-diff.mjs
 function normalizeLineEndings(value) {
@@ -49156,20 +49471,20 @@ var versionName = (version2) => `v${String(version2?.number ?? "?").padStart(3, 
 var lineAt = (text2, offset3) => text2.slice(0, offset3).split("\n").length;
 function Difference({ result }) {
   if (!result) return null;
-  return /* @__PURE__ */ import_react51.default.createElement("div", { className: "wcc-outline-diff", "aria-label": "\u5B8C\u6574\u5927\u7EB2\u5DEE\u5F02" }, /* @__PURE__ */ import_react51.default.createElement("div", { className: "wcc-outline-diff-summary" }, /* @__PURE__ */ import_react51.default.createElement("span", null, result.removed || result.added ? /* @__PURE__ */ import_react51.default.createElement(import_react51.default.Fragment, null, /* @__PURE__ */ import_react51.default.createElement("b", { className: "is-added" }, "+", result.added, " \u884C"), /* @__PURE__ */ import_react51.default.createElement("b", { className: "is-deleted" }, "\u2212", result.removed, " \u884C")) : "\u4E24\u4EFD\u6B63\u6587\u76F8\u540C"), /* @__PURE__ */ import_react51.default.createElement("span", null, result.mode === "blocks" ? "\u5185\u5BB9\u8F83\u957F\u6216\u5DEE\u5F02\u8F83\u591A\uFF0C\u6309\u5B8C\u6574\u533A\u5757\u5C55\u793A\uFF0C\u672A\u7701\u7565\u6B63\u6587\u3002" : "\u5DE6\u4FA7\u4E3A\u539F\u884C\u53F7\uFF0C\u53F3\u4FA7\u4E3A\u65B0\u884C\u53F7\uFF1B\u4FDD\u7559\u5168\u6587\u4E0E\u7A7A\u884C\u3002")), /* @__PURE__ */ import_react51.default.createElement("div", { className: "wcc-outline-diff-body", tabIndex: 0 }, result.blocks.map((block, index2) => result.mode === "blocks" ? /* @__PURE__ */ import_react51.default.createElement("section", { key: index2, className: `wcc-outline-diff-block is-${block.type}`, "aria-label": block.type === "equal" ? "\u672A\u4FEE\u6539\u533A\u5757" : block.type === "delete" ? "\u5220\u9664\u533A\u5757" : "\u65B0\u589E\u533A\u5757" }, /* @__PURE__ */ import_react51.default.createElement("div", { className: "wcc-outline-block-heading" }, block.type === "equal" ? "\u672A\u4FEE\u6539" : block.type === "delete" ? "\u2212 \u5220\u9664" : "+ \u65B0\u589E", /* @__PURE__ */ import_react51.default.createElement("span", null, block.type !== "add" ? `\u539F ${block.oldStart}\u2013${block.oldStart + block.lines.length - 1} \u884C` : "", block.type === "equal" ? " \xB7 " : "", block.type !== "delete" ? `\u65B0 ${block.newStart}\u2013${block.newStart + block.lines.length - 1} \u884C` : "")), /* @__PURE__ */ import_react51.default.createElement("div", { className: "wcc-outline-block-content" }, /* @__PURE__ */ import_react51.default.createElement("pre", { className: "wcc-outline-block-gutter", "aria-hidden": "true" }, block.lines.map((_2, i) => (block.type === "add" ? block.newStart : block.oldStart) + i).join("\n")), /* @__PURE__ */ import_react51.default.createElement("pre", null, block.lines.join("\n") || "\u200B"))) : block.lines.map((line, offset3) => /* @__PURE__ */ import_react51.default.createElement("div", { key: `${index2}-${offset3}`, className: `wcc-outline-diff-line is-${block.type}` }, /* @__PURE__ */ import_react51.default.createElement("span", { className: "wcc-outline-line-number", "aria-hidden": "true" }, block.type === "add" ? "" : block.oldStart + offset3), /* @__PURE__ */ import_react51.default.createElement("span", { className: "wcc-outline-line-number", "aria-hidden": "true" }, block.type === "delete" ? "" : block.newStart + offset3), /* @__PURE__ */ import_react51.default.createElement("span", { className: "wcc-outline-line-mark", "aria-hidden": "true" }, block.type === "add" ? "+" : block.type === "delete" ? "\u2212" : ""), /* @__PURE__ */ import_react51.default.createElement("pre", null, line || "\u200B"))))));
+  return /* @__PURE__ */ import_react52.default.createElement("div", { className: "wcc-outline-diff", "aria-label": "\u5B8C\u6574\u5927\u7EB2\u5DEE\u5F02" }, /* @__PURE__ */ import_react52.default.createElement("div", { className: "wcc-outline-diff-summary" }, /* @__PURE__ */ import_react52.default.createElement("span", null, result.removed || result.added ? /* @__PURE__ */ import_react52.default.createElement(import_react52.default.Fragment, null, /* @__PURE__ */ import_react52.default.createElement("b", { className: "is-added" }, "+", result.added, " \u884C"), /* @__PURE__ */ import_react52.default.createElement("b", { className: "is-deleted" }, "\u2212", result.removed, " \u884C")) : "\u4E24\u4EFD\u6B63\u6587\u76F8\u540C"), /* @__PURE__ */ import_react52.default.createElement("span", null, result.mode === "blocks" ? "\u5185\u5BB9\u8F83\u957F\u6216\u5DEE\u5F02\u8F83\u591A\uFF0C\u6309\u5B8C\u6574\u533A\u5757\u5C55\u793A\uFF0C\u672A\u7701\u7565\u6B63\u6587\u3002" : "\u5DE6\u4FA7\u4E3A\u539F\u884C\u53F7\uFF0C\u53F3\u4FA7\u4E3A\u65B0\u884C\u53F7\uFF1B\u4FDD\u7559\u5168\u6587\u4E0E\u7A7A\u884C\u3002")), /* @__PURE__ */ import_react52.default.createElement("div", { className: "wcc-outline-diff-body", tabIndex: 0 }, result.blocks.map((block, index2) => result.mode === "blocks" ? /* @__PURE__ */ import_react52.default.createElement("section", { key: index2, className: `wcc-outline-diff-block is-${block.type}`, "aria-label": block.type === "equal" ? "\u672A\u4FEE\u6539\u533A\u5757" : block.type === "delete" ? "\u5220\u9664\u533A\u5757" : "\u65B0\u589E\u533A\u5757" }, /* @__PURE__ */ import_react52.default.createElement("div", { className: "wcc-outline-block-heading" }, block.type === "equal" ? "\u672A\u4FEE\u6539" : block.type === "delete" ? "\u2212 \u5220\u9664" : "+ \u65B0\u589E", /* @__PURE__ */ import_react52.default.createElement("span", null, block.type !== "add" ? `\u539F ${block.oldStart}\u2013${block.oldStart + block.lines.length - 1} \u884C` : "", block.type === "equal" ? " \xB7 " : "", block.type !== "delete" ? `\u65B0 ${block.newStart}\u2013${block.newStart + block.lines.length - 1} \u884C` : "")), /* @__PURE__ */ import_react52.default.createElement("div", { className: "wcc-outline-block-content" }, /* @__PURE__ */ import_react52.default.createElement("pre", { className: "wcc-outline-block-gutter", "aria-hidden": "true" }, block.lines.map((_2, i) => (block.type === "add" ? block.newStart : block.oldStart) + i).join("\n")), /* @__PURE__ */ import_react52.default.createElement("pre", null, block.lines.join("\n") || "\u200B"))) : block.lines.map((line, offset3) => /* @__PURE__ */ import_react52.default.createElement("div", { key: `${index2}-${offset3}`, className: `wcc-outline-diff-line is-${block.type}` }, /* @__PURE__ */ import_react52.default.createElement("span", { className: "wcc-outline-line-number", "aria-hidden": "true" }, block.type === "add" ? "" : block.oldStart + offset3), /* @__PURE__ */ import_react52.default.createElement("span", { className: "wcc-outline-line-number", "aria-hidden": "true" }, block.type === "delete" ? "" : block.newStart + offset3), /* @__PURE__ */ import_react52.default.createElement("span", { className: "wcc-outline-line-mark", "aria-hidden": "true" }, block.type === "add" ? "+" : block.type === "delete" ? "\u2212" : ""), /* @__PURE__ */ import_react52.default.createElement("pre", null, line || "\u200B"))))));
 }
 function OutlineDesk({ version: version2, versions = [], value, onChange, onClose, onSave, onExport, onPassage, downloadHref, busy = false, error }) {
-  const editor = (0, import_react51.useRef)(null);
-  const id2 = (0, import_react51.useId)();
-  const [view, setView] = (0, import_react51.useState)("edit");
-  const [comparison, setComparison] = (0, import_react51.useState)("draft");
-  const [leftId, setLeftId] = (0, import_react51.useState)("");
-  const [rightId, setRightId] = (0, import_react51.useState)("");
-  const [selection2, setSelection] = (0, import_react51.useState)(null);
+  const editor = (0, import_react52.useRef)(null);
+  const id2 = (0, import_react52.useId)();
+  const [view, setView] = (0, import_react52.useState)("edit");
+  const [comparison, setComparison] = (0, import_react52.useState)("draft");
+  const [leftId, setLeftId] = (0, import_react52.useState)("");
+  const [rightId, setRightId] = (0, import_react52.useState)("");
+  const [selection2, setSelection] = (0, import_react52.useState)(null);
   const source = normalizeLineEndings(version2?.markdown);
   const draft = normalizeLineEndings(value ?? version2?.markdown);
   const dirty = draft !== source;
-  const savedVersions = (0, import_react51.useMemo)(() => {
+  const savedVersions = (0, import_react52.useMemo)(() => {
     const unique = new Map(versions.filter((item) => item && typeof item.markdown === "string").map((item) => [item.id, item]));
     if (version2 && typeof version2.markdown === "string") unique.set(version2.id, version2);
     return [...unique.values()].sort((a, b2) => a.number - b2.number);
@@ -49178,9 +49493,9 @@ function OutlineDesk({ version: version2, versions = [], value, onChange, onClos
   const leftVersion = savedVersions.find((item) => item.id === leftId) || previousVersion || savedVersions.find((item) => item.id !== version2?.id) || version2;
   const rightVersion = savedVersions.find((item) => item.id === rightId) || version2;
   const passage = selection2 && version2 ? savedPassage(source, draft, selection2.start, selection2.end) : null;
-  const result = (0, import_react51.useMemo)(() => view === "compare" ? diffLines(comparison === "draft" ? source : leftVersion?.markdown, comparison === "draft" ? draft : rightVersion?.markdown) : null, [view, comparison, source, draft, leftVersion, rightVersion]);
+  const result = (0, import_react52.useMemo)(() => view === "compare" ? diffLines(comparison === "draft" ? source : leftVersion?.markdown, comparison === "draft" ? draft : rightVersion?.markdown) : null, [view, comparison, source, draft, leftVersion, rightVersion]);
   const selectionMessage = dirty ? "\u5F53\u524D\u6709\u672A\u4FDD\u5B58\u4FEE\u6539\uFF0C\u5148\u4FDD\u5B58\u65B0\u7248\u672C\u518D\u9009\u62E9\u7247\u6BB5\u3002" : passage ? `\u5DF2\u9009\u62E9\u7B2C ${lineAt(source, passage.start)}\u2013${lineAt(source, passage.end - 1)} \u884C \xB7 ${passage.quote.length} \u5B57\u7B26` : "\u5728\u6B63\u6587\u4E2D\u9009\u62E9\u7247\u6BB5\uFF0C\u518D\u4EA4\u7ED9 AI\u3002";
-  (0, import_react51.useEffect)(() => {
+  (0, import_react52.useEffect)(() => {
     setSelection(null);
   }, [version2?.id, source]);
   function readSelection() {
@@ -49194,17 +49509,17 @@ function OutlineDesk({ version: version2, versions = [], value, onChange, onClos
       if (dirty && draft.trim() && !busy) onSave?.();
     }
   }
-  return /* @__PURE__ */ import_react51.default.createElement("section", { className: "wcc-outline-desk", "aria-label": "\u5927\u7EB2\u4E13\u6CE8\u7F16\u8F91", onKeyDown: keyboard, onPointerDown: (event) => event.stopPropagation() }, /* @__PURE__ */ import_react51.default.createElement(PanelHeader, { title: `\u5927\u7EB2\u7F16\u8F91 \xB7 ${versionName(version2)}`, subtitle: dirty ? "\u672A\u4FDD\u5B58\u8349\u7A3F" : "\u5DF2\u4FDD\u5B58\u7248\u672C", downloadHref, downloadLabel: "\u4E0B\u8F7D\u5DF2\u4FDD\u5B58\u7684 Word", onClose, closeLabel: "\u5173\u95ED\u4E13\u6CE8\u7F16\u8F91" }), /* @__PURE__ */ import_react51.default.createElement(PanelToolbar, null, /* @__PURE__ */ import_react51.default.createElement(UiButton, { variant: "quiet", onClick: () => {
+  return /* @__PURE__ */ import_react52.default.createElement("section", { className: "wcc-outline-desk", "aria-label": "\u5927\u7EB2\u4E13\u6CE8\u7F16\u8F91", onKeyDown: keyboard, onPointerDown: (event) => event.stopPropagation() }, /* @__PURE__ */ import_react52.default.createElement(PanelHeader, { title: `\u5927\u7EB2\u7F16\u8F91 \xB7 ${versionName(version2)}`, subtitle: dirty ? "\u672A\u4FDD\u5B58\u8349\u7A3F" : "\u5DF2\u4FDD\u5B58\u7248\u672C", downloadHref, downloadLabel: "\u4E0B\u8F7D\u5DF2\u4FDD\u5B58\u7684 Word", onClose, closeLabel: "\u5173\u95ED\u4E13\u6CE8\u7F16\u8F91" }), /* @__PURE__ */ import_react52.default.createElement(PanelToolbar, null, /* @__PURE__ */ import_react52.default.createElement(UiButton, { variant: "quiet", onClick: () => {
     setView("edit");
     if (passage && !busy) onPassage?.(passage);
-  }, disabled: !!busy || dirty || !passage || !onPassage, title: dirty ? "\u5148\u4FDD\u5B58\u65B0\u7248\u672C\uFF0C\u518D\u9009\u62E9\u7247\u6BB5\u4EA4\u7ED9 AI" : "\u5C06\u5DF2\u4FDD\u5B58\u7248\u672C\u7684\u6240\u9009\u7247\u6BB5\u4EA4\u7ED9 AI" }, "\u9009\u6BB5\u4EA4\u7ED9 AI \u2197"), /* @__PURE__ */ import_react51.default.createElement(UiButton, { variant: "quiet", onClick: onExport, disabled: !!busy || dirty || !version2 || !onExport, title: dirty ? "\u5148\u4FDD\u5B58\u65B0\u7248\u672C\uFF0C\u518D\u5BFC\u51FA Word" : `\u5BFC\u51FA ${versionName(version2)} \u5BF9\u5E94\u7684 Word` }, "\u5BFC\u51FA Word"), /* @__PURE__ */ import_react51.default.createElement(UiButton, { variant: "primary", className: "wcc-outline-save", onClick: onSave, disabled: !!busy || !dirty || !draft.trim() || !onSave }, busy ? "\u5904\u7406\u4E2D\u2026" : "\u4FDD\u5B58\u65B0\u7248\u672C")), /* @__PURE__ */ import_react51.default.createElement("nav", { className: "wcc-outline-desk-nav", "aria-label": "\u5927\u7EB2\u5DE5\u4F5C\u89C6\u56FE" }, /* @__PURE__ */ import_react51.default.createElement("div", { className: "wcc-outline-view-switch" }, /* @__PURE__ */ import_react51.default.createElement(UiButton, { variant: "quiet", className: view === "edit" ? "is-active" : "", "aria-pressed": view === "edit", onClick: () => setView("edit") }, "\u7F16\u8F91\u5927\u7EB2"), /* @__PURE__ */ import_react51.default.createElement(UiButton, { variant: "quiet", className: view === "compare" ? "is-active" : "", "aria-pressed": view === "compare", onClick: () => setView("compare") }, "\u5168\u6587\u6BD4\u8F83")), /* @__PURE__ */ import_react51.default.createElement("span", null, draft.length.toLocaleString(), " \u5B57\u7B26 \xB7 ", draft.split("\n").length.toLocaleString(), " \u884C")), error && /* @__PURE__ */ import_react51.default.createElement(UserError, { className: "wcc-outline-desk-error", error: error instanceof Error ? error.message : String(error) }), view === "edit" ? /* @__PURE__ */ import_react51.default.createElement("div", { className: "wcc-outline-editor-area" }, /* @__PURE__ */ import_react51.default.createElement("label", { htmlFor: `${id2}-editor`, className: "wcc-outline-editor-label" }, /* @__PURE__ */ import_react51.default.createElement("span", null, versionName(version2), " \u7684\u7F16\u8F91\u8349\u7A3F"), /* @__PURE__ */ import_react51.default.createElement("span", null, "Markdown \xB7 \u2318 / Ctrl + S \u4FDD\u5B58\u65B0\u7248\u672C")), /* @__PURE__ */ import_react51.default.createElement("textarea", { ref: editor, id: `${id2}-editor`, className: "wcc-outline-desk-textarea", "aria-describedby": `${id2}-selection`, value: draft, onChange: (event) => {
+  }, disabled: !!busy || dirty || !passage || !onPassage, title: dirty ? "\u5148\u4FDD\u5B58\u65B0\u7248\u672C\uFF0C\u518D\u9009\u62E9\u7247\u6BB5\u4EA4\u7ED9 AI" : "\u5C06\u5DF2\u4FDD\u5B58\u7248\u672C\u7684\u6240\u9009\u7247\u6BB5\u4EA4\u7ED9 AI" }, "\u9009\u6BB5\u4EA4\u7ED9 AI \u2197"), /* @__PURE__ */ import_react52.default.createElement(UiButton, { variant: "quiet", onClick: onExport, disabled: !!busy || dirty || !version2 || !onExport, title: dirty ? "\u5148\u4FDD\u5B58\u65B0\u7248\u672C\uFF0C\u518D\u5BFC\u51FA Word" : `\u5BFC\u51FA ${versionName(version2)} \u5BF9\u5E94\u7684 Word` }, "\u5BFC\u51FA Word"), /* @__PURE__ */ import_react52.default.createElement(UiButton, { variant: "primary", className: "wcc-outline-save", onClick: onSave, disabled: !!busy || !dirty || !draft.trim() || !onSave }, busy ? "\u5904\u7406\u4E2D\u2026" : "\u4FDD\u5B58\u65B0\u7248\u672C")), /* @__PURE__ */ import_react52.default.createElement("nav", { className: "wcc-outline-desk-nav", "aria-label": "\u5927\u7EB2\u5DE5\u4F5C\u89C6\u56FE" }, /* @__PURE__ */ import_react52.default.createElement("div", { className: "wcc-outline-view-switch" }, /* @__PURE__ */ import_react52.default.createElement(UiButton, { variant: "quiet", className: view === "edit" ? "is-active" : "", "aria-pressed": view === "edit", onClick: () => setView("edit") }, "\u7F16\u8F91\u5927\u7EB2"), /* @__PURE__ */ import_react52.default.createElement(UiButton, { variant: "quiet", className: view === "compare" ? "is-active" : "", "aria-pressed": view === "compare", onClick: () => setView("compare") }, "\u5168\u6587\u6BD4\u8F83")), /* @__PURE__ */ import_react52.default.createElement("span", null, draft.length.toLocaleString(), " \u5B57\u7B26 \xB7 ", draft.split("\n").length.toLocaleString(), " \u884C")), error && /* @__PURE__ */ import_react52.default.createElement(UserError, { className: "wcc-outline-desk-error", error: error instanceof Error ? error.message : String(error) }), view === "edit" ? /* @__PURE__ */ import_react52.default.createElement("div", { className: "wcc-outline-editor-area" }, /* @__PURE__ */ import_react52.default.createElement("label", { htmlFor: `${id2}-editor`, className: "wcc-outline-editor-label" }, /* @__PURE__ */ import_react52.default.createElement("span", null, versionName(version2), " \u7684\u7F16\u8F91\u8349\u7A3F"), /* @__PURE__ */ import_react52.default.createElement("span", null, "Markdown \xB7 \u2318 / Ctrl + S \u4FDD\u5B58\u65B0\u7248\u672C")), /* @__PURE__ */ import_react52.default.createElement("textarea", { ref: editor, id: `${id2}-editor`, className: "wcc-outline-desk-textarea", "aria-describedby": `${id2}-selection`, value: draft, onChange: (event) => {
     setSelection(null);
     onChange?.(event.target.value);
-  }, onSelect: readSelection, onKeyUp: readSelection, onMouseUp: readSelection, readOnly: !!busy, spellCheck: false, placeholder: "\u5728\u8FD9\u91CC\u7F16\u8F91\u5B8C\u6574\u8BFE\u7A0B\u5927\u7EB2" })) : /* @__PURE__ */ import_react51.default.createElement("div", { className: "wcc-outline-comparison" }, /* @__PURE__ */ import_react51.default.createElement("div", { className: "wcc-outline-compare-controls" }, /* @__PURE__ */ import_react51.default.createElement("label", null, /* @__PURE__ */ import_react51.default.createElement("span", null, "\u6BD4\u8F83\u5185\u5BB9"), /* @__PURE__ */ import_react51.default.createElement("select", { value: comparison, onChange: (event) => setComparison(event.target.value) }, /* @__PURE__ */ import_react51.default.createElement("option", { value: "draft" }, "\u5F53\u524D\u7248\u672C \u2192 \u5F53\u524D\u8349\u7A3F"), /* @__PURE__ */ import_react51.default.createElement("option", { value: "versions" }, "\u4E24\u4E2A\u5DF2\u4FDD\u5B58\u7248\u672C"))), comparison === "versions" ? /* @__PURE__ */ import_react51.default.createElement(import_react51.default.Fragment, null, /* @__PURE__ */ import_react51.default.createElement("label", null, /* @__PURE__ */ import_react51.default.createElement("span", null, "\u539F\u7248\u672C"), /* @__PURE__ */ import_react51.default.createElement("select", { value: leftVersion?.id || "", onChange: (event) => setLeftId(event.target.value) }, savedVersions.map((item) => /* @__PURE__ */ import_react51.default.createElement("option", { key: item.id, value: item.id }, versionName(item))))), /* @__PURE__ */ import_react51.default.createElement("span", { className: "wcc-outline-compare-arrow", "aria-hidden": "true" }, "\u2192"), /* @__PURE__ */ import_react51.default.createElement("label", null, /* @__PURE__ */ import_react51.default.createElement("span", null, "\u65B0\u7248\u672C"), /* @__PURE__ */ import_react51.default.createElement("select", { value: rightVersion?.id || "", onChange: (event) => setRightId(event.target.value) }, savedVersions.map((item) => /* @__PURE__ */ import_react51.default.createElement("option", { key: item.id, value: item.id }, versionName(item)))))) : /* @__PURE__ */ import_react51.default.createElement("span", { className: "wcc-outline-compare-description" }, versionName(version2), " \u2192 \u5F53\u524D\u8349\u7A3F")), /* @__PURE__ */ import_react51.default.createElement(Difference, { result })), /* @__PURE__ */ import_react51.default.createElement("footer", { className: `wcc-outline-desk-footer${dirty ? " is-dirty" : ""}`, id: `${id2}-selection` }, /* @__PURE__ */ import_react51.default.createElement("span", null, selectionMessage), /* @__PURE__ */ import_react51.default.createElement("span", null, dirty ? "\u4FEE\u6539\u53EA\u5728\u5F53\u524D\u9875\u9762\uFF1B\u70B9\u51FB\u4FDD\u5B58\u751F\u6210\u72EC\u7ACB\u7248\u672C\u3002" : "\u7248\u672C\u539F\u6587\u4FDD\u7559\uFF0C\u4FEE\u6539\u53E6\u5B58\u4E3A\u65B0\u7248\u672C\u3002")));
+  }, onSelect: readSelection, onKeyUp: readSelection, onMouseUp: readSelection, readOnly: !!busy, spellCheck: false, placeholder: "\u5728\u8FD9\u91CC\u7F16\u8F91\u5B8C\u6574\u8BFE\u7A0B\u5927\u7EB2" })) : /* @__PURE__ */ import_react52.default.createElement("div", { className: "wcc-outline-comparison" }, /* @__PURE__ */ import_react52.default.createElement("div", { className: "wcc-outline-compare-controls" }, /* @__PURE__ */ import_react52.default.createElement("label", null, /* @__PURE__ */ import_react52.default.createElement("span", null, "\u6BD4\u8F83\u5185\u5BB9"), /* @__PURE__ */ import_react52.default.createElement("select", { value: comparison, onChange: (event) => setComparison(event.target.value) }, /* @__PURE__ */ import_react52.default.createElement("option", { value: "draft" }, "\u5F53\u524D\u7248\u672C \u2192 \u5F53\u524D\u8349\u7A3F"), /* @__PURE__ */ import_react52.default.createElement("option", { value: "versions" }, "\u4E24\u4E2A\u5DF2\u4FDD\u5B58\u7248\u672C"))), comparison === "versions" ? /* @__PURE__ */ import_react52.default.createElement(import_react52.default.Fragment, null, /* @__PURE__ */ import_react52.default.createElement("label", null, /* @__PURE__ */ import_react52.default.createElement("span", null, "\u539F\u7248\u672C"), /* @__PURE__ */ import_react52.default.createElement("select", { value: leftVersion?.id || "", onChange: (event) => setLeftId(event.target.value) }, savedVersions.map((item) => /* @__PURE__ */ import_react52.default.createElement("option", { key: item.id, value: item.id }, versionName(item))))), /* @__PURE__ */ import_react52.default.createElement("span", { className: "wcc-outline-compare-arrow", "aria-hidden": "true" }, "\u2192"), /* @__PURE__ */ import_react52.default.createElement("label", null, /* @__PURE__ */ import_react52.default.createElement("span", null, "\u65B0\u7248\u672C"), /* @__PURE__ */ import_react52.default.createElement("select", { value: rightVersion?.id || "", onChange: (event) => setRightId(event.target.value) }, savedVersions.map((item) => /* @__PURE__ */ import_react52.default.createElement("option", { key: item.id, value: item.id }, versionName(item)))))) : /* @__PURE__ */ import_react52.default.createElement("span", { className: "wcc-outline-compare-description" }, versionName(version2), " \u2192 \u5F53\u524D\u8349\u7A3F")), /* @__PURE__ */ import_react52.default.createElement(Difference, { result })), /* @__PURE__ */ import_react52.default.createElement("footer", { className: `wcc-outline-desk-footer${dirty ? " is-dirty" : ""}`, id: `${id2}-selection` }, /* @__PURE__ */ import_react52.default.createElement("span", null, selectionMessage), /* @__PURE__ */ import_react52.default.createElement("span", null, dirty ? "\u4FEE\u6539\u53EA\u5728\u5F53\u524D\u9875\u9762\uFF1B\u70B9\u51FB\u4FDD\u5B58\u751F\u6210\u72EC\u7ACB\u7248\u672C\u3002" : "\u7248\u672C\u539F\u6587\u4FDD\u7559\uFF0C\u4FEE\u6539\u53E6\u5B58\u4E3A\u65B0\u7248\u672C\u3002")));
 }
 
 // src/source-reader.jsx
-var import_react52 = __toESM(require("react"), 1);
+var import_react53 = __toESM(require("react"), 1);
 var SOURCE_STATES = {
   ready: "\u6765\u6E90\u53EF\u7528",
   available: "\u6765\u6E90\u53EF\u7528",
@@ -49238,20 +49553,20 @@ function describeRange(text2, start2, end) {
   return first2 === last ? `\u7B2C ${first2} \u884C` : `\u7B2C ${first2}\u2013${last} \u884C`;
 }
 function SourceReader({ card, initialRange, onExcerpt, onOpenSource, draft, onDraftChange, busy = false, error = "" }) {
-  const id2 = (0, import_react52.useId)();
-  const readerRef = (0, import_react52.useRef)(null);
-  const identityRef = (0, import_react52.useRef)("");
-  const submittingRef = (0, import_react52.useRef)(false);
+  const id2 = (0, import_react53.useId)();
+  const readerRef = (0, import_react53.useRef)(null);
+  const identityRef = (0, import_react53.useRef)("");
+  const submittingRef = (0, import_react53.useRef)(false);
   const identity4 = `${card?.id || ""}:${card?.sourceHash || ""}`;
-  const draftRef = (0, import_react52.useRef)(draft);
+  const draftRef = (0, import_react53.useRef)(draft);
   draftRef.current = draft;
-  const [selection2, setSelection] = (0, import_react52.useState)(() => draft?.identity === identity4 ? draft.selection : null);
-  const [title, setTitle] = (0, import_react52.useState)(() => draft?.identity === identity4 ? draft.title : "");
-  const [annotation, setAnnotation] = (0, import_react52.useState)(() => draft?.identity === identity4 ? draft.annotation : "");
-  const [saving, setSaving] = (0, import_react52.useState)(false);
-  const [localError, setLocalError] = (0, import_react52.useState)("");
-  const [notice, setNotice] = (0, import_react52.useState)("");
-  const content = (0, import_react52.useMemo)(() => normalizeText(card?.content), [card?.content]);
+  const [selection2, setSelection] = (0, import_react53.useState)(() => draft?.identity === identity4 ? draft.selection : null);
+  const [title, setTitle] = (0, import_react53.useState)(() => draft?.identity === identity4 ? draft.title : "");
+  const [annotation, setAnnotation] = (0, import_react53.useState)(() => draft?.identity === identity4 ? draft.annotation : "");
+  const [saving, setSaving] = (0, import_react53.useState)(false);
+  const [localError, setLocalError] = (0, import_react53.useState)("");
+  const [notice, setNotice] = (0, import_react53.useState)("");
+  const content = (0, import_react53.useMemo)(() => normalizeText(card?.content), [card?.content]);
   identityRef.current = identity4;
   const excerpt = card?.kind === "excerpt" ? card.excerptInfo : null;
   const readable = ["material", "excerpt", "outline", "artifact"].includes(card?.kind);
@@ -49260,7 +49575,7 @@ function SourceReader({ card, initialRange, onExcerpt, onOpenSource, draft, onDr
   const canExcerpt = textAvailable && intact && !!card?.sourceHash;
   const pending = !!busy || saving;
   const start2 = initialRange?.start, end = initialRange?.end;
-  (0, import_react52.useEffect)(() => {
+  (0, import_react53.useEffect)(() => {
     const saved = draftRef.current?.identity === identity4 ? draftRef.current : null;
     setSelection(saved?.selection || null);
     setTitle(saved?.title ?? (card?.title ? `${card.title} \xB7 \u6458\u5F55` : ""));
@@ -49273,7 +49588,7 @@ function SourceReader({ card, initialRange, onExcerpt, onOpenSource, draft, onDr
   function rememberDraft(patch) {
     onDraftChange?.({ identity: identity4, selection: selection2, title, annotation, saved: false, ...patch });
   }
-  (0, import_react52.useEffect)(() => {
+  (0, import_react53.useEffect)(() => {
     if (!textAvailable || !validRange(content, start2, end)) return;
     const reader = readerRef.current;
     if (!reader) return;
@@ -49332,7 +49647,7 @@ function SourceReader({ card, initialRange, onExcerpt, onOpenSource, draft, onDr
     }
   }
   if (!card) return null;
-  return /* @__PURE__ */ import_react52.default.createElement("section", { className: "wcc-source-reader", "aria-label": "\u539F\u6587\u9605\u8BFB\u4E0E\u6458\u5F55", "aria-busy": pending }, excerpt && /* @__PURE__ */ import_react52.default.createElement("div", { className: "wcc-excerpt-origin" }, /* @__PURE__ */ import_react52.default.createElement("span", { className: "wcc-source-kicker" }, "\u6458\u5F55\u6765\u6E90"), /* @__PURE__ */ import_react52.default.createElement("strong", null, excerpt.sourceTitle || "\u6765\u6E90\u672A\u547D\u540D"), /* @__PURE__ */ import_react52.default.createElement("span", null, excerpt.rangeLabel || (Number.isInteger(excerpt.start) && Number.isInteger(excerpt.end) ? `\u539F\u6587\u8303\u56F4 ${excerpt.start}\u2013${excerpt.end}` : "\u6765\u6E90\u4F4D\u7F6E\u672A\u63D0\u4F9B")), /* @__PURE__ */ import_react52.default.createElement("p", { className: ["ready", "available"].includes(excerpt.sourceStatus) ? "" : "is-warning" }, sourceState(excerpt.sourceStatus)), onOpenSource && /* @__PURE__ */ import_react52.default.createElement(UiButton, { variant: "quiet", type: "button", onClick: () => onOpenSource(excerpt), disabled: pending || !excerpt.sourceCardId }, "\u67E5\u770B\u539F\u6587\u4F4D\u7F6E \u2192"), /* @__PURE__ */ import_react52.default.createElement("small", null, "\u6458\u5F55\u548C\u6CE8\u91CA\u5DF2\u72EC\u7ACB\u4FDD\u5B58\uFF0C\u539F\u6587\u4EE5\u540E\u4FEE\u6539\u4E5F\u4E0D\u4F1A\u5F71\u54CD\u8FD9\u4EFD\u6458\u5F55\u3002")), /* @__PURE__ */ import_react52.default.createElement("div", { className: "wcc-reader-heading" }, /* @__PURE__ */ import_react52.default.createElement("label", { htmlFor: `${id2}-text` }, excerpt ? "\u6458\u5F55\u539F\u6587" : card.kind === "outline" ? "\u5DF2\u4FDD\u5B58\u5927\u7EB2\u539F\u6587" : "\u7D20\u6750\u539F\u6587"), textAvailable && /* @__PURE__ */ import_react52.default.createElement("span", null, content.split("\n").length, " \u884C \xB7 ", content.length, " \u5B57\u7B26")), textAvailable ? /* @__PURE__ */ import_react52.default.createElement(import_react52.default.Fragment, null, /* @__PURE__ */ import_react52.default.createElement(
+  return /* @__PURE__ */ import_react53.default.createElement("section", { className: "wcc-source-reader", "aria-label": "\u539F\u6587\u9605\u8BFB\u4E0E\u6458\u5F55", "aria-busy": pending }, excerpt && /* @__PURE__ */ import_react53.default.createElement("div", { className: "wcc-excerpt-origin" }, /* @__PURE__ */ import_react53.default.createElement("span", { className: "wcc-source-kicker" }, "\u6458\u5F55\u6765\u6E90"), /* @__PURE__ */ import_react53.default.createElement("strong", null, excerpt.sourceTitle || "\u6765\u6E90\u672A\u547D\u540D"), /* @__PURE__ */ import_react53.default.createElement("span", null, excerpt.rangeLabel || (Number.isInteger(excerpt.start) && Number.isInteger(excerpt.end) ? `\u539F\u6587\u8303\u56F4 ${excerpt.start}\u2013${excerpt.end}` : "\u6765\u6E90\u4F4D\u7F6E\u672A\u63D0\u4F9B")), /* @__PURE__ */ import_react53.default.createElement("p", { className: ["ready", "available"].includes(excerpt.sourceStatus) ? "" : "is-warning" }, sourceState(excerpt.sourceStatus)), onOpenSource && /* @__PURE__ */ import_react53.default.createElement(UiButton, { variant: "quiet", type: "button", onClick: () => onOpenSource(excerpt), disabled: pending || !excerpt.sourceCardId }, "\u67E5\u770B\u539F\u6587\u4F4D\u7F6E \u2192"), /* @__PURE__ */ import_react53.default.createElement("small", null, "\u6458\u5F55\u548C\u6CE8\u91CA\u5DF2\u72EC\u7ACB\u4FDD\u5B58\uFF0C\u539F\u6587\u4EE5\u540E\u4FEE\u6539\u4E5F\u4E0D\u4F1A\u5F71\u54CD\u8FD9\u4EFD\u6458\u5F55\u3002")), /* @__PURE__ */ import_react53.default.createElement("div", { className: "wcc-reader-heading" }, /* @__PURE__ */ import_react53.default.createElement("label", { htmlFor: `${id2}-text` }, excerpt ? "\u6458\u5F55\u539F\u6587" : card.kind === "outline" ? "\u5DF2\u4FDD\u5B58\u5927\u7EB2\u539F\u6587" : "\u7D20\u6750\u539F\u6587"), textAvailable && /* @__PURE__ */ import_react53.default.createElement("span", null, content.split("\n").length, " \u884C \xB7 ", content.length, " \u5B57\u7B26")), textAvailable ? /* @__PURE__ */ import_react53.default.createElement(import_react53.default.Fragment, null, /* @__PURE__ */ import_react53.default.createElement(
     "textarea",
     {
       id: `${id2}-text`,
@@ -49345,20 +49660,20 @@ function SourceReader({ card, initialRange, onExcerpt, onOpenSource, draft, onDr
       onSelect: readSelection,
       "aria-describedby": `${id2}-selection`
     }
-  ), /* @__PURE__ */ import_react52.default.createElement("p", { className: "wcc-reader-selection", id: `${id2}-selection`, "aria-live": "polite" }, selection2 ? `${describeRange(content, selection2.start, selection2.end)} \xB7 \u5DF2\u9009 ${selection2.quote.length} \u5B57\u7B26` : "\u5728\u539F\u6587\u4E2D\u62D6\u9009\uFF0C\u6216\u7528 Shift + \u65B9\u5411\u952E\u9009\u62E9\u7247\u6BB5\u3002")) : /* @__PURE__ */ import_react52.default.createElement("p", { className: "wcc-inline-warning" }, card.extracted === false ? "\u8BE5\u6587\u4EF6\u5C1A\u672A\u63D0\u53D6\u6B63\u6587\uFF0C\u5F53\u524D\u4E0D\u80FD\u8BFB\u53D6\u6216\u6458\u5F55\u3002" : "\u5F53\u524D\u5361\u7247\u6CA1\u6709\u53EF\u7528\u7684\u5DF2\u4FDD\u5B58\u6B63\u6587\u3002"), excerpt && /* @__PURE__ */ import_react52.default.createElement("section", { className: "wcc-reader-annotation", "aria-label": "\u6CE8\u91CA" }, /* @__PURE__ */ import_react52.default.createElement("span", { className: "wcc-source-kicker" }, "\u6CE8\u91CA"), /* @__PURE__ */ import_react52.default.createElement("p", null, excerpt.annotation || "\u672A\u586B\u5199\u6CE8\u91CA\u3002")), textAvailable && !intact && /* @__PURE__ */ import_react52.default.createElement("p", { className: "wcc-inline-warning" }, sourceState(card.status), "\u3002\u4FDD\u7559\u7684\u6B63\u6587\u53EF\u4F9B\u6838\u5BF9\uFF1B\u6838\u5BF9\u5E76\u53E6\u5B58\u53EF\u7528\u6765\u6E90\u540E\u518D\u6458\u5F55\u3002"), textAvailable && intact && !card.sourceHash && /* @__PURE__ */ import_react52.default.createElement("p", { className: "wcc-inline-warning" }, "\u6682\u65F6\u65E0\u6CD5\u6838\u5BF9\u6765\u6E90\u3002\u8BF7\u5237\u65B0\u5185\u5BB9\u540E\u518D\u4FDD\u5B58\u6458\u5F55\u3002"), canExcerpt && /* @__PURE__ */ import_react52.default.createElement("form", { className: "wcc-excerpt-form", onSubmit: saveExcerpt }, /* @__PURE__ */ import_react52.default.createElement("div", { className: "wcc-reader-heading" }, /* @__PURE__ */ import_react52.default.createElement("strong", null, "\u53E6\u5B58\u4E3A\u6458\u5F55\u5361"), /* @__PURE__ */ import_react52.default.createElement("span", null, "\u53EF\u56DE\u5230\u539F\u6587\u4F4D\u7F6E")), selection2?.quote.trim() && /* @__PURE__ */ import_react52.default.createElement("blockquote", { className: "wcc-excerpt-selection" }, selection2.quote), /* @__PURE__ */ import_react52.default.createElement("label", { htmlFor: `${id2}-title` }, "\u6458\u5F55\u540D\u79F0", /* @__PURE__ */ import_react52.default.createElement("input", { id: `${id2}-title`, value: title, onChange: (event) => {
+  ), /* @__PURE__ */ import_react53.default.createElement("p", { className: "wcc-reader-selection", id: `${id2}-selection`, "aria-live": "polite" }, selection2 ? `${describeRange(content, selection2.start, selection2.end)} \xB7 \u5DF2\u9009 ${selection2.quote.length} \u5B57\u7B26` : "\u5728\u539F\u6587\u4E2D\u62D6\u9009\uFF0C\u6216\u7528 Shift + \u65B9\u5411\u952E\u9009\u62E9\u7247\u6BB5\u3002")) : /* @__PURE__ */ import_react53.default.createElement("p", { className: "wcc-inline-warning" }, card.extracted === false ? "\u8BE5\u6587\u4EF6\u5C1A\u672A\u63D0\u53D6\u6B63\u6587\uFF0C\u5F53\u524D\u4E0D\u80FD\u8BFB\u53D6\u6216\u6458\u5F55\u3002" : "\u5F53\u524D\u5361\u7247\u6CA1\u6709\u53EF\u7528\u7684\u5DF2\u4FDD\u5B58\u6B63\u6587\u3002"), excerpt && /* @__PURE__ */ import_react53.default.createElement("section", { className: "wcc-reader-annotation", "aria-label": "\u6CE8\u91CA" }, /* @__PURE__ */ import_react53.default.createElement("span", { className: "wcc-source-kicker" }, "\u6CE8\u91CA"), /* @__PURE__ */ import_react53.default.createElement("p", null, excerpt.annotation || "\u672A\u586B\u5199\u6CE8\u91CA\u3002")), textAvailable && !intact && /* @__PURE__ */ import_react53.default.createElement("p", { className: "wcc-inline-warning" }, sourceState(card.status), "\u3002\u4FDD\u7559\u7684\u6B63\u6587\u53EF\u4F9B\u6838\u5BF9\uFF1B\u6838\u5BF9\u5E76\u53E6\u5B58\u53EF\u7528\u6765\u6E90\u540E\u518D\u6458\u5F55\u3002"), textAvailable && intact && !card.sourceHash && /* @__PURE__ */ import_react53.default.createElement("p", { className: "wcc-inline-warning" }, "\u6682\u65F6\u65E0\u6CD5\u6838\u5BF9\u6765\u6E90\u3002\u8BF7\u5237\u65B0\u5185\u5BB9\u540E\u518D\u4FDD\u5B58\u6458\u5F55\u3002"), canExcerpt && /* @__PURE__ */ import_react53.default.createElement("form", { className: "wcc-excerpt-form", onSubmit: saveExcerpt }, /* @__PURE__ */ import_react53.default.createElement("div", { className: "wcc-reader-heading" }, /* @__PURE__ */ import_react53.default.createElement("strong", null, "\u53E6\u5B58\u4E3A\u6458\u5F55\u5361"), /* @__PURE__ */ import_react53.default.createElement("span", null, "\u53EF\u56DE\u5230\u539F\u6587\u4F4D\u7F6E")), selection2?.quote.trim() && /* @__PURE__ */ import_react53.default.createElement("blockquote", { className: "wcc-excerpt-selection" }, selection2.quote), /* @__PURE__ */ import_react53.default.createElement("label", { htmlFor: `${id2}-title` }, "\u6458\u5F55\u540D\u79F0", /* @__PURE__ */ import_react53.default.createElement("input", { id: `${id2}-title`, value: title, onChange: (event) => {
     setTitle(event.target.value);
     rememberDraft({ title: event.target.value });
-  }, disabled: pending, required: true })), /* @__PURE__ */ import_react52.default.createElement("label", { htmlFor: `${id2}-annotation` }, "\u6CE8\u91CA ", /* @__PURE__ */ import_react52.default.createElement("small", null, "\u5355\u72EC\u4FDD\u5B58\uFF0C\u4E0D\u6DF7\u5165\u6458\u5F55\u539F\u6587"), /* @__PURE__ */ import_react52.default.createElement("textarea", { id: `${id2}-annotation`, rows: 3, value: annotation, onChange: (event) => {
+  }, disabled: pending, required: true })), /* @__PURE__ */ import_react53.default.createElement("label", { htmlFor: `${id2}-annotation` }, "\u6CE8\u91CA ", /* @__PURE__ */ import_react53.default.createElement("small", null, "\u5355\u72EC\u4FDD\u5B58\uFF0C\u4E0D\u6DF7\u5165\u6458\u5F55\u539F\u6587"), /* @__PURE__ */ import_react53.default.createElement("textarea", { id: `${id2}-annotation`, rows: 3, value: annotation, onChange: (event) => {
     setAnnotation(event.target.value);
     rememberDraft({ annotation: event.target.value });
-  }, placeholder: "\u8865\u5145\u7528\u9014\u6216\u8BF4\u660E", disabled: pending })), /* @__PURE__ */ import_react52.default.createElement(UiButton, { variant: "primary", className: "wcc-primary", type: "submit", disabled: pending || !selection2?.quote.trim() || !title.trim() || !onExcerpt }, saving || busy === "excerpt" ? "\u6B63\u5728\u4FDD\u5B58\u6458\u5F55\u2026" : "\u4FDD\u5B58\u6458\u5F55\u5361")), (error || localError) && /* @__PURE__ */ import_react52.default.createElement(UserError, { className: "wcc-error", error: messageOf2(error || localError) }), notice && /* @__PURE__ */ import_react52.default.createElement("p", { className: "wcc-reader-notice", role: "status" }, notice));
+  }, placeholder: "\u8865\u5145\u7528\u9014\u6216\u8BF4\u660E", disabled: pending })), /* @__PURE__ */ import_react53.default.createElement(UiButton, { variant: "primary", className: "wcc-primary", type: "submit", disabled: pending || !selection2?.quote.trim() || !title.trim() || !onExcerpt }, saving || busy === "excerpt" ? "\u6B63\u5728\u4FDD\u5B58\u6458\u5F55\u2026" : "\u4FDD\u5B58\u6458\u5F55\u5361")), (error || localError) && /* @__PURE__ */ import_react53.default.createElement(UserError, { className: "wcc-error", error: messageOf2(error || localError) }), notice && /* @__PURE__ */ import_react53.default.createElement("p", { className: "wcc-reader-notice", role: "status" }, notice));
 }
 
 // src/course-tasks.jsx
-var import_react55 = __toESM(require("react"), 1);
+var import_react56 = __toESM(require("react"), 1);
 
 // src/reference-prompt-input.jsx
-var import_react53 = __toESM(require("react"), 1);
+var import_react54 = __toESM(require("react"), 1);
 
 // src/reference-mention.mjs
 var QUERY_CHARACTER = /[^\s@＠「」“”"'，。！？；：、,!?;()[\]{}<>]/u;
@@ -49395,13 +49710,13 @@ function ReferencePromptInput({
   popoverActive = true,
   ...props
 }) {
-  const id2 = (0, import_react53.useId)();
-  const ownInput = (0, import_react53.useRef)(null), list = (0, import_react53.useRef)(null), choosing = (0, import_react53.useRef)(false);
+  const id2 = (0, import_react54.useId)();
+  const ownInput = (0, import_react54.useRef)(null), list = (0, import_react54.useRef)(null), choosing = (0, import_react54.useRef)(false);
   const input = textareaRef || ownInput;
-  const [range, setRange2] = (0, import_react53.useState)(null);
-  const [active, setActive] = (0, import_react53.useState)(0);
-  const [files, setFiles] = (0, import_react53.useState)(null);
-  const [error, setError] = (0, import_react53.useState)("");
+  const [range, setRange2] = (0, import_react54.useState)(null);
+  const [active, setActive] = (0, import_react54.useState)(0);
+  const [files, setFiles] = (0, import_react54.useState)(null);
+  const [error, setError] = (0, import_react54.useState)("");
   const query = range?.query;
   const term = query?.normalize("NFC").toLowerCase();
   const matching = (referenceOptions || []).filter((option) => option.searchText.includes(term || ""));
@@ -49410,10 +49725,10 @@ function ReferencePromptInput({
   const candidates = [...matching.slice(0, 24), ...(projectResults?.entries || []).filter((entry) => !paths.has(entry.path) && (!acceptProjectFile || acceptProjectFile(entry))).map((entry) => ({ key: entry.path, label: entry.name, detail: entry.path, mentionLabel: entry.path, projectFile: entry.path }))];
   const selected2 = Math.min(active, candidates.length - 1);
   const open = Boolean(range && !disabled && popoverActive);
-  (0, import_react53.useEffect)(() => {
+  (0, import_react54.useEffect)(() => {
     if (!popoverActive || disabled) setRange2(null);
   }, [popoverActive, disabled]);
-  (0, import_react53.useEffect)(() => {
+  (0, import_react54.useEffect)(() => {
     if (!open || !searchReferences) return;
     const controller = new AbortController();
     const timer2 = setTimeout(async () => {
@@ -49429,10 +49744,10 @@ function ReferencePromptInput({
       controller.abort();
     };
   }, [query, searchReferences, open]);
-  (0, import_react53.useEffect)(() => {
+  (0, import_react54.useEffect)(() => {
     setActive(0);
   }, [query]);
-  (0, import_react53.useEffect)(() => {
+  (0, import_react54.useEffect)(() => {
     const panel = list.current;
     const option = panel?.children[selected2];
     if (!option) return;
@@ -49470,9 +49785,9 @@ function ReferencePromptInput({
       choosing.current = false;
     }
   }
-  return /* @__PURE__ */ import_react53.default.createElement("div", { className: "wcc-reference-prompt", onBlur: (event) => {
+  return /* @__PURE__ */ import_react54.default.createElement("div", { className: "wcc-reference-prompt", onBlur: (event) => {
     if (!event.currentTarget.contains(event.relatedTarget)) setRange2(null);
-  } }, /* @__PURE__ */ import_react53.default.createElement(
+  } }, /* @__PURE__ */ import_react54.default.createElement(
     "textarea",
     {
       ...props,
@@ -49521,7 +49836,7 @@ function ReferencePromptInput({
         }
       }
     }
-  ), open && /* @__PURE__ */ import_react53.default.createElement(
+  ), open && /* @__PURE__ */ import_react54.default.createElement(
     CanvasPopover,
     {
       className: "wcc-creation-skill-picker wcc-reference-mention",
@@ -49529,8 +49844,8 @@ function ReferencePromptInput({
       widthRef: input,
       onDismiss: () => setRange2(null)
     },
-    /* @__PURE__ */ import_react53.default.createElement("div", { className: "wcc-creation-skill-picker-heading" }, "\u5F15\u7528\u8D44\u6599"),
-    /* @__PURE__ */ import_react53.default.createElement("div", { ref: list, className: "wcc-creation-skill-options", id: `${id2}-references`, role: "listbox", "aria-label": "\u53EF\u5F15\u7528\u7684\u6587\u4EF6\u4E0E\u5361\u7247" }, candidates.map((option, index2) => /* @__PURE__ */ import_react53.default.createElement(
+    /* @__PURE__ */ import_react54.default.createElement("div", { className: "wcc-creation-skill-picker-heading" }, "\u5F15\u7528\u8D44\u6599"),
+    /* @__PURE__ */ import_react54.default.createElement("div", { ref: list, className: "wcc-creation-skill-options", id: `${id2}-references`, role: "listbox", "aria-label": "\u53EF\u5F15\u7528\u7684\u6587\u4EF6\u4E0E\u5361\u7247" }, candidates.map((option, index2) => /* @__PURE__ */ import_react54.default.createElement(
       UiButton,
       {
         variant: "custom",
@@ -49545,15 +49860,15 @@ function ReferencePromptInput({
         onMouseEnter: () => setActive(index2),
         onClick: () => void choose(option)
       },
-      /* @__PURE__ */ import_react53.default.createElement("strong", null, option.label),
-      /* @__PURE__ */ import_react53.default.createElement("span", null, option.detail)
+      /* @__PURE__ */ import_react54.default.createElement("strong", null, option.label),
+      /* @__PURE__ */ import_react54.default.createElement("span", null, option.detail)
     ))),
-    searchReferences && !projectResults ? /* @__PURE__ */ import_react53.default.createElement("small", { role: "status" }, "\u641C\u7D22\u9879\u76EE\u6587\u4EF6\u2026") : projectResults?.error ? /* @__PURE__ */ import_react53.default.createElement("small", { role: "status" }, "\u9879\u76EE\u6587\u4EF6\u641C\u7D22\u5931\u8D25\uFF0C\u53EF\u4ECE\u6587\u4EF6\u680F\u6DFB\u52A0\u3002", projectResults.error) : !candidates.length ? /* @__PURE__ */ import_react53.default.createElement("small", { role: "status" }, "\u6CA1\u6709\u5339\u914D\u8D44\u6599\uFF0C\u6362\u4E2A\u5173\u952E\u8BCD\u6216\u70B9\u300C\u6DFB\u52A0\u300D\u3002") : projectResults?.truncated && /* @__PURE__ */ import_react53.default.createElement("small", null, "\u7ED3\u679C\u6709\u9650\uFF0C\u8F93\u5165\u66F4\u5177\u4F53\u7684\u540D\u79F0\uFF0C\u6216\u4ECE\u6587\u4EF6\u680F\u6DFB\u52A0\u3002")
-  ), error && /* @__PURE__ */ import_react53.default.createElement("p", { className: "wcc-creation-disabled-reason", role: "status" }, error));
+    searchReferences && !projectResults ? /* @__PURE__ */ import_react54.default.createElement("small", { role: "status" }, "\u641C\u7D22\u9879\u76EE\u6587\u4EF6\u2026") : projectResults?.error ? /* @__PURE__ */ import_react54.default.createElement("small", { role: "status" }, "\u9879\u76EE\u6587\u4EF6\u641C\u7D22\u5931\u8D25\uFF0C\u53EF\u4ECE\u6587\u4EF6\u680F\u6DFB\u52A0\u3002", projectResults.error) : !candidates.length ? /* @__PURE__ */ import_react54.default.createElement("small", { role: "status" }, "\u6CA1\u6709\u5339\u914D\u8D44\u6599\uFF0C\u6362\u4E2A\u5173\u952E\u8BCD\u6216\u70B9\u300C\u6DFB\u52A0\u300D\u3002") : projectResults?.truncated && /* @__PURE__ */ import_react54.default.createElement("small", null, "\u7ED3\u679C\u6709\u9650\uFF0C\u8F93\u5165\u66F4\u5177\u4F53\u7684\u540D\u79F0\uFF0C\u6216\u4ECE\u6587\u4EF6\u680F\u6DFB\u52A0\u3002")
+  ), error && /* @__PURE__ */ import_react54.default.createElement("p", { className: "wcc-creation-disabled-reason", role: "status" }, error));
 }
 
 // src/media-creation.jsx
-var import_react54 = __toESM(require("react"), 1);
+var import_react55 = __toESM(require("react"), 1);
 function mediaJobPending(job) {
   return ["queued", "submitting", "processing", "downloading", "registering"].includes(job?.status);
 }
@@ -49568,17 +49883,17 @@ function mediaSizeLabel(file) {
 }
 function Choice({ label: label2, value, choices, onChange, disabled }) {
   const entries = [.../* @__PURE__ */ new Set([...choices || [], ...value === void 0 ? [] : [value]])];
-  return /* @__PURE__ */ import_react54.default.createElement("label", null, label2, /* @__PURE__ */ import_react54.default.createElement("select", { "aria-label": label2, value: value ?? "", disabled, onChange: (event) => onChange(event.target.value) }, entries.map((entry) => /* @__PURE__ */ import_react54.default.createElement("option", { key: entry, value: entry }, entry))));
+  return /* @__PURE__ */ import_react55.default.createElement("label", null, label2, /* @__PURE__ */ import_react55.default.createElement("select", { "aria-label": label2, value: value ?? "", disabled, onChange: (event) => onChange(event.target.value) }, entries.map((entry) => /* @__PURE__ */ import_react55.default.createElement("option", { key: entry, value: entry }, entry))));
 }
 function ApiMediaPrompt({ type, instruction, onChange, options, onOptionsChange, providers, providerId, onProviderChange, capabilities, loading, error, onRefresh, onOpenSettings, onSubmit, disabled, mentionProps }) {
   providers = providers.filter((provider) => !provider.type || provider.type === type);
   const models = capabilities?.models?.filter((model) => model.type === type) || [];
   const selected2 = models.find((model) => model.id === options.model);
   const set3 = (key, value) => onOptionsChange?.({ ...options, [key]: value });
-  return /* @__PURE__ */ import_react54.default.createElement("div", { className: "wcc-media-creation" }, /* @__PURE__ */ import_react54.default.createElement(ReferencePromptInput, { "aria-label": "\u521B\u4F5C\u63D0\u793A\u8BCD", value: instruction, rows: 2, disabled, onValueChange: onChange, onSubmit, placeholder: "\u63CF\u8FF0\u5185\u5BB9\uFF0C@ \u5F15\u7528\u8D44\u6599", ...mentionProps }), providers.length > 0 && /* @__PURE__ */ import_react54.default.createElement("div", { className: "wcc-media-options" }, /* @__PURE__ */ import_react54.default.createElement("label", null, "API \u670D\u52A1", /* @__PURE__ */ import_react54.default.createElement("select", { "aria-label": "API \u670D\u52A1", value: providerId || "", disabled, onChange: (event) => onProviderChange?.(event.target.value) }, /* @__PURE__ */ import_react54.default.createElement("option", { value: "", disabled: true }, "\u9009\u62E9\u670D\u52A1"), providers.map((provider) => /* @__PURE__ */ import_react54.default.createElement("option", { key: provider.id, value: provider.id }, provider.label)))), /* @__PURE__ */ import_react54.default.createElement("label", null, "\u751F\u6210\u6A21\u578B", /* @__PURE__ */ import_react54.default.createElement("select", { "aria-label": "\u751F\u6210\u6A21\u578B", value: options.model || "", disabled: disabled || !models.length, onChange: (event) => {
+  return /* @__PURE__ */ import_react55.default.createElement("div", { className: "wcc-media-creation" }, /* @__PURE__ */ import_react55.default.createElement(ReferencePromptInput, { "aria-label": "\u521B\u4F5C\u63D0\u793A\u8BCD", value: instruction, rows: 2, disabled, onValueChange: onChange, onSubmit, placeholder: "\u63CF\u8FF0\u5185\u5BB9\uFF0C@ \u5F15\u7528\u8D44\u6599", ...mentionProps }), providers.length > 0 && /* @__PURE__ */ import_react55.default.createElement("div", { className: "wcc-media-options" }, /* @__PURE__ */ import_react55.default.createElement("label", null, "API \u670D\u52A1", /* @__PURE__ */ import_react55.default.createElement("select", { "aria-label": "API \u670D\u52A1", value: providerId || "", disabled, onChange: (event) => onProviderChange?.(event.target.value) }, /* @__PURE__ */ import_react55.default.createElement("option", { value: "", disabled: true }, "\u9009\u62E9\u670D\u52A1"), providers.map((provider) => /* @__PURE__ */ import_react55.default.createElement("option", { key: provider.id, value: provider.id }, provider.label)))), /* @__PURE__ */ import_react55.default.createElement("label", null, "\u751F\u6210\u6A21\u578B", /* @__PURE__ */ import_react55.default.createElement("select", { "aria-label": "\u751F\u6210\u6A21\u578B", value: options.model || "", disabled: disabled || !models.length, onChange: (event) => {
     const model = models.find((item) => item.id === event.target.value);
     onOptionsChange?.({ model: model.id, ...Object.fromEntries([["ratio", model.ratios], ["resolution", model.resolutions], ["size", model.sizes], ["quality", model.qualities], ["duration", model.durations]].filter(([, list]) => list?.length).map(([key, list]) => [key, list[0]])) });
-  } }, /* @__PURE__ */ import_react54.default.createElement("option", { value: "", disabled: true }, "\u9009\u62E9\u6A21\u578B"), models.map((model) => /* @__PURE__ */ import_react54.default.createElement("option", { key: model.id, value: model.id }, model.name || model.id)))), selected2?.sizes?.length > 0 && /* @__PURE__ */ import_react54.default.createElement(Choice, { label: "\u753B\u9762\u5C3A\u5BF8", value: options.size, choices: selected2.sizes, disabled, onChange: (value) => set3("size", value) }), selected2?.qualities?.length > 0 && /* @__PURE__ */ import_react54.default.createElement(Choice, { label: "\u751F\u6210\u8D28\u91CF", value: options.quality, choices: selected2.qualities, disabled, onChange: (value) => set3("quality", value) }), selected2?.ratios?.length > 0 && /* @__PURE__ */ import_react54.default.createElement(Choice, { label: "\u753B\u9762\u6BD4\u4F8B", value: options.ratio, choices: selected2.ratios, disabled, onChange: (value) => set3("ratio", value) }), selected2?.resolutions?.length > 0 && /* @__PURE__ */ import_react54.default.createElement(Choice, { label: "\u5206\u8FA8\u7387", value: options.resolution, choices: selected2.resolutions, disabled, onChange: (value) => set3("resolution", value) }), type === "video" && selected2?.durations?.length > 0 && /* @__PURE__ */ import_react54.default.createElement(Choice, { label: "\u89C6\u9891\u65F6\u957F\uFF08\u79D2\uFF09", value: options.duration, choices: selected2.durations, disabled, onChange: (value) => set3("duration", Number(value)) })), error && /* @__PURE__ */ import_react54.default.createElement(UserError, { className: "wcc-creation-error", error }), /* @__PURE__ */ import_react54.default.createElement(UiButton, { variant: "ghost", size: "compact", disabled: disabled || !onOpenSettings, onClick: onOpenSettings }, "API \u8BBE\u7F6E"), /* @__PURE__ */ import_react54.default.createElement(UiButton, { variant: "ghost", size: "compact", disabled: loading || disabled, onClick: () => void onRefresh?.() }, loading ? "\u68C0\u6D4B\u4E2D\u2026" : "\u5237\u65B0 API \u670D\u52A1"));
+  } }, /* @__PURE__ */ import_react55.default.createElement("option", { value: "", disabled: true }, "\u9009\u62E9\u6A21\u578B"), models.map((model) => /* @__PURE__ */ import_react55.default.createElement("option", { key: model.id, value: model.id }, model.name || model.id)))), selected2?.sizes?.length > 0 && /* @__PURE__ */ import_react55.default.createElement(Choice, { label: "\u753B\u9762\u5C3A\u5BF8", value: options.size, choices: selected2.sizes, disabled, onChange: (value) => set3("size", value) }), selected2?.qualities?.length > 0 && /* @__PURE__ */ import_react55.default.createElement(Choice, { label: "\u751F\u6210\u8D28\u91CF", value: options.quality, choices: selected2.qualities, disabled, onChange: (value) => set3("quality", value) }), selected2?.ratios?.length > 0 && /* @__PURE__ */ import_react55.default.createElement(Choice, { label: "\u753B\u9762\u6BD4\u4F8B", value: options.ratio, choices: selected2.ratios, disabled, onChange: (value) => set3("ratio", value) }), selected2?.resolutions?.length > 0 && /* @__PURE__ */ import_react55.default.createElement(Choice, { label: "\u5206\u8FA8\u7387", value: options.resolution, choices: selected2.resolutions, disabled, onChange: (value) => set3("resolution", value) }), type === "video" && selected2?.durations?.length > 0 && /* @__PURE__ */ import_react55.default.createElement(Choice, { label: "\u89C6\u9891\u65F6\u957F\uFF08\u79D2\uFF09", value: options.duration, choices: selected2.durations, disabled, onChange: (value) => set3("duration", Number(value)) })), error && /* @__PURE__ */ import_react55.default.createElement(UserError, { className: "wcc-creation-error", error }), /* @__PURE__ */ import_react55.default.createElement(UiButton, { variant: "ghost", size: "compact", disabled: disabled || !onOpenSettings, onClick: onOpenSettings }, "API \u8BBE\u7F6E"), /* @__PURE__ */ import_react55.default.createElement(UiButton, { variant: "ghost", size: "compact", disabled: loading || disabled, onClick: () => void onRefresh?.() }, loading ? "\u68C0\u6D4B\u4E2D\u2026" : "\u5237\u65B0 API \u670D\u52A1"));
 }
 
 // src/course-tasks.jsx
@@ -49628,13 +49943,13 @@ function timeLabel(value) {
 }
 function SourceSnapshot({ source }) {
   const excerpt = source.kind === "excerpt" ? source.excerptInfo || source : null;
-  return /* @__PURE__ */ import_react55.default.createElement("details", { className: "wcc-task-source", open: source.kind === "excerpt" }, /* @__PURE__ */ import_react55.default.createElement("summary", null, /* @__PURE__ */ import_react55.default.createElement("span", null, SOURCE_KINDS[source.kind] || "\u6765\u6E90"), source.title || source.cardId), source.noteTruncated && /* @__PURE__ */ import_react55.default.createElement("p", { className: "wcc-inline-warning" }, typeof source.noteTruncated === "string" ? source.noteTruncated : "\u672C\u6B21\u4EFB\u52A1\u7684\u6765\u6E90\u6B63\u6587\u4EC5\u5305\u542B\u8282\u9009\u3002"), excerpt ? /* @__PURE__ */ import_react55.default.createElement(import_react55.default.Fragment, null, (excerpt.sourceTitle || excerpt.rangeLabel) && /* @__PURE__ */ import_react55.default.createElement("p", { className: "wcc-task-source-origin" }, excerpt.sourceTitle, excerpt.rangeLabel ? ` \xB7 ${excerpt.rangeLabel}` : ""), /* @__PURE__ */ import_react55.default.createElement("span", { className: "wcc-task-field-label" }, "\u6458\u5F55\u539F\u6587"), /* @__PURE__ */ import_react55.default.createElement("pre", null, excerpt.quote ?? source.content ?? "\u539F\u6587\u672A\u63D0\u4F9B"), /* @__PURE__ */ import_react55.default.createElement("span", { className: "wcc-task-field-label" }, "\u6CE8\u91CA"), /* @__PURE__ */ import_react55.default.createElement("pre", { className: "wcc-task-annotation" }, excerpt.annotation || "\u672A\u586B\u5199\u6CE8\u91CA\u3002")) : /* @__PURE__ */ import_react55.default.createElement("pre", null, source.content || "\u8BE5\u6765\u6E90\u672A\u63D0\u4F9B\u53EF\u7528\u6B63\u6587\u3002"), (source.path || source.hash || source.sourceHash) && /* @__PURE__ */ import_react55.default.createElement("div", { className: "wcc-task-source-meta" }, source.path && /* @__PURE__ */ import_react55.default.createElement("span", null, "\u6587\u4EF6\uFF1A", /* @__PURE__ */ import_react55.default.createElement("code", null, source.path)), (source.hash || source.sourceHash) && /* @__PURE__ */ import_react55.default.createElement("span", null, "\u6765\u6E90\u6821\u9A8C\uFF1A", /* @__PURE__ */ import_react55.default.createElement("code", null, source.hash || source.sourceHash))));
+  return /* @__PURE__ */ import_react56.default.createElement("details", { className: "wcc-task-source", open: source.kind === "excerpt" }, /* @__PURE__ */ import_react56.default.createElement("summary", null, /* @__PURE__ */ import_react56.default.createElement("span", null, SOURCE_KINDS[source.kind] || "\u6765\u6E90"), source.title || source.cardId), source.noteTruncated && /* @__PURE__ */ import_react56.default.createElement("p", { className: "wcc-inline-warning" }, typeof source.noteTruncated === "string" ? source.noteTruncated : "\u672C\u6B21\u4EFB\u52A1\u7684\u6765\u6E90\u6B63\u6587\u4EC5\u5305\u542B\u8282\u9009\u3002"), excerpt ? /* @__PURE__ */ import_react56.default.createElement(import_react56.default.Fragment, null, (excerpt.sourceTitle || excerpt.rangeLabel) && /* @__PURE__ */ import_react56.default.createElement("p", { className: "wcc-task-source-origin" }, excerpt.sourceTitle, excerpt.rangeLabel ? ` \xB7 ${excerpt.rangeLabel}` : ""), /* @__PURE__ */ import_react56.default.createElement("span", { className: "wcc-task-field-label" }, "\u6458\u5F55\u539F\u6587"), /* @__PURE__ */ import_react56.default.createElement("pre", null, excerpt.quote ?? source.content ?? "\u539F\u6587\u672A\u63D0\u4F9B"), /* @__PURE__ */ import_react56.default.createElement("span", { className: "wcc-task-field-label" }, "\u6CE8\u91CA"), /* @__PURE__ */ import_react56.default.createElement("pre", { className: "wcc-task-annotation" }, excerpt.annotation || "\u672A\u586B\u5199\u6CE8\u91CA\u3002")) : /* @__PURE__ */ import_react56.default.createElement("pre", null, source.content || "\u8BE5\u6765\u6E90\u672A\u63D0\u4F9B\u53EF\u7528\u6B63\u6587\u3002"), (source.path || source.hash || source.sourceHash) && /* @__PURE__ */ import_react56.default.createElement("div", { className: "wcc-task-source-meta" }, source.path && /* @__PURE__ */ import_react56.default.createElement("span", null, "\u6587\u4EF6\uFF1A", /* @__PURE__ */ import_react56.default.createElement("code", null, source.path)), (source.hash || source.sourceHash) && /* @__PURE__ */ import_react56.default.createElement("span", null, "\u6765\u6E90\u6821\u9A8C\uFF1A", /* @__PURE__ */ import_react56.default.createElement("code", null, source.hash || source.sourceHash))));
 }
 function TaskInput({ input }) {
-  if (!input) return /* @__PURE__ */ import_react55.default.createElement("p", { className: "wcc-task-muted" }, "\u8FD9\u6B21\u4EFB\u52A1\u6CA1\u6709\u4FDD\u5B58\u8F93\u5165\u8D44\u6599\u3002");
+  if (!input) return /* @__PURE__ */ import_react56.default.createElement("p", { className: "wcc-task-muted" }, "\u8FD9\u6B21\u4EFB\u52A1\u6CA1\u6709\u4FDD\u5B58\u8F93\u5165\u8D44\u6599\u3002");
   const requirement = input.requirement || {};
   const skill = input.skill;
-  return /* @__PURE__ */ import_react55.default.createElement("div", { className: "wcc-task-input" }, /* @__PURE__ */ import_react55.default.createElement("details", { className: "wcc-task-requirement" }, /* @__PURE__ */ import_react55.default.createElement("summary", null, "\u521B\u5EFA\u4EFB\u52A1\u65F6\u7684\u80CC\u666F"), /* @__PURE__ */ import_react55.default.createElement("dl", null, Object.entries(requirement).filter(([key, value]) => value != null && value !== "" && !["id", "createdAt", "updatedAt"].includes(key)).map(([key, value]) => /* @__PURE__ */ import_react55.default.createElement(import_react55.default.Fragment, { key }, /* @__PURE__ */ import_react55.default.createElement("dt", null, REQUIREMENT_FIELDS[key] || key), /* @__PURE__ */ import_react55.default.createElement("dd", null, textOf(value)))))), input.selection && /* @__PURE__ */ import_react55.default.createElement("section", { className: "wcc-task-selection" }, /* @__PURE__ */ import_react55.default.createElement("span", { className: "wcc-task-field-label" }, "\u672C\u6B21\u9009\u6BB5", input.selection.rangeLabel ? ` \xB7 ${input.selection.rangeLabel}` : ""), /* @__PURE__ */ import_react55.default.createElement("pre", null, input.selection.quote), /* @__PURE__ */ import_react55.default.createElement("small", null, "\u6765\u81EA ", input.sources?.find((source) => source.cardId === input.selection.sourceCardId)?.title || input.selection.sourceCardId)), !!input.sources?.length && /* @__PURE__ */ import_react55.default.createElement("section", { "aria-label": "\u672C\u6B21\u5F15\u7528\u7684\u8D44\u6599" }, /* @__PURE__ */ import_react55.default.createElement("h4", null, "\u5F15\u7528\u8D44\u6599 \xB7 ", input.sources.length), input.sources.map((source, index2) => /* @__PURE__ */ import_react55.default.createElement(SourceSnapshot, { key: `${source.cardId || source.id || index2}:${source.hash || ""}`, source }))), /* @__PURE__ */ import_react55.default.createElement("section", { className: "wcc-task-instruction" }, /* @__PURE__ */ import_react55.default.createElement("h4", null, "\u521B\u4F5C\u8981\u6C42"), /* @__PURE__ */ import_react55.default.createElement("pre", null, input.instruction || "\u672A\u586B\u5199\u521B\u4F5C\u8981\u6C42\u3002")), input.media && /* @__PURE__ */ import_react55.default.createElement("section", null, /* @__PURE__ */ import_react55.default.createElement("h4", null, "\u751F\u6210\u53C2\u6570"), /* @__PURE__ */ import_react55.default.createElement("dl", null, [["\u6A21\u578B", input.media.model], ["\u6BD4\u4F8B", input.media.ratio], ["\u5206\u8FA8\u7387", input.media.resolution], ["\u65F6\u957F\uFF08\u79D2\uFF09", input.media.duration]].filter(([, value]) => value != null).map(([label2, value]) => /* @__PURE__ */ import_react55.default.createElement(import_react55.default.Fragment, { key: label2 }, /* @__PURE__ */ import_react55.default.createElement("dt", null, label2), /* @__PURE__ */ import_react55.default.createElement("dd", null, String(value)))))), input.effectivePrompt && /* @__PURE__ */ import_react55.default.createElement("details", null, /* @__PURE__ */ import_react55.default.createElement("summary", null, "\u5B9E\u9645\u53D1\u9001\u7684\u63D0\u793A\u8BCD"), /* @__PURE__ */ import_react55.default.createElement("pre", null, input.effectivePrompt)), skill && /* @__PURE__ */ import_react55.default.createElement("details", { className: "wcc-task-skill" }, /* @__PURE__ */ import_react55.default.createElement("summary", null, "\u6240\u7528\u6280\u80FD"), /* @__PURE__ */ import_react55.default.createElement("pre", null, textOf(skill))));
+  return /* @__PURE__ */ import_react56.default.createElement("div", { className: "wcc-task-input" }, /* @__PURE__ */ import_react56.default.createElement("details", { className: "wcc-task-requirement" }, /* @__PURE__ */ import_react56.default.createElement("summary", null, "\u521B\u5EFA\u4EFB\u52A1\u65F6\u7684\u80CC\u666F"), /* @__PURE__ */ import_react56.default.createElement("dl", null, Object.entries(requirement).filter(([key, value]) => value != null && value !== "" && !["id", "createdAt", "updatedAt"].includes(key)).map(([key, value]) => /* @__PURE__ */ import_react56.default.createElement(import_react56.default.Fragment, { key }, /* @__PURE__ */ import_react56.default.createElement("dt", null, REQUIREMENT_FIELDS[key] || key), /* @__PURE__ */ import_react56.default.createElement("dd", null, textOf(value)))))), input.selection && /* @__PURE__ */ import_react56.default.createElement("section", { className: "wcc-task-selection" }, /* @__PURE__ */ import_react56.default.createElement("span", { className: "wcc-task-field-label" }, "\u672C\u6B21\u9009\u6BB5", input.selection.rangeLabel ? ` \xB7 ${input.selection.rangeLabel}` : ""), /* @__PURE__ */ import_react56.default.createElement("pre", null, input.selection.quote), /* @__PURE__ */ import_react56.default.createElement("small", null, "\u6765\u81EA ", input.sources?.find((source) => source.cardId === input.selection.sourceCardId)?.title || input.selection.sourceCardId)), !!input.sources?.length && /* @__PURE__ */ import_react56.default.createElement("section", { "aria-label": "\u672C\u6B21\u5F15\u7528\u7684\u8D44\u6599" }, /* @__PURE__ */ import_react56.default.createElement("h4", null, "\u5F15\u7528\u8D44\u6599 \xB7 ", input.sources.length), input.sources.map((source, index2) => /* @__PURE__ */ import_react56.default.createElement(SourceSnapshot, { key: `${source.cardId || source.id || index2}:${source.hash || ""}`, source }))), /* @__PURE__ */ import_react56.default.createElement("section", { className: "wcc-task-instruction" }, /* @__PURE__ */ import_react56.default.createElement("h4", null, "\u521B\u4F5C\u8981\u6C42"), /* @__PURE__ */ import_react56.default.createElement("pre", null, input.instruction || "\u672A\u586B\u5199\u521B\u4F5C\u8981\u6C42\u3002")), input.media && /* @__PURE__ */ import_react56.default.createElement("section", null, /* @__PURE__ */ import_react56.default.createElement("h4", null, "\u751F\u6210\u53C2\u6570"), /* @__PURE__ */ import_react56.default.createElement("dl", null, [["\u6A21\u578B", input.media.model], ["\u6BD4\u4F8B", input.media.ratio], ["\u5206\u8FA8\u7387", input.media.resolution], ["\u65F6\u957F\uFF08\u79D2\uFF09", input.media.duration]].filter(([, value]) => value != null).map(([label2, value]) => /* @__PURE__ */ import_react56.default.createElement(import_react56.default.Fragment, { key: label2 }, /* @__PURE__ */ import_react56.default.createElement("dt", null, label2), /* @__PURE__ */ import_react56.default.createElement("dd", null, String(value)))))), input.effectivePrompt && /* @__PURE__ */ import_react56.default.createElement("details", null, /* @__PURE__ */ import_react56.default.createElement("summary", null, "\u5B9E\u9645\u53D1\u9001\u7684\u63D0\u793A\u8BCD"), /* @__PURE__ */ import_react56.default.createElement("pre", null, input.effectivePrompt)), skill && /* @__PURE__ */ import_react56.default.createElement("details", { className: "wcc-task-skill" }, /* @__PURE__ */ import_react56.default.createElement("summary", null, "\u6240\u7528\u6280\u80FD"), /* @__PURE__ */ import_react56.default.createElement("pre", null, textOf(skill))));
 }
 var NO_TASK_IDS = /* @__PURE__ */ new Set();
 function CourseTasks({
@@ -49651,26 +49966,26 @@ function CourseTasks({
   getFileDownloadHref,
   busy = false
 }) {
-  const [selectedId, setSelectedId] = (0, import_react55.useState)(null);
-  const [detail, setDetail] = (0, import_react55.useState)(null);
-  const [loading, setLoading] = (0, import_react55.useState)(false);
-  const [error, setError] = (0, import_react55.useState)("");
-  const [retry, setRetry] = (0, import_react55.useState)(0);
-  const [resumes, setResumes] = (0, import_react55.useState)({});
-  const [filter2, setFilter] = (0, import_react55.useState)("all");
+  const [selectedId, setSelectedId] = (0, import_react56.useState)(null);
+  const [detail, setDetail] = (0, import_react56.useState)(null);
+  const [loading, setLoading] = (0, import_react56.useState)(false);
+  const [error, setError] = (0, import_react56.useState)("");
+  const [retry, setRetry] = (0, import_react56.useState)(0);
+  const [resumes, setResumes] = (0, import_react56.useState)({});
+  const [filter2, setFilter] = (0, import_react56.useState)("all");
   const priority = (id2) => pendingTaskIds.has(id2) ? 2 : Number(newTaskIds.has(id2));
   const visibleTasks = tasks.filter((task2) => filter2 === "all" || filter2 === "running" && task2.runtimeState?.phase === "generating" || filter2 === "pending" && pendingTaskIds.has(task2.id) || filter2 === "review" && task2.status === "output" || filter2 === "failed" && (task2.runtimeState?.phase === "failed" || ["failed", "unknown"].includes(task2.status))).sort((a, b2) => priority(b2.id) - priority(a.id));
-  const requestRef = (0, import_react55.useRef)(0);
-  const loadRef = (0, import_react55.useRef)(loadTask);
+  const requestRef = (0, import_react56.useRef)(0);
+  const loadRef = (0, import_react56.useRef)(loadTask);
   loadRef.current = loadTask;
   const selected2 = visibleTasks.find((task2) => task2.id === selectedId) || visibleTasks[0] || null;
   const activeId = selected2?.id;
   const updatedAt = selected2?.updatedAt;
   const canLoad = typeof loadTask === "function";
-  (0, import_react55.useEffect)(() => {
+  (0, import_react56.useEffect)(() => {
     if (selectedId && !tasks.some((task2) => task2.id === selectedId)) setSelectedId(null);
   }, [tasks, selectedId]);
-  (0, import_react55.useEffect)(() => {
+  (0, import_react56.useEffect)(() => {
     const request = ++requestRef.current;
     let disposed = false;
     setDetail(null);
@@ -49710,57 +50025,57 @@ function CourseTasks({
       setResumes((previous) => ({ ...previous, [id2]: { error: messageOf3(cause) } }));
     }
   }
-  return /* @__PURE__ */ import_react55.default.createElement("section", { className: "wcc-course-tasks", "aria-label": "\u521B\u4F5C\u4EFB\u52A1", "aria-busy": loading }, /* @__PURE__ */ import_react55.default.createElement("header", { className: "wcc-tasks-heading" }, /* @__PURE__ */ import_react55.default.createElement("div", null, /* @__PURE__ */ import_react55.default.createElement("h2", null, "\u521B\u4F5C\u4EFB\u52A1"), /* @__PURE__ */ import_react55.default.createElement("p", null, "\u5728\u8FD9\u91CC\u67E5\u770B\u751F\u6210\u8FDB\u5EA6\u3001\u56DE\u7B54 AI \u7684\u95EE\u9898\u548C\u6253\u5F00\u6210\u679C\u6587\u4EF6\u3002")), /* @__PURE__ */ import_react55.default.createElement("span", null, tasks.length)), /* @__PURE__ */ import_react55.default.createElement("div", { className: "wcc-task-filters", role: "group", "aria-label": "\u7B5B\u9009\u521B\u4F5C\u4EFB\u52A1" }, [["all", "\u5168\u90E8"], ["running", "\u8FD0\u884C\u4E2D"], ["pending", "\u5F85\u786E\u8BA4"], ["review", "\u5F85\u5BA1\u9605"], ["failed", "\u5F02\u5E38"]].map(([value, label2]) => /* @__PURE__ */ import_react55.default.createElement(UiButton, { variant: "custom", key: value, type: "button", "aria-pressed": filter2 === value, onClick: () => setFilter(value) }, label2))), !!tasks.length && !visibleTasks.length && /* @__PURE__ */ import_react55.default.createElement("p", { role: "status" }, "\u6B64\u7B5B\u9009\u4E0B\u6CA1\u6709\u4EFB\u52A1\u3002"), !tasks.length ? /* @__PURE__ */ import_react55.default.createElement("div", { className: "wcc-tasks-empty" }, /* @__PURE__ */ import_react55.default.createElement("span", { "aria-hidden": "true" }, "\u2637"), /* @__PURE__ */ import_react55.default.createElement("p", null, "\u8FD8\u6CA1\u6709\u521B\u4F5C\u4EFB\u52A1"), /* @__PURE__ */ import_react55.default.createElement("small", null, "\u70B9\u51FB\u5361\u7247\u586B\u5199\u8981\u6C42\uFF0C\u5373\u53EF\u5F00\u59CB\u521B\u4F5C\uFF1B\u624B\u52A8\u4FDD\u5B58\u7684\u65B0\u7248\u672C\u4E5F\u4F1A\u8BB0\u5F55\u5728\u8FD9\u91CC\u3002")) : /* @__PURE__ */ import_react55.default.createElement(import_react55.default.Fragment, null, /* @__PURE__ */ import_react55.default.createElement("div", { className: "wcc-task-list", "aria-label": "\u9009\u62E9\u4EFB\u52A1" }, visibleTasks.map((item) => /* @__PURE__ */ import_react55.default.createElement(UiButton, { variant: "custom", type: "button", key: item.id, className: `wcc-task-list-item${item.id === activeId ? " is-active" : ""}`, "aria-pressed": item.id === activeId, onClick: () => {
+  return /* @__PURE__ */ import_react56.default.createElement("section", { className: "wcc-course-tasks", "aria-label": "\u521B\u4F5C\u4EFB\u52A1", "aria-busy": loading }, /* @__PURE__ */ import_react56.default.createElement("header", { className: "wcc-tasks-heading" }, /* @__PURE__ */ import_react56.default.createElement("div", null, /* @__PURE__ */ import_react56.default.createElement("h2", null, "\u521B\u4F5C\u4EFB\u52A1"), /* @__PURE__ */ import_react56.default.createElement("p", null, "\u5728\u8FD9\u91CC\u67E5\u770B\u751F\u6210\u8FDB\u5EA6\u3001\u56DE\u7B54 AI \u7684\u95EE\u9898\u548C\u6253\u5F00\u6210\u679C\u6587\u4EF6\u3002")), /* @__PURE__ */ import_react56.default.createElement("span", null, tasks.length)), /* @__PURE__ */ import_react56.default.createElement("div", { className: "wcc-task-filters", role: "group", "aria-label": "\u7B5B\u9009\u521B\u4F5C\u4EFB\u52A1" }, [["all", "\u5168\u90E8"], ["running", "\u8FD0\u884C\u4E2D"], ["pending", "\u5F85\u786E\u8BA4"], ["review", "\u5F85\u5BA1\u9605"], ["failed", "\u5F02\u5E38"]].map(([value, label2]) => /* @__PURE__ */ import_react56.default.createElement(UiButton, { variant: "custom", key: value, type: "button", "aria-pressed": filter2 === value, onClick: () => setFilter(value) }, label2))), !!tasks.length && !visibleTasks.length && /* @__PURE__ */ import_react56.default.createElement("p", { role: "status" }, "\u6B64\u7B5B\u9009\u4E0B\u6CA1\u6709\u4EFB\u52A1\u3002"), !tasks.length ? /* @__PURE__ */ import_react56.default.createElement("div", { className: "wcc-tasks-empty" }, /* @__PURE__ */ import_react56.default.createElement("span", { "aria-hidden": "true" }, "\u2637"), /* @__PURE__ */ import_react56.default.createElement("p", null, "\u8FD8\u6CA1\u6709\u521B\u4F5C\u4EFB\u52A1"), /* @__PURE__ */ import_react56.default.createElement("small", null, "\u70B9\u51FB\u5361\u7247\u586B\u5199\u8981\u6C42\uFF0C\u5373\u53EF\u5F00\u59CB\u521B\u4F5C\uFF1B\u624B\u52A8\u4FDD\u5B58\u7684\u65B0\u7248\u672C\u4E5F\u4F1A\u8BB0\u5F55\u5728\u8FD9\u91CC\u3002")) : /* @__PURE__ */ import_react56.default.createElement(import_react56.default.Fragment, null, /* @__PURE__ */ import_react56.default.createElement("div", { className: "wcc-task-list", "aria-label": "\u9009\u62E9\u4EFB\u52A1" }, visibleTasks.map((item) => /* @__PURE__ */ import_react56.default.createElement(UiButton, { variant: "custom", type: "button", key: item.id, className: `wcc-task-list-item${item.id === activeId ? " is-active" : ""}`, "aria-pressed": item.id === activeId, onClick: () => {
     setSelectedId(item.id);
     onViewTask?.(item.id);
-  } }, /* @__PURE__ */ import_react55.default.createElement("span", { className: "wcc-task-list-top" }, /* @__PURE__ */ import_react55.default.createElement("span", null, item.kind === "manual" ? "\u4EBA\u5DE5\u4FEE\u8BA2" : item.kind === "media" ? "AI \u5A92\u4F53\u751F\u6210" : "AI \u521B\u4F5C"), /* @__PURE__ */ import_react55.default.createElement("time", { dateTime: item.createdAt }, timeLabel(item.createdAt))), /* @__PURE__ */ import_react55.default.createElement("strong", null, taskName(item)), /* @__PURE__ */ import_react55.default.createElement("span", { className: `wcc-task-status is-${item.status}` }, pendingTaskIds.has(item.id) ? "\u5F85\u786E\u8BA4" : newTaskIds.has(item.id) ? "\u65B0\u6210\u679C \xB7 \u5F85\u67E5\u770B" : STATUS[item.status] || item.status || "\u72B6\u6001\u672A\u63D0\u4F9B", item.artifacts?.length ? ` \xB7 ${item.artifacts.length} \u4E2A\u5927\u7EB2\u7248\u672C` : "", item.files?.length ? ` \xB7 ${item.files.length} \u4E2A\u6587\u4EF6` : "")))), task && /* @__PURE__ */ import_react55.default.createElement("article", { className: "wcc-task-detail", "aria-label": "\u4EFB\u52A1\u8BE6\u60C5" }, /* @__PURE__ */ import_react55.default.createElement("div", { className: "wcc-task-detail-heading" }, /* @__PURE__ */ import_react55.default.createElement("span", { className: `wcc-task-status is-${task.status}` }, STATUS[task.status] || task.status || "\u72B6\u6001\u672A\u63D0\u4F9B"), /* @__PURE__ */ import_react55.default.createElement(UiButton, { variant: "quiet", type: "button", className: "wcc-text-button", onClick: () => setRetry((value) => value + 1), disabled: loading || !canLoad }, "\u5237\u65B0\u8BE6\u60C5")), /* @__PURE__ */ import_react55.default.createElement("h3", null, taskName(task)), pendingTaskIds.has(task.id) && onOpenPending && /* @__PURE__ */ import_react55.default.createElement(UiButton, { variant: "primary", className: "wcc-task-session", disabled: busy, onClick: () => onOpenPending(task.id) }, "\u5904\u7406\u5F85\u786E\u8BA4"), task.status === "accepted" && /* @__PURE__ */ import_react55.default.createElement("p", { className: "wcc-task-state-note" }, "\u8BF7\u6C42\u5DF2\u63D0\u4EA4\uFF0C\u5C1A\u672A\u767B\u8BB0\u53EF\u5BA1\u9605\u7684\u6210\u679C\u6587\u4EF6\u3002"), task.status === "submitting" && /* @__PURE__ */ import_react55.default.createElement("p", { className: "wcc-task-state-note" }, "\u6B63\u5728\u786E\u8BA4\u662F\u5426\u63D0\u4EA4\u6210\u529F\u3002\u5148\u7B49\u5F85\u7ED3\u679C\uFF0C\u4E0D\u8981\u91CD\u590D\u53D1\u9001\u3002"), task.status === "unknown" && /* @__PURE__ */ import_react55.default.createElement("p", { className: "wcc-inline-warning" }, task.kind === "media" ? "\u5373\u68A6\u63D0\u4EA4\u7ED3\u679C\u672A\u77E5\u3002\u672C\u4EFB\u52A1\u4E0D\u4F1A\u81EA\u52A8\u91CD\u65B0\u751F\u6210\uFF0C\u8BF7\u5148\u5728\u5373\u68A6\u6838\u5BF9\u751F\u6210\u8BB0\u5F55\u3002" : "\u53D1\u9001\u7ED3\u679C\u5C1A\u672A\u6838\u5B9E\u3002\u6253\u5F00\u4EFB\u52A1\u5BF9\u8BDD\u6838\u5BF9\u540E\u518D\u51B3\u5B9A\u4E0B\u4E00\u6B65\u3002"), task.mediaJob?.canResume && onResumeMediaTask && /* @__PURE__ */ import_react55.default.createElement(UiButton, { variant: "quiet", type: "button", className: "wcc-task-session", disabled: busy || resumeState.pending, onClick: () => void resumeMedia(task.id) }, resumeState.pending ? "\u67E5\u8BE2\u4E2D\u2026" : "\u67E5\u8BE2\u539F\u4EFB\u52A1\uFF0F\u91CD\u65B0\u53D6\u56DE\u6587\u4EF6"), resumeState.error && /* @__PURE__ */ import_react55.default.createElement(UserError, { className: "wcc-error", error: resumeState.error }), task.error && /* @__PURE__ */ import_react55.default.createElement(UserError, { className: "wcc-error", error: textOf(task.error) }), task.sessionId && /* @__PURE__ */ import_react55.default.createElement(UiButton, { variant: "quiet", className: "wcc-task-session", type: "button", disabled: !!busy || !onOpenSession, onClick: () => onOpenSession(task.sessionId) }, "\u6253\u5F00\u4EFB\u52A1\u5BF9\u8BDD \u2192"), /* @__PURE__ */ import_react55.default.createElement("section", { className: "wcc-task-artifacts", "aria-label": "\u4EFB\u52A1\u6210\u679C\u6587\u4EF6" }, /* @__PURE__ */ import_react55.default.createElement("h4", null, "\u672C\u6B21\u6210\u679C\u6587\u4EF6 \xB7 ", (task.artifacts?.length || 0) + (task.files?.length || 0)), task.artifacts?.length ? task.artifacts.map((artifact) => /* @__PURE__ */ import_react55.default.createElement("div", { className: "wcc-task-artifact", key: artifact.versionId }, /* @__PURE__ */ import_react55.default.createElement("strong", null, "\u5927\u7EB2 ", versionLabel(artifact)), /* @__PURE__ */ import_react55.default.createElement("div", null, /* @__PURE__ */ import_react55.default.createElement(UiButton, { variant: "quiet", type: "button", disabled: !!busy || !artifact.markdownPath || !onOpenArtifact, onClick: () => onOpenArtifact({ versionId: artifact.versionId, kind: "outline" }) }, "\u6253\u5F00\u5927\u7EB2"), artifact.wordPath ? getDownloadHref ? /* @__PURE__ */ import_react55.default.createElement("a", { className: "wcc-task-download", href: getDownloadHref(artifact.versionId), download: true }, "\u4E0B\u8F7D Word") : /* @__PURE__ */ import_react55.default.createElement(UiButton, { variant: "quiet", type: "button", disabled: !!busy || !onOpenArtifact, onClick: () => onOpenArtifact({ versionId: artifact.versionId, kind: "word" }) }, "\u67E5\u770B Word") : /* @__PURE__ */ import_react55.default.createElement("span", null, "Word \u672A\u751F\u6210")), /* @__PURE__ */ import_react55.default.createElement("details", null, /* @__PURE__ */ import_react55.default.createElement("summary", null, "\u7248\u672C\u6587\u4EF6"), artifact.markdownPath && /* @__PURE__ */ import_react55.default.createElement("code", null, artifact.markdownPath), artifact.wordPath && /* @__PURE__ */ import_react55.default.createElement("code", null, artifact.wordPath)))) : !task.files?.length && /* @__PURE__ */ import_react55.default.createElement("p", { className: "wcc-task-muted" }, "\u8FD8\u6CA1\u6709\u4FDD\u5B58\u6210\u679C\u6587\u4EF6\uFF0C\u8BF7\u6253\u5F00\u4EFB\u52A1\u5BF9\u8BDD\u67E5\u770B\u8FDB\u5EA6\u3002"), task.files?.map((file) => /* @__PURE__ */ import_react55.default.createElement("div", { className: "wcc-task-artifact", key: file.id }, /* @__PURE__ */ import_react55.default.createElement("strong", null, FILE_KINDS[file.kind] || "\u6210\u679C\u6587\u4EF6", " \xB7 ", file.title), /* @__PURE__ */ import_react55.default.createElement("div", null, /* @__PURE__ */ import_react55.default.createElement(UiButton, { variant: "quiet", type: "button", disabled: !!busy || !onOpenArtifact, onClick: () => onOpenArtifact({ artifactId: file.id, kind: "artifact" }) }, "\u5728\u753B\u5E03\u67E5\u770B"), getFileDownloadHref && /* @__PURE__ */ import_react55.default.createElement("a", { className: "wcc-task-download", href: getFileDownloadHref(file.id), download: true }, "\u4E0B\u8F7D\u6587\u4EF6")), /* @__PURE__ */ import_react55.default.createElement("details", null, /* @__PURE__ */ import_react55.default.createElement("summary", null, "\u6587\u4EF6\u4E0E\u6280\u672F\u68C0\u67E5"), /* @__PURE__ */ import_react55.default.createElement("code", null, file.path), mediaSizeLabel(file) && /* @__PURE__ */ import_react55.default.createElement("small", null, "\u5B9E\u9645\u6587\u4EF6\uFF1A", mediaSizeLabel(file)), /* @__PURE__ */ import_react55.default.createElement("small", null, file.kind === "pptx" ? "\u5DF2\u901A\u8FC7\u53EF\u7F16\u8F91\u6027\u68C0\u67E5\uFF1B\u6559\u5B66\u5185\u5BB9\u4ECD\u9700\u5BA1\u9605\u3002" : "\u5DF2\u6838\u5BF9\u5B9E\u9645\u6587\u4EF6\u683C\u5F0F\u4E0E\u5B8C\u6574\u6027\uFF1B\u5185\u5BB9\u4ECD\u9700\u5BA1\u9605\u3002"))))), /* @__PURE__ */ import_react55.default.createElement("section", { className: "wcc-task-input-section", "aria-label": "\u4EFB\u52A1\u8F93\u5165" }, /* @__PURE__ */ import_react55.default.createElement("h4", null, "\u4EFB\u52A1\u672C\u6B21\u4F7F\u7528\u7684\u8D44\u6599"), loading ? /* @__PURE__ */ import_react55.default.createElement("p", { className: "wcc-task-muted", role: "status" }, "\u6B63\u5728\u8BFB\u53D6\u672C\u6B21\u4F7F\u7528\u7684\u8D44\u6599\u2026") : error ? /* @__PURE__ */ import_react55.default.createElement(UserError, { className: "wcc-error", error }) : /* @__PURE__ */ import_react55.default.createElement(TaskInput, { input: detail?.id === activeId ? detail.input : selected2.input })), /* @__PURE__ */ import_react55.default.createElement("details", { className: "wcc-task-identifiers" }, /* @__PURE__ */ import_react55.default.createElement("summary", null, "\u4EFB\u52A1\u6807\u8BC6\u4E0E\u65F6\u95F4"), /* @__PURE__ */ import_react55.default.createElement("dl", null, /* @__PURE__ */ import_react55.default.createElement("dt", null, "\u4EFB\u52A1 ID"), /* @__PURE__ */ import_react55.default.createElement("dd", null, task.id), task.requestId && /* @__PURE__ */ import_react55.default.createElement(import_react55.default.Fragment, null, /* @__PURE__ */ import_react55.default.createElement("dt", null, "\u8BF7\u6C42 ID"), /* @__PURE__ */ import_react55.default.createElement("dd", null, task.requestId)), task.sessionId && /* @__PURE__ */ import_react55.default.createElement(import_react55.default.Fragment, null, /* @__PURE__ */ import_react55.default.createElement("dt", null, "\u4F1A\u8BDD ID"), /* @__PURE__ */ import_react55.default.createElement("dd", null, task.sessionId)), task.createdAt && /* @__PURE__ */ import_react55.default.createElement(import_react55.default.Fragment, null, /* @__PURE__ */ import_react55.default.createElement("dt", null, "\u521B\u5EFA"), /* @__PURE__ */ import_react55.default.createElement("dd", null, task.createdAt)), task.updatedAt && /* @__PURE__ */ import_react55.default.createElement(import_react55.default.Fragment, null, /* @__PURE__ */ import_react55.default.createElement("dt", null, "\u66F4\u65B0"), /* @__PURE__ */ import_react55.default.createElement("dd", null, task.updatedAt)))))));
+  } }, /* @__PURE__ */ import_react56.default.createElement("span", { className: "wcc-task-list-top" }, /* @__PURE__ */ import_react56.default.createElement("span", null, item.kind === "manual" ? "\u4EBA\u5DE5\u4FEE\u8BA2" : item.kind === "media" ? "AI \u5A92\u4F53\u751F\u6210" : "AI \u521B\u4F5C"), /* @__PURE__ */ import_react56.default.createElement("time", { dateTime: item.createdAt }, timeLabel(item.createdAt))), /* @__PURE__ */ import_react56.default.createElement("strong", null, taskName(item)), /* @__PURE__ */ import_react56.default.createElement("span", { className: `wcc-task-status is-${item.status}` }, pendingTaskIds.has(item.id) ? "\u5F85\u786E\u8BA4" : newTaskIds.has(item.id) ? "\u65B0\u6210\u679C \xB7 \u5F85\u67E5\u770B" : STATUS[item.status] || item.status || "\u72B6\u6001\u672A\u63D0\u4F9B", item.artifacts?.length ? ` \xB7 ${item.artifacts.length} \u4E2A\u5927\u7EB2\u7248\u672C` : "", item.files?.length ? ` \xB7 ${item.files.length} \u4E2A\u6587\u4EF6` : "")))), task && /* @__PURE__ */ import_react56.default.createElement("article", { className: "wcc-task-detail", "aria-label": "\u4EFB\u52A1\u8BE6\u60C5" }, /* @__PURE__ */ import_react56.default.createElement("div", { className: "wcc-task-detail-heading" }, /* @__PURE__ */ import_react56.default.createElement("span", { className: `wcc-task-status is-${task.status}` }, STATUS[task.status] || task.status || "\u72B6\u6001\u672A\u63D0\u4F9B"), /* @__PURE__ */ import_react56.default.createElement(UiButton, { variant: "quiet", type: "button", className: "wcc-text-button", onClick: () => setRetry((value) => value + 1), disabled: loading || !canLoad }, "\u5237\u65B0\u8BE6\u60C5")), /* @__PURE__ */ import_react56.default.createElement("h3", null, taskName(task)), pendingTaskIds.has(task.id) && onOpenPending && /* @__PURE__ */ import_react56.default.createElement(UiButton, { variant: "primary", className: "wcc-task-session", disabled: busy, onClick: () => onOpenPending(task.id) }, "\u5904\u7406\u5F85\u786E\u8BA4"), task.status === "accepted" && /* @__PURE__ */ import_react56.default.createElement("p", { className: "wcc-task-state-note" }, "\u8BF7\u6C42\u5DF2\u63D0\u4EA4\uFF0C\u5C1A\u672A\u767B\u8BB0\u53EF\u5BA1\u9605\u7684\u6210\u679C\u6587\u4EF6\u3002"), task.status === "submitting" && /* @__PURE__ */ import_react56.default.createElement("p", { className: "wcc-task-state-note" }, "\u6B63\u5728\u786E\u8BA4\u662F\u5426\u63D0\u4EA4\u6210\u529F\u3002\u5148\u7B49\u5F85\u7ED3\u679C\uFF0C\u4E0D\u8981\u91CD\u590D\u53D1\u9001\u3002"), task.status === "unknown" && /* @__PURE__ */ import_react56.default.createElement("p", { className: "wcc-inline-warning" }, task.kind === "media" ? "\u5373\u68A6\u63D0\u4EA4\u7ED3\u679C\u672A\u77E5\u3002\u672C\u4EFB\u52A1\u4E0D\u4F1A\u81EA\u52A8\u91CD\u65B0\u751F\u6210\uFF0C\u8BF7\u5148\u5728\u5373\u68A6\u6838\u5BF9\u751F\u6210\u8BB0\u5F55\u3002" : "\u53D1\u9001\u7ED3\u679C\u5C1A\u672A\u6838\u5B9E\u3002\u6253\u5F00\u4EFB\u52A1\u5BF9\u8BDD\u6838\u5BF9\u540E\u518D\u51B3\u5B9A\u4E0B\u4E00\u6B65\u3002"), task.mediaJob?.canResume && onResumeMediaTask && /* @__PURE__ */ import_react56.default.createElement(UiButton, { variant: "quiet", type: "button", className: "wcc-task-session", disabled: busy || resumeState.pending, onClick: () => void resumeMedia(task.id) }, resumeState.pending ? "\u67E5\u8BE2\u4E2D\u2026" : "\u67E5\u8BE2\u539F\u4EFB\u52A1\uFF0F\u91CD\u65B0\u53D6\u56DE\u6587\u4EF6"), resumeState.error && /* @__PURE__ */ import_react56.default.createElement(UserError, { className: "wcc-error", error: resumeState.error }), task.error && /* @__PURE__ */ import_react56.default.createElement(UserError, { className: "wcc-error", error: textOf(task.error) }), task.sessionId && /* @__PURE__ */ import_react56.default.createElement(UiButton, { variant: "quiet", className: "wcc-task-session", type: "button", disabled: !!busy || !onOpenSession, onClick: () => onOpenSession(task.sessionId) }, "\u6253\u5F00\u4EFB\u52A1\u5BF9\u8BDD \u2192"), /* @__PURE__ */ import_react56.default.createElement("section", { className: "wcc-task-artifacts", "aria-label": "\u4EFB\u52A1\u6210\u679C\u6587\u4EF6" }, /* @__PURE__ */ import_react56.default.createElement("h4", null, "\u672C\u6B21\u6210\u679C\u6587\u4EF6 \xB7 ", (task.artifacts?.length || 0) + (task.files?.length || 0)), task.artifacts?.length ? task.artifacts.map((artifact) => /* @__PURE__ */ import_react56.default.createElement("div", { className: "wcc-task-artifact", key: artifact.versionId }, /* @__PURE__ */ import_react56.default.createElement("strong", null, "\u5927\u7EB2 ", versionLabel(artifact)), /* @__PURE__ */ import_react56.default.createElement("div", null, /* @__PURE__ */ import_react56.default.createElement(UiButton, { variant: "quiet", type: "button", disabled: !!busy || !artifact.markdownPath || !onOpenArtifact, onClick: () => onOpenArtifact({ versionId: artifact.versionId, kind: "outline" }) }, "\u6253\u5F00\u5927\u7EB2"), artifact.wordPath ? getDownloadHref ? /* @__PURE__ */ import_react56.default.createElement("a", { className: "wcc-task-download", href: getDownloadHref(artifact.versionId), download: true }, "\u4E0B\u8F7D Word") : /* @__PURE__ */ import_react56.default.createElement(UiButton, { variant: "quiet", type: "button", disabled: !!busy || !onOpenArtifact, onClick: () => onOpenArtifact({ versionId: artifact.versionId, kind: "word" }) }, "\u67E5\u770B Word") : /* @__PURE__ */ import_react56.default.createElement("span", null, "Word \u672A\u751F\u6210")), /* @__PURE__ */ import_react56.default.createElement("details", null, /* @__PURE__ */ import_react56.default.createElement("summary", null, "\u7248\u672C\u6587\u4EF6"), artifact.markdownPath && /* @__PURE__ */ import_react56.default.createElement("code", null, artifact.markdownPath), artifact.wordPath && /* @__PURE__ */ import_react56.default.createElement("code", null, artifact.wordPath)))) : !task.files?.length && /* @__PURE__ */ import_react56.default.createElement("p", { className: "wcc-task-muted" }, "\u8FD8\u6CA1\u6709\u4FDD\u5B58\u6210\u679C\u6587\u4EF6\uFF0C\u8BF7\u6253\u5F00\u4EFB\u52A1\u5BF9\u8BDD\u67E5\u770B\u8FDB\u5EA6\u3002"), task.files?.map((file) => /* @__PURE__ */ import_react56.default.createElement("div", { className: "wcc-task-artifact", key: file.id }, /* @__PURE__ */ import_react56.default.createElement("strong", null, FILE_KINDS[file.kind] || "\u6210\u679C\u6587\u4EF6", " \xB7 ", file.title), /* @__PURE__ */ import_react56.default.createElement("div", null, /* @__PURE__ */ import_react56.default.createElement(UiButton, { variant: "quiet", type: "button", disabled: !!busy || !onOpenArtifact, onClick: () => onOpenArtifact({ artifactId: file.id, kind: "artifact" }) }, "\u5728\u753B\u5E03\u67E5\u770B"), getFileDownloadHref && /* @__PURE__ */ import_react56.default.createElement("a", { className: "wcc-task-download", href: getFileDownloadHref(file.id), download: true }, "\u4E0B\u8F7D\u6587\u4EF6")), /* @__PURE__ */ import_react56.default.createElement("details", null, /* @__PURE__ */ import_react56.default.createElement("summary", null, "\u6587\u4EF6\u4E0E\u6280\u672F\u68C0\u67E5"), /* @__PURE__ */ import_react56.default.createElement("code", null, file.path), mediaSizeLabel(file) && /* @__PURE__ */ import_react56.default.createElement("small", null, "\u5B9E\u9645\u6587\u4EF6\uFF1A", mediaSizeLabel(file)), /* @__PURE__ */ import_react56.default.createElement("small", null, file.kind === "pptx" ? "\u5DF2\u901A\u8FC7\u53EF\u7F16\u8F91\u6027\u68C0\u67E5\uFF1B\u6559\u5B66\u5185\u5BB9\u4ECD\u9700\u5BA1\u9605\u3002" : "\u5DF2\u6838\u5BF9\u5B9E\u9645\u6587\u4EF6\u683C\u5F0F\u4E0E\u5B8C\u6574\u6027\uFF1B\u5185\u5BB9\u4ECD\u9700\u5BA1\u9605\u3002"))))), /* @__PURE__ */ import_react56.default.createElement("section", { className: "wcc-task-input-section", "aria-label": "\u4EFB\u52A1\u8F93\u5165" }, /* @__PURE__ */ import_react56.default.createElement("h4", null, "\u4EFB\u52A1\u672C\u6B21\u4F7F\u7528\u7684\u8D44\u6599"), loading ? /* @__PURE__ */ import_react56.default.createElement("p", { className: "wcc-task-muted", role: "status" }, "\u6B63\u5728\u8BFB\u53D6\u672C\u6B21\u4F7F\u7528\u7684\u8D44\u6599\u2026") : error ? /* @__PURE__ */ import_react56.default.createElement(UserError, { className: "wcc-error", error }) : /* @__PURE__ */ import_react56.default.createElement(TaskInput, { input: detail?.id === activeId ? detail.input : selected2.input })), /* @__PURE__ */ import_react56.default.createElement("details", { className: "wcc-task-identifiers" }, /* @__PURE__ */ import_react56.default.createElement("summary", null, "\u4EFB\u52A1\u6807\u8BC6\u4E0E\u65F6\u95F4"), /* @__PURE__ */ import_react56.default.createElement("dl", null, /* @__PURE__ */ import_react56.default.createElement("dt", null, "\u4EFB\u52A1 ID"), /* @__PURE__ */ import_react56.default.createElement("dd", null, task.id), task.requestId && /* @__PURE__ */ import_react56.default.createElement(import_react56.default.Fragment, null, /* @__PURE__ */ import_react56.default.createElement("dt", null, "\u8BF7\u6C42 ID"), /* @__PURE__ */ import_react56.default.createElement("dd", null, task.requestId)), task.sessionId && /* @__PURE__ */ import_react56.default.createElement(import_react56.default.Fragment, null, /* @__PURE__ */ import_react56.default.createElement("dt", null, "\u4F1A\u8BDD ID"), /* @__PURE__ */ import_react56.default.createElement("dd", null, task.sessionId)), task.createdAt && /* @__PURE__ */ import_react56.default.createElement(import_react56.default.Fragment, null, /* @__PURE__ */ import_react56.default.createElement("dt", null, "\u521B\u5EFA"), /* @__PURE__ */ import_react56.default.createElement("dd", null, task.createdAt)), task.updatedAt && /* @__PURE__ */ import_react56.default.createElement(import_react56.default.Fragment, null, /* @__PURE__ */ import_react56.default.createElement("dt", null, "\u66F4\u65B0"), /* @__PURE__ */ import_react56.default.createElement("dd", null, task.updatedAt)))))));
 }
 
 // src/card-creation.jsx
 var import_react60 = __toESM(require("react"), 1);
 
 // src/skill-settings.jsx
-var import_react57 = __toESM(require("react"), 1);
+var import_react58 = __toESM(require("react"), 1);
 
 // src/project-picker.jsx
-var import_react56 = __toESM(require("react"), 1);
+var import_react57 = __toESM(require("react"), 1);
 function messageOf4(error) {
   return error?.rpcError?.message || (error instanceof Error ? error.message : String(error));
 }
 function FolderIcon({ className = "" }) {
-  return /* @__PURE__ */ import_react56.default.createElement("svg", { className, width: "18", height: "18", viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "1.6", strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": "true" }, /* @__PURE__ */ import_react56.default.createElement("path", { d: "M3 7.5V6a2 2 0 0 1 2-2h4l2 3h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" }), /* @__PURE__ */ import_react56.default.createElement("path", { d: "M3 9h18" }));
+  return /* @__PURE__ */ import_react57.default.createElement("svg", { className, width: "18", height: "18", viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "1.6", strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": "true" }, /* @__PURE__ */ import_react57.default.createElement("path", { d: "M3 7.5V6a2 2 0 0 1 2-2h4l2 3h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" }), /* @__PURE__ */ import_react57.default.createElement("path", { d: "M3 9h18" }));
 }
 function projectName(project) {
   return project.name || project.path?.split(/[\\/]/).filter(Boolean).pop() || project.path;
 }
 function ProjectPicker({ currentProject, projects = [], browseDirectory, onOpenProject, onClose, busy = false, purpose = "project" }) {
   const isSkill = purpose === "skill";
-  const titleId = (0, import_react56.useId)();
-  const hintId = (0, import_react56.useId)();
-  const pathId = (0, import_react56.useId)();
-  const dialog = (0, import_react56.useRef)(null);
-  const mounted = (0, import_react56.useRef)(false);
-  const controller = (0, import_react56.useRef)(null);
-  const scan = (0, import_react56.useRef)(0);
-  const inputRevision = (0, import_react56.useRef)(0);
-  const opening = (0, import_react56.useRef)(false);
-  const browseRef = (0, import_react56.useRef)(browseDirectory);
-  const openRef = (0, import_react56.useRef)(onOpenProject);
-  const initialPath = (0, import_react56.useRef)(currentProject?.path);
-  const [path, setPath] = (0, import_react56.useState)(currentProject?.path || "");
-  const [listing, setListing] = (0, import_react56.useState)(null);
-  const [loading, setLoading] = (0, import_react56.useState)(true);
-  const [browseError, setBrowseError] = (0, import_react56.useState)("");
-  const [openError, setOpenError] = (0, import_react56.useState)("");
-  const [openingPath, setOpeningPath] = (0, import_react56.useState)("");
-  const [showHidden, setShowHidden] = (0, import_react56.useState)(false);
+  const titleId = (0, import_react57.useId)();
+  const hintId = (0, import_react57.useId)();
+  const pathId = (0, import_react57.useId)();
+  const dialog = (0, import_react57.useRef)(null);
+  const mounted = (0, import_react57.useRef)(false);
+  const controller = (0, import_react57.useRef)(null);
+  const scan = (0, import_react57.useRef)(0);
+  const inputRevision = (0, import_react57.useRef)(0);
+  const opening = (0, import_react57.useRef)(false);
+  const browseRef = (0, import_react57.useRef)(browseDirectory);
+  const openRef = (0, import_react57.useRef)(onOpenProject);
+  const initialPath = (0, import_react57.useRef)(currentProject?.path);
+  const [path, setPath] = (0, import_react57.useState)(currentProject?.path || "");
+  const [listing, setListing] = (0, import_react57.useState)(null);
+  const [loading, setLoading] = (0, import_react57.useState)(true);
+  const [browseError, setBrowseError] = (0, import_react57.useState)("");
+  const [openError, setOpenError] = (0, import_react57.useState)("");
+  const [openingPath, setOpeningPath] = (0, import_react57.useState)("");
+  const [showHidden, setShowHidden] = (0, import_react57.useState)(false);
   browseRef.current = browseDirectory;
   openRef.current = onOpenProject;
   const working = busy || Boolean(openingPath);
   const entries = (listing?.entries || []).filter((entry) => showHidden || !entry.hidden);
   const parent = listing?.crumbs?.length > 1 ? listing.crumbs[listing.crumbs.length - 2] : null;
   const chosenPath = path.trim();
-  (0, import_react56.useEffect)(() => {
+  (0, import_react57.useEffect)(() => {
     mounted.current = true;
     dialog.current?.showModal();
     void navigate(initialPath.current);
@@ -49819,7 +50134,7 @@ function ProjectPicker({ currentProject, projects = [], browseDirectory, onOpenP
     setPath(value);
     setOpenError("");
   }
-  return /* @__PURE__ */ import_react56.default.createElement(
+  return /* @__PURE__ */ import_react57.default.createElement(
     "dialog",
     {
       ref: dialog,
@@ -49836,8 +50151,8 @@ function ProjectPicker({ currentProject, projects = [], browseDirectory, onOpenP
         if (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom) onClose();
       }
     },
-    /* @__PURE__ */ import_react56.default.createElement(DialogHeader, { title: isSkill ? "\u9009\u62E9\u6280\u80FD\u6587\u4EF6\u5939" : "\u9009\u62E9\u9879\u76EE\u6587\u4EF6\u5939", titleId, descriptionId: hintId, description: isSkill ? "\u9009\u62E9\u5B58\u653E\u6280\u80FD\u7684\u6587\u4EF6\u5939\uFF0C\u53EA\u5EFA\u7ACB\u5173\u8054\uFF0C\u4E0D\u590D\u5236\u6587\u4EF6\u3002" : "\u8FD9\u4E2A\u6587\u4EF6\u5939\u7528\u4E8E\u4FDD\u5B58\u9879\u76EE\u8D44\u6599\u3001\u4EFB\u52A1\u548C\u6210\u679C\u6587\u4EF6\u3002", onClose, closeLabel: isSkill ? "\u5173\u95ED\u6587\u4EF6\u5939\u9009\u62E9" : "\u5173\u95ED\u9879\u76EE\u9009\u62E9", busy: working }),
-    /* @__PURE__ */ import_react56.default.createElement("div", { className: "wtt-pp-body" }, /* @__PURE__ */ import_react56.default.createElement("aside", { hidden: isSkill, className: "wtt-pp-recent", "aria-label": "\u6700\u8FD1\u9879\u76EE" }, /* @__PURE__ */ import_react56.default.createElement("h3", null, "\u6700\u8FD1\u9879\u76EE"), projects.length ? /* @__PURE__ */ import_react56.default.createElement("ul", null, projects.map((project) => /* @__PURE__ */ import_react56.default.createElement("li", { key: project.id || project.path }, /* @__PURE__ */ import_react56.default.createElement(
+    /* @__PURE__ */ import_react57.default.createElement(DialogHeader, { title: isSkill ? "\u9009\u62E9\u6280\u80FD\u6587\u4EF6\u5939" : "\u9009\u62E9\u9879\u76EE\u6587\u4EF6\u5939", titleId, descriptionId: hintId, description: isSkill ? "\u9009\u62E9\u5B58\u653E\u6280\u80FD\u7684\u6587\u4EF6\u5939\uFF0C\u53EA\u5EFA\u7ACB\u5173\u8054\uFF0C\u4E0D\u590D\u5236\u6587\u4EF6\u3002" : "\u8FD9\u4E2A\u6587\u4EF6\u5939\u7528\u4E8E\u4FDD\u5B58\u9879\u76EE\u8D44\u6599\u3001\u4EFB\u52A1\u548C\u6210\u679C\u6587\u4EF6\u3002", onClose, closeLabel: isSkill ? "\u5173\u95ED\u6587\u4EF6\u5939\u9009\u62E9" : "\u5173\u95ED\u9879\u76EE\u9009\u62E9", busy: working }),
+    /* @__PURE__ */ import_react57.default.createElement("div", { className: "wtt-pp-body" }, /* @__PURE__ */ import_react57.default.createElement("aside", { hidden: isSkill, className: "wtt-pp-recent", "aria-label": "\u6700\u8FD1\u9879\u76EE" }, /* @__PURE__ */ import_react57.default.createElement("h3", null, "\u6700\u8FD1\u9879\u76EE"), projects.length ? /* @__PURE__ */ import_react57.default.createElement("ul", null, projects.map((project) => /* @__PURE__ */ import_react57.default.createElement("li", { key: project.id || project.path }, /* @__PURE__ */ import_react57.default.createElement(
       UiButton,
       {
         variant: "custom",
@@ -49848,25 +50163,25 @@ function ProjectPicker({ currentProject, projects = [], browseDirectory, onOpenP
         disabled: working,
         onClick: () => void openProject(project.path)
       },
-      /* @__PURE__ */ import_react56.default.createElement("span", { className: "wtt-pp-project-name" }, /* @__PURE__ */ import_react56.default.createElement(FolderIcon, null), /* @__PURE__ */ import_react56.default.createElement("strong", null, projectName(project))),
-      /* @__PURE__ */ import_react56.default.createElement("span", { className: "wtt-pp-project-path" }, project.path),
-      project.id === currentProject?.id && /* @__PURE__ */ import_react56.default.createElement("span", { className: "wtt-pp-current-label" }, "\u5F53\u524D\u9879\u76EE")
-    )))) : /* @__PURE__ */ import_react56.default.createElement("p", { className: "wtt-pp-recent-empty" }, "\u6253\u5F00\u8FC7\u7684\u9879\u76EE\u4F1A\u7559\u5728\u8FD9\u91CC\uFF0C\u65B9\u4FBF\u968F\u65F6\u5207\u6362\u3002")), /* @__PURE__ */ import_react56.default.createElement("section", { className: "wtt-pp-browser", "aria-label": "\u6D4F\u89C8\u672C\u673A\u6587\u4EF6\u5939" }, /* @__PURE__ */ import_react56.default.createElement("form", { className: "wtt-pp-path-form", onSubmit: (event) => {
+      /* @__PURE__ */ import_react57.default.createElement("span", { className: "wtt-pp-project-name" }, /* @__PURE__ */ import_react57.default.createElement(FolderIcon, null), /* @__PURE__ */ import_react57.default.createElement("strong", null, projectName(project))),
+      /* @__PURE__ */ import_react57.default.createElement("span", { className: "wtt-pp-project-path" }, project.path),
+      project.id === currentProject?.id && /* @__PURE__ */ import_react57.default.createElement("span", { className: "wtt-pp-current-label" }, "\u5F53\u524D\u9879\u76EE")
+    )))) : /* @__PURE__ */ import_react57.default.createElement("p", { className: "wtt-pp-recent-empty" }, "\u6253\u5F00\u8FC7\u7684\u9879\u76EE\u4F1A\u7559\u5728\u8FD9\u91CC\uFF0C\u65B9\u4FBF\u968F\u65F6\u5207\u6362\u3002")), /* @__PURE__ */ import_react57.default.createElement("section", { className: "wtt-pp-browser", "aria-label": "\u6D4F\u89C8\u672C\u673A\u6587\u4EF6\u5939" }, /* @__PURE__ */ import_react57.default.createElement("form", { className: "wtt-pp-path-form", onSubmit: (event) => {
       event.preventDefault();
       if (!working && chosenPath) void navigate(chosenPath);
-    } }, /* @__PURE__ */ import_react56.default.createElement("label", { htmlFor: pathId }, "\u6587\u4EF6\u5939\u8DEF\u5F84"), /* @__PURE__ */ import_react56.default.createElement("div", null, /* @__PURE__ */ import_react56.default.createElement("input", { id: pathId, autoFocus: true, value: path, disabled: working, onChange: (event) => changePath(event.target.value), spellCheck: false, autoComplete: "off", placeholder: "\u7C98\u8D34\u672C\u673A\u6587\u4EF6\u5939\u7684\u5B8C\u6574\u8DEF\u5F84" }), /* @__PURE__ */ import_react56.default.createElement(UiButton, { variant: "quiet", type: "submit", disabled: working || !chosenPath }, "\u524D\u5F80"))), /* @__PURE__ */ import_react56.default.createElement("nav", { className: "wtt-pp-navigation", "aria-label": "\u76EE\u5F55\u5BFC\u822A" }, /* @__PURE__ */ import_react56.default.createElement(UiButton, { variant: "quiet", type: "button", disabled: !parent || working || loading, onClick: () => void navigate(parent.path), "aria-label": "\u4E0A\u4E00\u7EA7\u76EE\u5F55", title: "\u4E0A\u4E00\u7EA7\u76EE\u5F55" }, "\u2191"), /* @__PURE__ */ import_react56.default.createElement(UiButton, { variant: "quiet", type: "button", disabled: !listing?.home || working || loading, onClick: () => void navigate(listing.home) }, "\u6211\u7684\u6587\u4EF6\u5939"), /* @__PURE__ */ import_react56.default.createElement("div", { className: "wtt-pp-crumbs" }, (listing?.crumbs || []).map((crumb, index2) => /* @__PURE__ */ import_react56.default.createElement(import_react56.default.Fragment, { key: crumb.path }, index2 > 0 && /* @__PURE__ */ import_react56.default.createElement("span", { "aria-hidden": "true" }, "/"), /* @__PURE__ */ import_react56.default.createElement(UiButton, { variant: "quiet", type: "button", title: crumb.path, disabled: working || loading, "aria-current": index2 === listing.crumbs.length - 1 ? "location" : void 0, onClick: () => void navigate(crumb.path) }, crumb.name))))), browseError && /* @__PURE__ */ import_react56.default.createElement(UserError, { className: "wtt-pp-error", error: browseError }), /* @__PURE__ */ import_react56.default.createElement("div", { className: "wtt-pp-directory-list", "aria-busy": loading }, loading ? /* @__PURE__ */ import_react56.default.createElement("p", { className: "wtt-pp-directory-state", role: "status" }, "\u6B63\u5728\u8BFB\u53D6\u76EE\u5F55\u2026") : listing ? entries.length ? /* @__PURE__ */ import_react56.default.createElement("ul", { "aria-label": "\u5B50\u6587\u4EF6\u5939" }, entries.map((entry) => /* @__PURE__ */ import_react56.default.createElement("li", { key: entry.path }, /* @__PURE__ */ import_react56.default.createElement(UiButton, { variant: "quiet", type: "button", disabled: working, title: entry.path, "aria-label": `\u8FDB\u5165\u6587\u4EF6\u5939 ${entry.name}`, onClick: () => void navigate(entry.path) }, /* @__PURE__ */ import_react56.default.createElement(FolderIcon, null), /* @__PURE__ */ import_react56.default.createElement("span", null, entry.name), /* @__PURE__ */ import_react56.default.createElement("span", { className: "wtt-pp-enter", "aria-hidden": "true" }, "\u203A"))))) : /* @__PURE__ */ import_react56.default.createElement("div", { className: "wtt-pp-directory-state" }, /* @__PURE__ */ import_react56.default.createElement(FolderIcon, null), /* @__PURE__ */ import_react56.default.createElement("p", null, showHidden ? "\u6B64\u76EE\u5F55\u6CA1\u6709\u5B50\u6587\u4EF6\u5939\u3002" : "\u6B64\u76EE\u5F55\u6CA1\u6709\u53EF\u89C1\u7684\u5B50\u6587\u4EF6\u5939\u3002"), /* @__PURE__ */ import_react56.default.createElement("span", null, isSkill ? "\u53EF\u76F4\u63A5\u9009\u62E9\u5F53\u524D\u76EE\u5F55\u3002" : "\u53EF\u76F4\u63A5\u6253\u5F00\u5F53\u524D\u76EE\u5F55\u4F5C\u4E3A\u9879\u76EE\u3002")) : /* @__PURE__ */ import_react56.default.createElement("p", { className: "wtt-pp-directory-state" }, isSkill ? "\u8F93\u5165\u6280\u80FD\u6587\u4EF6\u5939\u8DEF\u5F84\u3002" : "\u9009\u62E9\u6700\u8FD1\u9879\u76EE\uFF0C\u6216\u8F93\u5165\u6587\u4EF6\u5939\u8DEF\u5F84\u3002")), /* @__PURE__ */ import_react56.default.createElement("div", { className: "wtt-pp-browser-footer" }, /* @__PURE__ */ import_react56.default.createElement("label", null, /* @__PURE__ */ import_react56.default.createElement("input", { type: "checkbox", checked: showHidden, disabled: working, onChange: (event) => setShowHidden(event.target.checked) }), "\u663E\u793A\u9690\u85CF\u6587\u4EF6\u5939"), /* @__PURE__ */ import_react56.default.createElement("span", null, loading ? "" : `${entries.length} \u4E2A\u6587\u4EF6\u5939`)), listing?.truncated && /* @__PURE__ */ import_react56.default.createElement("p", { className: "wtt-pp-truncated" }, "\u6B64\u76EE\u5F55\u5185\u5BB9\u8F83\u591A\uFF0C\u5217\u8868\u53EA\u663E\u793A\u90E8\u5206\u6587\u4EF6\u5939\uFF1B\u53EF\u8F93\u5165\u5B8C\u6574\u8DEF\u5F84\u524D\u5F80\u3002"))),
-    openError && /* @__PURE__ */ import_react56.default.createElement(UserError, { className: "wtt-pp-error wtt-pp-open-error", error: openError }),
-    /* @__PURE__ */ import_react56.default.createElement(DialogFooter, { className: "wtt-pp-actions" }, /* @__PURE__ */ import_react56.default.createElement("div", { className: "wtt-pp-selection" }, /* @__PURE__ */ import_react56.default.createElement("span", null, isSkill ? "\u5C06\u6DFB\u52A0\u7684\u6280\u80FD\u6587\u4EF6\u5939" : "\u5C06\u4F7F\u7528\u7684\u9879\u76EE\u6587\u4EF6\u5939"), /* @__PURE__ */ import_react56.default.createElement("code", null, openingPath || chosenPath || "\u8BF7\u9009\u62E9\u6587\u4EF6\u5939")), /* @__PURE__ */ import_react56.default.createElement("div", null, /* @__PURE__ */ import_react56.default.createElement(UiButton, { variant: "quiet", type: "button", disabled: working, onClick: onClose }, "\u53D6\u6D88"), /* @__PURE__ */ import_react56.default.createElement(UiButton, { variant: "primary", type: "button", className: "wtt-pp-open", disabled: working || !chosenPath, onClick: () => void openProject(chosenPath) }, working ? "\u5904\u7406\u4E2D\u2026" : isSkill ? "\u4F7F\u7528\u6B64\u6587\u4EF6\u5939" : "\u6253\u5F00\u6B64\u6587\u4EF6\u5939")))
+    } }, /* @__PURE__ */ import_react57.default.createElement("label", { htmlFor: pathId }, "\u6587\u4EF6\u5939\u8DEF\u5F84"), /* @__PURE__ */ import_react57.default.createElement("div", null, /* @__PURE__ */ import_react57.default.createElement("input", { id: pathId, autoFocus: true, value: path, disabled: working, onChange: (event) => changePath(event.target.value), spellCheck: false, autoComplete: "off", placeholder: "\u7C98\u8D34\u672C\u673A\u6587\u4EF6\u5939\u7684\u5B8C\u6574\u8DEF\u5F84" }), /* @__PURE__ */ import_react57.default.createElement(UiButton, { variant: "quiet", type: "submit", disabled: working || !chosenPath }, "\u524D\u5F80"))), /* @__PURE__ */ import_react57.default.createElement("nav", { className: "wtt-pp-navigation", "aria-label": "\u76EE\u5F55\u5BFC\u822A" }, /* @__PURE__ */ import_react57.default.createElement(UiButton, { variant: "quiet", type: "button", disabled: !parent || working || loading, onClick: () => void navigate(parent.path), "aria-label": "\u4E0A\u4E00\u7EA7\u76EE\u5F55", title: "\u4E0A\u4E00\u7EA7\u76EE\u5F55" }, "\u2191"), /* @__PURE__ */ import_react57.default.createElement(UiButton, { variant: "quiet", type: "button", disabled: !listing?.home || working || loading, onClick: () => void navigate(listing.home) }, "\u6211\u7684\u6587\u4EF6\u5939"), /* @__PURE__ */ import_react57.default.createElement("div", { className: "wtt-pp-crumbs" }, (listing?.crumbs || []).map((crumb, index2) => /* @__PURE__ */ import_react57.default.createElement(import_react57.default.Fragment, { key: crumb.path }, index2 > 0 && /* @__PURE__ */ import_react57.default.createElement("span", { "aria-hidden": "true" }, "/"), /* @__PURE__ */ import_react57.default.createElement(UiButton, { variant: "quiet", type: "button", title: crumb.path, disabled: working || loading, "aria-current": index2 === listing.crumbs.length - 1 ? "location" : void 0, onClick: () => void navigate(crumb.path) }, crumb.name))))), browseError && /* @__PURE__ */ import_react57.default.createElement(UserError, { className: "wtt-pp-error", error: browseError }), /* @__PURE__ */ import_react57.default.createElement("div", { className: "wtt-pp-directory-list", "aria-busy": loading }, loading ? /* @__PURE__ */ import_react57.default.createElement("p", { className: "wtt-pp-directory-state", role: "status" }, "\u6B63\u5728\u8BFB\u53D6\u76EE\u5F55\u2026") : listing ? entries.length ? /* @__PURE__ */ import_react57.default.createElement("ul", { "aria-label": "\u5B50\u6587\u4EF6\u5939" }, entries.map((entry) => /* @__PURE__ */ import_react57.default.createElement("li", { key: entry.path }, /* @__PURE__ */ import_react57.default.createElement(UiButton, { variant: "quiet", type: "button", disabled: working, title: entry.path, "aria-label": `\u8FDB\u5165\u6587\u4EF6\u5939 ${entry.name}`, onClick: () => void navigate(entry.path) }, /* @__PURE__ */ import_react57.default.createElement(FolderIcon, null), /* @__PURE__ */ import_react57.default.createElement("span", null, entry.name), /* @__PURE__ */ import_react57.default.createElement("span", { className: "wtt-pp-enter", "aria-hidden": "true" }, "\u203A"))))) : /* @__PURE__ */ import_react57.default.createElement("div", { className: "wtt-pp-directory-state" }, /* @__PURE__ */ import_react57.default.createElement(FolderIcon, null), /* @__PURE__ */ import_react57.default.createElement("p", null, showHidden ? "\u6B64\u76EE\u5F55\u6CA1\u6709\u5B50\u6587\u4EF6\u5939\u3002" : "\u6B64\u76EE\u5F55\u6CA1\u6709\u53EF\u89C1\u7684\u5B50\u6587\u4EF6\u5939\u3002"), /* @__PURE__ */ import_react57.default.createElement("span", null, isSkill ? "\u53EF\u76F4\u63A5\u9009\u62E9\u5F53\u524D\u76EE\u5F55\u3002" : "\u53EF\u76F4\u63A5\u6253\u5F00\u5F53\u524D\u76EE\u5F55\u4F5C\u4E3A\u9879\u76EE\u3002")) : /* @__PURE__ */ import_react57.default.createElement("p", { className: "wtt-pp-directory-state" }, isSkill ? "\u8F93\u5165\u6280\u80FD\u6587\u4EF6\u5939\u8DEF\u5F84\u3002" : "\u9009\u62E9\u6700\u8FD1\u9879\u76EE\uFF0C\u6216\u8F93\u5165\u6587\u4EF6\u5939\u8DEF\u5F84\u3002")), /* @__PURE__ */ import_react57.default.createElement("div", { className: "wtt-pp-browser-footer" }, /* @__PURE__ */ import_react57.default.createElement("label", null, /* @__PURE__ */ import_react57.default.createElement("input", { type: "checkbox", checked: showHidden, disabled: working, onChange: (event) => setShowHidden(event.target.checked) }), "\u663E\u793A\u9690\u85CF\u6587\u4EF6\u5939"), /* @__PURE__ */ import_react57.default.createElement("span", null, loading ? "" : `${entries.length} \u4E2A\u6587\u4EF6\u5939`)), listing?.truncated && /* @__PURE__ */ import_react57.default.createElement("p", { className: "wtt-pp-truncated" }, "\u6B64\u76EE\u5F55\u5185\u5BB9\u8F83\u591A\uFF0C\u5217\u8868\u53EA\u663E\u793A\u90E8\u5206\u6587\u4EF6\u5939\uFF1B\u53EF\u8F93\u5165\u5B8C\u6574\u8DEF\u5F84\u524D\u5F80\u3002"))),
+    openError && /* @__PURE__ */ import_react57.default.createElement(UserError, { className: "wtt-pp-error wtt-pp-open-error", error: openError }),
+    /* @__PURE__ */ import_react57.default.createElement(DialogFooter, { className: "wtt-pp-actions" }, /* @__PURE__ */ import_react57.default.createElement("div", { className: "wtt-pp-selection" }, /* @__PURE__ */ import_react57.default.createElement("span", null, isSkill ? "\u5C06\u6DFB\u52A0\u7684\u6280\u80FD\u6587\u4EF6\u5939" : "\u5C06\u4F7F\u7528\u7684\u9879\u76EE\u6587\u4EF6\u5939"), /* @__PURE__ */ import_react57.default.createElement("code", null, openingPath || chosenPath || "\u8BF7\u9009\u62E9\u6587\u4EF6\u5939")), /* @__PURE__ */ import_react57.default.createElement("div", null, /* @__PURE__ */ import_react57.default.createElement(UiButton, { variant: "quiet", type: "button", disabled: working, onClick: onClose }, "\u53D6\u6D88"), /* @__PURE__ */ import_react57.default.createElement(UiButton, { variant: "primary", type: "button", className: "wtt-pp-open", disabled: working || !chosenPath, onClick: () => void openProject(chosenPath) }, working ? "\u5904\u7406\u4E2D\u2026" : isSkill ? "\u4F7F\u7528\u6B64\u6587\u4EF6\u5939" : "\u6253\u5F00\u6B64\u6587\u4EF6\u5939")))
   );
 }
 
 // src/skill-settings.jsx
 var messageOf5 = (error) => error?.rpcError?.message || error?.message || String(error);
 function SkillSettings({ open, catalog, loading = false, error, onRefresh, onSave, onPreference, onClose }) {
-  const id2 = (0, import_react57.useId)(), dialog = (0, import_react57.useRef)(null), searchRef = (0, import_react57.useRef)(null), locked2 = (0, import_react57.useRef)(false);
-  const [search, setSearch] = (0, import_react57.useState)(""), [saving, setSaving] = (0, import_react57.useState)(false), [localError, setLocalError] = (0, import_react57.useState)("");
-  const [folderOpen, setFolderOpen] = (0, import_react57.useState)(false), [notice, setNotice] = (0, import_react57.useState)("");
-  (0, import_react57.useEffect)(() => {
+  const id2 = (0, import_react58.useId)(), dialog = (0, import_react58.useRef)(null), searchRef = (0, import_react58.useRef)(null), locked2 = (0, import_react58.useRef)(false);
+  const [search, setSearch] = (0, import_react58.useState)(""), [saving, setSaving] = (0, import_react58.useState)(false), [localError, setLocalError] = (0, import_react58.useState)("");
+  const [folderOpen, setFolderOpen] = (0, import_react58.useState)(false), [notice, setNotice] = (0, import_react58.useState)("");
+  (0, import_react58.useEffect)(() => {
     if (open && !dialog.current.open) {
       dialog.current.showModal();
       setSearch("");
@@ -49919,7 +50234,7 @@ function SkillSettings({ open, catalog, loading = false, error, onRefresh, onSav
       setFolderOpen(false);
     }, "\u6280\u80FD\u6587\u4EF6\u5939\u5DF2\u6DFB\u52A0\uFF0C\u5217\u8868\u5DF2\u66F4\u65B0\u3002");
   }
-  return /* @__PURE__ */ import_react57.default.createElement(import_react57.default.Fragment, null, /* @__PURE__ */ import_react57.default.createElement(
+  return /* @__PURE__ */ import_react58.default.createElement(import_react58.default.Fragment, null, /* @__PURE__ */ import_react58.default.createElement(
     "dialog",
     {
       ref: dialog,
@@ -49934,9 +50249,9 @@ function SkillSettings({ open, catalog, loading = false, error, onRefresh, onSav
       onDoubleClick: (event) => event.stopPropagation(),
       onKeyDown: (event) => event.stopPropagation()
     },
-    /* @__PURE__ */ import_react57.default.createElement(DialogHeader, { title: "\u8BBE\u7F6E\u5E38\u7528\u6280\u80FD", titleId: `${id2}-title`, description: "\u70B9\u661F\u6807\u5373\u53EF\u4FDD\u5B58\uFF0C\u6240\u6709\u9879\u76EE\u5171\u7528\u3002\u5E38\u7528\u6309\u94AE\u53EF\u81EA\u5B9A\u4E49\u540D\u79F0\u3002", onClose, closeLabel: "\u5173\u95ED\u6280\u80FD\u8BBE\u7F6E", busy: saving }),
-    /* @__PURE__ */ import_react57.default.createElement("div", { className: "wcc-skill-settings-body" }, /* @__PURE__ */ import_react57.default.createElement("div", { className: "wcc-skill-search-row" }, /* @__PURE__ */ import_react57.default.createElement("input", { ref: searchRef, "aria-label": "\u641C\u7D22\u672C\u673A\u6280\u80FD", type: "search", value: search, onChange: (event) => setSearch(event.target.value), placeholder: "\u641C\u7D22\u540D\u79F0\u3001\u4E2D\u6587\u5FEB\u6377\u540D\u6216\u8BF4\u660E" }), /* @__PURE__ */ import_react57.default.createElement(UiButton, { variant: "quiet", type: "button", disabled: busy, onClick: () => void change(onRefresh, "\u6280\u80FD\u5217\u8868\u5DF2\u5237\u65B0\u3002").catch(() => {
-    }) }, "\u5237\u65B0")), /* @__PURE__ */ import_react57.default.createElement("p", { className: "wcc-skill-count" }, skills.length, " \u4E2A\u53EF\u7528\u6280\u80FD \xB7 ", favorites.size, " \u4E2A\u5E38\u7528", saving ? " \xB7 \u4FDD\u5B58\u4E2D\u2026" : ""), /* @__PURE__ */ import_react57.default.createElement("div", { className: "wcc-skill-quick-list", "aria-label": "\u672C\u673A\u6280\u80FD\u5217\u8868" }, entries.map((skill) => /* @__PURE__ */ import_react57.default.createElement("div", { className: "wcc-skill-quick-item", key: skill.name }, /* @__PURE__ */ import_react57.default.createElement(UiButton, { variant: "custom", type: "button", className: "wcc-skill-star", "aria-label": `${favorites.has(skill.name) ? "\u53D6\u6D88\u5E38\u7528" : "\u8BBE\u4E3A\u5E38\u7528"}\uFF1A${skillLabel(skill)}`, "aria-pressed": favorites.has(skill.name), disabled: busy || skill.unavailable && !favorites.has(skill.name), onClick: () => void preference({ name: skill.name, favorite: !favorites.has(skill.name) }, favorites.has(skill.name) ? "\u5DF2\u53D6\u6D88\u5E38\u7528\u3002" : "\u5DF2\u8BBE\u4E3A\u5E38\u7528\uFF0C\u56DE\u5230\u8F93\u5165\u6846\u5373\u53EF\u4F7F\u7528\u3002") }, favorites.has(skill.name) ? "\u2605" : "\u2606"), /* @__PURE__ */ import_react57.default.createElement("div", { className: "wcc-skill-quick-copy" }, /* @__PURE__ */ import_react57.default.createElement("strong", null, skillLabel(skill)), /* @__PURE__ */ import_react57.default.createElement("span", null, skill.unavailable ? "\u672C\u673A\u6682\u672A\u627E\u5230\uFF0C\u53EF\u53D6\u6D88\u5E38\u7528\u6216\u68C0\u67E5\u6587\u4EF6\u5939\u3002" : skill.description || "\u6682\u65E0\u8BF4\u660E"), favorites.has(skill.name) && /* @__PURE__ */ import_react57.default.createElement("label", { className: "wcc-skill-alias" }, "\u5FEB\u6377\u540D\u79F0", /* @__PURE__ */ import_react57.default.createElement(
+    /* @__PURE__ */ import_react58.default.createElement(DialogHeader, { title: "\u8BBE\u7F6E\u5E38\u7528\u6280\u80FD", titleId: `${id2}-title`, description: "\u70B9\u661F\u6807\u5373\u53EF\u4FDD\u5B58\uFF0C\u6240\u6709\u9879\u76EE\u5171\u7528\u3002\u5E38\u7528\u6309\u94AE\u53EF\u81EA\u5B9A\u4E49\u540D\u79F0\u3002", onClose, closeLabel: "\u5173\u95ED\u6280\u80FD\u8BBE\u7F6E", busy: saving }),
+    /* @__PURE__ */ import_react58.default.createElement("div", { className: "wcc-skill-settings-body" }, /* @__PURE__ */ import_react58.default.createElement("div", { className: "wcc-skill-search-row" }, /* @__PURE__ */ import_react58.default.createElement("input", { ref: searchRef, "aria-label": "\u641C\u7D22\u672C\u673A\u6280\u80FD", type: "search", value: search, onChange: (event) => setSearch(event.target.value), placeholder: "\u641C\u7D22\u540D\u79F0\u3001\u4E2D\u6587\u5FEB\u6377\u540D\u6216\u8BF4\u660E" }), /* @__PURE__ */ import_react58.default.createElement(UiButton, { variant: "quiet", type: "button", disabled: busy, onClick: () => void change(onRefresh, "\u6280\u80FD\u5217\u8868\u5DF2\u5237\u65B0\u3002").catch(() => {
+    }) }, "\u5237\u65B0")), /* @__PURE__ */ import_react58.default.createElement("p", { className: "wcc-skill-count" }, skills.length, " \u4E2A\u53EF\u7528\u6280\u80FD \xB7 ", favorites.size, " \u4E2A\u5E38\u7528", saving ? " \xB7 \u4FDD\u5B58\u4E2D\u2026" : ""), /* @__PURE__ */ import_react58.default.createElement("div", { className: "wcc-skill-quick-list", "aria-label": "\u672C\u673A\u6280\u80FD\u5217\u8868" }, entries.map((skill) => /* @__PURE__ */ import_react58.default.createElement("div", { className: "wcc-skill-quick-item", key: skill.name }, /* @__PURE__ */ import_react58.default.createElement(UiButton, { variant: "custom", type: "button", className: "wcc-skill-star", "aria-label": `${favorites.has(skill.name) ? "\u53D6\u6D88\u5E38\u7528" : "\u8BBE\u4E3A\u5E38\u7528"}\uFF1A${skillLabel(skill)}`, "aria-pressed": favorites.has(skill.name), disabled: busy || skill.unavailable && !favorites.has(skill.name), onClick: () => void preference({ name: skill.name, favorite: !favorites.has(skill.name) }, favorites.has(skill.name) ? "\u5DF2\u53D6\u6D88\u5E38\u7528\u3002" : "\u5DF2\u8BBE\u4E3A\u5E38\u7528\uFF0C\u56DE\u5230\u8F93\u5165\u6846\u5373\u53EF\u4F7F\u7528\u3002") }, favorites.has(skill.name) ? "\u2605" : "\u2606"), /* @__PURE__ */ import_react58.default.createElement("div", { className: "wcc-skill-quick-copy" }, /* @__PURE__ */ import_react58.default.createElement("strong", null, skillLabel(skill)), /* @__PURE__ */ import_react58.default.createElement("span", null, skill.unavailable ? "\u672C\u673A\u6682\u672A\u627E\u5230\uFF0C\u53EF\u53D6\u6D88\u5E38\u7528\u6216\u68C0\u67E5\u6587\u4EF6\u5939\u3002" : skill.description || "\u6682\u65E0\u8BF4\u660E"), favorites.has(skill.name) && /* @__PURE__ */ import_react58.default.createElement("label", { className: "wcc-skill-alias" }, "\u5FEB\u6377\u540D\u79F0", /* @__PURE__ */ import_react58.default.createElement(
       "input",
       {
         key: `${skill.name}:${skill.label || ""}`,
@@ -49959,217 +50274,28 @@ function SkillSettings({ open, catalog, loading = false, error, onRefresh, onSav
           if (label2 !== (skill.label || "")) void preference({ name: skill.name, label: label2 }, "\u5FEB\u6377\u540D\u79F0\u5DF2\u4FDD\u5B58\u3002");
         }
       }
-    )), /* @__PURE__ */ import_react57.default.createElement("details", null, /* @__PURE__ */ import_react57.default.createElement("summary", null, "\u67E5\u770B\u540D\u79F0\u4E0E\u6765\u6E90"), /* @__PURE__ */ import_react57.default.createElement("code", null, "/", skill.name), skill.path && /* @__PURE__ */ import_react57.default.createElement("code", null, skill.path), /* @__PURE__ */ import_react57.default.createElement("small", null, skill.origin || "\u672C\u673A\u6682\u672A\u627E\u5230"))))), !entries.length && /* @__PURE__ */ import_react57.default.createElement("p", null, loading ? "\u6B63\u5728\u8BFB\u53D6\u672C\u673A\u6280\u80FD\u2026" : search ? "\u6CA1\u627E\u5230\u76F8\u5173\u6280\u80FD\uFF0C\u6362\u4E2A\u5173\u952E\u8BCD\u8BD5\u8BD5\u3002" : "\u8FD8\u6CA1\u6709\u53EF\u7528\u6280\u80FD\u3002\u6DFB\u52A0\u5B58\u653E\u6280\u80FD\u7684\u6587\u4EF6\u5939\u540E\u518D\u8BD5\u3002")), /* @__PURE__ */ import_react57.default.createElement("details", { className: "wcc-skill-folders" }, /* @__PURE__ */ import_react57.default.createElement("summary", null, "\u6280\u80FD\u6587\u4EF6\u5939 \xB7 \u81EA\u52A8\u53D1\u73B0\u4E0E\u81EA\u5B9A\u4E49"), /* @__PURE__ */ import_react57.default.createElement("p", null, "\u81EA\u52A8\u8BFB\u53D6\u5DF2\u5B58\u5728\u7684\u5E38\u89C1\u76EE\u5F55\uFF0C\u5E76\u4FDD\u7559 DSH \u7684\u9879\u76EE\u6280\u80FD\u6765\u6E90\u3002"), (catalog?.automaticDirectories || []).map((directory) => /* @__PURE__ */ import_react57.default.createElement("div", { key: directory }, /* @__PURE__ */ import_react57.default.createElement("code", null, directory), /* @__PURE__ */ import_react57.default.createElement("small", null, "\u81EA\u52A8\u53D1\u73B0"))), settings.directories.map((directory) => /* @__PURE__ */ import_react57.default.createElement("div", { key: directory }, /* @__PURE__ */ import_react57.default.createElement("code", null, directory), /* @__PURE__ */ import_react57.default.createElement(UiButton, { variant: "quiet", type: "button", disabled: busy, "aria-label": `\u79FB\u9664\u6280\u80FD\u76EE\u5F55 ${directory}`, onClick: () => void change(() => onSave({ ...settings, directories: settings.directories.filter((item) => item !== directory) }), "\u5DF2\u79FB\u9664\u5173\u8054\uFF0C\u539F\u6587\u4EF6\u4FDD\u7559\u3002").catch(() => {
-    }) }, "\u79FB\u9664\u5173\u8054"))), /* @__PURE__ */ import_react57.default.createElement(UiButton, { variant: "quiet", type: "button", disabled: busy, onClick: () => setFolderOpen(true) }, "\u6DFB\u52A0\u6280\u80FD\u6587\u4EF6\u5939")), !!catalog?.warnings?.length && /* @__PURE__ */ import_react57.default.createElement("details", { className: "wcc-skill-settings-warnings" }, /* @__PURE__ */ import_react57.default.createElement("summary", null, "\u6765\u6E90\u63D0\u793A \xB7 ", catalog.warnings.length, " \u9879"), /* @__PURE__ */ import_react57.default.createElement("ul", null, catalog.warnings.map((warning, index2) => /* @__PURE__ */ import_react57.default.createElement("li", { key: index2 }, warning)))), (localError || error) && /* @__PURE__ */ import_react57.default.createElement(UserError, { className: "wcc-skill-settings-error", error: localError || error })),
-    /* @__PURE__ */ import_react57.default.createElement(DialogFooter, null, /* @__PURE__ */ import_react57.default.createElement("span", { role: "status" }, notice || "\u66F4\u6539\u81EA\u52A8\u4FDD\u5B58"), /* @__PURE__ */ import_react57.default.createElement(UiButton, { variant: "quiet", type: "button", disabled: saving, onClick: onClose }, "\u5B8C\u6210"))
-  ), open && folderOpen && /* @__PURE__ */ import_react57.default.createElement(ProjectPicker, { purpose: "skill", currentProject: { path: settings.directories[0] || catalog?.automaticDirectories?.[0] }, browseDirectory, onOpenProject: addDirectory, onClose: () => setFolderOpen(false), busy: saving }));
+    )), /* @__PURE__ */ import_react58.default.createElement("details", null, /* @__PURE__ */ import_react58.default.createElement("summary", null, "\u67E5\u770B\u540D\u79F0\u4E0E\u6765\u6E90"), /* @__PURE__ */ import_react58.default.createElement("code", null, "/", skill.name), skill.path && /* @__PURE__ */ import_react58.default.createElement("code", null, skill.path), /* @__PURE__ */ import_react58.default.createElement("small", null, skill.origin || "\u672C\u673A\u6682\u672A\u627E\u5230"))))), !entries.length && /* @__PURE__ */ import_react58.default.createElement("p", null, loading ? "\u6B63\u5728\u8BFB\u53D6\u672C\u673A\u6280\u80FD\u2026" : search ? "\u6CA1\u627E\u5230\u76F8\u5173\u6280\u80FD\uFF0C\u6362\u4E2A\u5173\u952E\u8BCD\u8BD5\u8BD5\u3002" : "\u8FD8\u6CA1\u6709\u53EF\u7528\u6280\u80FD\u3002\u6DFB\u52A0\u5B58\u653E\u6280\u80FD\u7684\u6587\u4EF6\u5939\u540E\u518D\u8BD5\u3002")), /* @__PURE__ */ import_react58.default.createElement("details", { className: "wcc-skill-folders" }, /* @__PURE__ */ import_react58.default.createElement("summary", null, "\u6280\u80FD\u6587\u4EF6\u5939 \xB7 \u81EA\u52A8\u53D1\u73B0\u4E0E\u81EA\u5B9A\u4E49"), /* @__PURE__ */ import_react58.default.createElement("p", null, "\u81EA\u52A8\u8BFB\u53D6\u5DF2\u5B58\u5728\u7684\u5E38\u89C1\u76EE\u5F55\uFF0C\u5E76\u4FDD\u7559 DSH \u7684\u9879\u76EE\u6280\u80FD\u6765\u6E90\u3002"), (catalog?.automaticDirectories || []).map((directory) => /* @__PURE__ */ import_react58.default.createElement("div", { key: directory }, /* @__PURE__ */ import_react58.default.createElement("code", null, directory), /* @__PURE__ */ import_react58.default.createElement("small", null, "\u81EA\u52A8\u53D1\u73B0"))), settings.directories.map((directory) => /* @__PURE__ */ import_react58.default.createElement("div", { key: directory }, /* @__PURE__ */ import_react58.default.createElement("code", null, directory), /* @__PURE__ */ import_react58.default.createElement(UiButton, { variant: "quiet", type: "button", disabled: busy, "aria-label": `\u79FB\u9664\u6280\u80FD\u76EE\u5F55 ${directory}`, onClick: () => void change(() => onSave({ ...settings, directories: settings.directories.filter((item) => item !== directory) }), "\u5DF2\u79FB\u9664\u5173\u8054\uFF0C\u539F\u6587\u4EF6\u4FDD\u7559\u3002").catch(() => {
+    }) }, "\u79FB\u9664\u5173\u8054"))), /* @__PURE__ */ import_react58.default.createElement(UiButton, { variant: "quiet", type: "button", disabled: busy, onClick: () => setFolderOpen(true) }, "\u6DFB\u52A0\u6280\u80FD\u6587\u4EF6\u5939")), !!catalog?.warnings?.length && /* @__PURE__ */ import_react58.default.createElement("details", { className: "wcc-skill-settings-warnings" }, /* @__PURE__ */ import_react58.default.createElement("summary", null, "\u6765\u6E90\u63D0\u793A \xB7 ", catalog.warnings.length, " \u9879"), /* @__PURE__ */ import_react58.default.createElement("ul", null, catalog.warnings.map((warning, index2) => /* @__PURE__ */ import_react58.default.createElement("li", { key: index2 }, warning)))), (localError || error) && /* @__PURE__ */ import_react58.default.createElement(UserError, { className: "wcc-skill-settings-error", error: localError || error })),
+    /* @__PURE__ */ import_react58.default.createElement(DialogFooter, null, /* @__PURE__ */ import_react58.default.createElement("span", { role: "status" }, notice || "\u66F4\u6539\u81EA\u52A8\u4FDD\u5B58"), /* @__PURE__ */ import_react58.default.createElement(UiButton, { variant: "quiet", type: "button", disabled: saving, onClick: onClose }, "\u5B8C\u6210"))
+  ), open && folderOpen && /* @__PURE__ */ import_react58.default.createElement(ProjectPicker, { purpose: "skill", currentProject: { path: settings.directories[0] || catalog?.automaticDirectories?.[0] }, browseDirectory, onOpenProject: addDirectory, onClose: () => setFolderOpen(false), busy: saving }));
 }
 
 // src/task-input-summary.jsx
-var import_react58 = __toESM(require("react"), 1);
+var import_react59 = __toESM(require("react"), 1);
 function TaskInputSummary({ instruction, references, skills, model, engine, renderFile }) {
   const effort = model?.reasoningEffort;
   const missing = references.filter((reference) => reference.status === "missing").length;
   const modified = references.filter((reference) => reference.status === "modified").length;
   const changed = references.filter((reference) => reference.unavailable && !["missing", "modified"].includes(reference.status) || ["changed", "unavailable"].includes(reference.status)).length;
   const warning = [missing ? `${missing}\u4EFD\u6587\u4EF6\u5DF2\u7F3A\u5931` : "", modified ? `${modified}\u4EFD\u6587\u4EF6\u5DF2\u5728\u5916\u90E8\u4FEE\u6539` : "", changed ? `${changed}\u4EFD\u6765\u6E90\u5DF2\u53D8\u5316` : ""].filter(Boolean).join(" \xB7 ");
-  return /* @__PURE__ */ import_react58.default.createElement(
+  return /* @__PURE__ */ import_react59.default.createElement(
     LazyDetails,
     {
       className: "wcc-task-input-summary",
-      summary: /* @__PURE__ */ import_react58.default.createElement("summary", null, /* @__PURE__ */ import_react58.default.createElement("span", null, "\u521B\u4F5C\u8BE6\u60C5"), warning && /* @__PURE__ */ import_react58.default.createElement("small", { className: "wcc-task-input-warning", role: "status" }, warning), references.length > 0 && /* @__PURE__ */ import_react58.default.createElement("small", null, references.length, " \u4EFD\u5F15\u7528"))
+      summary: /* @__PURE__ */ import_react59.default.createElement("summary", null, /* @__PURE__ */ import_react59.default.createElement("span", null, "\u521B\u4F5C\u8BE6\u60C5"), warning && /* @__PURE__ */ import_react59.default.createElement("small", { className: "wcc-task-input-warning", role: "status" }, warning), references.length > 0 && /* @__PURE__ */ import_react59.default.createElement("small", null, references.length, " \u4EFD\u5F15\u7528"))
     },
-    /* @__PURE__ */ import_react58.default.createElement("div", { className: "wcc-task-input-body" }, /* @__PURE__ */ import_react58.default.createElement("pre", null, instruction || "\u8FD9\u6B21\u521B\u4F5C\u6CA1\u6709\u4FDD\u5B58\u63D0\u793A\u8BCD\u3002"), (skills?.length > 0 || model?.model || engine) && /* @__PURE__ */ import_react58.default.createElement("dl", { className: "wcc-task-input-meta" }, !!skills?.length && /* @__PURE__ */ import_react58.default.createElement(import_react58.default.Fragment, null, /* @__PURE__ */ import_react58.default.createElement("dt", null, "\u4F7F\u7528\u6280\u80FD"), /* @__PURE__ */ import_react58.default.createElement("dd", null, skills.join("\u3001"))), model?.model && /* @__PURE__ */ import_react58.default.createElement(import_react58.default.Fragment, null, /* @__PURE__ */ import_react58.default.createElement("dt", null, "\u4F7F\u7528\u6A21\u578B"), /* @__PURE__ */ import_react58.default.createElement("dd", null, model.model, effort ? ` \xB7 \u63A8\u7406\u7B49\u7EA7 ${EFFORT_LABELS[effort] || effort}` : "")), engine && /* @__PURE__ */ import_react58.default.createElement(import_react58.default.Fragment, null, /* @__PURE__ */ import_react58.default.createElement("dt", null, "\u5236\u4F5C\u65B9\u5F0F"), /* @__PURE__ */ import_react58.default.createElement("dd", null, engine))), references.map((reference) => /* @__PURE__ */ import_react58.default.createElement(LazyDetails, { key: reference.id, summary: /* @__PURE__ */ import_react58.default.createElement("summary", null, reference.displayTitle || reference.title || reference.name || "\u5F15\u7528\u8D44\u6599") }, (reference.referenceNote || reference.unavailable || ["missing", "modified", "changed"].includes(reference.status)) && /* @__PURE__ */ import_react58.default.createElement("p", { role: "status" }, reference.referenceNote || (reference.status === "missing" ? "\u6587\u4EF6\u5DF2\u7F3A\u5931\uFF0C\u4ECD\u53EF\u67E5\u770B\u5F15\u7528\u65F6\u7684\u5185\u5BB9\u3002" : reference.status === "modified" ? "\u6587\u4EF6\u5DF2\u5728\u5916\u90E8\u4FEE\u6539\uFF0C\u4ECD\u53EF\u67E5\u770B\u5F15\u7528\u65F6\u7684\u5185\u5BB9\u3002" : "\u6765\u6E90\u5DF2\u53D8\u5316\uFF0C\u4ECD\u53EF\u67E5\u770B\u5F15\u7528\u65F6\u7684\u5185\u5BB9\u3002")), renderFile?.(reference), reference.truncated && /* @__PURE__ */ import_react58.default.createElement("p", null, "\u672C\u6B21\u5F15\u7528\u4E3A\u8282\u9009", Number.isFinite(reference.fullLength) ? `\uFF0C\u539F\u6587\u5171 ${reference.fullLength} \u5B57\u7B26` : "", "\u3002"), /* @__PURE__ */ import_react58.default.createElement("pre", null, reference.previewText ?? reference.content ?? "\u6B64\u683C\u5F0F\u672A\u63D0\u53D6\u6B63\u6587"))))
+    /* @__PURE__ */ import_react59.default.createElement("div", { className: "wcc-task-input-body" }, /* @__PURE__ */ import_react59.default.createElement("pre", null, instruction || "\u8FD9\u6B21\u521B\u4F5C\u6CA1\u6709\u4FDD\u5B58\u63D0\u793A\u8BCD\u3002"), (skills?.length > 0 || model?.model || engine) && /* @__PURE__ */ import_react59.default.createElement("dl", { className: "wcc-task-input-meta" }, !!skills?.length && /* @__PURE__ */ import_react59.default.createElement(import_react59.default.Fragment, null, /* @__PURE__ */ import_react59.default.createElement("dt", null, "\u4F7F\u7528\u6280\u80FD"), /* @__PURE__ */ import_react59.default.createElement("dd", null, skills.join("\u3001"))), model?.model && /* @__PURE__ */ import_react59.default.createElement(import_react59.default.Fragment, null, /* @__PURE__ */ import_react59.default.createElement("dt", null, "\u4F7F\u7528\u6A21\u578B"), /* @__PURE__ */ import_react59.default.createElement("dd", null, model.model, effort ? ` \xB7 \u63A8\u7406\u7B49\u7EA7 ${EFFORT_LABELS[effort] || effort}` : "")), engine && /* @__PURE__ */ import_react59.default.createElement(import_react59.default.Fragment, null, /* @__PURE__ */ import_react59.default.createElement("dt", null, "\u5236\u4F5C\u65B9\u5F0F"), /* @__PURE__ */ import_react59.default.createElement("dd", null, engine))), references.map((reference) => /* @__PURE__ */ import_react59.default.createElement(LazyDetails, { key: reference.id, summary: /* @__PURE__ */ import_react59.default.createElement("summary", null, reference.displayTitle || reference.title || reference.name || "\u5F15\u7528\u8D44\u6599") }, (reference.referenceNote || reference.unavailable || ["missing", "modified", "changed"].includes(reference.status)) && /* @__PURE__ */ import_react59.default.createElement("p", { role: "status" }, reference.referenceNote || (reference.status === "missing" ? "\u6587\u4EF6\u5DF2\u7F3A\u5931\uFF0C\u4ECD\u53EF\u67E5\u770B\u5F15\u7528\u65F6\u7684\u5185\u5BB9\u3002" : reference.status === "modified" ? "\u6587\u4EF6\u5DF2\u5728\u5916\u90E8\u4FEE\u6539\uFF0C\u4ECD\u53EF\u67E5\u770B\u5F15\u7528\u65F6\u7684\u5185\u5BB9\u3002" : "\u6765\u6E90\u5DF2\u53D8\u5316\uFF0C\u4ECD\u53EF\u67E5\u770B\u5F15\u7528\u65F6\u7684\u5185\u5BB9\u3002")), renderFile?.(reference), reference.truncated && /* @__PURE__ */ import_react59.default.createElement("p", null, "\u672C\u6B21\u5F15\u7528\u4E3A\u8282\u9009", Number.isFinite(reference.fullLength) ? `\uFF0C\u539F\u6587\u5171 ${reference.fullLength} \u5B57\u7B26` : "", "\u3002"), /* @__PURE__ */ import_react59.default.createElement("pre", null, reference.previewText ?? reference.content ?? "\u6B64\u683C\u5F0F\u672A\u63D0\u53D6\u6B63\u6587"))))
   );
-}
-
-// src/conversation-file.mjs
-function nativeConversationFilePath(button) {
-  if (!button) return "";
-  const classes = [...button.classList];
-  if (classes.some((name2) => /(?:^|_)fileMention(?:_|$)/.test(name2))) return button.title;
-  if (classes.some((name2) => /(?:^|_)fileLink(?:_|$)/.test(name2))) return button.textContent;
-  return "";
-}
-function conversationFileSelection(root2, file) {
-  const path = file.replaceAll("\\", "/");
-  const prefix = root2.replaceAll("\\", "/").replace(/\/+$/, "") + "/";
-  const relative = path.startsWith(prefix) ? path.slice(prefix.length) : path;
-  const segments = relative.split("/").filter((part) => part && part !== ".");
-  if (relative.startsWith("/") || relative.startsWith("~/") || /^[a-z][a-z0-9+.-]*:/i.test(relative) || /[\x00-\x1f\x7f]/.test(relative) || segments.length === 0 || segments.includes("..") || segments[0] === ".wtt-workbench") {
-    throw new Error("\u8BF7\u9009\u62E9\u5F53\u524D\u9879\u76EE\u5185\u7684\u6587\u4EF6\u3002");
-  }
-  return { path: segments.join("/"), name: segments.at(-1), fromConversation: true };
-}
-function reviewDraftFromQuestion(root2, question) {
-  if (!root2 || !question) return null;
-  const spans = [...question.matchAll(/`([^`\r\n]+)`/gu)];
-  const drafts = /* @__PURE__ */ new Map();
-  for (let index2 = 0; index2 + 1 < spans.length; index2 += 1) {
-    const [file, checksum] = spans.slice(index2, index2 + 2);
-    if (!/[\\/]/.test(file[1]) || !/\.(md|markdown|txt|docx|pdf|pptx|csv|html?)$/i.test(file[1])) continue;
-    const label2 = question.slice(file.index + file[0].length, checksum.index);
-    if (!/(?:sha[- ]?256|哈希|校验值)\s*[:：]?\s*$/i.test(label2) || !/^[a-f\d]{64}$/i.test(checksum[1])) continue;
-    try {
-      const selection2 = conversationFileSelection(root2, file[1]);
-      const hash = checksum[1].toLowerCase();
-      drafts.set(`${selection2.path}:${hash}`, { ...selection2, hash, reviewDraft: true });
-    } catch {
-    }
-  }
-  return drafts.size === 1 ? drafts.values().next().value : null;
-}
-function reviewMediaFromQuestion(root2, question) {
-  if (!root2 || !question) return [];
-  const text2 = String(question).slice(0, 65536), references = [];
-  const pattern = /!?\[[^\[\]\r\n]*\]\((?:<([^<>\r\n]+)>|([^()\r\n]+))\)|`([^`\r\n]+)`/gu;
-  for (const match of text2.matchAll(pattern)) {
-    let file = match[1] || match[2] || match[3];
-    try {
-      if (!match[3]) file = decodeURIComponent(file);
-    } catch {
-      continue;
-    }
-    if (!/\.[a-z\d]{1,10}$/i.test(file)) continue;
-    references.push({ file, start: match.index, end: match.index + match[0].length });
-    if (references.length >= 200) break;
-  }
-  const plain = /^[ \t]*(?:(?:[-*+]|\d+[.)])[ \t]+)?(?:([\p{L}\p{N}][\p{L}\p{N} _-]{0,39})(?:：[ \t]*|:[ \t]+))?(?=\S)([^\x00-\x1f\u2028\u2029`<>\[\]|:：;；]+?\.(?:mp4|webm|png|jpe?g|webp|gif))(?=[ \t—–;；,:：-]*(?:\r?\n[ \t]*)?(?:sha[- ]?256|哈希|校验值)(?=[\s:：=]))/gimu;
-  const inline2 = /(?:^|[\t ：，。！？；）】])((?:courses\/[\w-]+\/tasks\/[\w-]+\/|working\/)[^\s`<>\[\]|:：;；，（）]{1,1024}?\.(?:mp4|webm|png|jpe?g|webp|gif))(?=[ \t—–;；,:：-]*(?:\r?\n[ \t]*)?(?:[（(][^\/\\\r\n()（）.，,]{0,36}[，,]\s*)?(?:sha[- ]?256|哈希|校验值)(?=[\s:：=]))/gimu;
-  const inlineEnds = /* @__PURE__ */ new Set();
-  for (const match of text2.matchAll(inline2)) {
-    const end = match.index + match[0].length;
-    const start2 = end - match[1].length;
-    if (references.some((ref) => ref.start <= start2 && ref.end > start2)) continue;
-    references.push({ file: match[1], start: start2, end });
-    inlineEnds.add(end);
-    if (inlineEnds.size >= 200) break;
-  }
-  let plainCount = 0;
-  for (const match of text2.matchAll(plain)) {
-    if (inlineEnds.has(match.index + match[0].length)) continue;
-    const file = match[2].trim();
-    if (match[1] || /[\\/]/.test(file) || !/\s/.test(file)) {
-      references.push({ file, start: match.index, end: match.index + match[0].length });
-      if (++plainCount >= 200) break;
-    }
-  }
-  references.sort((a, b2) => a.start - b2.start);
-  const media = /* @__PURE__ */ new Map();
-  for (let index2 = 0; index2 < Math.min(references.length, 200) && media.size < 24; index2++) {
-    const reference = references[index2];
-    const kind = /\.(mp4|webm)$/i.test(reference.file) ? "video" : /\.(png|jpe?g|webp|gif)$/i.test(reference.file) ? "image" : null;
-    if (!kind) continue;
-    const tail = text2.slice(reference.end, references[index2 + 1]?.start ?? text2.length);
-    const checksum = tail.match(/^[\s—–:：;；,-]*(?:[（(][^\/\\\r\n()（）.，,]{0,36}[，,]\s*(?=sha[- ]?256|哈希|校验值))?(?:(?:草稿\s*)?(?:sha[- ]?256|哈希|校验值)\s*[:：=]?\s*)?(?:`([a-f\d]{64})`|([a-f\d]{64})(?![a-f\d]))/iu);
-    if (!checksum) continue;
-    try {
-      const selection2 = conversationFileSelection(root2, reference.file);
-      const hash = (checksum[1] || checksum[2]).toLowerCase();
-      media.set(`${selection2.path}:${hash}`, { ...selection2, hash, kind });
-    } catch {
-    }
-  }
-  return [...media.values()];
-}
-function reviewMediaFromInteraction(root2, interaction) {
-  const media = /* @__PURE__ */ new Map();
-  for (const question of interaction?.questions || []) {
-    const parts = [question.question, question.detail, ...(question.options || []).flatMap((option) => [option.label, option.description])];
-    for (const part of parts) for (const candidate of reviewMediaFromQuestion(root2, part)) {
-      if (media.size >= 24) return [...media.values()];
-      media.set(`${candidate.path}:${candidate.hash}`, candidate);
-    }
-  }
-  return [...media.values()];
-}
-function reviewMediaForActiveQuestion(root2, active, interaction) {
-  if (!active?.questionId) return [];
-  if (active.callKey && active.callKey === interaction?.key) {
-    const prefix = `question-${active.callKey}-`;
-    if (active.questionId.startsWith(prefix)) {
-      const index2 = active.questionId.slice(prefix.length);
-      const question = /^\d+$/.test(index2) && interaction.questions?.[Number(index2)];
-      if (question?.question === active.text) return reviewMediaFromInteraction(root2, { questions: [question] });
-    }
-  }
-  return reviewMediaFromQuestion(root2, active.text);
-}
-
-// src/review-image-gallery.jsx
-var import_react59 = __toESM(require("react"), 1);
-function CandidateImage({ image, number, href, onOpen }) {
-  const [failed, setFailed] = (0, import_react59.useState)(false), [attempt, setAttempt] = (0, import_react59.useState)(0);
-  return /* @__PURE__ */ import_react59.default.createElement("figure", null, failed ? /* @__PURE__ */ import_react59.default.createElement("div", { className: "wcc-review-image-error" }, /* @__PURE__ */ import_react59.default.createElement("span", { role: "status" }, "\u56FE\u7247\u6682\u65F6\u65E0\u6CD5\u9884\u89C8\uFF0C\u8BF7\u6838\u5BF9\u6587\u4EF6\u4E0E\u6821\u9A8C\u503C\u3002"), /* @__PURE__ */ import_react59.default.createElement(UiButton, { size: "compact", onClick: () => {
-    setFailed(false);
-    setAttempt((value) => value + 1);
-  } }, "\u91CD\u65B0\u52A0\u8F7D")) : /* @__PURE__ */ import_react59.default.createElement(UiButton, { variant: "custom", className: "wcc-review-image-thumb", "aria-label": `\u653E\u5927\u5019\u9009\u56FE\u7247 ${number}\uFF1A${image.name}`, onClick: onOpen }, /* @__PURE__ */ import_react59.default.createElement("img", { key: attempt, src: href, alt: `\u5019\u9009\u56FE\u7247 ${number}`, loading: "lazy", decoding: "async", onError: () => setFailed(true) })), /* @__PURE__ */ import_react59.default.createElement("figcaption", { title: image.name }, number, " \xB7 ", image.name));
-}
-function CandidateDialog({ image, number, getHref, onClose }) {
-  const dialog = (0, import_react59.useRef)(null), titleId = (0, import_react59.useId)(), [failed, setFailed] = (0, import_react59.useState)(false);
-  const video = image.kind === "video";
-  (0, import_react59.useEffect)(() => {
-    const trigger = document.activeElement, element = dialog.current;
-    element.showModal();
-    return () => {
-      element.close();
-      if (trigger?.isConnected) trigger.focus({ preventScroll: true });
-    };
-  }, []);
-  return /* @__PURE__ */ import_react59.default.createElement(
-    "dialog",
-    {
-      ref: dialog,
-      className: "wcc-review-image-dialog",
-      "aria-labelledby": titleId,
-      onCancel: (event) => {
-        event.preventDefault();
-        onClose();
-      },
-      onKeyDown: (event) => event.stopPropagation()
-    },
-    /* @__PURE__ */ import_react59.default.createElement(
-      PanelHeader,
-      {
-        title: `\u5019\u9009 ${number} \xB7 ${image.name}`,
-        titleId,
-        downloadHref: getHref(image, false),
-        onClose,
-        closeLabel: video ? "\u5173\u95ED\u5019\u9009\u89C6\u9891" : "\u5173\u95ED\u5019\u9009\u56FE\u7247"
-      }
-    ),
-    /* @__PURE__ */ import_react59.default.createElement("div", { className: "wcc-review-image-full" }, video ? /* @__PURE__ */ import_react59.default.createElement(OutputPreview, { type: "video", title: image.name, src: getHref(image, true), deferDesktopSeek: true }) : failed ? /* @__PURE__ */ import_react59.default.createElement("p", { role: "alert" }, "\u56FE\u7247\u6682\u65F6\u65E0\u6CD5\u9884\u89C8\uFF0C\u8BF7\u5173\u95ED\u540E\u91CD\u65B0\u6838\u5BF9\u6587\u4EF6\u4E0E\u6821\u9A8C\u503C\u3002") : /* @__PURE__ */ import_react59.default.createElement("img", { src: getHref(image, true), alt: `\u5019\u9009\u56FE\u7247 ${number}\uFF1A${image.name}`, onError: () => setFailed(true) }))
-  );
-}
-function ReviewMediaGallery({ items, getHref, onOpen }) {
-  const [all, setAll] = (0, import_react59.useState)(false), [opened, setOpened] = (0, import_react59.useState)(null);
-  const videos = items.filter((item) => item.kind === "video").length;
-  const label2 = !videos ? "\u5019\u9009\u56FE\u7247" : videos === items.length ? "\u5019\u9009\u89C6\u9891" : "\u5F85\u5BA1\u5A92\u4F53";
-  const open = (item, index2) => {
-    if (onOpen(item)) setOpened(index2);
-  };
-  return /* @__PURE__ */ import_react59.default.createElement("details", { className: "wcc-review-images", open: true }, /* @__PURE__ */ import_react59.default.createElement("summary", null, label2, " \xB7 ", items.length), /* @__PURE__ */ import_react59.default.createElement("div", { className: "wcc-review-image-grid" }, (all ? items : items.slice(0, 3)).map((image, index2) => image.kind === "video" ? /* @__PURE__ */ import_react59.default.createElement(
-    UiButton,
-    {
-      key: `${image.path}:${image.hash}`,
-      variant: "ghost",
-      className: "wcc-review-video-trigger",
-      "aria-label": `\u64AD\u653E\u5019\u9009\u89C6\u9891 ${index2 + 1}\uFF1A${image.name}`,
-      title: image.name,
-      onClick: () => open(image, index2)
-    },
-    /* @__PURE__ */ import_react59.default.createElement(UiIcon, { name: "video" }),
-    /* @__PURE__ */ import_react59.default.createElement("span", null, image.name)
-  ) : /* @__PURE__ */ import_react59.default.createElement(
-    CandidateImage,
-    {
-      key: getHref(image, true),
-      image,
-      number: index2 + 1,
-      href: getHref(image, true),
-      onOpen: () => open(image, index2)
-    }
-  ))), items.length > 3 && /* @__PURE__ */ import_react59.default.createElement(UiButton, { variant: "ghost", size: "compact", onClick: () => setAll((value) => !value) }, all ? "\u6536\u8D77" : `\u5C55\u5F00\u5176\u4F59 ${items.length - 3} ${videos ? "\u9879" : "\u5F20"}`), opened !== null && /* @__PURE__ */ import_react59.default.createElement(CandidateDialog, { image: items[opened], number: opened + 1, getHref, onClose: () => setOpened(null) }));
 }
 
 // src/card-creation.jsx
@@ -50608,7 +50734,8 @@ function CardComposer({
   const reviewDraft = reviewQuestion?.scope === conversationScope && reviewDraftFromQuestion(projectRoot, reviewQuestion.text);
   const activeReviewQuestion = executionExpanded && reviewQuestion?.scope === conversationScope ? reviewQuestion : null;
   const reviewMedia = (0, import_react60.useMemo)(() => reviewMediaForActiveQuestion(projectRoot, activeReviewQuestion, pendingInteraction), [projectRoot, activeReviewQuestion, pendingInteraction]);
-  const frameTop = executionExpanded && Number.isFinite(position.canvasHeight) ? Math.max(12, Math.min(position.y, position.canvasHeight - Math.min(560, position.canvasHeight - 24))) : position.y;
+  const taskHeight = reviewMedia.length ? 760 : 560;
+  const frameTop = executionExpanded && Number.isFinite(position.canvasHeight) ? Math.max(12, Math.min(position.y, position.canvasHeight - Math.min(taskHeight, position.canvasHeight - 24))) : position.y;
   const references = (0, import_react60.useMemo)(() => uniqueCards(referenceItems), [referenceItems]);
   const activeReferenceWork = referenceWork.get(context?.key);
   const referencePending = Boolean(activeReferenceWork);
@@ -50919,7 +51046,7 @@ function CardComposer({
       ref: composer,
       className: `wcc-card-composer nodrag nopan nowheel${isMedia && !legacyMedia && !inputLocked ? " is-api-media" : ""}${taskMode || reviewingResult ? " is-task-stage" : ""}${collapsed ? " is-collapsed" : ""}${hasConversation ? " has-task-conversation" : ""}${executionExpanded ? " is-conversation-open" : ""}`,
       hidden: !visible || suspended,
-      style: { left: position.x, top: frameTop, ...Number.isFinite(position.width) && position.width > 0 ? { width: `min(${Math.max(240, position.width)}px, calc(100% - 24px))` } : {}, "--wcc-creation-y": `${Math.max(0, frameTop)}px`, "--wcc-native-conversation-min": `${Math.max(360, nativeComposerHeight + 96)}px` },
+      style: { left: position.x, top: frameTop, ...Number.isFinite(position.width) && position.width > 0 ? { width: `min(${Math.max(240, position.width)}px, calc(100% - 24px))` } : {}, "--wcc-task-height": `${taskHeight}px`, "--wcc-creation-y": `${Math.max(0, frameTop)}px`, "--wcc-native-conversation-min": `${Math.max(360, nativeComposerHeight + 96)}px` },
       "aria-labelledby": `${id2}-title`,
       onPointerDown: (event) => event.stopPropagation(),
       onClick: (event) => event.stopPropagation(),
@@ -51050,7 +51177,7 @@ function CardComposer({
         getHref: getReviewMediaHref,
         onOpen: canOpenReviewMedia
       }
-    ), /* @__PURE__ */ import_react60.default.createElement("div", { ref: conversationPanel, id: `${id2}-conversation`, className: "wcc-creation-conversation", hidden: !visible || collapsed || !conversationOpen || !hasConversation }, conversation)),
+    ), /* @__PURE__ */ import_react60.default.createElement("div", { ref: conversationPanel, id: `${id2}-conversation`, className: "wcc-creation-conversation", hidden: !visible || collapsed || !conversationOpen || !hasConversation }, /* @__PURE__ */ import_react60.default.createElement(MediaTaskContext.Provider, { value: context?.taskId }, conversation))),
     /* @__PURE__ */ import_react60.default.createElement(SkillSettings, { open: visible && skillSettingsOpen, catalog: skillCatalog, loading: skillCatalogLoading, error: skillCatalogError, onRefresh: onRefreshSkills, onSave: onSaveSkillSettings, onPreference: onUpdateSkillPreference, onClose: () => setSkillSettingsOpen(false) })
   );
 }
@@ -52650,7 +52777,7 @@ function SkillConfirmation({
   const nativeChat = Boolean(renderConversation && entry.task.sessionId);
   const stale = !sameReviewQuestion(entry, current) || !nativeChat && current.interaction !== pending;
   const permission = pending.kind === "approval";
-  const reviewMedia = !stale && !sent ? reviewMediaFromInteraction(projectRoot, pending) : [];
+  const reviewMedia = (0, import_react71.useMemo)(() => !stale && !sent ? reviewMediaFromInteraction(projectRoot, pending, true) : [], [projectRoot, pending, stale, sent]);
   (0, import_react71.useEffect)(() => {
     mounted.current = true;
     let cancelled = false;
@@ -52689,6 +52816,18 @@ function SkillConfirmation({
   }
   const plan = pending.questions?.length === 1 && pending.questions[0].intent?.kind === "plan-review";
   const disabled = sending || sent || stale || !permission && (outputs === null || Boolean(previewError)) || Boolean(pending.getSnapshot?.().closed);
+  const gallery = reviewMedia.length > 0 && getReviewMediaHref && /* @__PURE__ */ import_react71.default.createElement(
+    ReviewMediaGallery,
+    {
+      key: `${entry.key}:${questionFingerprint(pending)}`,
+      items: reviewMedia,
+      getHref: getReviewMediaHref,
+      onOpen: (item) => {
+        const latest = currentEntry();
+        return sameReviewQuestion(entry, latest) && reviewMediaFromInteraction(projectRoot, latest.interaction, true).some((value) => value.path === item.path && value.hash === item.hash);
+      }
+    }
+  );
   return /* @__PURE__ */ import_react71.default.createElement(
     "section",
     {
@@ -52706,18 +52845,8 @@ function SkillConfirmation({
       }
     },
     /* @__PURE__ */ import_react71.default.createElement(PanelHeader, { title: entry.task.title, subtitle: `\u4EFB\u52A1\u5F85\u786E\u8BA4 \xB7 ${interactionLabel(pending)}`, onClose, closeLabel: "\u9690\u85CF\u4EFB\u52A1\u5BF9\u8BDD" }),
-    /* @__PURE__ */ import_react71.default.createElement("div", { className: "wcc-skill-confirmation-body" }, /* @__PURE__ */ import_react71.default.createElement("p", { className: "wcc-skill-scope" }, "\u56DE\u7B54\u540E\u7EE7\u7EED\u8FD9\u6B21\u4EFB\u52A1\u3002\u672C\u6B21\u786E\u8BA4\u4E0D\u4F1A\u53D1\u9001\u6587\u4EF6\u7ED9\u5BA2\u6237\u3002"), sent ? /* @__PURE__ */ import_react71.default.createElement("p", { role: "status" }, "\u56DE\u7B54\u5DF2\u63D0\u4EA4\u3002\u8BF7\u5173\u95ED\u6D6E\u7A97\u67E5\u770B\u539F\u4EFB\u52A1\u8FDB\u5C55\uFF1B\u8FBE\u5230\u9884\u7B97\u65F6\u9700\u8C03\u6574\u540E\u7EE7\u7EED\u3002") : stale ? /* @__PURE__ */ import_react71.default.createElement("p", { role: "status" }, "\u6B64\u95EE\u9898\u5DF2\u7ED3\u675F\u6216\u5DF2\u66F4\u65B0\u3002\u8BF7\u5173\u95ED\u540E\u6253\u5F00\u5F53\u524D\u5F85\u529E\u3002") : /* @__PURE__ */ import_react71.default.createElement(import_react71.default.Fragment, null, reviewMedia.length > 0 && getReviewMediaHref && /* @__PURE__ */ import_react71.default.createElement(
-      ReviewMediaGallery,
-      {
-        key: `${entry.key}:${questionFingerprint(pending)}`,
-        items: reviewMedia,
-        getHref: getReviewMediaHref,
-        onOpen: (item) => {
-          const latest = currentEntry();
-          return sameReviewQuestion(entry, latest) && reviewMediaFromInteraction(projectRoot, latest.interaction).some((value) => value.path === item.path && value.hash === item.hash);
-        }
-      }
-    ), nativeChat ? /* @__PURE__ */ import_react71.default.createElement("section", { className: "wcc-skill-chat", "aria-label": "\u5F53\u524D\u4EFB\u52A1\u539F\u59CB\u5BF9\u8BDD" }, renderConversation(entry.task)) : permission ? /* @__PURE__ */ import_react71.default.createElement("p", null, "AI \u9700\u8981\u4F60\u7684\u6388\u6743\u624D\u80FD\u7EE7\u7EED\u3002\u8BF7\u6253\u5F00\u4EFB\u52A1\u5BF9\u8BDD\uFF0C\u67E5\u770B\u5177\u4F53\u64CD\u4F5C\u540E\u51B3\u5B9A\u662F\u5426\u5141\u8BB8\u3002") : (pending.questions || []).map((question) => /* @__PURE__ */ import_react71.default.createElement("fieldset", { key: question.id, disabled }, /* @__PURE__ */ import_react71.default.createElement("legend", null, question.question.length > 240 ? question.header || "\u8BF7\u5BA1\u9605\u540E\u56DE\u7B54" : `${question.header ? `${question.header} \xB7 ` : ""}${question.question}`), question.question.length > 240 && /* @__PURE__ */ import_react71.default.createElement("pre", { className: "wcc-skill-plan" }, question.question), question.detail && /* @__PURE__ */ import_react71.default.createElement("pre", { className: "wcc-skill-plan" }, question.detail), /* @__PURE__ */ import_react71.default.createElement("div", { className: "wcc-skill-choices" }, (question.options || []).map((option) => /* @__PURE__ */ import_react71.default.createElement("label", { key: option.label }, /* @__PURE__ */ import_react71.default.createElement("input", { type: question.multiSelect ? "checkbox" : "radio", name: `${entry.key}:${question.id}`, checked: (drafts[question.id]?.selected || []).includes(option.label), onChange: (event) => {
+    nativeChat && gallery,
+    /* @__PURE__ */ import_react71.default.createElement("div", { className: "wcc-skill-confirmation-body" }, /* @__PURE__ */ import_react71.default.createElement("p", { className: "wcc-skill-scope" }, "\u56DE\u7B54\u540E\u7EE7\u7EED\u8FD9\u6B21\u4EFB\u52A1\u3002\u672C\u6B21\u786E\u8BA4\u4E0D\u4F1A\u53D1\u9001\u6587\u4EF6\u7ED9\u5BA2\u6237\u3002"), sent ? /* @__PURE__ */ import_react71.default.createElement("p", { role: "status" }, "\u56DE\u7B54\u5DF2\u63D0\u4EA4\u3002\u8BF7\u5173\u95ED\u6D6E\u7A97\u67E5\u770B\u539F\u4EFB\u52A1\u8FDB\u5C55\uFF1B\u8FBE\u5230\u9884\u7B97\u65F6\u9700\u8C03\u6574\u540E\u7EE7\u7EED\u3002") : stale ? /* @__PURE__ */ import_react71.default.createElement("p", { role: "status" }, "\u6B64\u95EE\u9898\u5DF2\u7ED3\u675F\u6216\u5DF2\u66F4\u65B0\u3002\u8BF7\u5173\u95ED\u540E\u6253\u5F00\u5F53\u524D\u5F85\u529E\u3002") : /* @__PURE__ */ import_react71.default.createElement(import_react71.default.Fragment, null, !nativeChat && gallery, nativeChat ? /* @__PURE__ */ import_react71.default.createElement("section", { className: "wcc-skill-chat", "aria-label": "\u5F53\u524D\u4EFB\u52A1\u539F\u59CB\u5BF9\u8BDD" }, /* @__PURE__ */ import_react71.default.createElement(MediaTaskContext.Provider, { value: entry.task.id }, renderConversation(entry.task))) : permission ? /* @__PURE__ */ import_react71.default.createElement("p", null, "AI \u9700\u8981\u4F60\u7684\u6388\u6743\u624D\u80FD\u7EE7\u7EED\u3002\u8BF7\u6253\u5F00\u4EFB\u52A1\u5BF9\u8BDD\uFF0C\u67E5\u770B\u5177\u4F53\u64CD\u4F5C\u540E\u51B3\u5B9A\u662F\u5426\u5141\u8BB8\u3002") : (pending.questions || []).map((question) => /* @__PURE__ */ import_react71.default.createElement("fieldset", { key: question.id, disabled }, /* @__PURE__ */ import_react71.default.createElement("legend", null, question.question.length > 240 ? question.header || "\u8BF7\u5BA1\u9605\u540E\u56DE\u7B54" : `${question.header ? `${question.header} \xB7 ` : ""}${question.question}`), question.question.length > 240 && /* @__PURE__ */ import_react71.default.createElement("pre", { className: "wcc-skill-plan" }, question.question), question.detail && /* @__PURE__ */ import_react71.default.createElement("pre", { className: "wcc-skill-plan" }, question.detail), /* @__PURE__ */ import_react71.default.createElement("div", { className: "wcc-skill-choices" }, (question.options || []).map((option) => /* @__PURE__ */ import_react71.default.createElement("label", { key: option.label }, /* @__PURE__ */ import_react71.default.createElement("input", { type: question.multiSelect ? "checkbox" : "radio", name: `${entry.key}:${question.id}`, checked: (drafts[question.id]?.selected || []).includes(option.label), onChange: (event) => {
       const selected2 = question.multiSelect ? event.target.checked ? [...drafts[question.id]?.selected || [], option.label] : (drafts[question.id]?.selected || []).filter((label2) => label2 !== option.label) : [option.label];
       edit(question.id, { selected: selected2 });
     } }), /* @__PURE__ */ import_react71.default.createElement("span", null, /* @__PURE__ */ import_react71.default.createElement("strong", null, option.label), option.description && /* @__PURE__ */ import_react71.default.createElement("small", null, option.description))))), /* @__PURE__ */ import_react71.default.createElement("label", { className: "wcc-skill-custom" }, plan ? "\u4FEE\u6539\u610F\u89C1\uFF0F\u8865\u5145\u8BF4\u660E" : "\u4F60\u7684\u56DE\u7B54\uFF0F\u8865\u5145\u8BF4\u660E", /* @__PURE__ */ import_react71.default.createElement("textarea", { rows: 3, maxLength: 8e3, value: drafts[question.id]?.custom || "", onChange: (event) => edit(question.id, { custom: event.target.value }), placeholder: plan ? "\u6709\u4FEE\u6539\u8981\u6C42\u65F6\u586B\u5199\uFF0C\u518D\u70B9\u300C\u63D0\u4EA4\u4FEE\u6539\u610F\u89C1\u300D" : "\u9009\u62E9\u9009\u9879\uFF0C\u6216\u76F4\u63A5\u586B\u5199\u56DE\u7B54" }))))), !permission && outputs?.length !== 0 && /* @__PURE__ */ import_react71.default.createElement("details", { className: "wcc-skill-preview", open: true }, /* @__PURE__ */ import_react71.default.createElement("summary", null, "\u672C\u6B21\u5DF2\u4FDD\u5B58\u6587\u4EF6 \xB7 ", previewError ? "\u8BFB\u53D6\u5931\u8D25" : outputs?.length ?? "\u8BFB\u53D6\u4E2D"), previewError && /* @__PURE__ */ import_react71.default.createElement("p", { role: "alert" }, "\u9884\u89C8\u8BFB\u53D6\u5931\u8D25\uFF1A", previewError), outputs?.map((output) => /* @__PURE__ */ import_react71.default.createElement("div", { key: output.versionId, className: "wcc-skill-output" }, /* @__PURE__ */ import_react71.default.createElement("strong", null, output.node.title, output.number ? ` \xB7 V${output.number}` : ""), /* @__PURE__ */ import_react71.default.createElement("details", null, /* @__PURE__ */ import_react71.default.createElement("summary", null, "\u6587\u4EF6\u4FE1\u606F"), /* @__PURE__ */ import_react71.default.createElement("p", null, output.node.path || output.node.sourcePath), /* @__PURE__ */ import_react71.default.createElement("small", null, "\u6821\u9A8C\u503C\uFF1A", output.node.sourceHash)), /* @__PURE__ */ import_react71.default.createElement(
@@ -53219,11 +53348,7 @@ var ContentCard = (0, import_react72.memo)(function ContentCard2({ id: id2, data
       onOpenDeck: data.onOpenDeck,
       onOpenMedia: data.onOpenDetails
     }
-  ) : data.videoPreview ? /* @__PURE__ */ import_react72.default.createElement(import_react72.default.Fragment, null, /* @__PURE__ */ import_react72.default.createElement(VideoPreview, { className: "wcc-imported-thumbnail nodrag nopan", "aria-label": `\u9884\u89C8\u89C6\u9891\uFF1A${data.title}`, src: data.videoPreview, deferDesktopSeek: true, onError: () => setVideoError(true), onPointerDown: (event) => event.stopPropagation(), onClick: (event) => event.stopPropagation(), onDoubleClickCapture: (event) => {
-    event.preventDefault();
-    event.stopPropagation();
-    data.onOpenDetails?.();
-  } }), videoError && /* @__PURE__ */ import_react72.default.createElement("small", null, "\u6B64\u6D4F\u89C8\u5668\u65E0\u6CD5\u64AD\u653E\uFF0C\u53EF\u4E0B\u8F7D\u539F\u4EF6\u3002")) : data.imagePreview ? /* @__PURE__ */ import_react72.default.createElement("img", { className: "wcc-imported-thumbnail", src: data.imagePreview, alt: data.title, loading: "lazy", draggable: false }) : /* @__PURE__ */ import_react72.default.createElement("p", { className: "wcc-card-excerpt" }, data.kind === "requirement" && typeof data.requirementBackground === "string" ? data.requirementBackground.slice(0, 260) || "\u6682\u65E0\u80CC\u666F\u4FE1\u606F\u3002" : data.excerpt || (data.kind === "word" ? "\u9009\u4E2D\u67E5\u770B\u6240\u5C5E\u7248\u672C\u4E0E\u4E0B\u8F7D\u6587\u4EF6\u3002" : data.content?.slice(0, 260)) || "\u9009\u4E2D\u67E5\u770B\u8BE6\u7EC6\u5185\u5BB9\u3002")), (fileDeck || data.slideProject) && /* @__PURE__ */ import_react72.default.createElement("div", { className: "wcc-outcome-actions nodrag nopan", onPointerDown: (e) => e.stopPropagation(), onDoubleClick: (e) => e.stopPropagation() }, fileDeck && /* @__PURE__ */ import_react72.default.createElement(UiButton, { variant: "quiet", size: "compact", onClick: (e) => {
+  ) : data.videoPreview ? /* @__PURE__ */ import_react72.default.createElement(import_react72.default.Fragment, null, /* @__PURE__ */ import_react72.default.createElement(VideoPreview, { className: "wcc-imported-thumbnail nodrag nopan", "aria-label": `\u9884\u89C8\u89C6\u9891\uFF1A${data.title}`, src: data.videoPreview, deferDesktopSeek: true, onError: () => setVideoError(true), onPointerDown: (event) => event.stopPropagation(), onClick: (event) => event.stopPropagation(), onOpenDetails: data.onOpenDetails }), videoError && /* @__PURE__ */ import_react72.default.createElement("small", null, "\u6B64\u6D4F\u89C8\u5668\u65E0\u6CD5\u64AD\u653E\uFF0C\u53EF\u4E0B\u8F7D\u539F\u4EF6\u3002")) : data.imagePreview ? /* @__PURE__ */ import_react72.default.createElement("img", { className: "wcc-imported-thumbnail", src: data.imagePreview, alt: data.title, loading: "lazy", draggable: false }) : /* @__PURE__ */ import_react72.default.createElement("p", { className: "wcc-card-excerpt" }, data.kind === "requirement" && typeof data.requirementBackground === "string" ? data.requirementBackground.slice(0, 260) || "\u6682\u65E0\u80CC\u666F\u4FE1\u606F\u3002" : data.excerpt || (data.kind === "word" ? "\u9009\u4E2D\u67E5\u770B\u6240\u5C5E\u7248\u672C\u4E0E\u4E0B\u8F7D\u6587\u4EF6\u3002" : data.content?.slice(0, 260)) || "\u9009\u4E2D\u67E5\u770B\u8BE6\u7EC6\u5185\u5BB9\u3002")), (fileDeck || data.slideProject) && /* @__PURE__ */ import_react72.default.createElement("div", { className: "wcc-outcome-actions nodrag nopan", onPointerDown: (e) => e.stopPropagation(), onDoubleClick: (e) => e.stopPropagation() }, fileDeck && /* @__PURE__ */ import_react72.default.createElement(UiButton, { variant: "quiet", size: "compact", onClick: (e) => {
     e.stopPropagation();
     data.onOpenOutcome?.(fileDeck.sourceRef);
   } }, "\u67E5\u770B PPTX", fileDeck.role === "attachment" ? " \xB7 \u9644\u4EF6" : ""), data.slideProject && /* @__PURE__ */ import_react72.default.createElement(UiButton, { variant: "quiet", size: "compact", onClick: (e) => {
@@ -53451,12 +53576,7 @@ function CanvasContent({
 }) {
   const panelId = (0, import_react72.useId)();
   const endpoint2 = (query) => apiEndpoint(query, projectId);
-  const reviewMediaHref = (item, preview, taskId) => endpoint2({
-    [preview && item.kind !== "video" ? "reviewImage" : "projectFileDownload"]: item.path,
-    hash: item.hash,
-    ...taskId && item.path.startsWith("working/") ? { reviewTask: taskId } : {},
-    ...preview && item.kind === "video" ? { preview: "1" } : {}
-  }).href;
+  const reviewMediaHref = (item, preview, taskId) => mediaHref(projectId, item, preview, taskId);
   const flow = useReactFlow();
   const flowStore = useStoreApi();
   const updateNodeInternals2 = useUpdateNodeInternals();
@@ -57755,8 +57875,19 @@ function CanvasContent({
     }
   ), materialDialog && /* @__PURE__ */ import_react72.default.createElement(MaterialDialog, { initial: materialDialog, busy: busy === "material", error: materialError, onClose: () => setMaterialDialog(null), onSubmit: (values) => void addMaterial(values) }), groupDialog && /* @__PURE__ */ import_react72.default.createElement(GroupDialog, { busy: !!busy, onClose: () => setGroupDialog(false), onSubmit: regroup })));
 }
+function mediaHref(projectId, item, preview, taskId) {
+  const checkedImage = preview && item.kind === "image" && item.hash;
+  return apiEndpoint({
+    [checkedImage ? "reviewImage" : "projectFileDownload"]: item.path,
+    ...item.hash && { hash: item.hash },
+    ...taskId && item.path.startsWith("working/") && { [item.hash ? "reviewTask" : "conversationTask"]: taskId },
+    ...preview && !checkedImage && { preview: "1" }
+  }, projectId).href;
+}
 function CourseCanvas(props) {
-  return /* @__PURE__ */ import_react72.default.createElement(ReactFlowProvider, null, /* @__PURE__ */ import_react72.default.createElement(CanvasContent, { ...props }));
+  const { projectId, project } = props;
+  const media = (0, import_react72.useMemo)(() => ({ root: project?.path, getHref: (item, preview, taskId) => mediaHref(projectId, item, preview, taskId) }), [projectId, project?.path]);
+  return /* @__PURE__ */ import_react72.default.createElement(ConversationMediaContext.Provider, { value: media }, /* @__PURE__ */ import_react72.default.createElement(ReactFlowProvider, null, /* @__PURE__ */ import_react72.default.createElement(CanvasContent, { ...props })));
 }
 
 // src/project-wechat-dialog.jsx

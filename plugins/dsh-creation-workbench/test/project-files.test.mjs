@@ -1,5 +1,5 @@
 import {spawnSync} from 'node:child_process';
-import { projectVideoPreview } from '../src/project-video-preview.mjs';
+import { projectVideoPreview, projectStreamPreview } from '../src/project-video-preview.mjs';
 import { reviewMediaPath } from '../src/review-image.mjs';
 import test from 'node:test';import assert from 'node:assert/strict';
 import {mkdtempSync,mkdirSync,writeFileSync,readFileSync,statSync,existsSync,rmSync,symlinkSync} from 'node:fs';import path from 'node:path';import {tmpdir} from 'node:os';import {randomUUID,createHash} from 'node:crypto';import {WorkbenchService} from '../src/service.mjs';import {apply} from '../src/index.mjs';
@@ -204,3 +204,23 @@ test('project file cards expose reveal and default-app open with safe paths and 
  await assert.rejects(files.openExternal({path:'缺失.md'}));
  assert.equal(calls.length,2);
 });
+
+test('音频流校验实际容器、选定版本和区间，拒绝伪装文件及链接', async t => {
+  const {root,files} = fixture(t)
+  const response = { preview:true, range:'bytes=16-63' }
+  for (const [ext,mime] of Object.entries({mp3:'mpeg',wav:'wav',m4a:'mp4',aac:'aac',ogg:'ogg',opus:'ogg',flac:'flac'})) {
+    const name = '试听.' + ext, file = path.join(root, name)
+    const result = spawnSync('ffmpeg',['-v','error','-f','lavfi','-i','sine=duration=1',file])
+    assert.equal(result.status,0,String(result.stderr))
+    const bytes = readFileSync(file), hash = createHash('sha256').update(bytes).digest('hex')
+    const audio = await projectStreamPreview(files,name,{hash,response})
+    assert.equal(audio.status,206)
+    assert.equal(audio.headers.get('content-type'),'audio/'+mime)
+    assert.deepEqual(Buffer.from(await audio.arrayBuffer()),bytes.subarray(16,64))
+    await assert.rejects(projectStreamPreview(files,name,{hash:'1'.repeat(64),response}),/已变化/)
+  }
+  writeFileSync(path.join(root,'bad.wav'),'<script>bad</script>')
+  await assert.rejects(projectStreamPreview(files,'bad.wav',{response}))
+  symlinkSync(path.join(root,'试听.mp3'),path.join(root,'link.mp3'))
+  await assert.rejects(projectStreamPreview(files,'link.mp3',{response}),/链接/)
+})

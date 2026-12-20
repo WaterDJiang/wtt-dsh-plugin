@@ -1,13 +1,27 @@
 import React, { useEffect, useRef, useState } from 'react'
 
-export function VideoPreview({ src, deferDesktopSeek = false, ...props }) {
-  if (src?.startsWith('dsh-app://') && new URL(src).searchParams.get('preview') === '1') {
-    return <DesktopVideo key={src} src={src} deferSeek={deferDesktopSeek} {...props} />
+export function VideoPreview({ onOpenDetails, ...props }) {
+  // Chromium can enter fullscreen on the second click, before dblclick is dispatched.
+  const details = onOpenDetails && {
+    onClickCapture(event) { if (event.detail === 2) event.preventDefault() },
+    onDoubleClickCapture(event) {
+      event.preventDefault()
+      event.stopPropagation()
+      onOpenDetails()
+    },
   }
-  return <video src={src} controls preload="metadata" playsInline {...props} />
+  return <PlayableMedia {...props} {...details} kind="video" />
 }
 
-function DesktopVideo({ src, deferSeek, onPointerDown, onFocus, onPlay, onLoadedMetadata, ...props }) {
+export function PlayableMedia({ kind, src, deferDesktopSeek = false, ...props }) {
+  const Player = kind === 'audio' ? 'audio' : 'video'
+  if (src?.startsWith('dsh-app://') && new URL(src).searchParams.get('preview') === '1') {
+    return <DesktopMedia key={src} kind={Player} src={src} deferSeek={deferDesktopSeek} {...props} />
+  }
+  return <Player src={src} controls preload="metadata" playsInline {...props} />
+}
+
+function DesktopMedia({ kind: Player, src, deferSeek, onPointerDown, onFocus, onPlay, onLoadedMetadata, ...props }) {
   const player = useRef(null)
   const preparation = useRef(null)
   const [objectUrl, setObjectUrl] = useState('')
@@ -22,7 +36,7 @@ function DesktopVideo({ src, deferSeek, onPointerDown, onFocus, onPlay, onLoaded
 
     // The desktop bridge drops Content-Length, which Chromium needs for media seeking.
     fetch(src, { credentials: 'same-origin', signal }).then(response => {
-      if (!response.ok || !response.headers.get('Content-Type')?.startsWith('video/')) throw new Error('视频预览读取失败')
+      if (!response.ok || !response.headers.get('Content-Type')?.startsWith(Player + '/')) throw new Error('媒体预览读取失败')
       return response.blob()
     }).then(blob => {
       if (signal.aborted || !player.current || !blob.size) return
@@ -60,7 +74,7 @@ function DesktopVideo({ src, deferSeek, onPointerDown, onFocus, onPlay, onLoaded
     onLoadedMetadata?.(event)
   }
 
-  return <video ref={player} src={objectUrl || src} controls preload="metadata" playsInline {...props}
+  return <Player ref={player} src={objectUrl || src} controls preload="metadata" playsInline {...props}
     aria-busy={preparing || undefined} onLoadedMetadata={restorePlayback}
     onPointerDown={event => { prepare(); onPointerDown?.(event) }}
     onFocus={event => { prepare(); onFocus?.(event) }}

@@ -94,10 +94,10 @@ function webmContainer(bytes) {
   return false;
 }
 
-function probeMedia(file, extension, { ffprobe, signal }) {
+function probeMedia(file, extension, { ffprobe, signal }, formats = 'mov,matroska,webm') {
   return new Promise((resolve, reject) => {
-    const args = ['-v', 'error', '-protocol_whitelist', 'file', '-format_whitelist', 'mov,matroska,webm',
-      ...(extension === '.mp4' ? ['-enable_drefs', '0'] : []),
+    const args = ['-v', 'error', '-protocol_whitelist', 'file', '-format_whitelist', formats,
+      ...(extension === '.mp4' || extension === '.m4a' ? ['-enable_drefs', '0'] : []),
       '-show_entries', 'format=format_name,duration:stream=codec_type,codec_name,width,height,pix_fmt:stream_disposition=attached_pic', '-of', 'json', '-i', file];
     const child = spawn(ffprobe, args, { signal, stdio: ['ignore', 'pipe', 'pipe'] });
     let output = '', errors = '', exceeded = false;
@@ -110,10 +110,28 @@ function probeMedia(file, extension, { ffprobe, signal }) {
     child.on('error', error => { clearTimeout(timer); reject(error); });
     child.on('close', code => {
       clearTimeout(timer);
-      if (code !== 0 || exceeded) { reject(new Error(exceeded ? '视频格式验证超时或超出检查限制' : errors.trim().slice(0, 300) || '视频格式验证失败')); return; }
+      if (code !== 0 || exceeded) { reject(new Error(exceeded ? '媒体格式验证超时或超出检查限制' : errors.trim().slice(0, 300) || '媒体格式验证失败')); return; }
       try { resolve(JSON.parse(output)); } catch { reject(new Error('ffprobe 未返回有效的媒体信息')); }
     });
   });
+}
+
+const audioFormats = new Map([
+  ['.mp3', ['mp3', 'audio/mpeg']], ['.wav', ['wav', 'audio/wav']],
+  ['.m4a', ['mov', 'audio/mp4']], ['.aac', ['aac', 'audio/aac']],
+  ['.ogg', ['ogg', 'audio/ogg']], ['.oga', ['ogg', 'audio/ogg']],
+  ['.opus', ['ogg', 'audio/ogg']], ['.flac', ['flac', 'audio/flac']],
+])
+export const audioMime = extension => audioFormats.get(extension)?.[1]
+
+export async function inspectAudioFile(file, extension, { ffprobe = 'ffprobe', signal } = {}) {
+  const [format] = audioFormats.get(extension)
+  const report = await probeMedia(file, extension, { ffprobe, signal }, format)
+  if (!report.streams?.some(stream => stream.codec_type === 'audio')
+    || report.streams.some(stream => stream.codec_type === 'video' && !stream.disposition?.attached_pic)) {
+    throw new Error('文件未包含独立音频或容器不匹配')
+  }
+  return { kind: 'audio', validated: true }
 }
 
 export const isVideoContainer = (bytes, extension) => extension === '.mp4' ? mp4Container(bytes) : webmContainer(bytes);

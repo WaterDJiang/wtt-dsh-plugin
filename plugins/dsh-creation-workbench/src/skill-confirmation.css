@@ -40,3 +40,8 @@
 .wcc-skill-chat [data-question-scroll] h2 { white-space: pre-wrap; overflow-wrap: anywhere; }
 .wcc-skill-confirmation .wcc-review-images { margin-inline: 0; }
 .wtt-course-canvas .wcc-skill-confirmation .wcc-review-image-thumb { padding: 0; }
+
+/* Keep the native answer controls within the remaining height below the media. */
+.wcc-skill-confirmation > .wcc-review-images + .wcc-skill-confirmation-body { display: flex; flex-direction: column; }
+.wcc-skill-confirmation > .wcc-review-images + .wcc-skill-confirmation-body > .wcc-skill-chat { flex: 1 1 auto; min-height: min(320px, 42dvh); }
+.wcc-skill-confirmation > .wcc-review-images + .wcc-skill-confirmation-body > :not(.wcc-skill-chat) { flex: none; }

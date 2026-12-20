@@ -1,6 +1,6 @@
 {
   "name": "@wtt/dsh-creation-workbench",
-  "version": "0.72.0",
+  "version": "0.72.1",
   "description": "DeepSeek Harness 的 AI 创作工作台。直接在画布上创作，或让小小瓦安排专业助手，在对话中改稿、确认版本，成果保存在画布上。",
   "keywords": [
     "dsh",

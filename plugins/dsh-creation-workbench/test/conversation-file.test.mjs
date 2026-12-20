@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { conversationFileSelection, nativeConversationFilePath, reviewDraftFromQuestion, reviewMediaFromQuestion, reviewMediaFromInteraction, reviewMediaForActiveQuestion } from '../src/conversation-file.mjs'
+import { conversationFileSelection, nativeConversationFilePath, reviewDraftFromQuestion, reviewMediaFromQuestion, reviewMediaFromInteraction, reviewMediaForActiveQuestion, conversationDisplayNode } from '../src/conversation-file.mjs'
 
 test('card chat opens project-relative and same-project absolute file links', () => {
   const root = '/tmp/项目'
@@ -145,4 +145,46 @@ test('card chat uses the open native question and rejects sources from a previou
   assert.deepEqual(reviewMediaForActiveQuestion(root, { ...active, text: '先定风格' }, request), [])
   const legacy = { questionId: 'legacy-heading', text: `[待审图](working/legacy.png) — ${hash}` }
   assert.deepEqual(reviewMediaForActiveQuestion(root, legacy).map(img => img.name), ['legacy.png'])
+})
+
+test('对话内按顺序显示所有试听与其他媒体，已核验版本优先，不将无校验值的链接当成审核版本', () => {
+  const root = '/tmp/项目', hash = '2d'.repeat(32)
+  const text = [
+    '语音：working/音色 A.wav',
+    '[试听 B](working/音色%20B(1).mp3 "普通话")',
+    '（working/样片.mp4）',
+    '![封面](file:///tmp/项目/封面.png)',
+    '`working/music.m4a`',
+    'working/music.m4a — SHA256: '+hash,
+    '音频：https://cdn.example/voice.ogg?token=a%2Fb&v=1（点击试听）',
+    '[试听](https://cdn.example/listen?id=4)',
+    '[网页](https://cdn.example/help)',
+  ].join('\n')
+  const items = reviewMediaFromQuestion(root,text,true)
+  assert.deepEqual(items.map(x => x.path), ['working/音色 A.wav','working/音色 B(1).mp3','working/样片.mp4','封面.png','working/music.m4a','https://cdn.example/voice.ogg?token=a%2Fb&v=1','https://cdn.example/listen?id=4'])
+  assert.deepEqual(items.map(x=>x.kind),['audio','audio','video','image','audio','audio','audio'])
+  assert.equal(items[4].hash,hash)
+  assert.equal(items.filter(item=>item.external).length,2)
+  assert.equal(reviewMediaFromQuestion(root,Array.from({length:30},(_,i)=>`working/${i}.mp3`).join('\n'),true).length,30)
+})
+
+test('对话内不将无效校验值降级为普通链接，不读取私有目录和越界路径', () => {
+  for (const text of ['[试听](working/demo.wav) SHA-256: bad', 'working/a.mp3 — SHA256: ' + 'e'.repeat(65),
+    '[/](file:///outside/a.wav)', 'file:///outside/a.mp3', '![私有](.wtt-workbench/result.png)',
+    '试听：../外部 音频.mp3','[试听](%2e%2e%2faudio.mp3)','https://name:password@example.test/a.wav',
+    '[打开](javascript:bad.mp3)','[网页](https://example.test/post?q=working/a.mp3)']) {
+    assert.deepEqual(reviewMediaFromQuestion('/tmp/项目',text,true),[],text)
+  }
+})
+
+test('原生消息渲染时外部图片先显示链接，保留原会话、附件和代码示例', () => {
+  const text = '![样片](https://cdn.example/show.png) · `![代码](https://cdn.example/a.png)`'
+  const node = { kind:'assistant-step', data:{status:'running',blocks:[{kind:'text',text},{kind:'image',attachment:{}}]} }
+  const display = conversationDisplayNode(node)
+  assert.equal(display.data.blocks[0].text,text.slice(1))
+  assert.equal(display.data.blocks[1],node.data.blocks[1])
+  assert.equal(node.data.blocks[0].text,text)
+  assert.equal(conversationDisplayNode(display),display)
+  const local = {kind:'assistant-step',data:{blocks:[{kind:'text',text:'![图](working/样张.png)'}]}}
+  assert.equal(conversationDisplayNode(local).data.blocks[0].text,'[图](working/样张.png)')
 })

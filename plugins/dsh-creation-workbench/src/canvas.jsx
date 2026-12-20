@@ -1,3 +1,4 @@
+import { ConversationMediaContext } from './review-image-gallery.jsx'
 import { CanvasMaterialEntry, canvasMaterialExtensions, checkMaterialFile, uploadCanvasMaterial } from './canvas-material-entry.jsx'
 import {ProjectAgentFloat} from './project-agent.jsx'
 import { CanvasConversationReferenceContext } from './conversation-references.jsx'
@@ -211,7 +212,7 @@ export const ContentCard = memo(function ContentCard({ id, data, selected, isCon
         extracted={data.extracted !== false} mime={data.generatedFile?.mime || data.importedFile?.mime} src={data.videoPreview || data.imagePreview}
         status={data.status || 'ready'} downloadHref={data.downloadHref} artifactId={data.artifactKind === 'pptx' ? data.refId : undefined}
         hash={data.sourceHash} loadPreview={data.loadDeckPreview} getPageHref={data.getDeckPageHref} onOpenDeck={data.onOpenDeck} onOpenMedia={data.onOpenDetails} />
-        : data.videoPreview ? <><VideoPreview className="wcc-imported-thumbnail nodrag nopan" aria-label={`预览视频：${data.title}`} src={data.videoPreview} deferDesktopSeek onError={() => setVideoError(true)} onPointerDown={event => event.stopPropagation()} onClick={event => event.stopPropagation()} onDoubleClickCapture={event => { event.preventDefault(); event.stopPropagation(); data.onOpenDetails?.() }} />{videoError && <small>此浏览器无法播放，可下载原件。</small>}</> : data.imagePreview ? <img className="wcc-imported-thumbnail" src={data.imagePreview} alt={data.title} loading="lazy" draggable={false} /> : <p className="wcc-card-excerpt">{data.kind === 'requirement' && typeof data.requirementBackground === 'string' ? data.requirementBackground.slice(0, 260) || '暂无背景信息。' : data.excerpt || (data.kind === 'word' ? '选中查看所属版本与下载文件。' : data.content?.slice(0, 260)) || '选中查看详细内容。'}</p>}
+        : data.videoPreview ? <><VideoPreview className="wcc-imported-thumbnail nodrag nopan" aria-label={`预览视频：${data.title}`} src={data.videoPreview} deferDesktopSeek onError={() => setVideoError(true)} onPointerDown={event => event.stopPropagation()} onClick={event => event.stopPropagation()} onOpenDetails={data.onOpenDetails} />{videoError && <small>此浏览器无法播放，可下载原件。</small>}</> : data.imagePreview ? <img className="wcc-imported-thumbnail" src={data.imagePreview} alt={data.title} loading="lazy" draggable={false} /> : <p className="wcc-card-excerpt">{data.kind === 'requirement' && typeof data.requirementBackground === 'string' ? data.requirementBackground.slice(0, 260) || '暂无背景信息。' : data.excerpt || (data.kind === 'word' ? '选中查看所属版本与下载文件。' : data.content?.slice(0, 260)) || '选中查看详细内容。'}</p>}
     </div>
     {(fileDeck || data.slideProject) && <div className="wcc-outcome-actions nodrag nopan" onPointerDown={e=>e.stopPropagation()} onDoubleClick={e=>e.stopPropagation()}>
       {fileDeck && <UiButton variant="quiet" size="compact" onClick={e=>{e.stopPropagation();data.onOpenOutcome?.(fileDeck.sourceRef)}}>查看 PPTX{fileDeck.role==='attachment'?' · 附件':''}</UiButton>}
@@ -390,12 +391,7 @@ function CanvasContent({ botAsset, onBotVisit, fileRecycleSignal, fileOrganizati
   nativeModelSeat, modelCatalog, modelSelection, onModelChange, onRefreshModels, onOpenModelSettings, onOpenMediaSettings, onWatchMediaSettings, modelLoading, modelError, nativeSessionStatuses, onWatchTaskSessions, onPreviewProjectFile, onLocateProjectFile, onPinProjectFile, desktopTaskNotices, renderFactorySlot }) {
   const panelId = useId()
   const endpoint = query => apiEndpoint(query, projectId)
-  const reviewMediaHref = (item, preview, taskId) => endpoint({
-    [preview && item.kind !== 'video' ? 'reviewImage' : 'projectFileDownload']: item.path,
-    hash: item.hash,
-    ...(taskId && item.path.startsWith('working/') ? { reviewTask: taskId } : {}),
-    ...(preview && item.kind === 'video' ? { preview: '1' } : {}),
-  }).href
+  const reviewMediaHref = (item, preview, taskId) => mediaHref(projectId, item, preview, taskId)
   const flow = useReactFlow()
   const flowStore = useStoreApi()
   const updateNodeInternals = useUpdateNodeInternals()
@@ -3753,6 +3749,18 @@ function CanvasContent({ botAsset, onBotVisit, fileRecycleSignal, fileOrganizati
   </div></CanvasConversationReferenceContext.Provider>
 }
 
+function mediaHref(projectId, item, preview, taskId) {
+  const checkedImage = preview && item.kind === 'image' && item.hash
+  return apiEndpoint({
+    [checkedImage ? 'reviewImage' : 'projectFileDownload']: item.path,
+    ...(item.hash && { hash: item.hash }),
+    ...(taskId && item.path.startsWith('working/') && { [item.hash ? 'reviewTask' : 'conversationTask']: taskId }),
+    ...(preview && !checkedImage && { preview: '1' }),
+  }, projectId).href
+}
+
 export function CourseCanvas(props) {
-  return <ReactFlowProvider><CanvasContent {...props} /></ReactFlowProvider>
+  const { projectId, project } = props
+  const media = useMemo(() => ({ root: project?.path, getHref: (item, preview, taskId) => mediaHref(projectId, item, preview, taskId) }), [projectId, project?.path])
+  return <ConversationMediaContext.Provider value={media}><ReactFlowProvider><CanvasContent {...props} /></ReactFlowProvider></ConversationMediaContext.Provider>
 }

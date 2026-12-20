@@ -685,6 +685,7 @@ try {
   const readCases = ['all', 'reads'].includes(scenario) ? await seedCanvasReads(workspace) : null;
   const readPerfCases = (scenario === 'readperf' || scenario === 'all' && process.env.WTT_READ_PERF === '1') ? seedReadPerformance(workspace) : null;
   const stressCases = scenario === 'stress' ? await seedCanvasStress(workspace, run) : null;
+  if (scenario==='agent' && process.env.WTT_AGENT_INLINE_MEDIA==='1') await run('ffmpeg',['-loglevel','error','-f','lavfi','-i','sine=duration=2',path.join(workspace,'voice.wav')]);
   const loopSmoke=scenario==='agent'&&process.env.WTT_AGENT_SMOKE_LOOP==='1';
   const codexBin=loopSmoke&&await prepareCodexFixture(temporary);
   const wechatSmoke=scenario==='wechat'?await import('./project-wechat-smoke.mjs'):null;
@@ -1036,6 +1037,14 @@ try {
       const review=panel.getByRole('region',{name:'对话授权',exact:true});
       if(mode==='auto')await plansTab.click();
       else await review.waitFor({timeout:26000});
+      if (process.env.WTT_AGENT_INLINE_MEDIA==='1') {
+        const voice = panel.locator('.wcc-review-images audio').first();
+        await voice.scrollIntoViewIfNeeded();
+        await voice.evaluate(async el=>{await el.play();el.pause()});
+        assert(await voice.evaluate(el=>el.duration>1));
+        if(process.env.WTT_SMOKE_ARTIFACTS)await panel.screenshot({path:path.join(process.env.WTT_SMOKE_ARTIFACTS,'voice.png')});
+        console.log('PASS 小瓦普通回复内直接试听');
+      }
       if(planReview&&fixture.referenceId){
         await panel.getByText('已核对工作台回执。',{exact:true}).last().waitFor();
         await input.click();await input.press('End');await page.keyboard.insertText('保留这段草稿 ');
@@ -1195,7 +1204,7 @@ try {
         await fix.getByLabel('这一步怎么做').fill('从脚本写分镜');
         await fix.getByRole('button',{name:'保存并重试'}).click();
         await fix.waitFor({state:'hidden'});
-        await panel.getByRole('button',{name:'收起小瓦'}).click();
+        await panel.getByRole('button',{name:'收起小小瓦'}).click();
       }
       const deadline=Date.now()+40000;
       let live=await state();

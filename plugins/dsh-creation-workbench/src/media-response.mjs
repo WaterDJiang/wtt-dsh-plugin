@@ -3,7 +3,7 @@ export const mediaChunkBytes = 1024 * 1024
 export function importedFileResponse(file, { method = 'GET', range, preview = false, headers = {} } = {}) {
   const size = file.bytes?.byteLength ?? file.size
   const body = (start, end) => file.bytes ? file.bytes.slice(start, end + 1) : file.stream(start, end)
-  const media = /^(?:image\/(?:png|jpeg|gif|webp)|video\/(?:mp4|webm))$/.test(file.mime)
+  const media = /^(?:image\/(?:png|jpeg|gif|webp)|video\/(?:mp4|webm)|audio\/(?:mpeg|wav|mp4|aac|ogg|flac))$/.test(file.mime)
   if (preview && !media) throw new Error('此文件格式不支持预览')
   const responseHeaders = { ...headers, 'Content-Type': file.mime,
     'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'; sandbox",

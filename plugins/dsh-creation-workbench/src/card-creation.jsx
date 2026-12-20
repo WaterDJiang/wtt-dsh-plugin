@@ -14,7 +14,7 @@ import { pendingContinueAllowed, pendingNeedsModel, pendingLabel, pendingRetryAl
 import { ReferencePromptInput } from './reference-prompt-input.jsx'
 import { cardDisplayTitle } from './card-capabilities.mjs'
 import { reviewDraftFromQuestion, reviewMediaForActiveQuestion } from './conversation-file.mjs'
-import { ReviewMediaGallery } from './review-image-gallery.jsx'
+import { MediaTaskContext, ReviewMediaGallery } from './review-image-gallery.jsx'
 import { StepHandoff } from './project-agent-handoff.jsx'
 import './card-creation.css'
 import './task-stage.css'
@@ -336,8 +336,9 @@ export function CardComposer({
   const reviewDraft = reviewQuestion?.scope === conversationScope && reviewDraftFromQuestion(projectRoot, reviewQuestion.text)
   const activeReviewQuestion = executionExpanded && reviewQuestion?.scope === conversationScope ? reviewQuestion : null
   const reviewMedia = useMemo(() => reviewMediaForActiveQuestion(projectRoot, activeReviewQuestion, pendingInteraction), [projectRoot, activeReviewQuestion, pendingInteraction])
+  const taskHeight = reviewMedia.length ? 760 : 560
   const frameTop = executionExpanded && Number.isFinite(position.canvasHeight)
-    ? Math.max(12, Math.min(position.y, position.canvasHeight - Math.min(560, position.canvasHeight - 24))) : position.y
+    ? Math.max(12, Math.min(position.y, position.canvasHeight - Math.min(taskHeight, position.canvasHeight - 24))) : position.y
   const references = useMemo(() => uniqueCards(referenceItems), [referenceItems])
   const activeReferenceWork = referenceWork.get(context?.key)
   const referencePending = Boolean(activeReferenceWork)
@@ -630,7 +631,7 @@ export function CardComposer({
   }, [revisionEditing, visible])
 
   return <section ref={composer} className={`wcc-card-composer nodrag nopan nowheel${isMedia && !legacyMedia && !inputLocked ? ' is-api-media' : ''}${taskMode || reviewingResult ? ' is-task-stage' : ''}${collapsed ? ' is-collapsed' : ''}${hasConversation ? ' has-task-conversation' : ''}${executionExpanded ? ' is-conversation-open' : ''}`} hidden={!visible || suspended}
-    style={{ left: position.x, top: frameTop, ...(Number.isFinite(position.width) && position.width > 0 ? { width: `min(${Math.max(240, position.width)}px, calc(100% - 24px))` } : {}), '--wcc-creation-y': `${Math.max(0, frameTop)}px`, '--wcc-native-conversation-min': `${Math.max(360, nativeComposerHeight + 96)}px` }} aria-labelledby={`${id}-title`}
+    style={{ left: position.x, top: frameTop, ...(Number.isFinite(position.width) && position.width > 0 ? { width: `min(${Math.max(240, position.width)}px, calc(100% - 24px))` } : {}), '--wcc-task-height': `${taskHeight}px`, '--wcc-creation-y': `${Math.max(0, frameTop)}px`, '--wcc-native-conversation-min': `${Math.max(360, nativeComposerHeight + 96)}px` }} aria-labelledby={`${id}-title`}
     onPointerDown={event => event.stopPropagation()} onClick={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()}
     onKeyDown={event => {
       event.stopPropagation()
@@ -728,7 +729,7 @@ export function CardComposer({
     {!collapsed && conversationOpen && !hasConversation && <p className="wcc-creation-execution-note" role="status">此版本的执行会话尚未恢复，请重新展开或从任务中核对。</p>}
     {executionExpanded && visible && !suspended && reviewMedia.length > 0 && getReviewMediaHref && <ReviewMediaGallery
       key={`${conversationScope}:${reviewQuestion.questionId}:${reviewMedia.map(({path,hash})=>path+':'+hash).join('|')}`} items={reviewMedia} getHref={getReviewMediaHref} onOpen={canOpenReviewMedia} />}
-    <div ref={conversationPanel} id={`${id}-conversation`} className="wcc-creation-conversation" hidden={!visible || collapsed || !conversationOpen || !hasConversation}>{conversation}</div>
+    <div ref={conversationPanel} id={`${id}-conversation`} className="wcc-creation-conversation" hidden={!visible || collapsed || !conversationOpen || !hasConversation}><MediaTaskContext.Provider value={context?.taskId}>{conversation}</MediaTaskContext.Provider></div>
     </div>
     <SkillSettings open={visible && skillSettingsOpen} catalog={skillCatalog} loading={skillCatalogLoading} error={skillCatalogError} onRefresh={onRefreshSkills} onSave={onSaveSkillSettings} onPreference={onUpdateSkillPreference} onClose={() => setSkillSettingsOpen(false)} />
   </section>

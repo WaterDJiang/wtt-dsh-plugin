@@ -17,8 +17,8 @@ import { importedFileResponse } from './media-response.mjs';
 import { createNativeTaskStateTracker } from './native-task-state.mjs';
 import { isActiveTaskPhase } from './pending-card-state.mjs';
 import { createTaskControl } from './task-control.mjs';
-import { readReviewImage, reviewMediaPath } from './review-image.mjs';
-import { projectVideoPreview } from './project-video-preview.mjs';
+import { readReviewImage, reviewMediaPath, conversationMediaPath } from './review-image.mjs';
+import { projectVideoPreview, projectStreamPreview } from './project-video-preview.mjs';
 import { editorParentOrigin } from './baoyu-runtime.mjs';
 import { createProductionObserver } from './production-control.mjs';
 import { DocumentPreview } from './document-preview.mjs';
@@ -226,11 +226,13 @@ export function apply(ctx, config = {}) {
           if(url.searchParams.has('projectFileDownload')){
             if(!projectId)throw new Error('文件下载必须指定项目');
             const hash=url.searchParams.get('hash');
-            const relative=reviewMediaPath(service,url.searchParams.get('projectFileDownload'),hash,url.searchParams.get('reviewTask'));
+            const filePath=url.searchParams.get('projectFileDownload');
+            const relative=hash ? reviewMediaPath(service,filePath,hash,url.searchParams.get('reviewTask'))
+              : conversationMediaPath(service,filePath,url.searchParams.get('conversationTask'));
             const inline=url.searchParams.get('preview')==='1';
-            const video=await projectVideoPreview(service.projectFiles,relative,{hash,signal:request.signal,
+            const stream=await projectStreamPreview(service.projectFiles,relative,{hash,signal:request.signal,
               response:{method:request.method,range:request.headers.get('range'),preview:inline,headers}});
-            if(video)return video;
+            if(stream)return stream;
             const file=service.projectFiles.read(relative,hash),info=inline?await service.projectFiles.preview(file.path):null;
             if(inline&&!(info?.mime?.startsWith('image/')&&info.media?.validated||info?.mime?.startsWith('video/')&&info.media?.validated||info?.mime==='application/pdf'))throw new Error('此格式请下载查看');
             if(inline&&info?.mime==='application/pdf')return new Response(request.method==='HEAD'?null:file.bytes,{headers:{...headers,'Content-Type':'application/pdf','Content-Disposition':`inline; filename*=UTF-8''${encodeURIComponent(file.name)}`,'Content-Security-Policy':"default-src 'none'; sandbox"}});

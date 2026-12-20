@@ -1,10 +1,15 @@
 import { generatedMediaExtension, validateArtifact } from './artifact-validation.mjs';
 
-// Prefer the project's exact path. A task-local shorthand is only meaningful for
-// a pinned candidate. A changed file or a rejected path must never fall through.
+// A review candidate requires its exact checksum. Ordinary message links only
+// preview the current file and never serve as proof of a reviewed version.
 export function reviewMediaPath(service, relative, hash, taskId) {
-  if (!taskId || !relative?.startsWith('working/') || !/^[a-f\d]{64}$/i.test(hash || '')
-    || !/\.(?:png|jpe?g|webp|gif|mp4|webm)$/i.test(relative)) return relative;
+  if (!/^[a-f\d]{64}$/i.test(hash || '')) return relative;
+  return conversationMediaPath(service, relative, taskId);
+}
+
+export function conversationMediaPath(service, relative, taskId) {
+  if (!taskId || !relative?.startsWith('working/')
+    || !/\.(?:png|jpe?g|webp|gif|mp4|webm|mp3|wav|m4a|aac|ogg|oga|opus|flac)$/i.test(relative)) return relative;
   try {
     service.projectFiles.resolve(relative);
     return relative;

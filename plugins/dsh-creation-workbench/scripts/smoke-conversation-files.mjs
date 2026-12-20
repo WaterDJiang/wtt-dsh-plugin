@@ -53,7 +53,7 @@ async function fixture(ctx) {
     return;
   }
   const s = await createSession(f.sessionId), turn = 1, step = 0;
-  const text = '仅合成验收，无模型调用。\n\n| 文件 | 审核 |\n| --- | --- |\n| [V2 双人中全景](working/image.png) | 合成图片 |\n| [视频片段](working/video.mp4) | 合成视频 |\n| [导演文档](working/document.md) | 合成文档 |';
+  const text = '仅合成验收，无模型调用。\n\n| 文件 | 审核 |\n| --- | --- |\n| [V2 双人中全景](working/image.png) | 合成图片 |\n| [视频片段](working/video.mp4) | 合成视频 |\n| [导演文档](working/document.md) | 合成文档 |' + (f.imageHash ? '\n\n[语音试听](working/试听%20A.wav) · [外部试听](https://audio.example.test/voice.wav?sig=X%2FY) · ![图片](https://assets.example.test/pic.png) · [视频](https://assets.example.test/take.mp4)' : '');
   if (f.conversationReferences || f.budget) {
     s.append('turn/start', {turn});s.append('step/start',{turn,step});
     s.append('request/header',{reason:'initial',header:{config:{provider:'manual-fixture',model:'none'}}});
@@ -63,7 +63,7 @@ async function fixture(ctx) {
     ctx.effect(()=>ctx.connection.fetch.register({path:'/api/wtt-chat-file-fixture',methods:['GET'],requestBody:'buffered',fetch:async()=>Response.json({sessionId:s.id,seq:s.seq,callId:f.callId})}));return;
   }
   const question = f.imageHash
-    ? `是否采用这份合成内容？\n\n请看 working/review-grid.png（四帧拼图，SHA-256: ${f.imageHash}）\n样片（视频）：courses/${f.requirementId}/tasks/${f.taskId}/working/video.mp4 — SHA-256: ${f.videoHash}`
+    ? `是否采用这份合成内容？\n\n请看 working/review-grid.png（四帧拼图，SHA-256: ${f.imageHash}）\n样片（视频）：courses/${f.requirementId}/tasks/${f.taskId}/working/video.mp4 — SHA-256: ${f.videoHash}\n[音频](working/试听%20A.wav) — SHA-256: ${f.audioHash}\n[对照](working/第二段.mp3)`
     : '是否采用这份合成内容？';
   const args = JSON.stringify({ questions: [{ id: 'review', header: '合成审核', question,
     options: [{ label: '采用', description: '仅明确提交才采用。' }, { label: '保留候选', description: '保留未提交选择。' }] }], timeout: 600 });
@@ -166,9 +166,9 @@ async function dragVideoTimeline(page, video) {
   // Chromium exposes the real native timeline via CDP, including a scaled canvas card.
   const cdp = await page.context().newCDPSession(page);
   try {
-    const src = await video.getAttribute('src');
+    await video.evaluate(el => el.setAttribute('data-smoke-seeking',''));
     const { root } = await cdp.send('DOM.getDocument');
-    const { nodeId } = await cdp.send('DOM.querySelector', { nodeId: root.nodeId, selector: `video[src=${JSON.stringify(src)}]` });
+    const { nodeId } = await cdp.send('DOM.querySelector', { nodeId: root.nodeId, selector: 'video[data-smoke-seeking]' });
     const { node } = await cdp.send('DOM.describeNode', { nodeId, pierce: true, depth: -1 });
     function findTimeline(element) {
       const attributes = element.attributes || [];
@@ -192,7 +192,7 @@ async function dragVideoTimeline(page, video) {
     assert(await video.evaluate(el => el.currentTime > el.duration * .65), '原生进度条应可向后拖到未播位置');
     await drag(.78, .25);
     assert(await video.evaluate(el => el.currentTime < el.duration * .45), '原生进度条应可回拖到前面');
-  } finally { await cdp.detach(); }
+  } finally { await video.evaluate(el => el.removeAttribute('data-smoke-seeking')); await cdp.detach(); }
 }
 
 async function checkMediaAttachment(page, canvas, requirementId, attachment) {
@@ -250,7 +250,7 @@ async function checkMediaAttachment(page, canvas, requirementId, attachment) {
     if (el.videoWidth !== 320) throw new Error('转为正式版本后原卡无法解码同一个视频');
     el.pause();
   });
-  await pending.getByText('V001', { exact: true }).waitFor();
+  assert.equal(await pending.locator('select option:checked').textContent(), 'V1');
   await pending.getByRole('heading').click();
   await canvas.getByRole('button', { name: /^用 .* 继续创作$/ }).click();
   await canvas.getByRole('menu', { name: '从卡片创建内容' }).getByRole('menuitem', { name: '文本', exact: true }).click();
@@ -430,6 +430,10 @@ image.save(sys.argv[1])`, reviewImage]);
         f.taskId = task.id;
         const working = path.join(workspace, 'courses', canvas.id, 'tasks', task.id, 'working');
         await mkdir(working, {recursive:true});
+        for (const name of ['试听 A.wav', '第二段.mp3']) {
+          await run('ffmpeg', ['-loglevel','error','-f','lavfi','-i','sine=frequency=440:duration=3',path.join(working,name)]);
+        }
+        f.audioHash = createHash('sha256').update(await readFile(path.join(working, '试听 A.wav'))).digest('hex');
         await rename(reviewImage, path.join(working, 'review-grid.png'));
         await copyFile(videoFile, path.join(working, 'video.mp4'));
       }
@@ -463,6 +467,21 @@ image.save(sys.argv[1])`, reviewImage]);
   browser = await chromium.launch({ headless: true });
   const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 1440, height: 1000 } }); page.setDefaultTimeout(10000);
   const errors = [], logs = [];
+  let externalRequests = 0;
+  const externalAssets = [];
+  await page.route('https://assets.example.test/**', async route => {
+    const name = new URL(route.request().url()).pathname;
+    externalAssets.push(name);
+    return route.fulfill({path:path.join(workspace,'working',name==='/pic.png' ? 'image.png' : 'video.mp4')});
+  });
+  await page.route('https://audio.example.test/**', async route => {
+    externalRequests++;
+    assert.equal(route.request().url(), 'https://audio.example.test/voice.wav?sig=X%2FY');
+    if (externalRequests === 1) return route.fulfill({contentType:'text/html',headers:{'Cache-Control':'no-store'},body:'<p>Expired</p>'});
+    const body = await readFile(path.join(workspace, 'courses', f.requirementId, 'tasks', f.taskId, 'working', '试听 A.wav'));
+    const start = Number(route.request().headers().range?.match(/^bytes=(\d+)-/)?.[1] || 0);
+    await route.fulfill({ status:206, contentType:'audio/wav', headers:{'Accept-Ranges':'bytes','Content-Range':`bytes ${start}-${body.length-1}/${body.length}`}, body:body.subarray(start) });
+  });
   page.on('pageerror', error => errors.push(error.message)); page.on('console', message => { if (['error', 'warning'].includes(message.type())) logs.push(message.text()); });
   try {
     await page.goto(login);
@@ -544,8 +563,55 @@ image.save(sys.argv[1])`, reviewImage]);
     await thumbnail.waitFor();
     await thumbnail.locator('img').evaluate(img => img.decode());
     assert.equal(await review.getByText('本次已保存文件 · 0', { exact: true }).count(), 0);
+
+    const gallery = review.locator(':scope > .wcc-review-images');
+    const listen = async audio => {
+      await audio.scrollIntoViewIfNeeded();
+      await audio.evaluate(async el => {
+        if (!el.src) await new Promise((resolve,reject) => {
+          const timeout = setTimeout(() => { obs.disconnect(); reject(new Error('音频未取得地址')) }, 5000)
+          const obs = new MutationObserver(() => { if (el.src) { clearTimeout(timeout); obs.disconnect(); resolve() } })
+          obs.observe(el,{attributes:true})
+        });
+        await el.play(); el.pause(); el.currentTime = 1;
+      });
+      assert(await audio.evaluate(el => el.duration > 2 && el.currentTime > .9));
+    };
+    assert.equal(await gallery.locator('figure').count(), 4);
+    await checkVideoRange(page, gallery.locator('video'));
+    await gallery.locator('video').evaluate(async el => { await el.play(); el.pause() });
     await review.screenshot({ path: path.join(artifacts, 'review-with-image.png') });
+    for (const audio of await gallery.locator('audio').all()) await listen(audio);
+    const inline = chat.locator('.wcc-review-images');
+    await listen(inline.locator('audio').first());
+    assert.equal(externalRequests, 0);
+    assert.deepEqual(externalAssets,[]);
+    await inline.getByRole('button',{name:/加载图片/}).click();
+    await inline.locator('img[src^="https://assets.example.test/"]').evaluate(img=>img.decode());
+    assert.deepEqual(externalAssets,['/pic.png']);
+    await inline.getByRole('button',{name:/加载视频/}).click();
+    await inline.locator('video[src^="https://assets.example.test/"]').evaluate(async el=>{await el.play();el.pause()});
+    assert(externalAssets.includes('/take.mp4'));
+    console.log('PASS 外部图片、视频逐项点击加载，Markdown 图片未提前发请求');
+    await inline.getByRole('button',{name:/加载音频/}).click();
+    const retry = inline.getByRole('button',{name:'重新加载'});
+    await retry.waitFor();
+    assert.equal(externalRequests,1);
+    await retry.click();
+    await listen(inline.locator('audio').nth(1));
+    assert(externalRequests > 1);
+    await inline.locator('audio').first().evaluate(el=>el.play());
+    await inline.locator('audio').last().evaluate(el=>el.play());
+    assert(await inline.locator('audio').first().evaluate(el=>el.paused));
+    await inline.locator('audio').last().evaluate(el=>el.pause());
+    console.log('PASS 外站返回网页时显示失败，手动重试后可试听，切换试听自动暂停上一段');
+    await inline.screenshot({path:path.join(artifacts,'inline.png')});
+    console.log('PASS 待确认和原生助手消息内图片、视频、音频混排，外链仅点击后加载');
     await page.setViewportSize({ width: 390, height: 844 });
+    await thumbnail.hover();
+    await gallery.locator('.wcc-review-image-grid').evaluate(el=>el.scrollTop=0);
+    await page.waitForTimeout(350);
+    await page.screenshot({path:path.join(artifacts,'narrow.png')});
     await thumbnail.click();
     const viewer = page.getByRole('dialog', { name: '候选 1 · review-grid.png', exact: true });
     const candidateImage = viewer.locator('img');
@@ -554,7 +620,7 @@ image.save(sys.argv[1])`, reviewImage]);
     assert.equal(new URL(await candidateImage.getAttribute('src')).searchParams.get('hash'), f.imageHash);
     await page.screenshot({ path: path.join(artifacts, 'review-image-390.png') });
     await viewer.getByRole('button', { name: '关闭候选图片', exact: true }).click();
-    const playCandidate = review.getByRole('button', { name: '播放候选视频 2：video.mp4', exact: true });
+    const playCandidate = review.getByRole('button', { name: '放大候选视频 2：video.mp4', exact: true });
     await playCandidate.click();
     const videoDialog = page.getByRole('dialog', { name: '候选 2 · video.mp4', exact: true });
     const reviewVideo = videoDialog.locator('video');
@@ -593,9 +659,11 @@ image.save(sys.argv[1])`, reviewImage]);
     const main = canvas.locator('.wtt-native-conversation:visible');
     const cardThumbnail = canvas.getByRole('button', { name: '放大候选图片 1：review-grid.png', exact: true });
     await cardThumbnail.locator('img').evaluate(img => img.decode());
+    await listen(main.locator('.wcc-review-images audio').first());
+    await page.screenshot({path:path.join(artifacts,'card.png')});
     await cardThumbnail.click();
     await viewer.getByRole('button', { name: '关闭候选图片', exact: true }).click();
-    await canvas.getByRole('button', { name: '播放候选视频 2：video.mp4', exact: true }).click();
+    await canvas.getByRole('button', { name: '放大候选视频 2：video.mp4', exact: true }).click();
     await reviewVideo.waitFor();
     await checkVideoRange(page, reviewVideo);
     await videoDialog.getByRole('button', { name: '关闭候选视频', exact: true }).click();
@@ -613,6 +681,7 @@ image.save(sys.argv[1])`, reviewImage]);
     const resume = canvas.getByRole('button', { name: '处理待确认', exact: true });
     if (!await resume.isVisible()) await taskButton.click();
     await resume.click();
+    await listen(gallery.locator('audio').first());
     await thumbnail.locator('img').evaluate(img => img.decode());
     await playCandidate.click();
     await checkVideoRange(page, reviewVideo);

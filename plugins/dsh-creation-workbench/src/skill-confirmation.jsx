@@ -1,10 +1,10 @@
 import { PanelHeader, UiButton } from './ui/controls.jsx'
 import { UserError } from './user-feedback.jsx'
-import React, { useEffect, useRef, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { answerTaskInteraction, buildQuestionAnswer, interactionLabel, questionFingerprint, sameReviewQuestion } from './skill-interactions.mjs'
 import { OutputPreview } from './output-preview.jsx'
 import { reviewMediaFromInteraction } from './conversation-file.mjs'
-import { ReviewMediaGallery } from './review-image-gallery.jsx'
+import { MediaTaskContext, ReviewMediaGallery } from './review-image-gallery.jsx'
 import './skill-confirmation.css'
 
 export function SkillConfirmation({ entry, currentEntry, position, draftCache, loadOutputs, verifyOutputs, onClose, onOpenNative, onOpenOutput,
@@ -21,7 +21,7 @@ export function SkillConfirmation({ entry, currentEntry, position, draftCache, l
   const nativeChat = Boolean(renderConversation && entry.task.sessionId)
   const stale = !sameReviewQuestion(entry, current) || (!nativeChat && current.interaction !== pending)
   const permission = pending.kind === 'approval'
-  const reviewMedia = !stale && !sent ? reviewMediaFromInteraction(projectRoot, pending) : []
+  const reviewMedia = useMemo(() => !stale && !sent ? reviewMediaFromInteraction(projectRoot, pending, true) : [], [projectRoot, pending, stale, sent])
   useEffect(() => {
     mounted.current = true
     let cancelled = false
@@ -47,20 +47,22 @@ export function SkillConfirmation({ entry, currentEntry, position, draftCache, l
   }
   const plan = pending.questions?.length === 1 && pending.questions[0].intent?.kind === 'plan-review'
   const disabled = sending || sent || stale || !permission && (outputs === null || Boolean(previewError)) || Boolean(pending.getSnapshot?.().closed)
+  const gallery = reviewMedia.length > 0 && getReviewMediaHref && <ReviewMediaGallery key={`${entry.key}:${questionFingerprint(pending)}`}
+        items={reviewMedia} getHref={getReviewMediaHref} onOpen={item => {
+          const latest = currentEntry()
+          return sameReviewQuestion(entry, latest)
+            && reviewMediaFromInteraction(projectRoot, latest.interaction, true).some(value => value.path === item.path && value.hash === item.hash)
+        }} />
   return <section className="wcc-skill-confirmation nodrag nopan nowheel" role="dialog" aria-label="任务待确认"
     hidden={hidden} style={{ left: position.x, top: position.y, maxHeight: position.maxHeight, display: hidden ? 'none' : undefined }}
     onPointerDown={event => event.stopPropagation()} onClick={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()} onKeyDown={event => { event.stopPropagation(); if (event.key === 'Escape') onClose() }}>
     <PanelHeader title={entry.task.title} subtitle={`任务待确认 · ${interactionLabel(pending)}`} onClose={onClose} closeLabel="隐藏任务对话"/>
+    {nativeChat && gallery}
     <div className="wcc-skill-confirmation-body">
       <p className="wcc-skill-scope">回答后继续这次任务。本次确认不会发送文件给客户。</p>
       {sent ? <p role="status">回答已提交。请关闭浮窗查看原任务进展；达到预算时需调整后继续。</p> : stale ? <p role="status">此问题已结束或已更新。请关闭后打开当前待办。</p> : <>
-      {reviewMedia.length > 0 && getReviewMediaHref && <ReviewMediaGallery key={`${entry.key}:${questionFingerprint(pending)}`}
-        items={reviewMedia} getHref={getReviewMediaHref} onOpen={item => {
-          const latest = currentEntry()
-          return sameReviewQuestion(entry, latest)
-            && reviewMediaFromInteraction(projectRoot, latest.interaction).some(value => value.path === item.path && value.hash === item.hash)
-        }} />}
-      {nativeChat ? <section className="wcc-skill-chat" aria-label="当前任务原始对话">{renderConversation(entry.task)}</section>
+      {!nativeChat && gallery}
+      {nativeChat ? <section className="wcc-skill-chat" aria-label="当前任务原始对话"><MediaTaskContext.Provider value={entry.task.id}>{renderConversation(entry.task)}</MediaTaskContext.Provider></section>
         : permission ? <p>AI 需要你的授权才能继续。请打开任务对话，查看具体操作后决定是否允许。</p> : (pending.questions || []).map(question => <fieldset key={question.id} disabled={disabled}>
         <legend>{question.question.length > 240 ? question.header || '请审阅后回答' : `${question.header ? `${question.header} · ` : ''}${question.question}`}</legend>
         {question.question.length > 240 && <pre className="wcc-skill-plan">{question.question}</pre>}

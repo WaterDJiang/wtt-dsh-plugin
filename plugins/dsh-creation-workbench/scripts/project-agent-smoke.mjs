@@ -139,7 +139,7 @@ export async function projectAgentModel(fixture){
         if(!available.includes(name)&&available.includes('run_code')){input={description:'工作台验收',code:'return await tools.'+name+'('+JSON.stringify(input)+')'};name='run_code';}
       }
       const id='msg_'+randomUUID(),model=body.model;
-      const block=name?{type:'tool_use',id:'tool_'+randomUUID(),name,input}:{type:'text',text:'已核对工作台回执。'};
+      const block=name?{type:'tool_use',id:'tool_'+randomUUID(),name,input}:{type:'text',text:process.env.WTT_AGENT_INLINE_MEDIA==='1'&&turn ? '已核对工作台回执。\n\n[试听](voice.wav)' : '已核对工作台回执。'};
       const usage={input_tokens:80,output_tokens:30};
       if(!body.stream){res.writeHead(200,{'Content-Type':'application/json'});res.end(JSON.stringify({id,type:'message',role:'assistant',model,content:[block],stop_reason:name?'tool_use':'end_turn',usage}));return;}
       res.writeHead(200,{'Content-Type':'text/event-stream','Cache-Control':'no-cache'});

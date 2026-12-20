@@ -2,6 +2,8 @@ import React, { createContext, useContext, useEffect, useMemo, useRef } from 're
 import { conversationPreviewSlot, registerConversationPreviewScope } from './conversation-preview-scope.mjs'
 import { ProjectInputContext } from './conversation-references.jsx'
 import { ProjectWelcome } from './project-agent-input.jsx'
+import { conversationDisplayNode } from './conversation-file.mjs'
+import { AssistantMedia } from './review-image-gallery.jsx'
 import './embedded-conversation.css'
 
 export const CANVAS_CONVERSATION_SLOT = 'wtt.course.conversation'
@@ -71,7 +73,12 @@ export function registerConversationFilePreview(ctx) {
       ...(renderSlot && { renderSlot: (name, ...args) => renderSlot(conversationPreviewSlot(name), ...args) }),
       ...(renderSlotChain && { renderSlotChain: (name, ...args) => renderSlotChain(conversationPreviewSlot(name), ...args) }),
     }), [renderSlot, renderSlotChain])
-    return <Component {...props} {...renderLocal}
+    const node = props.node
+    const display = useMemo(() => slot === 'conversation.chat.node' ? conversationDisplayNode(node) : node, [node])
+    const original = <Component {...props} {...renderLocal} {...(display !== node && {node:display})}
       {...(slot === 'conversation.view' && openFile ? { openFile } : {})}/>
+    if (slot !== 'conversation.chat.node' || node?.kind !== 'assistant-step' || props.groupPart === 'reasoning'
+      || node.data?.status !== 'settled') return original
+    return <>{original}<AssistantMedia key={node.key} blocks={node.data.blocks}/></>
   }))
 }
