@@ -1,4 +1,4 @@
-import { withoutMentions } from './team-routing.mjs'
+import { planTurn, withoutMentions } from './team-routing.mjs'
 import { deliveryIntent, projectCandidate, taskCommand } from './routes.mjs'
 import { taskKinds, forTask } from './profiles.mjs'
 
@@ -16,6 +16,18 @@ export function groupIntent(text, plan) {
     !/剧本|脚本|生成视频|制作成片/.test(goal)
   )
     goal += '\n只交付文字剧本。'
+  if (/^(?:请)?(?:等我|待我|我)确认(?:后|再)/.test(goal)) return
+  // 用户明确要求分派成品，补齐省略的创作动词，不把成员名称当作动作。
+  if (
+    /^(?:请|麻烦)?(?:安排|分派|派人|找人|我需要)(?:一[份个篇条])?[^。\n]{0,100}(?:剧本|脚本|分镜)[。！!]*$/.test(
+      goal,
+    ) &&
+    !/咨询|评价|推荐|参考|讨论|是否|想法|建议|反馈|教程|示例|工具|分析|研究|审核|检查|讲解|权限|看看|之前的|已有|去找|发送|导出|读取|查找|分享|转交|拿到|搜索|打开|现有|原来|已经/.test(
+      goal,
+    ) &&
+    !projectCandidate(goal)
+  )
+    goal = '创作：' + goal
   const directive = goal
     .replace(/“[^”]*”|「[^」]*」|『[^』]*』|"[^"]*"|（[^）]*）|\([^)]*\)/gu, ' ')
     .trim()
@@ -151,5 +163,116 @@ export function groupScope(room, roster, plan, request, settings, services, p) {
       canvas,
       guest: !!guests.length,
     },
+  }
+}
+// 群主只提供人选，不能从回复中提取任务、授权或素材。
+export function handoffTarget(text, roster, owner) {
+  const targets = new Set()
+  for (const line of (text || '').replace(/\*\*/g, '').split(/[。；\n]/u)) {
+    const call = line.match(/^\s*(?:[-•]\s*)?[@＠]\s*(.+)$/u)
+    if (!call) continue
+    const person = roster
+      .filter((b) => call[1].startsWith(b.name))
+      .sort((a, b) => b.name.length - a.name.length)[0]
+    if (!person || !person.enabled || person.id === owner) continue
+    const rest = call[1].slice(person.name.length).replace(/^[，,：:\s]+/u, '')
+    if (
+      /^(?:请|麻烦|接手|负责|按|开始|重新|帮忙|执行|回答|补充)/u.test(rest) &&
+      !/^(?:请|麻烦)?(?:不要|先别|别|勿|暂停|停止)/u.test(rest)
+    )
+      targets.add(person)
+  }
+  if (targets.size === 1) return [...targets][0]
+}
+
+export function waitForConfirmation(text, room, roster) {
+  const goal = text.replace(/^(?:请)?(?:等我|待我|我)确认(?:后再?|再)[，,：:\s]*/u, '')
+  if (!goal || goal === text) return
+  const plan = planTurn(room, roster, goal, false)
+  if (groupIntent(goal, plan)) return { text: goal, signature: plan.signature, held: true }
+}
+
+const resume =
+  /^(?:好(?:的)?|确认|确定|可以|同意|继续|接着|开始|执行|开工|就按(?:这个|之前的|上面说的)|按原(?:计划|需求)|没问题)(?:[，,\s]*(?:请|直接)?(?:继续|开始|安排|执行|派单|生成|吧|做吧|往下做|开工|按原需求)){0,3}[！!。.]*$/u
+
+export function mayResume(text) {
+  return (
+    resume.test(text) ||
+    /^(?:打错字|是?确认|补充|主题|题材|角色|讲师|时长|内容|故事|设定|背景|要求|人物|面向|关于|继续，|继续：)/u.test(
+      text,
+    )
+  )
+}
+
+const correctionOf = (text) =>
+  text.match(
+    /^(?:打错字[，,\s]*)?(?:是)?确认[，,\s]+不是[“「]?([^，。！？\s”」]{1,12})[”」]?[。！!]*$/u,
+  )?.[1]
+
+// 从最新往前按完整轮次找尚未履行的用户委托。任何无关一轮都截断，不能跳过取消或已执行的回合。
+export function resumeWork(rows, text, room, roster, revision, lastJob) {
+  const correction = correctionOf(text)
+  const confirm = resume.test(text) || !!correction
+  const latest = rows[0]
+  if (
+    !latest ||
+    (!confirm &&
+      !(
+        latest.pending &&
+        /^(?:补充|主题|题材|角色|讲师|时长|内容|故事|设定|背景|要求|人物|面向|关于|继续，|继续：)/.test(
+          text,
+        )
+      ))
+  )
+    return
+  let skip = correction
+  let target
+  for (let i = 0; i + 1 < rows.length; i += 2) {
+    const answer = rows[i],
+      user = rows[i + 1]
+    if (
+      answer.status !== 'done' ||
+      answer.stage !== 'answer' ||
+      answer.bot !== room.owner ||
+      answer.guard ||
+      answer.channel ||
+      answer.jobId ||
+      user.status !== 'done' ||
+      user.stage !== 'user' ||
+      user.turn !== answer.turn ||
+      user.seq <= lastJob ||
+      user.channel ||
+      user.quote ||
+      user.collaborate ||
+      (!answer.pending &&
+        user.scope &&
+        (user.scope.room !== room.revision || user.scope.revision !== revision))
+    )
+      return
+    if (skip) {
+      if (user.text !== skip || /停|取消|不|别|算了|拒绝|等|缓|撤|[@＠]/u.test(skip)) return
+      skip = null
+      continue
+    }
+    const pending = answer.pending
+    if (pending && (pending.room !== room.revision || pending.revision !== revision)) return
+    if (!pending && (answer.notice || !confirm)) return
+    if (!pending) target ||= handoffTarget(answer.text, roster, room.owner)
+    if (!pending && resume.test(user.text)) continue
+    if (!pending && correctionOf(user.text)) {
+      skip = correctionOf(user.text)
+      continue
+    }
+    if (!pending && !target) return
+    if (pending?.held && !/确认|确定|执行|派单|开工/.test(text)) return
+    const source = pending?.text || user.text
+    const goal = confirm ? source : source + '\n补充要求：' + text
+    if (goal.length > 2000) return
+    const plan = planTurn(room, roster, goal, false)
+    if (pending && plan.signature !== pending.signature) return
+    if (user.scope && !pending && plan.signature !== user.scope.signature) return
+    if (!groupIntent(goal, plan)) return
+    if (!plan.tagged.some((b) => b.id !== 'xiaowa') && target) plan.tagged = [target]
+    return { goal, plan, held: pending?.held }
   }
 }

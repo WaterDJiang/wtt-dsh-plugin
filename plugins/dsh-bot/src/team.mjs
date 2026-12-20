@@ -1,4 +1,10 @@
-import { groupScope } from './group-work.mjs'
+import {
+  groupScope,
+  handoffTarget,
+  mayResume,
+  resumeWork,
+  waitForConfirmation,
+} from './group-work.mjs'
 import { chief, membersFor, planTurn, validateGroup } from './team-routing.mjs'
 import { respond, verifySources } from './team-model.mjs'
 import { taskKinds } from './profiles.mjs'
@@ -187,7 +193,7 @@ export function team(ctx, db, sessions, services, settings, tasks) {
     if (!signal.aborted) await say(plan.owner, 'summary', { brief, replies })
   }
   async function visiblePost(row, roster, workspace, signal) {
-    const { guard: permission, channel: internal, pending, ...post } = row
+    const { guard: permission, channel: internal, pending, scope, ...post } = row
     if (post.status === 'interrupted') post.error = '上次回复中断，未自动重发'
     if (permission) {
       post.protected = true
@@ -427,40 +433,45 @@ export function team(ctx, db, sessions, services, settings, tasks) {
     const plan = planTurn(route, roster, text, p.collaborate, !!channel)
     if (p.signature !== plan.signature) throw Error('成员或配置已变化，请刷新后重新确认')
     const cited = quote ? find(session, quote) : null
-    // 只有紧接澄清问题的显式补充才能续接，不从模型文字解析新指令。
-    let requestText = text
+    const localGroup = !channel && room.type === 'group' && !quote
+    const stamp = localGroup
+      ? {
+          room: room.revision,
+          revision: settings.binding(session).revision,
+          signature: plan.signature,
+        }
+      : undefined
+    const held = localGroup && !plan.together && waitForConfirmation(text, room, roster)
+    let resumed
     if (
-      !channel &&
-      room.type === 'group' &&
-      !quote &&
+      localGroup &&
+      !held &&
       !plan.tagged.length &&
       !plan.together &&
-      /^(?:补充|主题|题材|角色|讲师|时长|内容|故事|设定|背景|要求|人物|面向|关于|继续，|继续：)/.test(
-        text,
-      )
+      text.length <= 700 &&
+      mayResume(text)
     ) {
-      const latest = db
-        .prepare(
-          "SELECT data FROM bot_post WHERE session=? AND created>? AND status='done' ORDER BY seq DESC LIMIT 1",
-        )
-        .get(session, Date.now() - 3600000)
-      const pending = latest && JSON.parse(latest.data).pending
-      if (
-        pending &&
-        pending.room === room.revision &&
-        pending.revision === settings.binding(session).revision
-      ) {
-        const merged = pending.text + '\n补充要求：' + text
-        const next = planTurn(route, roster, merged, false)
-        if (next.signature === pending.signature && merged.length <= 2000) {
-          requestText = merged
-          plan.tagged = next.tagged
-        }
+      const rows = db
+        .prepare('SELECT * FROM bot_post WHERE session=? AND created>? ORDER BY seq DESC LIMIT 12')
+        .all(session, Date.now() - 3600000)
+        .map(unpack)
+      if (rows.length) {
+        const lastJob = db
+          .prepare(
+            "SELECT max(json_extract(summary,'$.turn')) AS seq FROM bot_job WHERE session=? AND workspace=?",
+          )
+          .get(session, workspace)
+        resumed = resumeWork(rows, text, room, roster, stamp.revision, lastJob.seq || 0)
       }
     }
+    const requestText = resumed?.goal || text
+    const dispatchPlan = resumed?.plan || plan
     const scope =
-      !channel && room.type === 'group'
-        ? groupScope(room, roster, plan, p.choice, settings, services, { ...p, text: requestText })
+      !held && !channel && room.type === 'group'
+        ? groupScope(room, roster, dispatchPlan, p.choice, settings, services, {
+            ...p,
+            text: requestText,
+          })
         : {}
     if (scope.ask) return { ask: scope.ask }
     if ((plan.invited || scope.guest) && cited?.channel) throw Error('不能跨渠道引用消息')
@@ -489,7 +500,8 @@ export function team(ctx, db, sessions, services, settings, tasks) {
     if (
       work?.project &&
       !work.guest &&
-      /原需求|我的需求|重新|重做|之前|前面|刚才|上面|上次|前文|接着|按照要求/.test(text)
+      (resumed ||
+        /原需求|我的需求|重新|重做|之前|前面|刚才|上面|上次|前文|接着|按照要求/.test(requestText))
     ) {
       // 只提取本群用户给出的创作背景。排除引用、平台消息和命令型内容。
       work.context = db
@@ -523,7 +535,7 @@ export function team(ctx, db, sessions, services, settings, tasks) {
       'user',
       Date.now(),
       'done',
-      JSON.stringify({ text, quote, collaborate: plan.together, channel }),
+      JSON.stringify({ text, quote, collaborate: plan.together, channel, scope: stamp }),
     ).lastInsertRowid
     const run = {
       first,
@@ -539,6 +551,9 @@ export function team(ctx, db, sessions, services, settings, tasks) {
       signal.throwIfAborted()
       guard(session, workspace)
       if (
+        (resumed &&
+          planTurn(route, botList(workspace), requestText, false).signature !==
+            dispatchPlan.signature) ||
         roomFor(session).revision !== room.revision ||
         planTurn(route, botList(workspace), text, p.collaborate, !!channel).signature !==
           plan.signature
@@ -578,7 +593,7 @@ export function team(ctx, db, sessions, services, settings, tasks) {
       const message = {}
       changed(run)
       const update = (delta) => {
-        if (!signal.aborted) {
+        if (!signal.aborted && stage !== 'handoff') {
           run.partial.set(seq, Object.assign(message, delta))
           changed(run)
         }
@@ -600,6 +615,18 @@ export function team(ctx, db, sessions, services, settings, tasks) {
           check,
         )
         check()
+        // 只显示经过校验的分工。模型补写的指令既不展示为委托，也不传给工作台。
+        if (stage === 'handoff') {
+          const person = !result.guard && handoffTarget(result.text, roster, room.owner)
+          if (
+            person &&
+            details.candidates.includes(person.name) &&
+            work.members.includes(person.id)
+          ) {
+            work.lead = { id: person.id, revision: person.revision }
+            result.text = '@' + person.name + ' 请按用户要求接手本轮创作。'
+          } else result.text = '正在匹配有权限的创作成员。'
+        }
         finish.run('done', JSON.stringify({ ...result, channel }), seq)
         return result.guard
           ? { name: bot.name, private: true }
@@ -618,7 +645,77 @@ export function team(ctx, db, sessions, services, settings, tasks) {
       }
     }
     async function runTurn() {
-      if (!work) return exchange(plan, say, signal)
+      if (held) {
+        insert.run(
+          session,
+          turn,
+          plan.owner.id,
+          plan.owner.name,
+          'answer',
+          Date.now(),
+          'done',
+          JSON.stringify({
+            pending: { ...stamp, ...held },
+            notice: true,
+            text: '等你确认。回复「确认」后继续这项委托。',
+          }),
+        )
+        return
+      }
+      if (!work) {
+        const [reply] = (await exchange(plan, say, signal)) || []
+        if (
+          !localGroup ||
+          plan.together ||
+          plan.selected.length !== 1 ||
+          plan.selected[0] !== plan.owner ||
+          !reply?.text ||
+          signal.aborted
+        )
+          return
+        const target = handoffTarget(reply.text, roster, room.owner)
+        if (!target) return
+        // 普通发言可邀请群成员接话，不能凭模型文字创建新任务或授予权限。
+        if (
+          room.members.includes(target.id) &&
+          /(?:请|让|找|帮我|安排|邀请|派人|交给|组织|分工|想请).{0,24}(?:回答|说说|补充|评审|点评|提意见|分析|给建议|讨论)/u.test(
+            text,
+          ) &&
+          !/不要|不用|别|取消|假设|举例|模拟|拒绝|[?？]/u.test(text)
+        ) {
+          check()
+          return say(target, 'contribute', { brief: reply })
+        }
+        insert.run(
+          session,
+          turn,
+          plan.owner.id,
+          plan.owner.name,
+          'answer',
+          Date.now(),
+          'done',
+          JSON.stringify({
+            notice: true,
+            text: '尚未派单。请说明要交付的内容，已登记的任务可在任务卡查看。',
+          }),
+        )
+        return
+      }
+      if (
+        work.project &&
+        !work.lead &&
+        !work.guest &&
+        !plan.together &&
+        /你来分工|安排|分派|派人|找人|交给团队/u.test(requestText)
+      ) {
+        await say(plan.owner, 'handoff', {
+          question: requestText,
+          candidates: roster
+            .filter((b) => work.members.includes(b.id) && taskKinds(b).includes('writer'))
+            .map((b) => b.name),
+        })
+        check()
+      }
       const seq = insert.run(
         session,
         turn,
@@ -637,11 +734,11 @@ export function team(ctx, db, sessions, services, settings, tasks) {
         if (!result) {
           finish.run(
             'done',
-            JSON.stringify({ text: '本轮未识别出明确交付任务，以下仅为讨论。' }),
+            JSON.stringify({ notice: true, text: '未派单。请说明需要交付的具体内容。' }),
             seq,
           )
           run.partial.delete(seq)
-          return exchange(plan, say, signal)
+          return
         }
         const note = result.error
           ? { text: '未派单。' + result.error, notice: true }
@@ -653,11 +750,11 @@ export function team(ctx, db, sessions, services, settings, tasks) {
                 (result.project ? ' → 小小瓦' : ''),
               notice: true,
             }
-        if (result.clarify && !work.guest && requestText === text) {
+        if (result.clarify && !work.guest && (!resumed || resumed.held)) {
           note.text = result.error
           note.pending = {
             text: requestText,
-            signature: plan.signature,
+            signature: dispatchPlan.signature,
             room: room.revision,
             revision: settings.binding(session).revision,
           }
@@ -679,7 +776,7 @@ export function team(ctx, db, sessions, services, settings, tasks) {
           run.wake?.()
         }
       })
-    return { turn, work: !!work }
+    return { turn, work: !!work || !!held }
   }
   function stop(session, run, status) {
     run.abort.abort()

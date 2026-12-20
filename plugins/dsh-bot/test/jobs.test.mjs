@@ -49,6 +49,10 @@ async function fixture(t) {
             const data = JSON.parse(messages[0].content[0].text)
             calls.push(data)
             await state.wait?.promise
+            if (data.task === 'wtt-chat') {
+              yield { type: 'text-delta', text: state.reply || '收到' }
+              return
+            }
             if (data.task === 'wtt-orchestrate') {
               yield {
                 type: 'text-delta',
@@ -1096,4 +1100,133 @@ test('群内选题、大纲、课件接力使用限定的创作者和真实交�
     ['创作助手', '创作助手'],
   )
   assert.equal(j.number, 3)
+})
+
+function previousRound(s, text, reply, extra = {}) {
+  const add = s.db.prepare(
+    "INSERT INTO bot_post(session,turn,bot,name,stage,created,status,data) VALUES('b',?,?,?,?,?,'done',?)",
+  )
+  const turn = randomUUID()
+  add.run(turn, 'user', '我', 'user', Date.now(), JSON.stringify({ text, ...extra }))
+  add.run(turn, 'xiaowa', '小瓦', 'answer', Date.now(), JSON.stringify({ text: reply }))
+}
+
+test('旧群主交接后确认或纠正错字，创作助手只接一次，模型自行推断不能改变用户设定', async (t) => {
+  for (const confirm of ['继续', '确认', '确认，不是却认', '接着']) {
+    const { s, send, done, call } = await groupFixture(t)
+    previousRound(s, '主角是园丁和一只能说话的橘猫。6 条反转故事，每条最长 18 秒。', '收到')
+    previousRound(
+      s,
+      '剧本由创作助手中心根据我的需求重新生成。格式是竖屏。',
+      '分工如下。\n**@创作助手** 请接手：让橘猫失声，另外生成资产卡。',
+    )
+    if (confirm.includes('不是') || confirm === '接着') {
+      previousRound(s, '继续', '@创作助手 请开始')
+      previousRound(s, '却认', '是否让橘猫失声？')
+      if (confirm === '接着') previousRound(s, '确认，不是却认', '@创作助手 请按新要求生成剧本')
+    }
+    assert.equal((await send(confirm)).work, true)
+    assert.ok((await done()).at(-1).jobId)
+    await sleep()
+    assert.equal(s.submitted, 1)
+    assert.match(s.planned, /能说话的橘猫/)
+    assert.match(s.planned, /6 条反转故事/)
+    assert.match(s.planned, /竖屏/)
+    assert.doesNotMatch(s.planned, /失声|资产卡|却认/)
+    assert.deepEqual(
+      s.calls[0].writers.map((b) => b.id),
+      ['writer'],
+    )
+    s.restart()
+    await send('确认')
+    await done()
+    assert.equal((await call('jobs')).length, 1)
+    assert.equal(s.submitted, 1)
+  }
+})
+test('群主当轮实际点名，立即交接，且不会执行回复附带的新任务', async (t) => {
+  const { s, send, done } = await groupFixture(t)
+  s.reply = '@创作助手 请接手，额外生成资产卡'
+  await send('请安排团队写一份橘猫短剧剧本')
+  const posts = await done()
+  assert.ok(
+    posts.some((p) => p.stage === 'handoff' && p.text.includes('@创作助手')),
+    JSON.stringify(posts),
+  )
+  assert.ok(posts.at(-1).jobId)
+  assert.equal(s.submitted, 1)
+  assert.doesNotMatch(s.planned, /额外生成/)
+  assert.doesNotMatch(JSON.stringify(posts), /额外生成/)
+})
+test('先等用户确认，多个画布只问一次，选中后续办', async (t) => {
+  const { s, send, done, call } = await groupFixture(t)
+  s.host.wttCanvasV1.canvases = () => [
+    { id: 'C', title: '课程' },
+    { id: 'D', title: '短剧' },
+  ]
+  await send('等我确认后再让创作助手写橘猫短剧剧本')
+  assert.match((await done()).at(-1).text, /等你确认/)
+  assert.equal(s.calls.length, 0)
+  const turn = randomUUID()
+  const { ask } = await send('确认', { turn })
+  assert.equal(ask.boards.length, 2)
+  await send('确认', { turn, choice: { ...ask, canvasId: 'D' } })
+  await done()
+  assert.equal(s.submitted, 1)
+  assert.equal((await call('context')).binding.canvas.canvasId, 'D')
+})
+test('模型自行点名、取消、引用、跨渠道、过期、变更绑定后确认均不建单', async (t) => {
+  const { s, send, done, call } = await groupFixture(t)
+  s.reply = '@创作助手 请接手写一份剧本'
+  await send('今天天气如何？')
+  await done()
+  await send('确认')
+  await done()
+  const req = '请安排写一份橘猫短剧剧本'
+  for (const change of ['取消', '谢谢', '渠道', '引用', '过期', '变更']) {
+    previousRound(
+      s,
+      req,
+      s.reply,
+      change === '渠道'
+        ? { channel: 'wx' }
+        : change === '引用'
+          ? { quote: 10 }
+          : change === '变更'
+            ? { scope: { room: 1, revision: 99 } }
+            : {},
+    )
+    if (change === '取消' || change === '谢谢') previousRound(s, change, s.reply)
+    if (change === '过期') s.db.exec('UPDATE bot_post SET created=1')
+    await send('继续')
+    await done()
+    assert.equal((await call('jobs')).length, 0, change)
+  }
+  assert.equal(s.submitted, 0)
+})
+
+test('群主邀请群内成员在本轮回答，成员不会递归邀请或写入', async (t) => {
+  const { s, send, done } = await groupFixture(t)
+  s.reply = '@创作助手 请回答这个问题'
+  await send('请找一位成员给建议')
+  const posts = await done()
+  assert.deepEqual(
+    posts.map((p) => p.bot),
+    ['user', 'xiaowa', 'writer'],
+  )
+  assert.equal(s.submitted, 0)
+})
+
+test('旧版群主点名群外创作助手，确认后仍需明确邀请且不能带走旧题材', async (t) => {
+  const { s, send, done } = await groupFixture(t, ['xiaowa', 'reader'])
+  previousRound(s, '主角是一只橘猫', '知道了')
+  previousRound(s, '根据之前的要求写竖屏剧本', '@创作助手 请接手')
+  const turn = randomUUID()
+  const { ask } = await send('继续', { turn })
+  assert.deepEqual(ask.names, ['创作助手'])
+  assert.equal(s.calls.length, 0)
+  await send('继续', { turn, choice: ask })
+  await done()
+  assert.equal(s.submitted, 1)
+  assert.doesNotMatch(s.planned, /橘猫/)
 })
