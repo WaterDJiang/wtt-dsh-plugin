@@ -934,3 +934,29 @@ test('管理专属记忆不自动打开读取权限，小瓦仅在本人主对�
   assert.match(await f.hub().support(f.main, '测试', signal), /先结论/)
   assert.equal(await f.hub().support(b, '测试', signal), '')
 })
+
+test('群主识别成员分工，问句、示例、讨论、否定和引用不触发自动任务', async () => {
+  const { groupIntent } = await import('../src/group-work.mjs')
+  const writer = baseProfile('writer')
+  const room = { ...group, members: [...group.members, writer.id] }
+  const plan = (text) => planTurn(room, [...roster, writer], text)
+  const text = '剧本由创作助手中心负责重新生成，竖屏版。'
+  assert.deepEqual(plan(text).selected, [writer])
+  assert.equal(groupIntent(text, plan(text)).kind, 'writer')
+  assert.equal(plan('让创作助手回答').selected[0].id, 'writer')
+  for (const q of [
+    '不要让创作助手生成剧本',
+    '能不能写一份剧本？',
+    '比如说帮我写一份剧本',
+    '大家讨论一下怎么写剧本',
+    '「请写剧本」',
+    '> @创作助手 写剧本',
+    '我不想生成剧本',
+    '这是写剧本的建议',
+    '先别写剧本',
+    '解释一下如何生成剧本',
+    '谢谢',
+  ])
+    assert.equal(groupIntent(q, plan(q)), undefined, q)
+  assert.equal(planTurn(room, [...roster, writer], text, false, true).selected[0].id, 'xiaowa')
+})

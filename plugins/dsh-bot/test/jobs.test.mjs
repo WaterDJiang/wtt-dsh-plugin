@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { DatabaseSync } from 'node:sqlite'
 import { randomUUID } from 'node:crypto'
 import { baseProfile } from '../src/profiles.mjs'
+import { chief, planTurn } from '../src/team-routing.mjs'
 import { operation } from '../src/dispatch.mjs'
 import { controller } from '../src/controller.mjs'
 import { validateDraft } from '../src/generation.mjs'
@@ -19,6 +20,7 @@ async function fixture(t) {
   const target = { projectId: 'P', canvasId: 'C', title: '课程' }
   const course = { id: 'E', name: '入门', epoch: null }
   const state = {
+    db,
     calls,
     deliveries,
     epoch: 0,
@@ -964,4 +966,127 @@ test('命题接续使用命题助手固定模型，超长技能不覆盖题库�
   assert.match(child.skillIssue, /1200/)
   assert.deepEqual(child.skippedSkills, ['test-quiz'])
   assert.equal(child.draft.questions.length, 5)
+})
+
+async function groupFixture(t, members = ['xiaowa', 'writer']) {
+  const s = await fixture(t)
+  fakePlanner(s)
+  s.db
+    .prepare("INSERT INTO bot_room VALUES('b','group','编剧组','xiaowa',?,1)")
+    .run(JSON.stringify(members))
+  const group = { type: 'group', owner: 'xiaowa', members, revision: 1 }
+  const call = (action, p = {}) => s.api(action, { sessionId: 'b', ...p })
+  const roster = [chief, ...(await call('context')).profiles]
+  s.host.wttCanvasV1.canvases = () => [{ id: 'C', title: '课程' }]
+  await call('bind', { selection: { revision: 0, canvas: { projectId: 'P', canvasId: 'C' } } })
+  await call('bind', { selection: { revision: 1, canvas: null } })
+  const send = (text, extra = {}) =>
+    call('team.send', {
+      text,
+      signature: planTurn(group, roster, text).signature,
+      turn: randomUUID(),
+      ...extra,
+    })
+  const done = async () => {
+    for (let i = 0; i < 120; i++) {
+      await sleep()
+      const h = await call('team.history')
+      if (!h.active) return h.items
+    }
+    throw Error('群聊未结束')
+  }
+  return { s, call, send, done }
+}
+test('群聊派单只取本群用户题材，唯一画布自动选择，刷新和重复发送不重做', async (t) => {
+  const { s, call, send, done } = await groupFixture(t)
+  s.db
+    .prepare(
+      "INSERT INTO bot_post(session,turn,bot,name,stage,created,status,data) VALUES('b','old','user','我','user',?,'done',?)",
+    )
+    .run(Date.now(), JSON.stringify({ text: '园丁和橘猫的 12 秒短剧。不要发布。' }))
+  const text = '剧本由创作助手中心来重新生成，按之前的主题写。配图以后再做，竖屏。'
+  const turn = randomUUID()
+  assert.ok((await send(text, { turn })).work)
+  await send(text, { turn })
+  const h = await done()
+  assert.ok(h.at(-1).jobId, JSON.stringify(h.at(-1)))
+  await sleep()
+  assert.equal(s.submitted, 1)
+  assert.match(s.planned, /12 秒短剧/)
+  assert.doesNotMatch(s.planned, /发布/)
+  assert.deepEqual(
+    s.calls[0].writers.map((b) => b.id),
+    ['writer'],
+  )
+  assert.equal((await call('context')).binding.canvas.canvasId, 'C')
+  s.restart()
+  await send(text, { turn })
+  assert.equal((await call('jobs')).length, 1)
+  assert.equal(s.submitted, 1)
+})
+test('群外邀请、多个画布均须选择，旧绑定与未经确认的请求不派发', async (t) => {
+  const { s, call, send, done } = await groupFixture(t, ['xiaowa', 'reader'])
+  s.host.wttCanvasV1.canvases = () => [
+    { id: 'C', title: '课程' },
+    { id: 'D', title: '短剧' },
+  ]
+  const text = '@创作助手 写园丁和橘猫的短剧剧本，放到画布'
+  const turn = randomUUID()
+  const { ask } = await send(text, { turn })
+  assert.deepEqual(ask.names, ['创作助手'])
+  const { ask: boards } = await send(text, { turn, choice: ask })
+  assert.equal(boards.boards.length, 2)
+  assert.equal((await done()).length, 0)
+  assert.equal(s.calls.length, 0)
+  await assert.rejects(
+    send(text, { turn, choice: { ...boards, revision: 9, canvasId: 'D' } }),
+    /项目选择/,
+  )
+  await send(text, { turn, choice: { ...boards, canvasId: 'D' } })
+  await done()
+  assert.equal(s.submitted, 1)
+  assert.equal((await call('context')).binding.canvas.canvasId, 'D')
+})
+test('群聊仅预览不写入，拒绝中途变更的群成员', async (t) => {
+  const { s, call, send, done } = await groupFixture(t)
+  await send('@创作助手 写柴犬短剧剧本，先给我看预览')
+  await done()
+  const j = (await call('jobs'))[0]
+  assert.equal(j.phase, 'review')
+  assert.equal(s.submitted, 0)
+  s.db.exec("UPDATE bot_room SET revision=revision+1 WHERE session='b'")
+  assert.match((await call('job', { id: j.id })).blocked, /群成员/)
+})
+test('群主澄清后补充题材沿用创作助手，群外邀请取消时未发出请求', async (t) => {
+  const { s, send, call, done } = await groupFixture(t)
+  const guest = await send('@资料助手 请补充')
+  assert.ok(guest.ask)
+  assert.equal(s.calls.length, 0)
+  assert.equal((await done()).length, 0)
+  s.routing = 'clarify'
+  await send('@创作助手 帮我写剧本')
+  assert.equal((await done()).at(-1).text, '补充主题')
+  assert.equal((await call('jobs')).length, 0)
+  s.routing = 'delegate'
+  await send('角色设定：园丁和橘猫。时长 12 秒')
+  const result = await done()
+  for (let i = 0; i < 20 && !s.submitted; i++) await sleep()
+  assert.equal(s.submitted, 1, JSON.stringify([result, await call('jobs')]))
+  assert.match(s.planned, /写剧本[\s\S]*橘猫/)
+})
+test('群内选题、大纲、课件接力使用限定的创作者和真实交付回执', async (t) => {
+  const { s, send, call, done } = await groupFixture(t, ['xiaowa', 'writer', 'lesson'])
+  await send(commission)
+  await done()
+  for (let i = 0; i < 20; i++) await sleep()
+  const [j] = await call('jobs')
+  assert.ok(j)
+  assert.equal(j.phase, 'completed', JSON.stringify(j))
+  assert.equal(j.botId, 'lesson')
+  assert.equal(s.count, 1)
+  assert.deepEqual(
+    j.stages.map((row) => row.name),
+    ['创作助手', '创作助手'],
+  )
+  assert.equal(j.number, 3)
 })

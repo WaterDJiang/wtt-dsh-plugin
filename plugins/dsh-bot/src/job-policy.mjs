@@ -293,7 +293,13 @@ export function policy(ctx, sessions, services, settings, verifyTeam, matchesIM)
     const knowledge =
       kind === 'exam'
         ? { evidence: [], notes: [] }
-        : await retrieve(services, workspace, profile, job, signal)
+        : await retrieve(
+            services,
+            workspace,
+            job.team?.roomRevision != null ? { ...profile, memory: [] } : profile,
+            job,
+            signal,
+          )
     if (job.requireLibrary && !knowledge.evidence.length)
       throw Error('所选资料库未命中原文，未生成成果。请核对检索词和资料范围')
     if (knowledge.notes.length || knowledge.evidence.length || job.inherited.length)

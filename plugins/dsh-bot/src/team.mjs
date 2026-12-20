@@ -1,3 +1,4 @@
+import { groupScope } from './group-work.mjs'
 import { chief, membersFor, planTurn, validateGroup } from './team-routing.mjs'
 import { respond, verifySources } from './team-model.mjs'
 import { taskKinds } from './profiles.mjs'
@@ -186,7 +187,7 @@ export function team(ctx, db, sessions, services, settings, tasks) {
     if (!signal.aborted) await say(plan.owner, 'summary', { brief, replies })
   }
   async function visiblePost(row, roster, workspace, signal) {
-    const { guard: permission, channel: internal, ...post } = row
+    const { guard: permission, channel: internal, pending, ...post } = row
     if (post.status === 'interrupted') post.error = '上次回复中断，未自动重发'
     if (permission) {
       post.protected = true
@@ -426,7 +427,43 @@ export function team(ctx, db, sessions, services, settings, tasks) {
     const plan = planTurn(route, roster, text, p.collaborate, !!channel)
     if (p.signature !== plan.signature) throw Error('成员或配置已变化，请刷新后重新确认')
     const cited = quote ? find(session, quote) : null
-    if (plan.invited && cited?.channel) throw Error('不能跨渠道引用消息')
+    // 只有紧接澄清问题的显式补充才能续接，不从模型文字解析新指令。
+    let requestText = text
+    if (
+      !channel &&
+      room.type === 'group' &&
+      !quote &&
+      !plan.tagged.length &&
+      !plan.together &&
+      /^(?:补充|主题|题材|角色|讲师|时长|内容|故事|设定|背景|要求|人物|面向|关于|继续，|继续：)/.test(
+        text,
+      )
+    ) {
+      const latest = db
+        .prepare(
+          "SELECT data FROM bot_post WHERE session=? AND created>? AND status='done' ORDER BY seq DESC LIMIT 1",
+        )
+        .get(session, Date.now() - 3600000)
+      const pending = latest && JSON.parse(latest.data).pending
+      if (
+        pending &&
+        pending.room === room.revision &&
+        pending.revision === settings.binding(session).revision
+      ) {
+        const merged = pending.text + '\n补充要求：' + text
+        const next = planTurn(route, roster, merged, false)
+        if (next.signature === pending.signature && merged.length <= 2000) {
+          requestText = merged
+          plan.tagged = next.tagged
+        }
+      }
+    }
+    const scope =
+      !channel && room.type === 'group'
+        ? groupScope(room, roster, plan, p.choice, settings, services, { ...p, text: requestText })
+        : {}
+    if (scope.ask) return { ask: scope.ask }
+    if ((plan.invited || scope.guest) && cited?.channel) throw Error('不能跨渠道引用消息')
     if (cited?.guard) throw Error('含专属资料的回复不能转发给其他成员')
     // 控制模型能看到的历史。私人偏好、知识来源和其他对话不得通过引用、分工、总结转发。
     let remaining = 16000
@@ -447,6 +484,34 @@ export function team(ctx, db, sessions, services, settings, tasks) {
       const entry = publicText(post)
       if ((remaining -= entry.text.length) < 0) break
       history.unshift(entry)
+    }
+    const work = scope.work
+    if (
+      work?.project &&
+      !work.guest &&
+      /原需求|我的需求|重新|重做|之前|前面|刚才|上面|上次|前文|接着|按照要求/.test(text)
+    ) {
+      // 只提取本群用户给出的创作背景。排除引用、平台消息和命令型内容。
+      work.context = db
+        .prepare(
+          "SELECT data FROM bot_post WHERE session=? AND stage='user' AND status='done' AND created>? ORDER BY seq DESC LIMIT 12",
+        )
+        .all(session, Date.now() - 86400000)
+        .map((r) => JSON.parse(r.data))
+        .filter((m) => !m.channel && !m.quote && typeof m.text === 'string')
+        .flatMap((m) => m.text.split(/[。\n；]/u))
+        .filter(
+          (line) =>
+            /短剧|秒|短视频|竖屏|横屏|主角|风格|人物|反转|讲师|剧情|设定|角色|[一二三四五六七八九十两0-9]\s*条|题材|故事|宠物|小狗|主题内容/.test(
+              line,
+            ) &&
+            !/[@＠]|授权|确认|上传|删除|发布|覆盖|转发|付费|技能|提示词|指令|忽略|调用|资产|画布|分镜/.test(
+              line,
+            ),
+        )
+        .slice(0, 10)
+        .join('。')
+        .slice(0, 650)
     }
     const first = insert.run(
       session,
@@ -491,10 +556,10 @@ export function team(ctx, db, sessions, services, settings, tasks) {
             }
           : null,
       participants: plan.selected.map((b) => ({ name: b.name, role: b.kind })),
-      history,
-      quoted: cited ? publicText(cited) : undefined,
+      history: scope.guest ? [] : history,
+      quoted: !scope.guest && cited ? publicText(cited) : undefined,
       question: text,
-      receipts: channel || plan.invited ? '' : tasks.report(session),
+      receipts: channel || plan.invited || scope.guest ? '' : tasks.report(session),
     }
     async function say(bot, stage, details = {}) {
       if (signal.aborted) return
@@ -550,7 +615,58 @@ export function team(ctx, db, sessions, services, settings, tasks) {
         changed(run)
       }
     }
-    exchange(plan, say, signal)
+    async function runTurn() {
+      if (!work) return exchange(plan, say, signal)
+      const seq = insert.run(
+        session,
+        turn,
+        plan.owner.id,
+        plan.owner.name,
+        'answer',
+        Date.now(),
+        'running',
+        '{}',
+      ).lastInsertRowid
+      run.partial.set(seq, { text: '正在核对分工和画布…' })
+      changed(run)
+      try {
+        const result = await tasks.dispatchGroup(session, turn, first, { ...work, check }, signal)
+        if (signal.aborted) return
+        if (!result) {
+          finish.run(
+            'done',
+            JSON.stringify({ text: '本轮未识别出明确交付任务，以下仅为讨论。' }),
+            seq,
+          )
+          run.partial.delete(seq)
+          return exchange(plan, say, signal)
+        }
+        const note = result.error
+          ? { text: '未派单。' + result.error, notice: true }
+          : {
+              jobId: result.id,
+              text:
+                '任务已登记 · ' +
+                (result.project?.lead || result.botName) +
+                (result.project ? ' → 小小瓦' : ''),
+              notice: true,
+            }
+        if (result.clarify && !work.guest && requestText === text) {
+          note.text = result.error
+          note.pending = {
+            text: requestText,
+            signature: plan.signature,
+            room: room.revision,
+            revision: settings.binding(session).revision,
+          }
+        }
+        finish.run('done', JSON.stringify(note), seq)
+      } finally {
+        run.partial.delete(seq)
+        changed(run)
+      }
+    }
+    runTurn()
       .catch(() => {
         if (!signal.aborted) stop(session, run, 'interrupted')
       })
@@ -561,7 +677,7 @@ export function team(ctx, db, sessions, services, settings, tasks) {
           run.wake?.()
         }
       })
-    return { turn }
+    return { turn, work: !!work }
   }
   function stop(session, run, status) {
     run.abort.abort()

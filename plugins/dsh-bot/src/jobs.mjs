@@ -72,6 +72,8 @@ function summary(job) {
         canApprove: job.phase === 'review' && !job.project.preview,
       },
     }),
+    groupOwner: job.groupOwner,
+    ...(job.groupOwner && { usedSkills: job.usedSkills }),
     title: job.goal.slice(0, 64),
     number: job.receipt?.source?.number ?? job.source?.number,
     count: job.count,
@@ -85,7 +87,22 @@ export function jobs(ctx, db, sessions, services, settings, matchesIM) {
     'CREATE TABLE IF NOT EXISTS bot_job(id TEXT PRIMARY KEY, session TEXT NOT NULL REFERENCES bot_session(id), workspace TEXT NOT NULL, revision INTEGER NOT NULL, phase TEXT NOT NULL, updated INTEGER NOT NULL, summary TEXT NOT NULL, data TEXT NOT NULL);' +
       'CREATE INDEX IF NOT EXISTS bot_job_history ON bot_job(session,workspace,updated DESC)',
   )
-  const rules = policy(ctx, sessions, services, settings, (job) => team.verify(job), matchesIM)
+  const rules = policy(
+    ctx,
+    sessions,
+    services,
+    settings,
+    (job) => {
+      if (
+        job.team.roomRevision != null &&
+        db.prepare('SELECT revision FROM bot_room WHERE session=?').get(job.sessionId)?.revision !==
+          job.team.roomRevision
+      )
+        throw Error('群成员已变化，请重新核对任务')
+      team.verify(job)
+    },
+    matchesIM,
+  )
   const team = dispatcher(ctx, settings, services, rules)
   const coordinator = orchestrator(ctx, db, settings, services, rules, team)
   const starts = new Map()
@@ -371,12 +388,12 @@ export function jobs(ctx, db, sessions, services, settings, matchesIM) {
     )
   }
   // 只接受宿主本轮真实输入。重入和刷新均使用同一个操作编号。
-  async function dispatch(sessionId, message, signal, turn) {
+  async function dispatch(sessionId, message, signal, turn, group) {
     const rpc = message?.source?.rpcId
     if (
       message?.source?.kind !== 'user' ||
       !rpc ||
-      !sessions.native(sessionId) ||
+      (!group && !sessions.native(sessionId)) ||
       message.content?.length !== 1 ||
       message.content[0].type !== 'text'
     )
@@ -384,7 +401,7 @@ export function jobs(ctx, db, sessions, services, settings, matchesIM) {
     const text = message.content[0].text
     const legacy = deliveryIntent(text)
     const film = /剧本|脚本|分镜|提示词|小小瓦/.test(text)
-    const intent = film && projectCandidate(text) ? null : legacy
+    const intent = group ? group.chain : film && projectCandidate(text) ? null : legacy
     const workspace = sessions.workspace(sessionId)
     const id = operation(sessionId, rpc)
     if (starts.has(id)) return starts.get(id)
@@ -392,10 +409,30 @@ export function jobs(ctx, db, sessions, services, settings, matchesIM) {
     const start = async () => {
       if (db.prepare('SELECT 1 FROM bot_job WHERE id=?').get(id))
         return summary(find(id, sessionId, workspace))
-      const chosen = intent || (await coordinator.decide(sessionId, workspace, text, turn, signal))
+      if (group) {
+        group.check()
+        if (group.canvas) {
+          await settings.bind(sessionId, { revision: group.revision, canvas: group.canvas }, signal)
+          group.revision++
+        }
+        if (settings.binding(sessionId).revision !== group.revision)
+          throw Error('项目选择已变化，请重新发送')
+      }
+      const chosen =
+        intent || (await coordinator.decide(sessionId, workspace, text, turn, signal, group))
       if (!chosen) return
       if (chosen.missing) throw Object.assign(Error(chosen.missing), { clarification: true })
+      if (group) {
+        group.check()
+        chosen.members = group.members
+        chosen.roomRevision = group.roomRevision
+        if (group.lead) chosen.lead = group.lead
+        if (settings.binding(sessionId).revision !== group.revision)
+          throw Error('项目或授权已变化，请重新发起')
+      }
       const job = await team.create(sessionId, workspace, rpc, chosen, signal)
+      group?.check()
+      if (group) job.groupOwner = group.owner
       if (chosen.project) {
         if (!job.target) throw Error('请选择项目和画布，再发「继续」')
         job.project = {
@@ -408,13 +445,14 @@ export function jobs(ctx, db, sessions, services, settings, matchesIM) {
         job.step = '小瓦已委托小小瓦规划'
       }
       signal.throwIfAborted()
-      if (closed || !sessions.native(sessionId)) throw Error('原会话已关闭')
+      if (closed || (!group && !sessions.native(sessionId))) throw Error('原会话已关闭')
       if (Number.isSafeInteger(turn)) job.turn = turn
       save(job, true)
       return launch(job)
     }
     const promise = start()
       .catch((e) => {
+        if (group) return { error: errorText(e), clarify: e.clarification }
         if (problems.size >= 80) problems.delete(problems.keys().next().value)
         problems.set(id, {
           id,
@@ -839,5 +877,18 @@ export function jobs(ctx, db, sessions, services, settings, matchesIM) {
   function notifyWhenReady(id, wake) {
     if (wake && running.has(id)) onSettled.set(id, wake)
   }
-  return { run, dispatch, report, cards, close, notifyWhenReady, allowsStep }
+  // 仅由已校验成员、授权和当前输入的桌面群会话调用，不接收客户端构造的任务。
+  function dispatchGroup(session, turn, seq, work, signal) {
+    return dispatch(
+      session,
+      {
+        source: { kind: 'user', rpcId: 'group-' + turn },
+        content: [{ type: 'text', text: work.goal }],
+      },
+      signal,
+      seq,
+      work,
+    )
+  }
+  return { run, dispatch, dispatchGroup, report, cards, close, notifyWhenReady, allowsStep }
 }

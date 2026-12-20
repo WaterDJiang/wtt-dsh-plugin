@@ -35,7 +35,9 @@ export function dispatcher(ctx, settings, services, rules) {
   async function create(sessionId, workspace, rpc, intent, signal) {
     const { kind, goal, pageCount, stages, preview } = intent
     const binding = settings.binding(sessionId)
-    const people = settings.profiles(workspace)
+    const people = settings
+      .profiles(workspace)
+      .filter((p) => !intent.members || intent.members.includes(p.id))
     const project = projectTeam(services, binding.canvas)
     const roster = people
       .filter((bot) => writable(bot, 'writer'))
@@ -46,7 +48,7 @@ export function dispatcher(ctx, settings, services, rules) {
         role: stages.filter((stage) => bot.mission.includes(stage)).join('、') || '文稿创作',
         origin: 'Bot',
       }))
-    for (const a of project?.assistants || [])
+    for (const a of intent.members ? [] : project?.assistants || [])
       if (!a.selectedSkills.length)
         roster.push({
           id: 'project:' + a.id,
@@ -56,9 +58,9 @@ export function dispatcher(ctx, settings, services, rules) {
           origin: '工作台',
         })
     const names = [...goal.matchAll(/[@＠]([^，,。、：:！!@＠\n]+)/gu)].map((x) => x[1].trim())
-    const named = []
+    const named = intent.named || []
     let final
-    if (intent.project && intent.lead) {
+    if (intent.lead) {
       final = people.find(
         (p) => p.id === intent.lead.id && p.revision === intent.lead.revision && writable(p, kind),
       )
@@ -151,6 +153,7 @@ export function dispatcher(ctx, settings, services, rules) {
     }
     if (intent.library) job.requireLibrary = true
     job.team = {
+      roomRevision: intent.roomRevision,
       stages,
       named,
       roster,

@@ -1,3 +1,4 @@
+import { groupIntent } from './group-work.mjs'
 import { TurnTask } from './turn-task.jsx'
 import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
@@ -312,6 +313,7 @@ export function Chat({
   room,
   data,
   members: localMembers,
+  api,
   owner,
   group,
   call,
@@ -334,6 +336,7 @@ export function Chat({
   const [error, fail] = useState('')
   const [busy, lock] = useState(false)
   const [pending, mark] = useState(null)
+  const [decision, decide] = useState(null)
   const [spaceRequest, requestSpace] = useState(null)
   const box = useRef(null),
     request = useRef(null),
@@ -355,7 +358,12 @@ export function Chat({
     cursor >= 0 &&
     /(?:^|[^a-zA-Z0-9._%+\-\\])[@＠]([^@＠\s，。！？、,:：]{0,36})$/u.exec(text.slice(0, cursor))
   const choices = match
-    ? members.filter((b) => b.enabled && b.name.toLowerCase().includes(match[1].toLowerCase()))
+    ? [
+        ...members,
+        ...(group && match[1]
+          ? data.roster.filter((b) => b.id !== chief.id && !room.members.includes(b.id))
+          : []),
+      ].filter((b) => b.enabled && b.name.toLowerCase().includes(match[1].toLowerCase()))
     : []
   const selected = choices[index] || choices[0]
   const positions = useMemo(() => new Map(list?.map((m) => [m.seq, m])), [list])
@@ -434,7 +442,7 @@ export function Chat({
     reply(positions.get(question.quote) || null)
     fill(goal)
   }
-  async function send() {
+  async function send(choice) {
     if (busy || active || pending || !text.trim() || !list) return
     const space = !quote && !together && spaceCommand(text)
     if (space) {
@@ -463,7 +471,19 @@ export function Chat({
     move(-1)
     posts.bottom()
     try {
-      await call('send', { ...body, turn })
+      const result = await call('send', {
+        ...body,
+        turn,
+        choice: choice?.confirmed ? choice : undefined,
+      })
+      if (alive.current) decide(null)
+      if (result?.ask) {
+        if (alive.current) {
+          mark(null)
+          decide({ ...result.ask, id })
+        }
+        return
+      }
       drafts.delete(session)
       if (!alive.current) return
       input('')
@@ -471,6 +491,11 @@ export function Chat({
       mode(undefined)
       request.current = null
       reload()
+      if (result?.work) {
+        window.dispatchEvent(new CustomEvent('wtt-space-refresh', { detail: session }))
+        box.current?.focus()
+        return
+      }
       const plain = !mobile ? withoutMentions(body.text, members) : body.text
       const target = taskCommand(plain)
       const view = route(plain)
@@ -539,29 +564,54 @@ export function Chat({
   })
   const transcript = useMemo(
     () =>
-      list?.map((row) => (
-        <Post
-          key={row.seq}
-          row={row}
-          quote={positions.get(row.quote)}
-          bot={data.roster.find((b) => b.id === row.bot)}
-          canRetry={['error', 'cancelled', 'interrupted'].includes(row.status) && !active}
-          actions={actions}
-          group={group}
-        />
-      )),
-    [list, positions, data.roster, group, active],
+      list?.map((row) => {
+        const card = group && row.jobId && data.cards?.find((job) => job.id === row.jobId)
+        return card ? (
+          <TurnTask
+            key={row.seq}
+            job={card}
+            open={open}
+            api={api}
+            sessionId={session}
+            reload={reload}
+          />
+        ) : (
+          <Post
+            key={row.seq}
+            row={row}
+            quote={positions.get(row.quote)}
+            bot={data.roster.find((b) => b.id === row.bot)}
+            canRetry={['error', 'cancelled', 'interrupted'].includes(row.status) && !active}
+            actions={actions}
+            group={group}
+          />
+        )
+      }),
+    [list, positions, data.roster, data.cards, group, active, api, session, open, reload],
   )
+  const intent = group && !quote && groupIntent(text, plan)
+  const choice =
+    decision?.id ===
+    JSON.stringify({
+      text: text.trim(),
+      signature: plan.signature,
+      collaborate: together,
+      quote: quote?.seq,
+    })
+      ? decision
+      : null
   const hint = selected
     ? '↑ ↓ 选择 · Enter 点名'
     : plan.error ||
-      (plan.together
-        ? owner?.name + '主持 · ' + plan.calls + ' 次模型调用'
-        : plan.calls > 1
-          ? plan.calls + ' 位成员分别回复'
-          : group || plan.invited
-            ? (plan.selected[0]?.name || '群主') + '回复'
-            : owner?.model || data.model || 'DSH 默认模型')
+      (intent
+        ? (plan.tagged?.[0]?.name || owner?.name) + ' · 安排任务'
+        : plan.together
+          ? owner?.name + '主持 · ' + plan.calls + ' 次模型调用'
+          : plan.calls > 1
+            ? plan.calls + ' 位成员分别回复'
+            : group || plan.invited
+              ? (plan.selected[0]?.name || '群主') + '回复'
+              : owner?.model || data.model || 'DSH 默认模型')
   const canSend = !!list && !busy && !pending && !!text.trim() && !plan.error && text.length <= 6000
   const sample = group
     ? members.some((b) => b.kind === 'lesson')
@@ -659,6 +709,44 @@ export function Chat({
           </Button>
         )}
         <div className="wt-width">
+          {choice && (
+            <div className="wt-decision" role="group" aria-label="确认本次分工">
+              <b>{choice.names ? '邀请群外成员参与本轮？' : '选择画布后继续'}</b>
+              {choice.names ? (
+                <>
+                  <small>仅共享本轮任务和所需资料，不加入群聊。</small>
+                  <Button
+                    size="sm"
+                    disabled={busy}
+                    onClick={() => send({ confirmed: true, invite: choice.invite })}
+                  >
+                    邀请{choice.names.join('、')}
+                  </Button>
+                </>
+              ) : (
+                choice.boards.map((b, i) => (
+                  <Button
+                    key={b.id}
+                    size="sm"
+                    disabled={busy}
+                    onClick={() =>
+                      send({
+                        confirmed: true,
+                        invite: choice.invite,
+                        revision: choice.revision,
+                        canvasId: b.id,
+                      })
+                    }
+                  >
+                    {b.title || '画布 ' + (i + 1)}
+                  </Button>
+                ))
+              )}
+              <Button size="sm" disabled={busy} onClick={() => decide(null)}>
+                取消
+              </Button>
+            </div>
+          )}
           {posts.error && (
             <div role="alert">
               {posts.error}
@@ -691,6 +779,7 @@ export function Chat({
                   <Face bot={bot} size={24} />
                   {bot.name}
                   {group && room.owner === bot.id && <small>群主</small>}
+                  {group && !room.members.includes(bot.id) && <small>群外 · 需邀请</small>}
                 </button>
               ))}
             </div>
@@ -718,6 +807,7 @@ export function Chat({
               aria-activedescendant={selected ? menu + selected.id : undefined}
               placeholder={mobile ? '和' + name + '聊聊…' : '发消息，输入 @ 点名成员…'}
               onChange={(e) => {
+                decide(null)
                 input(e.target.value)
                 move(e.target.selectionStart)
                 choose(0)
@@ -773,7 +863,7 @@ export function Chat({
                   title="发送 · Enter，Shift + Enter 换行"
                   disabled={!canSend}
                   className="wt-send"
-                  onClick={send}
+                  onClick={() => send()}
                 >
                   <Send size={18} />
                 </Button>

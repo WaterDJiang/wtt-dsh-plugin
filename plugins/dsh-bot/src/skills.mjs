@@ -142,6 +142,17 @@ export function skillDirectory(ctx, settings, home = homedir()) {
         for (const word of terms)
           if (name.split(/[-_]/).includes(word)) relevance += 5
           else if (description.includes(word)) relevance += Math.min(word.length, 4)
+        // 剧本类要求中的「格式、需求、重新」不能单独命中无关的长描述。
+        if (
+          !explicit &&
+          /剧本|分镜|短剧|短视频|视频脚本|竖屏/.test(query) &&
+          !/课件|ppt|论文|医学|文献|发布到|多平台/.test(query)
+        ) {
+          const domain =
+            /剧本|分镜|短剧|短视频|视频脚本|影视|台词|编剧|screenwrit|storyboard|short-drama|video-script/i
+          if (!domain.test(name + ' ' + description)) return { score: 0 }
+          relevance += 5
+        }
         const score = (explicit ? 10000 : 0) + (priority ? (relevance ? 1000 : 4) : 0) + relevance
         return { ...item, score, explicit, priority }
       })
@@ -186,7 +197,7 @@ export function skillDirectory(ctx, settings, home = homedir()) {
 }
 const segmenter = new Intl.Segmenter('zh', { granularity: 'word' })
 const ignore = new Set(
-  '我的 帮我 一个 一下 这个 那个 如何 生成 使用 需要 可以 什么 一些 进行 工作 内容 任务 处理 用户 请问 技能 不能 选择 当前 通过 设置 the and for from this that with you'.split(
+  '需求 根据 重新 后面 再说 格式 中心 我的 帮我 一个 一下 这个 那个 如何 生成 使用 需要 可以 什么 一些 进行 工作 内容 任务 处理 用户 请问 技能 不能 选择 当前 通过 设置 the and for from this that with you'.split(
     ' ',
   ),
 )

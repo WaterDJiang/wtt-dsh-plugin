@@ -93,6 +93,12 @@ export function TurnTask({ job, open, api, sessionId, reload }) {
                 : labels[target.phase]}
         </span>
       </div>
+      {job.groupOwner && (
+        <small>
+          {job.groupOwner} → {job.botName}
+          {job.usedSkills?.length ? ' · ' + job.usedSkills.join('、') : ''}
+        </small>
+      )}
       {phase !== 'blocked' && (
         <>
           {job.library && (
@@ -234,7 +240,11 @@ export function ProjectCard({ job, open, call, reload, back }) {
     }
   }
   return (
-    <article className="wt-turn-task" aria-label="小瓦任务进度" data-state={back ? undefined : phase}>
+    <article
+      className="wt-turn-task"
+      aria-label="小瓦任务进度"
+      data-state={back ? undefined : phase}
+    >
       <div className="wt-plan-heading">
         <b>{project.title || '小小瓦 · 创作工作台'}</b>
         <span role="status" data-state={back ? phase : undefined}>
@@ -246,7 +256,12 @@ export function ProjectCard({ job, open, call, reload, back }) {
           .filter(Boolean)
           .join(' · ')}
       </small>
-      {back && <p>小瓦 · {project.lead} · 小小瓦</p>}
+      {(back || job.groupOwner) && (
+        <p>
+          {job.groupOwner || '小瓦'} · {project.lead} · 小小瓦
+        </p>
+      )}
+      {!!job.usedSkills?.length && <small>规划已加载 · {job.usedSkills.join('、')}</small>}
       {!!job.quotes?.length && (
         <details>
           <summary>已核对的资料摘录</summary>

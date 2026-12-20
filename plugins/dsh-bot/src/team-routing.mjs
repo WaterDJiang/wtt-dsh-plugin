@@ -141,6 +141,10 @@ export function planTurn(room, roster, text, collaborate, channel = false) {
   const main = room.type === 'chief'
   const invite = main || (!channel && room.type === 'dm' && room.owner !== chief.id)
   const members = invite ? roster : membersFor(room, roster)
+  const candidates =
+    group && !channel
+      ? roster.filter((b) => b.id !== chief.id || room.members.includes(b.id))
+      : members
   const owner = members.find((b) => b.id === room.owner)
   const raw = invite ? conversationText(text) : text.trim()
   const prefix = [owner?.name, chief.name]
@@ -155,8 +159,38 @@ export function planTurn(room, roster, text, collaborate, channel = false) {
     )
   let tagged = []
   if (!blocked && (group || invite)) {
-    tagged = mentions(raw, members, undefined, main)
+    tagged = mentions(
+      group && !channel
+        ? conversationText(raw).replace(/[@＠]小小瓦(?=[，,:：\s]|$)/gu, '小小瓦')
+        : raw,
+      candidates,
+      undefined,
+      main,
+    )
     if (!tagged.length && invite) tagged = delegation(request, members)
+    if (!tagged.length && group && !channel) {
+      const direct = conversationText(request)
+      if (!/^(?:不|先别|别|如何|怎么|如果|假设|比如|举例|模拟|复述|解释|为什么)/u.test(direct)) {
+        tagged = delegation(direct, candidates)
+        if (!tagged.length) {
+          const match = direct.match(
+            /^(?:请把|把|将)?[^。！？\n]{0,60}?(?:交给|委托给|安排|指派|由|让)\s*(.+)/u,
+          )
+          const person =
+            match &&
+            [...candidates]
+              .sort((a, b) => b.name.length - a.name.length)
+              .find((b) => match[1].startsWith(b.name))
+          if (
+            person &&
+            /^(?:中心)?[，,：:\s]*(?:来|用|按|在|帮|给|先|根据|使用|重新|负责|执行|接手|完成|制作|设计|写|做|出|创作|发言|回答|生成|编写|分析|审|改|评|说|看)/u.test(
+              match[1].slice(person.name.length),
+            )
+          )
+            tagged = [person]
+        }
+      }
+    }
     if (!tagged.length && main) {
       const id = specialty(request)
       if (id) tagged = members.filter((b) => b.id === id && b.enabled)
@@ -170,7 +204,7 @@ export function planTurn(room, roster, text, collaborate, channel = false) {
         (!tagged.length || (tagged.length === 1 && tagged[0] === owner)) &&
         teamwork(request)))
   const selected = together
-    ? members.filter(
+    ? [...new Set([...members, ...tagged])].filter(
         (b) =>
           b !== owner &&
           (!main || b.enabled) &&
@@ -188,6 +222,7 @@ export function planTurn(room, roster, text, collaborate, channel = false) {
   return {
     owner,
     selected,
+    tagged,
     together,
     invited: invite && participants.some((b) => b !== owner),
     calls: selected.length + (together ? 2 : 0),

@@ -554,6 +554,7 @@ function Team({
               owner,
               group,
               members,
+              api,
               call,
               open,
               reload,

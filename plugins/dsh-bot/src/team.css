@@ -982,3 +982,29 @@
 .wt-turn-task .wt-reason { margin: 6px 4px; color: var(--wt-secondary); font-size: 13px; }
 .wt-turn-task .wt-reason summary { cursor: pointer; width: fit-content; padding: 5px 0; }
 .wt-turn-task .wt-reason p { margin: 3px 0; }
+
+.wt-chat .wt-decision {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+  padding: 12px;
+  margin-bottom: 8px;
+  border: 1px solid var(--wt-rule);
+  border-radius: 14px;
+  max-height: 190px;
+  overflow: auto;
+}
+.wt-chat .wt-decision b {
+  flex-basis: 100%;
+  font-size: 14px;
+}
+.wt-chat .wt-decision small {
+  flex-basis: 100%;
+  opacity: 0.8;
+}
+.wt-chat .wt-decision button {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
