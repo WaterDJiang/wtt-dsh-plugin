@@ -264,7 +264,8 @@ test('智能档由模型提交结构化交付，单步纯文字直接交给本�
   const f=await fixture(t),{agent,session:sessionId}=f;
   const input={sessionId,requirementId:f.a,mode:'smart',text:'做一个开场'};
   const turn=agent.turn({...input,text:'你会做什么？'});
-  assert.match(agent.promptContext(sessionId,turn.id),/小瓦自己完成/);
+  assert.match(agent.promptContext(sessionId,turn.id),/你是小小瓦，是 WTT 创作工作台的项目助手/);
+  assert.match(agent.promptContext(sessionId,turn.id),/小小瓦自己完成/);
   assert.equal(agent.plans().length,0);
   assert.throws(()=>agent.turn(input,{origin:'wechat'}),/执行档位/);
   const submit=(steps,overrides={})=>{
@@ -299,11 +300,11 @@ test('智能档由模型提交结构化交付，单步纯文字直接交给本�
   assert.equal(submit([step],{mode:'auto'}).mode,'auto');
 });
 
-test('默认多步由小瓦执行，模型不能自行指派助手，点名只影响本轮',async t=>{
+test('默认多步由小小瓦执行，模型不能自行指派助手，点名只影响本轮',async t=>{
   const f=await fixture(t,'auto'),{agent,session}=f;
   const data={...f.plan,steps:f.plan.steps.map(s=>({...s,assistantId:'writer'}))};
   assert.deepEqual(agent.tool(session,'context',f.turn.id).assistants,[]);
-  assert.match(agent.promptContext(session,f.turn.id),/小瓦自己完成/);
+  assert.match(agent.promptContext(session,f.turn.id),/小小瓦自己完成/);
   agent.tool(session,'plan',f.turn.id,data);
   assert.ok(agent.steps(f.turn.id).every(s=>!s.data.assistant));
   await agent.tick();await f.publish(0,{primary:true});await agent.tick();await agent.tick();
@@ -618,7 +619,7 @@ test('Codex 缺失、首次启动围栏、失败与受理不明保留单次派�
   await f.agent.control({id:f.turn.id,stepId,command:'recheck'});
   await f.agent.tick();
   const {taskId}=f.agent.plans()[0].steps[0];
-  assert.throws(()=>f.service.prepareTask({taskId}),/小瓦/);
+  assert.throws(()=>f.service.prepareTask({taskId}),/小小瓦/);
   await execution;
   await f.agent.tick();
   assert.equal(starts,1);assert.equal(f.sent.length,0);

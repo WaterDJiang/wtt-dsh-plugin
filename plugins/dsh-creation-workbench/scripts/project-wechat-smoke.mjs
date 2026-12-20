@@ -50,11 +50,11 @@ export async function checkProjectWechat(page,canvas,api,fixture,workspace,mock)
   }
   const deliveries=async()=> (await readFile(path.join(mock.dir,'sent.jsonl'),'utf8')).split('\n').filter(Boolean).map(line=>JSON.parse(line));
   const reply=predicate=>until(async()=> (await deliveries()).find(predicate));
-  const dialog=page.getByRole('dialog',{name:'微信连接小瓦'});
+  const dialog=page.getByRole('dialog',{name:'微信连接小小瓦'});
   async function openWechat(){
     if(!await canvas.isVisible())await page.getByRole('button',{name:'WTT 创作工作台',exact:true}).click();
     await canvas.getByRole('button',{name:'画布菜单'}).click();
-    await canvas.getByRole('menuitem',{name:'微信连接小瓦'}).click();
+    await canvas.getByRole('menuitem',{name:'微信连接小小瓦'}).click();
   }
   await openWechat();
   const qr=dialog.getByRole('img',{name:'微信扫码绑定二维码'});
@@ -121,15 +121,15 @@ export async function checkProjectWechat(page,canvas,api,fixture,workspace,mock)
   await until(async()=> (await post('project-wechat-status')).parentProjectId===first);
   await dialog.getByRole('button',{name:'关闭窗口'}).click();
   await input('新建项目 不可创建','foreign',{from_user_id:'other-user'});
-  await input('小瓦，你好');
-  await reply(message=>message.text.includes('我是小瓦。现在在「workspace / 冒烟验收画布」')&&message.text.includes('直接告诉我想做什么'));
+  await input('小小瓦，你好');
+  await reply(message=>message.text.includes('我是小小瓦。现在在「workspace / 冒烟验收画布」')&&message.text.includes('直接告诉我想做什么'));
   await input('画布 冒烟验收画布');
   await reply(message=>message.text.includes('已切到「workspace / 冒烟验收画布」'));
-  await input('小瓦，微信生成采访稿','plan-unique');
-  await input('小瓦，微信生成采访稿','plan-unique');
+  await input('小小瓦，微信生成采访稿','plan-unique');
+  await input('小小瓦，微信生成采访稿','plan-unique');
   const plan=await reply(message=>message.text.includes('微信验收委托')&&message.text.includes('等你确认'));
   assert(plan.text.includes('按这个做')&&!/确认 [\dA-F]{7}/u.test(plan.text));
-  await input('小瓦，看看有哪些项目');
+  await input('小小瓦，看看有哪些项目');
   const options=await reply(message=>message.text.includes('想去哪一个项目'));
   const number=options.text.match(/(\d+)\. 乙验收项目/u)?.[1];
   assert(number);
@@ -164,7 +164,7 @@ export async function checkProjectWechat(page,canvas,api,fixture,workspace,mock)
   assert.equal((await post('project-agent-state')).plans[0].state,'approval');
   await input('刚才的计划发我看看','review-again');
   await reply(message=>message.token==='context-review-again'&&message.text.includes('微信验收委托')&&message.text.includes('按这个做'));
-  await input('小瓦，就按这个做');
+  await input('小小瓦，就按这个做');
   await reply(message=>message.text.includes('微信验收委托」已确认'));
   const rejected=await reply(message=>message.code===-2&&message.text.includes('V1'));
   const before=await post('project-agent-state');
@@ -187,15 +187,15 @@ export async function checkProjectWechat(page,canvas,api,fixture,workspace,mock)
   assert((await deliveries()).every(item=>item.to==='wechat-owner'));
   if(!await canvas.isVisible())await page.getByRole('button',{name:'WTT 创作工作台',exact:true}).click();
   await page.getByRole('combobox',{name:'当前画布',exact:true}).selectOption(fixture.id);
-  await canvas.getByRole('button',{name:'打开小瓦'}).click();
+  await canvas.getByRole('button',{name:'打开小小瓦'}).click();
   const panel=canvas.locator('.wtt-agent-float.is-open');
-  await panel.getByRole('heading',{name:'小瓦',exact:true}).waitFor();
-  const navigation=panel.getByRole('navigation',{name:'小瓦视图'});
+  await panel.getByRole('heading',{name:'小小瓦',exact:true}).waitFor();
+  const navigation=panel.getByRole('navigation',{name:'小小瓦视图'});
   assert.equal(await navigation.getByRole('button',{name:'聊天',exact:true}).getAttribute('aria-pressed'),'true');
   assert.equal(await navigation.getByRole('button',{name:'项目笔记'}).count(),0);
   await panel.getByRole('button',{name:'新建对话',exact:true}).waitFor();
   await navigation.getByRole('button',{name:'更多',exact:true}).click();
-  await navigation.getByRole('button',{name:'用微信找小瓦',exact:true}).click();
+  await navigation.getByRole('button',{name:'用微信找小小瓦',exact:true}).click();
   await dialog.getByText('微信建项目',{exact:true}).first().waitFor();
   await dialog.getByRole('button',{name:'关闭窗口'}).click();
   await navigation.getByRole('button',{name:'更多',exact:true}).click();
@@ -212,7 +212,7 @@ export async function checkProjectWechat(page,canvas,api,fixture,workspace,mock)
   const navSize=await navigation.evaluate(el=>({actual:el.scrollWidth,available:el.clientWidth,
     controls:[...el.querySelectorAll('button')].filter(b=>b.offsetWidth).map(b=>[b.getAttribute('aria-label'),b.getBoundingClientRect().right-el.getBoundingClientRect().right])}));
   assert(navSize.actual<=navSize.available&&navSize.controls.every(([,over])=>over<=0),JSON.stringify(navSize));
-  if(artifacts)await panel.screenshot({path:path.join(artifacts,'小瓦任务进度-窄屏.png')});
+  if(artifacts)await panel.screenshot({path:path.join(artifacts,'小小瓦任务进度-窄屏.png')});
   await page.setViewportSize(desktop);
   await panel.getByText('微信验收委托',{exact:true}).click();
   await panel.getByRole('button',{name:'查看成果 V1',exact:true}).waitFor();

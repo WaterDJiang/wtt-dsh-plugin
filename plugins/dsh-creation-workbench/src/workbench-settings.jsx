@@ -1,3 +1,4 @@
+import { projectAgentName } from './project-agent-name.mjs';
 import React,{useEffect,useId,useRef,useState} from 'react';
 import {DialogHeader,UiButton,UiIcon} from './ui/controls.jsx';
 import {ProjectMemoryPanel} from './project-agent-memory.jsx';
@@ -51,10 +52,10 @@ export function WorkbenchSettings({project,call,mode,modeLabels,onMode,onChanged
           <h3>新任务</h3>
           <label className="wtt-pref-row"><span>默认负责人<small>可以在聊天里 @ 助手，或在计划中逐步指定。</small></span>
             <select className="wtt-assistant-select" aria-label="默认负责人" value={prefs.autoAssign?'auto':'self'} disabled={busy} onChange={e=>change('autoAssign',e.target.value==='auto')}>
-              <option value="self">小瓦自己做</option><option value="auto">小瓦自动分工</option>
+              <option value="self">{projectAgentName}自己做</option><option value="auto">{projectAgentName}自动分工</option>
             </select>
           </label>
-          <label className="wtt-pref-row"><span>执行方式<small>{mode==='smart'?'简单任务直接做，复杂任务先确认计划。':'用于本机的小瓦对话。'}</small></span>
+          <label className="wtt-pref-row"><span>执行方式<small>{mode==='smart'?'简单任务直接做，复杂任务先确认计划。':'用于本机的'+projectAgentName+'对话。'}</small></span>
             <select className="wtt-assistant-select" aria-label="执行方式" value={mode} onChange={e=>onMode(e.target.value)}>
               {Object.entries(modeLabels).map(([key,label])=><option key={key} value={key}>{label}</option>)}
             </select>
@@ -65,7 +66,7 @@ export function WorkbenchSettings({project,call,mode,modeLabels,onMode,onChanged
         {prefs&&(memory||page==='records')&&<>
           {!editing&&<><h3>{memory?'新任务如何使用记忆':'查找历史'}</h3>
             {memory?<>{toggle('useRequirements','参考项目要求','按本项目和画布的适用范围带入要求。')}
-              {toggle('suggestMemory','允许小瓦提出记忆建议','你确认后才会保存为项目要求。')}</>
+              {toggle('suggestMemory','允许'+projectAgentName+'提出记忆建议','你确认后才会保存为项目要求。')}</>
               :toggle('recallHistory','自动查找工作记录','关闭后仍会记录进度，你可以主动查找。')}</>}
           <ProjectMemoryPanel key={page} section={page} call={call} onChanged={onChanged} onEditing={setEditing}
             onLocate={ref=>{onClose();onLocate(ref);}}/>
@@ -76,7 +77,7 @@ export function WorkbenchSettings({project,call,mode,modeLabels,onMode,onChanged
         </>}
         {page==='connections'&&<><h3>模型与连接</h3>
           {link('模型设置',onModels)}
-          {link('用微信找小瓦',onWeChat)}
+          {link('用微信找'+projectAgentName,onWeChat)}
         </>}
       </section>
     </div>

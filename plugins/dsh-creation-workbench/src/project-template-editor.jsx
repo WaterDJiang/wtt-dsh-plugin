@@ -1,3 +1,4 @@
+import { projectAgentName } from './project-agent-name.mjs';
 import React,{useLayoutEffect,useRef,useState} from 'react';
 import {DialogBody,DialogFooter,DialogHeader,UiButton,UiIcon} from './ui/controls.jsx';
 import {ModelSelection} from './model-selection.jsx';
@@ -21,7 +22,7 @@ function TemplateStep({step,patch,models,skillProps,busy}){
       </select></label>
       <label>负责人<select disabled={external||team.loading} value={step.assistantId||''}
         onChange={e=>patch({assistantId:e.target.value||undefined,modelSelection:undefined,selectedSkills:undefined})}>
-        <option value="">{external?'Codex CLI':'小瓦自己做'}</option>
+        <option value="">{external?'Codex CLI':projectAgentName+'自己做'}</option>
         {missing&&<option disabled value={step.assistantId}>原助手不可用</option>}
         {team.assistants.map(a=><option key={a.id} value={a.id}>{a.name}</option>)}
       </select></label>
@@ -84,7 +85,7 @@ export function TemplateEditor({template,titleId,models,skillProps,onSave,onCanc
           {steps.map((step,i)=>{
             const active=opened===step.key;
             const title=step.title||'新步骤';
-            const worker=step.executor==='codex'?'Codex CLI':step.assistantId?owner(step,models.team)?.name||'助手不可用':'小瓦';
+            const worker=step.executor==='codex'?'Codex CLI':step.assistantId?owner(step,models.team)?.name||'助手不可用':projectAgentName;
             return <li key={step.key} ref={active?activeRow:null}>
               <div className="wtt-template-row">
                 <UiButton className="wtt-template-summary" variant="ghost" aria-expanded={active} aria-label={'编辑第 '+(i+1)+' 步 · '+title}

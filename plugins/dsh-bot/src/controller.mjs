@@ -164,6 +164,7 @@ export function controller(ctx, db, sessions) {
     settings,
     report: (id, turn) => [tasks.report(id), chats.discussion(id, turn)].filter(Boolean).join('\n'),
     dispatch: tasks.dispatch,
+    allowsStep: tasks.allowsStep,
     invite: chats.invite,
     receiver: channel.bridge,
     restore: im.restore,

@@ -15,7 +15,7 @@ export async function checkBlankChat(panel) {
 }
 
 export async function chooseExecutionMode(panel,from,to) {
-  const labels={smart:'小瓦安排',plan:'先规划后执行',step:'逐项确认',auto:'全自动'};
+  const labels={smart:'小小瓦安排',plan:'先规划后执行',step:'逐项确认',auto:'全自动'};
   assert(Object.hasOwn(labels,to),'未知 WTT_AGENT_SMOKE_MODE '+to);
   const more=panel.getByRole('region',{name:'更多操作',exact:true});
   await panel.getByRole('button',{name:'更多',exact:true}).click();
@@ -97,7 +97,7 @@ export async function checkProjectAgentLoop(page,canvas,api,fixture,model) {
     }while(Date.now()<deadline);
     throw Error('成果验收冒烟未到达目标状态：'+JSON.stringify({latest,calls:model.calls,reviews:model.reviews,routes:model.routes}));
   };
-  const launcher=canvas.getByRole('button',{name:'打开小瓦'});
+  const launcher=canvas.getByRole('button',{name:'打开小小瓦'});
   const material=canvas.locator(`article[data-card-id="${fixture.nodeId}"] .wcc-card-body`);
   const materialComposer=canvas.locator('.wcc-card-composer:visible');
   const materialModel=materialComposer.locator('.wcc-native-model-selection button[aria-haspopup="menu"]');
@@ -105,7 +105,7 @@ export async function checkProjectAgentLoop(page,canvas,api,fixture,model) {
     await material.click({position:{x:30,y:24}});
     await materialModel.locator('[data-model-id]').waitFor();
     assert.equal(await materialComposer.locator('.wtt-agent-input-actions,.wtt-agent-welcome,.wtt-agent-review').count(),0,
-      '卡旁创作框不能挂载小瓦的聊天、助手或计划控件');
+      '卡旁创作框不能挂载小小瓦的聊天、助手或计划控件');
     const current=await materialModel.getAttribute('title');
     await materialComposer.getByRole('button',{name:'关闭卡片创作框'}).click();
     return current;
@@ -154,7 +154,7 @@ export async function checkProjectAgentLoop(page,canvas,api,fixture,model) {
     await nativeMenu.getByRole('menuitemradio',{name:effortLabel}).click();
     await nativeMenu.waitFor({state:'hidden'});
   }
-  const collapse=panel.getByRole('button',{name:'收起小瓦'});
+  const collapse=panel.getByRole('button',{name:'收起小小瓦'});
   const chatTab=panel.getByRole('button',{name:'聊天',exact:true});
   const plansTab=panel.getByRole('button',{name:'任务进度',exact:true});
   await pickModel(nativeTrigger(approval,'脚本与配套表'),firstModel,/^(Max|最高|最大)$/iu,'cw132-model-menu.png');
@@ -373,6 +373,6 @@ export async function checkProjectAgentLoop(page,canvas,api,fixture,model) {
   assert.deepEqual(cardNode.sourceCardIds??[],[]);
   assert(!board.edges.some(e=>e.target===cardNode.id),'独立成果不应和之前的卡片连线');
   assert(board.nodes.some(n=>n.outputCard?.id===report.receipt.cardId&&n.outputCard.latestVersionId===report.receipt.versionId));
-  console.log('PASS 小瓦安排下多步先确认，安全的单步文字无需再次确认即可交付');
+  console.log('PASS 小小瓦安排下多步先确认，安全的单步文字无需再次确认即可交付');
   console.log('PASS 定位旧卡、新建对话、收起重开均无隐式引用，显式选卡后从笔记新建，独立成果无来源、无连线');
 }

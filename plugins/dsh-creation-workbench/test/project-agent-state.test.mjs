@@ -77,7 +77,7 @@ test('工作台助手按项目覆盖、恢复默认，跨窗口旧表单不得�
   assert.deepEqual((await list()).assistants.at(-1),projectB);
 });
 
-test('首次打开普通画布只读成果进度，不启动小瓦或初始化记忆',async t=>{
+test('首次打开普通画布只读成果进度，不启动小小瓦或初始化记忆',async t=>{
   const workspaceRoot=mkdtempSync(path.join(tmpdir(),'wtt-agent-idle-'));
   const service=new WorkbenchService({workspaceRoot});
   const api=projectAgents({}, {records:new Map()}, {});
@@ -92,7 +92,7 @@ test('首次打开普通画布只读成果进度，不启动小瓦或初始化�
   assert.equal(service.store.db.prepare("SELECT 1 FROM sqlite_schema WHERE name='pa_events'").get(),undefined);
 });
 
-test('小瓦仅增量提示正式上画布的卡片，聊天只保留本会话最近一轮的交付',async t=>{
+test('小小瓦仅增量提示正式上画布的卡片，聊天只保留本会话最近一轮的交付',async t=>{
   const {agent,db,state,progress,requirementId,turn}=fixture(t);
   const prompt=agent.promptContext('session',turn.id);
   assert.match(prompt,/创作任务必须用 plan.*短文案/);
@@ -143,7 +143,7 @@ test('小瓦仅增量提示正式上画布的卡片，聊天只保留本会话�
   assert.equal((await state({view:'chat'})).activity,null);
 });
 
-test('小瓦状态仅在同项目、同视图、同数据且宿主运行状态相同时跳过重读', async t => {
+test('小小瓦状态仅在同项目、同视图、同数据且宿主运行状态相同时跳过重读', async t => {
   const {agent,db,state,native,requirementId,turn,workspaceRoot} = fixture(t);
   const first = await state();
   const {revision} = first;

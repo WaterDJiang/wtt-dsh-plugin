@@ -10,7 +10,7 @@ const labelOf = item=>item.title||item.name;
 const location = (project,canvas)=>'「'+project.name+(canvas?' / '+canvas.title:'')+'」';
 const status = {approval:'等你确认',running:'进行中',paused:'已暂停',done:'已完成',stopped:'已停止',stopping:'正在停止'};
 const askForPlan = '我需要先把计划发给你核对。你可以说「刚才的计划发我看看」。';
-const assistantAddress = new RegExp('^'+projectAgentName+'[，,：:\\s]+','u');
+const assistantAddress = new RegExp('^(?:'+projectAgentName+'|小瓦)[，,：:\\s]+','u');
 
 function filterChoices(items,value) {
   if(!value)return items;

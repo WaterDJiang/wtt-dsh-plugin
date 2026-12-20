@@ -18,7 +18,7 @@ export async function checkProjectAgentIdle(page, canvas, api, model) {
   };
   try {
     const closedBeforeUse = await observe();
-    const launcher = canvas.getByRole('button', { name: '打开小瓦' });
+    const launcher = canvas.getByRole('button', { name: '打开小小瓦' });
     const panel = canvas.locator('.wtt-agent-float.is-open');
     const times = [];
     for (let i = 0; i < 8; i++) {
@@ -35,7 +35,7 @@ export async function checkProjectAgentIdle(page, canvas, api, model) {
         assert.ok(model.evidence.length, '只读工具应已返回记忆');
         assert.ok(!model.calls.some(c => c.name === 'course_save_outline'), '只读请求不应派发创作');
       }
-      await panel.getByRole('button', { name: '收起小瓦' }).click();
+      await panel.getByRole('button', { name: '收起小小瓦' }).click();
     }
     const result = await page.evaluate(async url => (await fetch(url, { method: 'POST',
       body: JSON.stringify({ action: 'project-agent-state', data: {} }) })).json(), api.href);
@@ -49,7 +49,7 @@ export async function checkProjectAgentIdle(page, canvas, api, model) {
   }
 }
 export async function checkProjectAgentStop(page,canvas,api,model){
-  await canvas.getByRole('button',{name:'打开小瓦'}).click();
+  await canvas.getByRole('button',{name:'打开小小瓦'}).click();
   const panel=canvas.locator('.wtt-agent-float.is-open');
   const input=panel.locator('[contenteditable=true]').last();
   await input.click();await input.press('End');await page.keyboard.insertText('从采访写脚本和分镜');await input.press('Enter');
@@ -69,7 +69,7 @@ export async function checkProjectAgentStop(page,canvas,api,model){
 }
 
 export async function checkProjectAgentPages(canvas,api){
-  const launcher=canvas.getByRole('button',{name:'打开小瓦'});
+  const launcher=canvas.getByRole('button',{name:'打开小小瓦'});
   await launcher.click();
   const panel=canvas.locator('.wtt-agent-float.is-open');
   await panel.getByRole('button',{name:'任务进度',exact:true}).click();
@@ -144,7 +144,7 @@ export async function checkProjectAgentPages(canvas,api){
   await step.getByText('制作脚本',{exact:true}).waitFor();
   if(process.env.WTT_SMOKE_ARTIFACTS)await oldest.screenshot({path:path.join(process.env.WTT_SMOKE_ARTIFACTS,'同名任务和步骤.png')});
   await page.setViewportSize(viewport);
-  await panel.getByRole('button',{name:'收起小瓦'}).click();
+  await panel.getByRole('button',{name:'收起小小瓦'}).click();
   const badge=launcher.getByText('100',{exact:true});
   await badge.waitFor();
   assert.equal(await launcher.getAttribute('aria-description'),'100 项待确认');
@@ -155,7 +155,7 @@ export async function checkProjectAgentPages(canvas,api){
   console.log('PASS 分页定位并处理第 101 份待办，工具栏 W 按钮显示其余 100 份');
   await launcher.click();
   await panel.locator('[contenteditable=true]').last().waitFor();
-  assert.equal(await filters.count(),0,'重新打开小瓦时默认显示聊天');
+  assert.equal(await filters.count(),0,'重新打开小小瓦时默认显示聊天');
   await panel.getByRole('button',{name:'任务进度',exact:true}).click();
   await filters.getByRole('button',{name:'全部'}).click();
   await planRows.first().getByRole('button',{name:'步骤设置'}).click();

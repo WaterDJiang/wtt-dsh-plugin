@@ -26,6 +26,12 @@ function projectTeam(services, target) {
 }
 
 export function dispatcher(ctx, settings, services, rules) {
+  function writers(workspace) {
+    return settings
+      .profiles(workspace)
+      .filter((p) => writable(p, 'writer'))
+      .map(({ id, name, revision }) => ({ id, name, revision }))
+  }
   async function create(sessionId, workspace, rpc, intent, signal) {
     const { kind, goal, pageCount, stages, preview } = intent
     const binding = settings.binding(sessionId)
@@ -52,7 +58,13 @@ export function dispatcher(ctx, settings, services, rules) {
     const names = [...goal.matchAll(/[@＠]([^，,。、：:！!@＠\n]+)/gu)].map((x) => x[1].trim())
     const named = []
     let final
-    for (const token of names) {
+    if (intent.project && intent.lead) {
+      final = people.find(
+        (p) => p.id === intent.lead.id && p.revision === intent.lead.revision && writable(p, kind),
+      )
+      if (!final) throw Error('创作机器人配置或权限已变化，请重新发起')
+    }
+    for (const token of intent.project ? [] : names) {
       const matches = [...people, ...(project?.assistants || [])].filter((a) =>
         token.startsWith(a.name),
       )
@@ -291,5 +303,5 @@ export function dispatcher(ctx, settings, services, rules) {
       delete job.assignment
     }
   }
-  return { create, verify, generate }
+  return { create, verify, generate, writers }
 }

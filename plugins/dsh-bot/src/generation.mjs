@@ -76,7 +76,7 @@ function field(value, max, name, line = true) {
   return clean
 }
 
-export function validateDraft(raw, { kind, options, pageCount }, sources) {
+export function citationCheck(options, sources) {
   const used = new Set()
   function references(list, where, limit) {
     if (list == null) list = []
@@ -92,6 +92,16 @@ export function validateDraft(raw, { kind, options, pageCount }, sources) {
       return { id: row.id, quote, label: location(row), hash: row.hash }
     })
   }
+  function finish() {
+    for (const row of sources)
+      if (row.mustCite && !used.has(row.lib))
+        throw Error('缺少必引库「' + row.library + '」的可核验引文')
+  }
+  return { references, finish }
+}
+
+export function validateDraft(raw, { kind, options, pageCount }, sources) {
+  const { references, finish } = citationCheck(options, sources)
   const title = field(raw?.title, 42, '标题')
   let draft
   if (kind === 'lesson') {
@@ -124,9 +134,7 @@ export function validateDraft(raw, { kind, options, pageCount }, sources) {
         : '')
     draft = { kind, title, markdown, refs }
   } else throw Error('不支持的内容类型')
-  for (const row of sources)
-    if (row.mustCite && !used.has(row.lib))
-      throw Error('缺少必引库「' + row.library + '」的可核验引文')
+  finish()
   return draft
 }
 

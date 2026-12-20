@@ -354,7 +354,7 @@ function WechatDialog({ tabs, api, sessionId, enabled, close, updated, visit }) 
                     />
                   ) : (
                     <small>
-                      当前由工作台小瓦接待。更新 WTT 创作工作台至 0.69.0 后可选择机器人或群聊。
+                      当前由工作台的「小小瓦」接待。更新 WTT 创作工作台至 0.69.0 后可选择机器人或群聊。
                     </small>
                   ))}
                 {position && usable && !state.routeVersion && (

@@ -66,7 +66,7 @@ export function AgentHeader({grip,tab,subtitle,call,session,blocked,waiting,sugg
           执行方式 <small>{modeLabels[mode]}</small><UiIcon name="chevronRight" size={14}/>
         </UiButton>}
         <UiButton variant="ghost" aria-label="项目笔记" onClick={invoke(onNotes)}>项目笔记{suggestions>0&&<small>{suggestions} 条待确认</small>}</UiButton>
-        <UiButton variant="ghost" aria-haspopup="dialog" onClick={invoke(onWeChat)}>用微信找小瓦</UiButton>
+        <UiButton variant="ghost" aria-haspopup="dialog" onClick={invoke(onWeChat)}>用微信找{projectAgentName}</UiButton>
       </>}
     </CanvasPopover>}
   </nav>;

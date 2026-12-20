@@ -68,6 +68,7 @@ var Btn = ({ primary, children, ...p }) => /* @__PURE__ */ (0, import_jsx_runtim
   }
 );
 var icons = {
+  next: "M9 6l6 6-6 6",
   folder: "M3 7V5a1 1 0 011-1h5l2 3h9a1 1 0 011 1v10a2 2 0 01-2 2H5a2 2 0 01-2-2V7z M3 10h18",
   book: "M5 19V5a2 2 0 012-2h12v14H7a2 2 0 000 4h12 M17 17v4 M9 8h6",
   note: "M9 18h6m-5 3h4M8 15c0-3-3-3-3-7a7 7 0 0114 0c0 4-3 4-3 7H8z M12 15V9",
@@ -108,6 +109,12 @@ function file64(file) {
     r.onload = () => resolve(r.result.split(",")[1]);
     r.onerror = () => reject(Error("\u8BFB\u53D6\u6587\u4EF6\u5931\u8D25"));
     r.readAsDataURL(file);
+  });
+}
+function updatedAt(timestamp) {
+  return new Date(timestamp).toLocaleString("zh-CN", {
+    dateStyle: "medium",
+    timeStyle: "short"
   });
 }
 function sourceLine(h) {
@@ -157,12 +164,236 @@ function Pagination({ offset, count, onPage }) {
     )
   ] });
 }
+var formats = ".txt,.md,.mdx,.markdown,.pdf,.docx,.doc,.xlsx,.xls,.ppt,.pptx";
+function Help({ title: title2, children }) {
+  const [open, setOpen] = (0, import_react.useState)(false);
+  return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)(
+      "button",
+      {
+        type: "button",
+        className: "kb-help",
+        "aria-label": title2,
+        "aria-haspopup": "dialog",
+        "aria-expanded": open,
+        onClick: () => setOpen(true),
+        children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { "aria-hidden": "true", children: "?" })
+      }
+    ),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)(
+      import_dsh_client_ui_primitives.Modal,
+      {
+        open,
+        title: title2,
+        closeLabel: "\u5173\u95ED\u8BF4\u660E",
+        onClose: () => setOpen(false),
+        className: "wtt-kb-popup",
+        contentClassName: "kb-scroll",
+        children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", { className: "kb-guide", children })
+      }
+    )
+  ] });
+}
+function Entry({ icon, title: title2, description, onClick }) {
+  return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", { type: "button", className: "kb-entry", onClick, children: [
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("i", { children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Icon, { type: icon }) }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", { children: [
+      /* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", { children: title2 }),
+      /* @__PURE__ */ (0, import_jsx_runtime.jsx)("small", { children: description })
+    ] }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Icon, { type: "next" })
+  ] });
+}
+function LibraryEditor({
+  form,
+  edit,
+  save,
+  scopeName,
+  targets,
+  busy,
+  error,
+  fail,
+  renderFactorySlot
+}) {
+  const { mode, target, files = [] } = form;
+  const move = mode === "move", wiki = mode === "wiki" || move, note = mode === "note";
+  const picker = (0, import_react.useRef)(null);
+  const update = (patch) => {
+    fail("");
+    edit({ ...form, ...patch });
+  };
+  const close = () => {
+    if (!busy) {
+      fail("");
+      edit(null);
+    }
+  };
+  const heading = note ? form.id ? "\u7F16\u8F91\u8BB0\u5FC6" : "\u6DFB\u52A0\u8BB0\u5FC6" : move ? "\u66F4\u6539 Wiki \u6587\u4EF6\u5939" : wiki ? "\u8FDE\u63A5\u5DF2\u6709 Wiki" : "\u5BFC\u5165\u672C\u5730\u6587\u4EF6";
+  const submit = note ? "\u4FDD\u5B58\u8BB0\u5FC6" : move ? "\u6838\u5BF9\u5E76\u66F4\u65B0" : wiki ? "\u8FDE\u63A5\u5E76\u540C\u6B65" : !files.length ? target ? "\u5BFC\u5165\u6587\u4EF6" : "\u521B\u5EFA\u7A7A\u8D44\u6599\u5E93" : (target ? "\u5BFC\u5165" : "\u521B\u5EFA\u5E76\u5BFC\u5165") + " " + files.length + " \u4EFD";
+  const setRoot = (root) => {
+    const folder = (s) => (s || "").split(/[\\/]/).filter(Boolean).at(-1)?.slice(0, 100) || "";
+    update({
+      root,
+      name: !form.name || form.name === folder(form.root) ? folder(root) : form.name
+    });
+  };
+  return /* @__PURE__ */ (0, import_jsx_runtime.jsx)(
+    import_dsh_client_ui_primitives.Modal,
+    {
+      open: true,
+      title: heading,
+      className: "wtt-kb-popup",
+      contentClassName: "kb-scroll",
+      closeLabel: "\u5173\u95ED",
+      onClose: close,
+      description: "\u4F7F\u7528\u8303\u56F4 \xB7 " + scopeName,
+      footer: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
+        /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Btn, { disabled: !!busy, onClick: close, children: "\u53D6\u6D88" }),
+        /* @__PURE__ */ (0, import_jsx_runtime.jsx)(
+          Btn,
+          {
+            primary: true,
+            type: "submit",
+            form: "wtt-kb-editor",
+            disabled: !!busy || !!target && !files.length,
+            children: submit
+          }
+        )
+      ] }),
+      children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("form", { id: "wtt-kb-editor", onSubmit: save, children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("fieldset", { disabled: !!busy, className: "kb-fields", children: [
+        note ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", { children: [
+          "\u8BB0\u5FC6\u5185\u5BB9",
+          /* @__PURE__ */ (0, import_jsx_runtime.jsx)(
+            "textarea",
+            {
+              "data-modal-autofocus": true,
+              required: true,
+              maxLength: 1200,
+              placeholder: "\u4F8B\u5982\uFF0C\u5199\u5468\u62A5\u65F6\u5148\u5217\u7ED3\u8BBA\uFF0C\u518D\u5199\u8FDB\u5C55\u548C\u98CE\u9669\u3002",
+              value: form.body,
+              onChange: (e) => update({ body: e.target.value })
+            }
+          ),
+          /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("small", { children: [
+            "\u8BF7\u52FF\u586B\u5199\u5BC6\u7801\u6216\u5BC6\u94A5\u3002",
+            form.body.length,
+            " / 1200"
+          ] })
+        ] }) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
+          wiki ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(import_jsx_runtime.Fragment, { children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { className: "kb-field", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime.jsx)("label", { htmlFor: "wtt-kb-path", children: "Wiki \u6587\u4EF6\u5939" }),
+            /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { className: "kb-folder", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime.jsx)(
+                import_dsh_client_ui_primitives.Input,
+                {
+                  id: "wtt-kb-path",
+                  "data-modal-autofocus": true,
+                  required: true,
+                  placeholder: "\u7C98\u8D34\u6587\u4EF6\u5939\u7684\u5B8C\u6574\u8DEF\u5F84",
+                  value: form.root || "",
+                  onChange: (e) => setRoot(e.target.value)
+                }
+              ),
+              /* @__PURE__ */ (0, import_jsx_runtime.jsx)(
+                DirectoryPicker,
+                {
+                  renderFactorySlot,
+                  onError: fail,
+                  onPicked: setRoot
+                }
+              )
+            ] }),
+            /* @__PURE__ */ (0, import_jsx_runtime.jsx)("small", { children: move ? "\u8BF7\u9009\u62E9\u79FB\u52A8\u540E\u7684\u6587\u4EF6\u5939\uFF0C\u4FDD\u7559\u6587\u6863\u5185\u5BB9\u548C\u76F8\u5BF9\u8DEF\u5F84\u3002" : "\u63D2\u4EF6\u4ECE index.md \u627E\u5230\u6587\u6863\uFF0C\u6BCF\u4E24\u5206\u949F\u68C0\u67E5\u66F4\u65B0\uFF0C\u4E0D\u6539\u52A8\u539F\u6587\u4EF6\u3002" }),
+            /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("details", { className: "kb-path-help", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime.jsx)("summary", { children: "\u8BE5\u9009\u54EA\u4E2A\u6587\u4EF6\u5939\uFF1F" }),
+              /* @__PURE__ */ (0, import_jsx_runtime.jsx)("small", { children: "\u9009\u62E9\u5305\u542B\u4EE5\u4E0B\u4EFB\u4E00\u7D22\u5F15\u7684\u6587\u4EF6\u5939\u3002\u53EA\u6709\u96F6\u6563\u6587\u4EF6\u65F6\uFF0C\u8BF7\u7528\u300C\u5BFC\u5165\u672C\u5730\u6587\u4EF6\u300D\u3002" }),
+              /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("code", { children: [
+                "index.md",
+                /* @__PURE__ */ (0, import_jsx_runtime.jsx)("br", {}),
+                "indexes/index.md",
+                /* @__PURE__ */ (0, import_jsx_runtime.jsx)("br", {}),
+                "wiki/index.md",
+                /* @__PURE__ */ (0, import_jsx_runtime.jsx)("br", {}),
+                "wiki/indexes/index.md"
+              ] })
+            ] })
+          ] }) }) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
+            /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { className: "kb-field", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime.jsx)(
+                "input",
+                {
+                  ref: picker,
+                  type: "file",
+                  multiple: true,
+                  hidden: true,
+                  accept: formats,
+                  onChange: (e) => {
+                    if (e.target.files.length)
+                      update({ files: [...e.target.files] });
+                    e.target.value = "";
+                  }
+                }
+              ),
+              /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(
+                "button",
+                {
+                  "data-modal-autofocus": true,
+                  type: "button",
+                  className: "kb-pick-files",
+                  onClick: () => picker.current.click(),
+                  children: [
+                    /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Icon, { type: "upload" }),
+                    files.length ? "\u91CD\u65B0\u9009\u62E9\u6587\u4EF6" : "\u9009\u62E9\u6587\u4EF6\uFF08\u53EF\u591A\u9009\uFF09"
+                  ]
+                }
+              ),
+              !!files.length && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("small", { className: "kb-selected", children: files.map((f) => f.name).join("\u3001") }),
+              /* @__PURE__ */ (0, import_jsx_runtime.jsx)("small", { children: "PDF\u3001Word\u3001Excel\u3001PPT\u3001Markdown\u3001TXT\uFF0C\u6BCF\u4EFD\u6700\u591A 20 MiB\u3002\u626B\u63CF\u4EF6\u8BF7\u5148\u8BC6\u522B\u6587\u5B57\u3002\u8D44\u6599\u5E93\u4F1A\u5728\u672C\u673A\u4FDD\u5B58\u526F\u672C\u3002" })
+            ] }),
+            !!targets.length && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", { children: [
+              "\u5BFC\u5165\u5230",
+              /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(
+                "select",
+                {
+                  value: target || "",
+                  onChange: (e) => update({ target: e.target.value }),
+                  children: [
+                    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("option", { value: "", children: "\u65B0\u5EFA\u8D44\u6599\u5E93" }),
+                    targets.map((l) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("option", { value: l.id, children: [
+                      l.name,
+                      !l.enabled ? "\uFF08\u5DF2\u505C\u7528\uFF09" : ""
+                    ] }, l.id))
+                  ]
+                }
+              )
+            ] })
+          ] }),
+          !move && !target && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", { children: [
+            "\u8D44\u6599\u5E93\u540D\u79F0",
+            /* @__PURE__ */ (0, import_jsx_runtime.jsx)(
+              import_dsh_client_ui_primitives.Input,
+              {
+                required: true,
+                maxLength: 100,
+                placeholder: wiki ? "\u9ED8\u8BA4\u4F7F\u7528\u6587\u4EF6\u5939\u540D\u79F0" : "\u4F8B\u5982\uFF0C\u4EA7\u54C1\u624B\u518C",
+                value: form.name || "",
+                onChange: (e) => update({ name: e.target.value })
+              }
+            )
+          ] })
+        ] }),
+        busy && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("small", { role: "status", children: busy }),
+        error && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", { role: "alert", children: error })
+      ] }) })
+    }
+  );
+}
 function App({ renderFactorySlot, botTarget }) {
   const [readyScope, loaded] = (0, import_react.useState)(null), [scope, select] = (0, import_react.useState)(""), [data, show] = (0, import_react.useState)({ libraries: [], notes: [], workspaces: [] });
   const [tab, change] = (0, import_react.useState)("\u8D44\u6599\u5E93"), [form, edit] = (0, import_react.useState)(null), [busy, wait] = (0, import_react.useState)(""), [error, fail] = (0, import_react.useState)(""), [notice, tell] = (0, import_react.useState)("");
   const [active, choose] = (0, import_react.useState)(null), [docs, list] = (0, import_react.useState)([]), [offset, page] = (0, import_react.useState)(0), [query, ask] = (0, import_react.useState)(""), [result, answer] = (0, import_react.useState)(null), [view, preview] = (0, import_react.useState)(null);
   const searching = (0, import_react.useRef)(null);
-  const file = (0, import_react.useRef)(null), dialog = (0, import_react.useRef)(null);
+  const dialog = (0, import_react.useRef)(null);
   const lib = data.libraries.find((l) => l.id === active);
   const call = (action, fields, signal) => api(scope, action, fields, signal);
   const options = data.workspaces.filter((w) => w.id !== scope);
@@ -260,11 +491,17 @@ function App({ renderFactorySlot, botTarget }) {
       if (doc) preview({ ...doc, lib: lib2, hit: botTarget });
     });
   }, [botTarget, readyScope, busy]);
+  function start(next) {
+    fail("");
+    tell("");
+    edit(next);
+  }
   async function save(e) {
     e.preventDefault();
     await run(
       async () => {
         if (form.mode === "note") {
+          if (!form.body.trim()) throw Error("\u8BF7\u586B\u5199\u8981\u4FDD\u5B58\u7684\u5185\u5BB9");
           if (scope === "*" && !confirm("\u4FDD\u5B58\u4E3A\u5168\u5C40\u8BB0\u5FC6\uFF1F\u6240\u6709\u9879\u76EE\u90FD\u53EF\u4EE5\u68C0\u7D22\u8FD9\u6761\u5185\u5BB9\u3002"))
             return;
           await call("remember", {
@@ -274,17 +511,27 @@ function App({ renderFactorySlot, botTarget }) {
           });
           change("\u8BB0\u5FC6");
           await refresh(null, 0, 0);
+          tell("\u8BB0\u5FC6\u5DF2\u4FDD\u5B58");
         } else if (form.mode === "move") {
           await call("relocate", { lib: active, root: form.root });
           await refresh(active, 0);
           tell("\u5DF2\u66F4\u65B0 Wiki \u4F4D\u7F6E");
         } else {
-          const newLib = await call("create", {
+          if (!form.target && !form.name?.trim())
+            throw Error("\u8BF7\u586B\u5199\u8D44\u6599\u5E93\u540D\u79F0");
+          if (form.mode === "wiki" && !form.root?.trim())
+            throw Error("\u8BF7\u9009\u62E9 Wiki \u6587\u4EF6\u5939");
+          const key = form.target ? Number(form.target) : (await call("create", {
             name: form.name,
-            root: form.root
-          });
+            root: form.root?.trim()
+          })).id;
           change("\u8D44\u6599\u5E93");
-          await refresh(newLib.id, 0);
+          edit(null);
+          if (form.files?.length) await upload(key, form.files);
+          else {
+            await refresh(key, 0);
+            tell(form.mode === "wiki" ? "Wiki \u5DF2\u8FDE\u63A5" : "\u8D44\u6599\u5E93\u5DF2\u521B\u5EFA");
+          }
         }
         edit(null);
         answer(null);
@@ -293,37 +540,39 @@ function App({ renderFactorySlot, botTarget }) {
       form.mode === "wiki" ? "\u6B63\u5728\u8BFB\u53D6\u76EE\u5F55\u3001\u5EFA\u7ACB\u7D22\u5F15\u2026" : form.mode === "move" ? "\u6838\u5BF9\u7D22\u5F15\u548C\u539F\u4EF6\u2026" : "\u4FDD\u5B58\u4E2D\u2026"
     );
   }
-  async function upload(files) {
-    if (!files.length) return;
-    await run(async () => {
-      const errors = [];
-      let added = 0, skipped = 0;
-      for (const [i, f] of files.entries()) {
-        wait("\u5BFC\u5165 " + (i + 1) + " / " + files.length + " \xB7 " + f.name);
-        try {
-          if (f.size > 20971520) throw Error("\u8D85\u8FC7 20 MiB");
-          const same = (await call("list", { lib: active, filter: f.name })).find((d) => d.path === f.name);
-          if (same && !confirm("\u66FF\u6362\u300C" + f.name + "\u300D\u5728\u672C\u5E93\u4E2D\u7684\u526F\u672C\uFF1F")) {
-            skipped++;
-            continue;
-          }
-          const r = await call("upload", {
-            lib: active,
-            filename: f.name,
-            content: await file64(f),
-            replace: same?.hash
-          });
-          if (r.unchanged) skipped++;
-          else added++;
-        } catch (e) {
-          errors.push(f.name + " \xB7 " + e.message);
+  async function upload(key, files) {
+    const errors = [];
+    let added = 0, skipped = 0;
+    for (const [i, f] of files.entries()) {
+      wait("\u5BFC\u5165 " + (i + 1) + " / " + files.length + " \xB7 " + f.name);
+      try {
+        if (f.size > 20971520) throw Error("\u8D85\u8FC7 20 MiB");
+        const same = (await call("list", { lib: key, filter: f.name })).find(
+          (d) => d.path === f.name
+        );
+        if (same && !confirm("\u66FF\u6362\u300C" + f.name + "\u300D\u5728\u672C\u5E93\u4E2D\u7684\u526F\u672C\uFF1F")) {
+          skipped++;
+          continue;
         }
+        const r = await call("upload", {
+          lib: key,
+          filename: f.name,
+          content: await file64(f),
+          replace: same?.hash
+        });
+        if (r.unchanged) skipped++;
+        else added++;
+      } catch (e) {
+        errors.push(f.name + " \xB7 " + e.message);
       }
-      await refresh(active, 0);
-      answer(null);
-      tell("\u5BFC\u5165 " + added + " \u4EFD\uFF0C\u8DF3\u8FC7 " + skipped + " \u4EFD");
-      if (errors.length) fail(errors.join("\n"));
-    });
+    }
+    await refresh(key, 0);
+    answer(null);
+    tell("\u5DF2\u5BFC\u5165 " + added + " \u4EFD\uFF0C\u8DF3\u8FC7 " + skipped + " \u4EFD");
+    if (errors.length)
+      fail(
+        errors.length + " \u4EFD\u5BFC\u5165\u5931\u8D25\uFF0C\u53EF\u91CD\u65B0\u9009\u62E9\u6587\u4EF6\u3002\n" + errors.join("\n")
+      );
   }
   function open(h) {
     return run(async () => {
@@ -339,14 +588,14 @@ function App({ renderFactorySlot, botTarget }) {
     run(
       async () => {
         await call(action, fields);
-        if (action === "forget" && form?.id === fields.id) edit(null);
+        if (action === "sync") tell("\u5DF2\u68C0\u67E5 Wiki \u66F4\u65B0");
         answer(null);
         await refresh(key, 0);
       },
       action === "sync" ? "\u6B63\u5728\u540C\u6B65\u2026" : "\u66F4\u65B0\u4E2D\u2026"
     );
   }
-  const newNote = () => edit({ mode: "note", body: "" });
+  const newNote = () => start({ mode: "note", body: "" });
   function search(e) {
     e.preventDefault();
     if (!query.trim()) {
@@ -368,11 +617,14 @@ function App({ renderFactorySlot, botTarget }) {
       }
     }, "\u641C\u7D22\u4E2D\u2026");
   }
-  const modes = {
-    new: "\u65B0\u5EFA\u8D44\u6599\u5E93",
-    move: "\u91CD\u65B0\u5B9A\u4F4D Wiki",
-    wiki: "\u8FDE\u63A5 Wiki",
-    note: form?.id ? "\u7F16\u8F91\u8BB0\u5FC6" : "\u65B0\u589E\u8BB0\u5FC6"
+  const scopeName = scope === "*" ? "\u6240\u6709\u9879\u76EE" : data.workspaces.find((w) => w.id === scope)?.title || "\u5F53\u524D\u9879\u76EE";
+  const targets = data.libraries.filter((l) => !l.root && !l.shared);
+  const memory = tab === "\u8BB0\u5FC6";
+  const home = !lib && !memory;
+  const clearSearch = () => {
+    fail("");
+    answer(null);
+    ask("");
   };
   const notes = result?.notes ?? data.notes;
   return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("main", { className: "wtt-kb", children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { className: "kb-inner", children: [
@@ -381,42 +633,61 @@ function App({ renderFactorySlot, botTarget }) {
         /* @__PURE__ */ (0, import_jsx_runtime.jsx)("img", { src: wattter_agent_default, width: "32", height: "32", alt: "" }),
         /* @__PURE__ */ (0, import_jsx_runtime.jsx)("h1", { children: title })
       ] }),
-      /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(
-        "select",
-        {
-          "aria-label": "\u8D44\u6599\u4E0E\u8BB0\u5FC6\u8303\u56F4",
-          value: scope,
-          disabled: !!busy,
-          onChange: (e) => {
-            if (e.target.value === scope) return;
-            loaded(null);
-            reset();
-            change("\u8D44\u6599\u5E93");
-            select(e.target.value);
-            show({
-              ...data,
-              libraries: [],
-              notes: [],
-              noteCount: 0,
-              noteOffset: 0,
-              capture: false
-            });
-          },
-          children: [
-            !scope && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("option", { value: "", disabled: true, children: "\u9009\u62E9\u8303\u56F4" }),
-            /* @__PURE__ */ (0, import_jsx_runtime.jsx)("option", { value: "*", children: "\u5168\u5C40 \xB7 \u6240\u6709\u9879\u76EE" }),
-            data.workspaces.map((w) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("option", { value: w.id, title: w.path, children: [
-              "\u9879\u76EE \xB7 ",
-              w.title
-            ] }, w.id))
-          ]
-        }
-      )
+      scope && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { className: "kb-row kb-scope", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime.jsx)("label", { htmlFor: "kb-scope", children: "\u4F7F\u7528\u8303\u56F4" }),
+        /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(
+          "select",
+          {
+            id: "kb-scope",
+            "aria-label": "\u8D44\u6599\u4E0E\u8BB0\u5FC6\u8303\u56F4",
+            value: scope,
+            disabled: !!busy,
+            onChange: (e) => {
+              if (e.target.value === scope) return;
+              loaded(null);
+              reset();
+              change("\u8D44\u6599\u5E93");
+              select(e.target.value);
+              show({
+                ...data,
+                libraries: [],
+                notes: [],
+                noteCount: 0,
+                noteOffset: 0,
+                capture: false
+              });
+            },
+            children: [
+              /* @__PURE__ */ (0, import_jsx_runtime.jsx)("option", { value: "*", children: "\u5168\u5C40 \xB7 \u6240\u6709\u9879\u76EE" }),
+              data.workspaces.map((w) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("option", { value: w.id, title: w.path, children: [
+                "\u9879\u76EE \xB7 ",
+                w.title
+              ] }, w.id))
+            ]
+          }
+        ),
+        /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(Help, { title: "\u4F7F\u7528\u8303\u56F4\u600E\u4E48\u9009\uFF1F", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", { children: [
+            /* @__PURE__ */ (0, import_jsx_runtime.jsx)("b", { children: "\u5168\u5C40" }),
+            "\u3000\u6240\u6709\u9879\u76EE\u7684\u5BF9\u8BDD\u90FD\u80FD\u4F7F\u7528\uFF0C\u9002\u5408\u4E2A\u4EBA\u504F\u597D\u3001\u901A\u7528\u624B\u518C\u3002"
+          ] }),
+          /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", { children: [
+            /* @__PURE__ */ (0, import_jsx_runtime.jsx)("b", { children: "\u9879\u76EE" }),
+            "\u9002\u5408\u9879\u76EE\u8981\u6C42\u548C\u5185\u90E8\u8D44\u6599\u3002\u53EF\u5355\u72EC\u5171\u4EAB\u8D44\u6599\u5E93\uFF0C\u8BB0\u5FC6\u53EA\u5728\u672C\u9879\u76EE\u4F7F\u7528\u3002"
+          ] }),
+          /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", { children: "\u8FD9\u91CC\u51B3\u5B9A\u4F60\u5728\u9762\u677F\u91CC\u67E5\u770B\u548C\u4FDD\u5B58\u7684\u5185\u5BB9\u3002\u804A\u5929\u65F6\uFF0CDSH \u6839\u636E\u5DE5\u4F5C\u76EE\u5F55\u8BC6\u522B\u9879\u76EE\uFF0C\u627E\u4E0D\u5230\u9879\u76EE\u65F6\u53EA\u67E5\u5168\u5C40\u3002" })
+        ] })
+      ] })
     ] }),
     !scope && error && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", { role: "alert", children: error }),
     !scope && !error && readyScope === "" && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
-      /* @__PURE__ */ (0, import_jsx_runtime.jsx)("h2", { className: "kb-pick", children: "\u9009\u62E9\u8D44\u6599\u548C\u8BB0\u5FC6\u7684\u4F7F\u7528\u8303\u56F4" }),
+      /* @__PURE__ */ (0, import_jsx_runtime.jsx)("h2", { className: "kb-pick", children: "\u54EA\u4E9B\u9879\u76EE\u53EF\u4EE5\u4F7F\u7528\u8FD9\u4E9B\u5185\u5BB9\uFF1F" }),
       /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { className: "kb-grid", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", { className: "kb-card kb-item", onClick: () => select("*"), children: [
+          /* @__PURE__ */ (0, import_jsx_runtime.jsx)("i", { children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Icon, { type: "book" }) }),
+          /* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", { children: "\u5168\u5C40 \xB7 \u6240\u6709\u9879\u76EE" }),
+          /* @__PURE__ */ (0, import_jsx_runtime.jsx)("small", { children: "\u901A\u7528\u624B\u518C\u3001\u4E2A\u4EBA\u504F\u597D" })
+        ] }),
         data.workspaces.map((w) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(
           "button",
           {
@@ -424,17 +695,15 @@ function App({ renderFactorySlot, botTarget }) {
             onClick: () => select(w.id),
             children: [
               /* @__PURE__ */ (0, import_jsx_runtime.jsx)("i", { children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Icon, { type: "folder" }) }),
-              /* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", { children: w.title }),
+              /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("strong", { children: [
+                "\u9879\u76EE \xB7 ",
+                w.title
+              ] }),
               /* @__PURE__ */ (0, import_jsx_runtime.jsx)("small", { children: w.path })
             ]
           },
           w.id
-        )),
-        /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", { className: "kb-card kb-item", onClick: () => select("*"), children: [
-          /* @__PURE__ */ (0, import_jsx_runtime.jsx)("i", { children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Icon, { type: "book" }) }),
-          /* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", { children: "\u5168\u5C40" }),
-          /* @__PURE__ */ (0, import_jsx_runtime.jsx)("small", { children: "\u6240\u6709\u9879\u76EE\u5747\u53EF\u4F7F\u7528" })
-        ] })
+        ))
       ] })
     ] }),
     busy === "\u641C\u7D22\u4E2D\u2026" && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { className: "kb-row kb-between", role: "status", children: [
@@ -459,87 +728,194 @@ function App({ renderFactorySlot, botTarget }) {
           },
           t
         )),
-        /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", { className: "kb-auto", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { className: "kb-setting", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [
+            /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { className: "kb-setting-title", children: [
+              "\u5BF9\u8BDD\u65F6\u81EA\u52A8\u67E5\u8D44\u6599\u548C\u8BB0\u5FC6",
+              /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(Help, { title: "\u5BF9\u8BDD\u65F6\u4F1A\u67E5\u54EA\u4E9B\u5185\u5BB9\uFF1F", children: [
+                /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", { children: "\u5F00\u542F\u540E\uFF0C\u6240\u6709\u9879\u76EE\u7684 DSH \u5BF9\u8BDD\u90FD\u4F1A\u6309\u95EE\u9898\u67E5\u627E\u5168\u5C40\u3001\u672C\u9879\u76EE\u548C\u5171\u4EAB\u7ED9\u672C\u9879\u76EE\u7684\u5185\u5BB9\u3002" }),
+                /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", { children: "\u6700\u591A\u5C06 4 \u4EFD\u8D44\u6599\u7684\u7247\u6BB5\u548C 3 \u6761\u8BB0\u5FC6\u53D1\u7ED9\u5F53\u524D\u6A21\u578B\u3002\u6CA1\u6709\u5339\u914D\u6216\u67E5\u627E\u8D85\u65F6\u5C31\u8DF3\u8FC7\u3002\u8FD9\u4E2A\u5F00\u5173\u53EA\u67E5\u627E\u5185\u5BB9\uFF0C\u4E0D\u4F1A\u628A\u804A\u5929\u5199\u5165\u8BB0\u5FC6\u3002" }),
+                /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", { children: [
+                  "\u5173\u95ED\u540E\u4ECD\u53EF\u5728\u8FD9\u91CC\u641C\u7D22\uFF0C\u5386\u53F2\u5BF9\u8BDD\u4FDD\u7559\u5DF2\u6709\u5F15\u7528\u3002\u5728 DSH \u539F\u751F\u5BF9\u8BDD\u91CC\u4E5F\u53EF\u4EE5\u8F93\u5165 ",
+                  /* @__PURE__ */ (0, import_jsx_runtime.jsx)("code", { children: "/wtt-search \u5173\u952E\u8BCD" }),
+                  "\u3002"
+                ] })
+              ] })
+            ] }),
+            /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("small", { children: [
+              "\u6240\u6709\u9879\u76EE \xB7",
+              " ",
+              data.auto ? "\u76F8\u5173\u5185\u5BB9\u4F1A\u53D1\u9001\u7ED9\u5F53\u524D\u6A21\u578B" : "\u5DF2\u5173\u95ED\uFF0C\u53EF\u624B\u52A8\u641C\u7D22"
+            ] })
+          ] }),
           /* @__PURE__ */ (0, import_jsx_runtime.jsx)(
-            "input",
+            import_dsh_client_ui_primitives.Switch,
             {
-              type: "checkbox",
+              label: "\u5BF9\u8BDD\u65F6\u81EA\u52A8\u67E5\u8D44\u6599\u548C\u8BB0\u5FC6",
               checked: !!data.auto,
-              onChange: (e) => {
-                const enabled = e.target.checked;
+              onChange: (enabled) => {
                 if (!enabled || confirm(
-                  "\u5BF9\u5168\u90E8\u9879\u76EE\u5F00\u542F\u81EA\u52A8\u5F15\u7528\uFF1F\u76F8\u5173\u5168\u5C40\u548C\u5F53\u524D\u9879\u76EE\u8D44\u6599\u4F1A\u52A0\u5165\u65B0\u8BF7\u6C42\uFF0C\u53D1\u9001\u7ED9\u5F53\u524D\u5BF9\u8BDD\u6A21\u578B\u3002"
+                  "\u4E3A\u6240\u6709\u9879\u76EE\u5F00\u542F\u81EA\u52A8\u67E5\u627E\uFF1F\n\n\u6BCF\u6B21\u63D0\u95EE\u65F6\uFF0C\u5339\u914D\u7684\u5168\u5C40\u3001\u672C\u9879\u76EE\u548C\u5171\u4EAB\u8D44\u6599\u7247\u6BB5\u53CA\u8BB0\u5FC6\u4F1A\u53D1\u9001\u7ED9\u5F53\u524D\u5BF9\u8BDD\u6A21\u578B\u3002"
                 ))
                   mutate("auto", { enabled });
               }
             }
-          ),
-          "\u5BF9\u8BDD\u81EA\u52A8\u5F15\u7528"
+          )
         ] })
       ] }),
-      lib && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", { className: "kb-back", onClick: reset, children: "\u2190 \u5168\u90E8\u8D44\u6599\u5E93" }),
-      /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { className: "kb-row kb-between", children: [
-        /* @__PURE__ */ (0, import_jsx_runtime.jsx)("h2", { children: lib?.name ?? (tab === "\u8D44\u6599\u5E93" ? "\u6211\u7684\u8D44\u6599\u5E93" : "\u6211\u7684\u8BB0\u5FC6") }),
-        /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", { className: "kb-row", children: lib ? lib.shared ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("small", { children: "\u53EA\u8BFB\u5171\u4EAB" }) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
-          lib.root ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(
-            Btn,
-            {
-              primary: true,
-              onClick: () => mutate("sync", { lib: active }),
-              children: "\u540C\u6B65"
-            }
-          ) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Btn, { primary: true, onClick: () => file.current.click(), children: "\u5BFC\u5165\u6587\u4EF6" }),
+      home && !result && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { className: "kb-entries", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime.jsx)(
+          Entry,
+          {
+            icon: "folder",
+            title: "\u8FDE\u63A5\u5DF2\u6709 Wiki",
+            description: "\u9009\u62E9\u542B index.md \u7684\u6587\u4EF6\u5939\uFF0C\u539F\u6587\u4EF6\u53EA\u8BFB",
+            onClick: () => start({ mode: "wiki" })
+          }
+        ),
+        /* @__PURE__ */ (0, import_jsx_runtime.jsx)(
+          Entry,
+          {
+            icon: "upload",
+            title: "\u5BFC\u5165\u672C\u5730\u6587\u4EF6",
+            description: "\u628A PDF\u3001Word\u3001\u8868\u683C\u7B49\u5B58\u5165\u65B0\u5E93\u6216\u5DF2\u6709\u5E93",
+            onClick: () => start({ mode: "new" })
+          }
+        )
+      ] }),
+      memory && !result && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
+        /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { className: "kb-row kb-between", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [
+            /* @__PURE__ */ (0, import_jsx_runtime.jsx)("h2", { children: scope === "*" ? "\u901A\u7528\u504F\u597D" : "\u9879\u76EE\u8981\u6C42\u4E0E\u504F\u597D" }),
+            scope === "*" && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("small", { children: "\u60F3\u5728\u5BF9\u8BDD\u91CC\u4FDD\u5B58\u8BB0\u5FC6\uFF1F\u5148\u5728\u300C\u4F7F\u7528\u8303\u56F4\u300D\u9009\u62E9\u5177\u4F53\u9879\u76EE\u3002" })
+          ] }),
+          /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Btn, { primary: true, onClick: newNote, children: "\uFF0B \u6DFB\u52A0\u8BB0\u5FC6" })
+        ] }),
+        scope !== "*" && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { className: "kb-setting kb-capture", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [
+            /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { className: "kb-setting-title", children: [
+              "\u7528\u300C\u8BB0\u4F4F\uFF1A\u300D\u4FDD\u5B58\u9879\u76EE\u8BB0\u5FC6",
+              /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(Help, { title: "\u600E\u6837\u4ECE\u5BF9\u8BDD\u4FDD\u5B58\u8BB0\u5FC6\uFF1F", children: [
+                /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", { children: "\u5F00\u542F\u540E\uFF0C\u5728\u672C\u9879\u76EE\u7684 DSH \u6216\u5C0F\u74E6\u5BF9\u8BDD\u91CC\u5355\u72EC\u53D1\u4E00\u884C\uFF0C\u4F8B\u5982\u300C\u8BB0\u4F4F\uFF1A\u6240\u6709\u62A5\u4EF7\u90FD\u7528\u4EBA\u6C11\u5E01\u300D\u3002" }),
+                /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", { children: "\u666E\u901A\u6D88\u606F\u4E0D\u4F1A\u53D8\u6210\u8BB0\u5FC6\u3002\u4E34\u65F6\u8981\u6C42\u3001\u8DE8\u9879\u76EE\u8981\u6C42\u548C\u7591\u4F3C\u5BC6\u94A5\u7B49\u4F1A\u8DF3\u8FC7\u3002\u8BF7\u5728\u8FD9\u91CC\u6838\u5BF9\u4FDD\u5B58\u7ED3\u679C\uFF0C\u5173\u95ED\u6B64\u9879\u4F1A\u4FDD\u7559\u5DF2\u6709\u8BB0\u5FC6\u3002" }),
+                /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", { children: [
+                  "DSH \u539F\u751F\u9879\u76EE\u5BF9\u8BDD\u8FD8\u53EF\u4EE5\u76F4\u63A5\u4F7F\u7528",
+                  " ",
+                  /* @__PURE__ */ (0, import_jsx_runtime.jsx)("code", { children: "/wtt-remember \u5185\u5BB9" }),
+                  "\uFF0C\u65E0\u9700\u5F00\u542F\u6B64\u9879\u3002"
+                ] })
+              ] })
+            ] }),
+            /* @__PURE__ */ (0, import_jsx_runtime.jsx)("small", { children: "\u4EC5\u672C\u9879\u76EE \xB7 \u5355\u72EC\u53D1\u9001\u4E00\u884C\uFF0C\u5982\u300C\u8BB0\u4F4F\uFF1A\u5468\u62A5\u5148\u5199\u7ED3\u8BBA\u300D" })
+          ] }),
           /* @__PURE__ */ (0, import_jsx_runtime.jsx)(
-            "input",
+            import_dsh_client_ui_primitives.Switch,
             {
-              ref: file,
-              type: "file",
-              hidden: true,
-              multiple: true,
-              accept: ".txt,.md,.mdx,.markdown,.pdf,.docx,.doc,.xlsx,.xls,.ppt,.pptx",
-              onChange: (e) => {
-                upload([...e.target.files]);
-                e.target.value = "";
-              }
-            }
-          ),
-          /* @__PURE__ */ (0, import_jsx_runtime.jsx)(
-            Btn,
-            {
-              onClick: () => mutate("enabled", {
-                lib: active,
-                enabled: !lib.enabled
-              }),
-              children: lib.enabled ? "\u505C\u7528" : "\u542F\u7528"
-            }
-          ),
-          /* @__PURE__ */ (0, import_jsx_runtime.jsx)(
-            Btn,
-            {
-              onClick: () => {
-                if (confirm(
-                  lib.root ? "\u89E3\u9664\u8FDE\u63A5\u5E76\u6E05\u9664\u7D22\u5F15\uFF1F\u4FDD\u7559\u539F\u59CB\u6587\u4EF6\u3002" : "\u5220\u9664\u6B64\u5E93\u53CA\u5176\u4E2D\u6240\u6709\u5BFC\u5165\u526F\u672C\uFF1F\u6B64\u64CD\u4F5C\u4E0D\u53EF\u64A4\u9500\u3002"
-                ))
-                  mutate("remove", { lib: active }, null);
-              },
-              children: lib.root ? "\u89E3\u9664\u8FDE\u63A5" : "\u5220\u9664\u5E93"
+              checked: !!data.capture,
+              label: "\u7528\u300C\u8BB0\u4F4F\uFF1A\u300D\u4FDD\u5B58\u9879\u76EE\u8BB0\u5FC6",
+              onChange: (enabled) => mutate("capture", { enabled })
             }
           )
-        ] }) : tab === "\u8BB0\u5FC6" ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Btn, { primary: true, onClick: newNote, children: "\uFF0B \u65B0\u589E\u8BB0\u5FC6" }) : data.libraries.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
-          /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Btn, { onClick: () => edit({ mode: "wiki" }), children: "\u8FDE\u63A5 Wiki" }),
-          /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Btn, { primary: true, onClick: () => edit({ mode: "new" }), children: "\uFF0B \u65B0\u5EFA\u8D44\u6599\u5E93" })
-        ] }) })
+        ] })
       ] }),
-      lib?.shared && lib.offline && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", { className: "kb-meta", children: "\u6765\u6E90\u79BB\u7EBF\u6216\u7D22\u5F15\u5DF2\u53D8\u66F4\uFF0C\u5DF2\u6682\u505C\u5F15\u7528\u3002" }),
-      lib && !lib.shared && lib.root && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { className: "kb-row kb-meta", children: [
-        /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: lib.offline ? "\u7D22\u5F15\u5DF2\u53D8\u66F4\u6216\u6765\u6E90\u79BB\u7EBF\uFF0C\u5DF2\u6682\u505C\u5F15\u7528\u3002\u8BF7\u540C\u6B65\u6216\u91CD\u65B0\u5B9A\u4F4D\u3002" : lib.root }),
-        /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Btn, { onClick: () => edit({ mode: "move", root: "" }), children: "\u91CD\u65B0\u5B9A\u4F4D" })
+      lib && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
+        /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", { className: "kb-back", onClick: reset, children: "\u2190 \u8FD4\u56DE\u8D44\u6599\u5E93" }),
+        /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { className: "kb-row kb-between", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [
+            /* @__PURE__ */ (0, import_jsx_runtime.jsx)("h2", { children: lib.name }),
+            /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("small", { children: [
+              lib.root ? "\u672C\u5730 Wiki" : "\u5BFC\u5165\u6587\u4EF6",
+              " \xB7 ",
+              lib.count,
+              " \u4EFD",
+              lib.shared ? " \xB7 \u6765\u81EA\u5176\u4ED6\u9879\u76EE\uFF0C\u53EA\u8BFB" : "",
+              !lib.enabled ? " \xB7 \u5DF2\u6682\u505C\u68C0\u7D22\u548C\u5171\u4EAB" : ""
+            ] })
+          ] }),
+          !lib.shared && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { className: "kb-row", children: [
+            lib.root ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(
+              Btn,
+              {
+                primary: true,
+                onClick: () => mutate("sync", { lib: active }),
+                children: "\u7ACB\u5373\u540C\u6B65"
+              }
+            ) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(
+              Btn,
+              {
+                primary: true,
+                onClick: () => start({ mode: "new", target: String(active) }),
+                children: "\u5BFC\u5165\u6587\u4EF6"
+              }
+            ),
+            /* @__PURE__ */ (0, import_jsx_runtime.jsx)(
+              Btn,
+              {
+                onClick: () => {
+                  if (!lib.enabled || confirm(
+                    "\u6682\u505C\u300C" + lib.name + "\u300D\u7684\u68C0\u7D22\u548C\u5171\u4EAB\uFF1F\u4FDD\u7559\u5E93\u5185\u8D44\u6599\uFF0C\u53EF\u968F\u65F6\u6062\u590D\u3002"
+                  ))
+                    mutate("enabled", {
+                      lib: active,
+                      enabled: !lib.enabled
+                    });
+                },
+                children: lib.enabled ? "\u6682\u505C\u4F7F\u7528" : "\u6062\u590D\u4F7F\u7528"
+              }
+            ),
+            /* @__PURE__ */ (0, import_jsx_runtime.jsx)(
+              Btn,
+              {
+                variant: "ghost",
+                onClick: () => {
+                  if (confirm(
+                    lib.root ? "\u65AD\u5F00\u300C" + lib.name + "\u300D\u5E76\u6E05\u9664\u672C\u5730\u7D22\u5F15\uFF1F\u539F\u6587\u4EF6\u4F1A\u4FDD\u7559\u3002" : "\u5220\u9664\u300C" + lib.name + "\u300D\u53CA\u5176\u4E2D\u6240\u6709\u5BFC\u5165\u526F\u672C\uFF1F\u539F\u6587\u4EF6\u4F1A\u4FDD\u7559\uFF0C\u5220\u9664\u540E\u65E0\u6CD5\u6062\u590D\u672C\u5E93\u3002"
+                  ))
+                    mutate("remove", { lib: active }, null);
+                },
+                children: lib.root ? "\u65AD\u5F00\u8FDE\u63A5" : "\u5220\u9664\u8D44\u6599\u5E93"
+              }
+            )
+          ] })
+        ] }),
+        lib.offline && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", { role: "alert", children: lib.shared ? "\u6765\u6E90\u4E0D\u53EF\u7528\uFF0C\u8BF7\u8054\u7CFB\u5171\u4EAB\u65B9\u540C\u6B65\u8D44\u6599\u3002" : "\u627E\u4E0D\u5230\u539F\u7D22\u5F15\u6216\u6587\u4EF6\u5DF2\u53D8\u52A8\u3002\u8BF7\u5148\u540C\u6B65\uFF0C\u76EE\u5F55\u5DF2\u79FB\u52A8\u65F6\u8BF7\u66F4\u6539\u6587\u4EF6\u5939\u3002" }),
+        lib.root && !lib.shared && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("details", { className: "kb-meta", open: lib.offline, children: [
+          /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("summary", { children: [
+            "\u540C\u6B65\u8BE6\u60C5 \xB7",
+            " ",
+            lib.updated ? updatedAt(lib.updated) : "\u7B49\u5F85\u9996\u6B21\u540C\u6B65"
+          ] }),
+          /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { className: "kb-row", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", { children: [
+              lib.root,
+              "/",
+              lib.summary.indexRel
+            ] }),
+            /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Btn, { onClick: () => start({ mode: "move", root: "" }), children: "\u66F4\u6539\u6587\u4EF6\u5939" })
+          ] }),
+          /* @__PURE__ */ (0, import_jsx_runtime.jsx)("small", { children: "\u542F\u7528\u65F6\u6BCF\u4E24\u5206\u949F\u68C0\u67E5\u4E00\u6B21\u53D8\u5316\uFF0C\u4E0D\u4F1A\u6539\u5199\u539F\u6587\u4EF6\u3002" })
+        ] }, lib.id),
+        lib.summary.missing?.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("details", { children: [
+          /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("summary", { children: [
+            "\u65E0\u6CD5\u6253\u5F00\u7684\u94FE\u63A5 \xB7 ",
+            lib.summary.missing.length
+          ] }),
+          lib.summary.missing.join("\u3001")
+        ] }),
+        lib.summary.failed > 0 && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("details", { children: [
+          /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("summary", { children: [
+            lib.summary.failed,
+            " \u4EFD\u672A\u5BFC\u5165"
+          ] }),
+          lib.summary.errors.join("\u3001")
+        ] })
       ] }),
       lib && scope !== "*" && !lib.shared && available.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("details", { className: "kb-share", children: [
         /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("summary", { children: [
           "\u5171\u4EAB\u7ED9\u5176\u4ED6\u9879\u76EE",
           lib.recipients.length ? " \xB7 " + lib.recipients.length : ""
         ] }),
+        /* @__PURE__ */ (0, import_jsx_runtime.jsx)("small", { children: "\u52FE\u9009\u540E\uFF0C\u5BF9\u65B9\u53EF\u67E5\u770B\u6B64\u5E93\u548C\u540E\u7EED\u66F4\u65B0\u3002\u53D6\u6D88\u52FE\u9009\u5373\u53EF\u64A4\u9500\uFF0C\u8BB0\u5FC6\u4E0D\u4F1A\u5171\u4EAB\u3002" }),
         available.map((w) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", { title: w.path, children: [
           /* @__PURE__ */ (0, import_jsx_runtime.jsx)(
             "input",
@@ -549,7 +925,7 @@ function App({ renderFactorySlot, botTarget }) {
               onChange: (e) => {
                 const enabled = e.target.checked;
                 if (!enabled || confirm(
-                  "\u5141\u8BB8\u300C" + w.title + "\u300D\u68C0\u7D22\u548C\u9884\u89C8\u6B64\u5E93\u7684\u5168\u90E8\u8D44\u6599\u53CA\u540E\u7EED\u66F4\u65B0\uFF1F\u5F00\u542F\u81EA\u52A8\u5F15\u7528\u540E\uFF0C\u76F8\u5173\u5185\u5BB9\u4F1A\u53D1\u9001\u7ED9\u5BF9\u8BDD\u6A21\u578B\u3002"
+                  "\u5141\u8BB8\u300C" + w.title + "\u300D\u68C0\u7D22\u548C\u9884\u89C8\u6B64\u5E93\u7684\u5168\u90E8\u8D44\u6599\u53CA\u540E\u7EED\u66F4\u65B0\uFF1F\u5F00\u542F\u5BF9\u8BDD\u81EA\u52A8\u67E5\u627E\u540E\uFF0C\u76F8\u5173\u5185\u5BB9\u4F1A\u53D1\u9001\u7ED9\u5F53\u524D\u6A21\u578B\u3002"
                 ))
                   mutate("share", {
                     lib: active,
@@ -563,115 +939,31 @@ function App({ renderFactorySlot, botTarget }) {
           /* @__PURE__ */ (0, import_jsx_runtime.jsx)("small", { children: w.path })
         ] }, w.id))
       ] }, lib.id),
-      form && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("form", { className: "kb-card kb-form", onSubmit: save, children: [
-        /* @__PURE__ */ (0, import_jsx_runtime.jsx)("h3", { children: modes[form.mode] }),
-        form.mode === "note" ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(
-          "textarea",
-          {
-            autoFocus: true,
-            required: true,
-            maxLength: "1200",
-            placeholder: "\u8F93\u5165\u5E0C\u671B\u8BB0\u4F4F\u7684\u5185\u5BB9",
-            "aria-label": "\u8BB0\u5FC6\u5185\u5BB9",
-            value: form.body,
-            onChange: (e) => edit({ ...form, body: e.target.value })
+      form && /* @__PURE__ */ (0, import_jsx_runtime.jsx)(
+        LibraryEditor,
+        {
+          ...{
+            form,
+            edit,
+            save,
+            scopeName,
+            targets,
+            busy,
+            error,
+            fail,
+            renderFactorySlot
           }
-        ) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
-          form.mode !== "move" && /* @__PURE__ */ (0, import_jsx_runtime.jsx)(
-            import_dsh_client_ui_primitives.Input,
-            {
-              autoFocus: true,
-              required: true,
-              maxLength: 100,
-              placeholder: "\u8D44\u6599\u5E93\u540D\u79F0",
-              "aria-label": "\u8D44\u6599\u5E93\u540D\u79F0",
-              value: form.name || "",
-              onChange: (e) => edit({ ...form, name: e.target.value })
-            }
-          ),
-          (form.mode === "wiki" || form.mode === "move") && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
-            /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { className: "kb-folder", children: [
-              /* @__PURE__ */ (0, import_jsx_runtime.jsx)(
-                import_dsh_client_ui_primitives.Input,
-                {
-                  required: true,
-                  placeholder: "\u7C98\u8D34 Wiki \u6839\u76EE\u5F55\u7684\u7EDD\u5BF9\u8DEF\u5F84",
-                  "aria-label": "Wiki \u6839\u76EE\u5F55",
-                  value: form.root || "",
-                  onChange: (e) => edit({ ...form, root: e.target.value })
-                }
-              ),
-              /* @__PURE__ */ (0, import_jsx_runtime.jsx)(
-                DirectoryPicker,
-                {
-                  renderFactorySlot,
-                  onError: fail,
-                  onPicked: (path) => {
-                    const name2 = path.split(/[\\/]/).filter(Boolean).at(-1) || "";
-                    edit({
-                      ...form,
-                      root: path,
-                      name: form.name || name2.slice(0, 100)
-                    });
-                  }
-                }
-              )
-            ] }),
-            /* @__PURE__ */ (0, import_jsx_runtime.jsx)("small", { children: form.mode === "move" ? "\u8BF7\u8F93\u5165\u79FB\u52A8\u540E\u7684\u5B8C\u6574\u76EE\u5F55\uFF0C\u5361\u7247\u76F8\u5BF9\u8DEF\u5F84\u548C\u5185\u5BB9\u987B\u4FDD\u6301\u4E00\u81F4\u3002" : "\u53EA\u8BFB\u8FDE\u63A5\u3002\u8BF7\u9009\u62E9\u5305\u542B index.md \u6216 wiki \u7D22\u5F15\u7684\u76EE\u5F55\u3002" })
-          ] })
-        ] }),
-        /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { className: "kb-row kb-between", children: [
-          /* @__PURE__ */ (0, import_jsx_runtime.jsx)("small", { children: scope === "*" ? "\u5168\u5C40\u53EF\u7528" : "\u5F53\u524D\u9879\u76EE" }),
-          /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { className: "kb-row", children: [
-            /* @__PURE__ */ (0, import_jsx_runtime.jsx)(
-              Btn,
-              {
-                onClick: () => {
-                  edit(null);
-                  fail("");
-                },
-                children: "\u53D6\u6D88"
-              }
-            ),
-            /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Btn, { primary: true, type: "submit", children: "\u4FDD\u5B58" })
-          ] })
-        ] })
-      ] }),
-      lib && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { className: "kb-meta", children: [
-        lib.count,
-        " \u4EFD \xB7",
-        " ",
-        lib.root ? "\u672C\u5730 Wiki" : "Markdown\u3001TXT\u3001\u6587\u672C PDF\u3001Word\u3001Excel\u3001PPT \xB7 \u5355\u4EFD \u2264 20 MiB",
-        !lib.enabled && " \xB7 \u5DF2\u505C\u7528",
-        lib.root && !lib.shared && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
-          " ",
-          "\xB7 ",
-          lib.summary.indexRel,
-          " \xB7",
-          " ",
-          lib.updated ? new Date(lib.updated).toLocaleString() : "\u540C\u6B65\u4E2D"
-        ] }),
-        lib.summary.missing?.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("details", { children: [
-          /* @__PURE__ */ (0, import_jsx_runtime.jsx)("summary", { children: "\u5F85\u6838\u5BF9\u94FE\u63A5" }),
-          lib.summary.missing.join("\u3001")
-        ] }),
-        lib.summary.failed > 0 && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("details", { children: [
-          /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("summary", { children: [
-            lib.summary.failed,
-            " \u4EFD\u672A\u5BFC\u5165"
-          ] }),
-          lib.summary.errors.join("\u3001")
-        ] })
-      ] }),
-      tab === "\u8D44\u6599\u5E93" && (lib || data.libraries.length > 0 || data.notes.length > 0) && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("form", { className: "kb-find", onSubmit: search, children: [
+        }
+      ),
+      (lib && lib.enabled && !lib.offline && lib.count > 0 || !lib && (home && data.libraries.length > 0 || data.noteCount > 0)) && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("form", { className: "kb-find", onSubmit: search, children: [
         /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Icon, { type: "search" }),
         /* @__PURE__ */ (0, import_jsx_runtime.jsx)(
           "input",
           {
             maxLength: 2e3,
             type: "search",
-            "aria-label": "\u641C\u7D22\u8D44\u6599",
-            placeholder: lib ? "\u641C\u7D22\u672C\u5E93\u6B63\u6587\u548C\u6807\u9898" : "\u641C\u7D22\u5F53\u524D\u8303\u56F4\u7684\u8D44\u6599\u548C\u8BB0\u5FC6",
+            "aria-label": memory ? "\u641C\u7D22\u8BB0\u5FC6" : "\u641C\u7D22\u8D44\u6599",
+            placeholder: lib ? "\u5728\u8FD9\u4E2A\u8D44\u6599\u5E93\u4E2D\u641C\u7D22\u6807\u9898\u6216\u6B63\u6587" : memory ? "\u641C\u7D22\u8BB0\u5FC6\u4E2D\u7684\u5173\u952E\u8BCD" : "\u641C\u7D22" + (scope === "*" ? "\u5168\u5C40" : "\u672C\u9879\u76EE") + "\u8D44\u6599\u548C\u8BB0\u5FC6",
             value: query,
             onChange: (e) => {
               ask(e.target.value);
@@ -681,24 +973,21 @@ function App({ renderFactorySlot, botTarget }) {
         ),
         /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Btn, { type: "submit", children: "\u641C\u7D22" })
       ] }),
-      /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", { role: "status", children: busy === "\u641C\u7D22\u4E2D\u2026" ? "" : busy || notice }),
-      error && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", { role: "alert", children: error }),
+      !form && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
+        /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", { role: "status", children: busy === "\u641C\u7D22\u4E2D\u2026" ? "" : busy || notice }),
+        error && !view && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", { role: "alert", children: error })
+      ] }),
       result ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
         /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { className: "kb-row kb-between", children: [
-          /* @__PURE__ */ (0, import_jsx_runtime.jsx)("h3", { children: "\u641C\u7D22\u7ED3\u679C" }),
-          /* @__PURE__ */ (0, import_jsx_runtime.jsx)(
-            Btn,
-            {
-              onClick: () => {
-                answer(null);
-                ask("");
-              },
-              children: "\u8FD4\u56DE"
-            }
-          )
+          /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("h3", { children: [
+            "\u641C\u7D22\u7ED3\u679C \xB7",
+            " ",
+            (!memory ? result.hits.length : 0) + result.notes.length
+          ] }),
+          /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Btn, { onClick: clearSearch, children: "\u6E05\u9664\u641C\u7D22" })
         ] }),
-        !result.hits.length && !result.notes.length && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", { children: "\u672A\u627E\u5230\u76F8\u5173\u5185\u5BB9" }),
-        result.hits.map((h) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(
+        (memory || !result.hits.length) && !result.notes.length && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", { children: "\u6CA1\u6709\u5339\u914D\u7684\u5185\u5BB9\u3002\u8BD5\u8BD5\u539F\u6587\u91CC\u7684\u5173\u952E\u8BCD\u6216\u7F16\u53F7\uFF0C\u6216\u5207\u6362\u4F7F\u7528\u8303\u56F4\u3002" }),
+        !memory && result.hits.map((h) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(
           "button",
           {
             className: "kb-item kb-card",
@@ -718,8 +1007,14 @@ function App({ renderFactorySlot, botTarget }) {
           h.doc
         ))
       ] }) : null,
-      tab === "\u8D44\u6599\u5E93" && !result && !lib && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { className: "kb-grid", children: [
-        data.libraries.map((l) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(
+      home && !result && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
+        data.libraries.length > 0 ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("h3", { className: "kb-list-title", children: "\u5DF2\u6DFB\u52A0\u7684\u8D44\u6599\u5E93" }) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { className: "kb-empty", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Icon, { type: "book" }),
+          /* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", { children: "\u8FD8\u6CA1\u6709\u8D44\u6599\u5E93" }),
+          /* @__PURE__ */ (0, import_jsx_runtime.jsx)("small", { children: "\u6DFB\u52A0\u8D44\u6599\u540E\uFF0C\u53EF\u6309\u5173\u952E\u8BCD\u641C\u7D22\u5E76\u67E5\u770B\u539F\u6587\u3002" }),
+          /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Btn, { variant: "ghost", onClick: newNote, children: "\u53EA\u60F3\u8BB0\u4E0B\u504F\u597D\uFF1F\u6DFB\u52A0\u8BB0\u5FC6" })
+        ] }),
+        /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", { className: "kb-grid kb-libraries", children: data.libraries.map((l) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(
           "button",
           {
             className: "kb-card kb-item",
@@ -728,71 +1023,38 @@ function App({ renderFactorySlot, botTarget }) {
               /* @__PURE__ */ (0, import_jsx_runtime.jsx)("i", { children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Icon, { type: l.root ? "folder" : "book" }) }),
               /* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", { children: l.name }),
               /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("small", { children: [
-                l.root ? "\u672C\u5730 Wiki" : "\u5BFC\u5165\u8D44\u6599",
+                l.root ? "Wiki \xB7 \u53EA\u8BFB\u540C\u6B65" : "\u6587\u4EF6\u526F\u672C",
                 " \xB7 ",
                 l.count,
                 " \u4EFD",
-                l.shared && " \xB7 \u53EA\u8BFB\u5171\u4EAB",
+                l.shared && " \xB7 \u5176\u4ED6\u9879\u76EE\u5171\u4EAB",
+                !!l.recipients.length && " \xB7 \u5DF2\u5171\u4EAB\u7ED9 " + l.recipients.length + " \u4E2A\u9879\u76EE",
                 l.offline && " \xB7 \u5F85\u540C\u6B65",
                 !l.enabled && " \xB7 \u5DF2\u505C\u7528"
               ] })
             ]
           },
           l.id
-        )),
-        !data.libraries.length && !form && [
-          ["wiki", "folder", "\u8FDE\u63A5 Wiki", "\u53EA\u8BFB\u4F7F\u7528\u5DF2\u6709\u76EE\u5F55\u548C\u7D22\u5F15"],
-          [
-            "new",
-            "upload",
-            "\u65B0\u5EFA\u8D44\u6599\u5E93",
-            "\u5BFC\u5165 Word\u3001PDF\u3001\u8868\u683C\u7B49\u6587\u4EF6"
-          ],
-          ["note", "note", "\u65B0\u589E\u8BB0\u5FC6", "\u4FDD\u5B58\u9879\u76EE\u8981\u6C42\u6216\u4E2A\u4EBA\u504F\u597D"]
-        ].map(([mode, type, label, desc]) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(
-          "button",
-          {
-            className: "kb-card kb-item",
-            onClick: () => edit({ mode, body: "" }),
-            children: [
-              /* @__PURE__ */ (0, import_jsx_runtime.jsx)("i", { children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Icon, { type }) }),
-              /* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", { children: label }),
-              /* @__PURE__ */ (0, import_jsx_runtime.jsx)("small", { children: desc })
-            ]
-          },
-          mode
-        ))
+        )) })
       ] }),
-      tab === "\u8BB0\u5FC6" && scope !== "*" && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
-        /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", { children: [
-          "DSH \u539F\u751F\u5BF9\u8BDD\u53EF\u7528 ",
-          /* @__PURE__ */ (0, import_jsx_runtime.jsx)("code", { children: "/wtt-remember \u5185\u5BB9" }),
-          "\u3002\u5C0F\u74E6\u53EF\u5F00\u542F\u4E0B\u65B9\u9009\u9879\u3002"
-        ] }),
-        /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", { className: "kb-auto", children: [
-          /* @__PURE__ */ (0, import_jsx_runtime.jsx)(
-            "input",
-            {
-              type: "checkbox",
-              checked: !!data.capture,
-              onChange: (e) => mutate("capture", { enabled: e.target.checked })
-            }
-          ),
-          "\u540C\u65F6\u4FDD\u5B58\u4EE5\u300C\u8BB0\u4F4F\uFF1A\u300D\u5F00\u5934\u7684\u5355\u884C\u9879\u76EE\u8981\u6C42"
-        ] })
+      memory && !result && !notes.length && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { className: "kb-empty", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Icon, { type: "note" }),
+        /* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", { children: "\u8FD8\u6CA1\u6709\u4FDD\u5B58\u8BB0\u5FC6" }),
+        /* @__PURE__ */ (0, import_jsx_runtime.jsx)("small", { children: scope === "*" ? "\u8BD5\u8BD5\u6DFB\u52A0\u300C\u5148\u7ED9\u7ED3\u8BBA\uFF0C\u518D\u5217\u4F9D\u636E\u300D\uFF0C\u6240\u6709\u9879\u76EE\u90FD\u80FD\u4F7F\u7528\u3002" : "\u8BD5\u8BD5\u6DFB\u52A0\u300C\u672C\u9879\u76EE\u7684\u62A5\u4EF7\u7EDF\u4E00\u7528\u4EBA\u6C11\u5E01\u300D\u3002" })
       ] }),
-      (tab === "\u8BB0\u5FC6" || result) && notes.map((n) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("article", { className: "kb-card", children: [
+      (memory || result) && notes.map((n) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("article", { className: "kb-card", children: [
         /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", { className: "kb-text", children: n.body }),
         /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { className: "kb-row kb-between", children: [
           /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("small", { children: [
-            n.origin === "chat" ? "\u5BF9\u8BDD \xB7 " : n.origin === "command" ? "\u547D\u4EE4 \xB7 " : "",
-            new Date(n.updated).toLocaleString()
+            result && "\u8BB0\u5FC6 \xB7 ",
+            n.origin === "chat" ? "\u5BF9\u8BDD \xB7 " : n.origin === "command" ? "\u547D\u4EE4 \xB7 " : "\u624B\u52A8\u6DFB\u52A0 \xB7 ",
+            updatedAt(n.updated)
           ] }),
           /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { className: "kb-row", children: [
             /* @__PURE__ */ (0, import_jsx_runtime.jsx)(
               Btn,
               {
-                onClick: () => edit({
+                onClick: () => start({
                   mode: "note",
                   id: n.id,
                   previous: n.body,
@@ -805,7 +1067,9 @@ function App({ renderFactorySlot, botTarget }) {
               Btn,
               {
                 onClick: () => {
-                  if (confirm("\u5220\u9664\u8FD9\u6761\u8BB0\u5FC6\uFF1F"))
+                  if (confirm(
+                    "\u5220\u9664\u8FD9\u6761\u8BB0\u5FC6\uFF1F\u5220\u9664\u540E\u65E0\u6CD5\u6062\u590D\uFF0C\u5386\u53F2\u5BF9\u8BDD\u4E2D\u7684\u5185\u5BB9\u4F1A\u4FDD\u7559\u3002"
+                  ))
                     mutate("forget", { id: n.id });
                 },
                 children: "\u5220\u9664"
@@ -814,7 +1078,7 @@ function App({ renderFactorySlot, botTarget }) {
           ] })
         ] })
       ] }, n.id)),
-      tab === "\u8BB0\u5FC6" && !result && /* @__PURE__ */ (0, import_jsx_runtime.jsx)(
+      memory && !result && /* @__PURE__ */ (0, import_jsx_runtime.jsx)(
         Pagination,
         {
           offset: data.noteOffset,
@@ -823,20 +1087,22 @@ function App({ renderFactorySlot, botTarget }) {
         }
       ),
       lib && !result && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
-        !lib.count && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", { children: lib.root ? "\u5C1A\u65E0\u53EF\u7528\u5361\u7247" : "\u9009\u62E9\u300C\u5BFC\u5165\u6587\u4EF6\u300D\u6DFB\u52A0\u7B2C\u4E00\u4EFD\u8D44\u6599\u3002" }),
+        !lib.count && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", { children: lib.root ? "\u5C1A\u65E0\u53EF\u9884\u89C8\u7684\u6587\u6863\uFF0C\u8BF7\u68C0\u67E5 Wiki \u7D22\u5F15\u4E2D\u7684\u94FE\u63A5\u3002" : lib.shared ? "\u5171\u4EAB\u65B9\u5C1A\u672A\u5BFC\u5165\u6587\u4EF6\u3002" : "\u70B9\u51FB\u300C\u5BFC\u5165\u6587\u4EF6\u300D\u6DFB\u52A0\u7B2C\u4E00\u4EFD\u8D44\u6599\u3002" }),
         docs.map((d) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { className: "kb-row kb-doc", children: [
           /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", { onClick: () => open(d), children: [
             /* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", { children: d.title }),
             /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("small", { children: [
               d.path,
-              !d.linked && " \xB7 \u76EE\u5F55\u8865\u67E5"
+              lib.root && !d.linked && " \xB7 \u672A\u5217\u5165\u7D22\u5F15"
             ] })
           ] }),
           !lib.root && !lib.shared && /* @__PURE__ */ (0, import_jsx_runtime.jsx)(
             Btn,
             {
               onClick: () => {
-                if (confirm("\u79FB\u9664\u300C" + d.path + "\u300D\u7684\u5BFC\u5165\u526F\u672C\uFF1F"))
+                if (confirm(
+                  "\u79FB\u9664\u300C" + d.path + "\u300D\u7684\u672C\u5E93\u526F\u672C\uFF1F\u539F\u6587\u4EF6\u4F1A\u4FDD\u7559\u3002"
+                ))
                   mutate("forgetFile", {
                     lib: active,
                     doc: d.id,
@@ -857,37 +1123,48 @@ function App({ renderFactorySlot, botTarget }) {
         )
       ] })
     ] }),
-    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("dialog", { ref: dialog, onClose: () => preview(null), children: view && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
-      /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("header", { children: [
-        /* @__PURE__ */ (0, import_jsx_runtime.jsx)("h2", { children: view.title }),
-        /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Btn, { onClick: () => dialog.current.close(), children: "\u5173\u95ED" })
-      ] }),
-      /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("small", { children: [
-        view.path,
-        /\.(?:docx?|xlsx?|pptx?)$/i.test(view.path) && " \xB7 \u6309 Office \u8F6C\u6362\u540E\u7684 PDF \u6807\u9875"
-      ] }),
-      view.hit.first && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("blockquote", { children: [
-        sourceLine(view.hit),
-        " \xB7 ",
-        view.hit.body
-      ] }),
-      !!view.links.length && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("details", { children: [
-        /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("summary", { children: [
-          "\u5173\u8054\u5361\u7247 \xB7 ",
-          view.links.length
-        ] }),
-        view.links.map((path) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)(
-          "button",
-          {
-            onClick: () => open({ path, lib: view.lib }),
-            children: path
-          },
-          path
-        ))
-      ] }),
-      error && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", { role: "alert", children: error }),
-      /* @__PURE__ */ (0, import_jsx_runtime.jsx)("pre", { children: view.source })
-    ] }) })
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)(
+      "dialog",
+      {
+        "aria-label": "\u8D44\u6599\u539F\u6587",
+        ref: dialog,
+        onClose: () => {
+          preview(null);
+          fail("");
+        },
+        children: view && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
+          /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("header", { children: [
+            /* @__PURE__ */ (0, import_jsx_runtime.jsx)("h2", { children: view.title }),
+            /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Btn, { onClick: () => dialog.current.close(), children: "\u5173\u95ED" })
+          ] }),
+          /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("small", { children: [
+            view.path,
+            /\.(?:docx?|xlsx?|pptx?)$/i.test(view.path) && " \xB7 \u6309 Office \u8F6C\u6362\u540E\u7684 PDF \u6807\u9875"
+          ] }),
+          view.hit.first && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("blockquote", { children: [
+            sourceLine(view.hit),
+            " \xB7 ",
+            view.hit.body
+          ] }),
+          !!view.links.length && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("details", { children: [
+            /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("summary", { children: [
+              "\u5173\u8054\u6587\u6863 \xB7 ",
+              view.links.length
+            ] }),
+            view.links.map((path) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)(
+              "button",
+              {
+                onClick: () => open({ path, lib: view.lib }),
+                children: path
+              },
+              path
+            ))
+          ] }),
+          error && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", { role: "alert", children: error }),
+          /* @__PURE__ */ (0, import_jsx_runtime.jsx)("pre", { children: view.source })
+        ] })
+      }
+    )
   ] }) });
 }
 function apply(ctx) {
@@ -904,4 +1181,4 @@ function apply(ctx) {
   );
 }
 
-const plugin=module.exports;return {...plugin,apply(ctx){ctx.effect(()=>{const node=document.createElement('style');node.textContent=".wtt-kb {\n  --bg: var(--dsw-alias-bg-base, #fafafa);\n  --paper: var(--dsw-alias-bg-layer-1, #fff);\n  --ink: var(--dsw-alias-label-primary, #1f232a);\n  --dim: var(--dsw-alias-label-secondary, #656c77);\n  --line: var(--dsw-alias-border-l2, #ddd);\n  --blue: var(--dsw-alias-link, #3066c9);\n  height: 100%;\n  background: var(--bg);\n  color: var(--ink);\n  overflow: auto;\n  container-type: inline-size;\n  font: inherit;\n  font-size: 14px;\n  line-height: 1.6;\n}\n.wtt-kb * {\n  box-sizing: border-box;\n}\n.wtt-kb .kb-inner {\n  max-width: 1040px;\n  padding: clamp(16px, 4cqw, 44px);\n  margin: auto;\n  overflow-wrap: anywhere;\n}\n.wtt-kb :is(fieldset, h1, h2, h3) {\n  border: none;\n  padding: 0;\n  margin: 0;\n  min-width: 0;\n}\n.wtt-kb h1 {\n  font-size: 21px;\n  font-weight: 630;\n  letter-spacing: -0.5px;\n}\n.wtt-kb h2 {\n  font-size: 18px;\n}\n.wtt-kb h3 {\n  font-size: 15px;\n}\n.wtt-kb :where(.kb-row, header, nav, .kb-find) {\n  display: flex;\n  gap: 10px;\n  align-items: center;\n  flex-wrap: wrap;\n}\n.wtt-kb :is(.kb-between, header) {\n  justify-content: space-between;\n}\n.wtt-kb nav {\n  margin: 24px 0 26px;\n  border-bottom: 1px solid var(--line);\n  gap: 20px;\n}\n.wtt-kb\n  :where(\n    nav button,\n    .kb-doc button:first-child,\n    .kb-back,\n    .kb-item,\n    details button\n  ) {\n  background: none;\n  cursor: pointer;\n  font: inherit;\n  color: inherit;\n  border: 0;\n  text-align: left;\n  padding: 0;\n}\n.wtt-kb nav button {\n  border-bottom: 2px solid transparent;\n  padding: 8px 2px;\n  color: var(--dim);\n}\n.wtt-kb nav button[aria-pressed='true'] {\n  color: var(--blue);\n  border-color: currentColor;\n  font-weight: 600;\n}\n.wtt-kb nav small {\n  margin-left: 6px;\n}\n.wtt-kb .kb-auto {\n  margin-left: auto;\n  display: flex;\n  align-items: center;\n  gap: 5px;\n  font-size: 13px;\n}\n.wtt-kb :is(select, textarea) {\n  color: inherit;\n  font: inherit;\n  background: var(--paper);\n  border: 1px solid var(--line);\n  border-radius: 9px;\n  padding: 6px 12px;\n  max-width: 100%;\n}\n.wtt-kb textarea {\n  min-height: 112px;\n  resize: vertical;\n}\n.wtt-kb :is(.kb-meta, small, p) {\n  color: var(--dim);\n  font-size: 13px;\n}\n.wtt-kb .kb-meta {\n  margin-block: 8px;\n}\n.wtt-kb .kb-card,\n.wtt-kb .kb-find {\n  background: var(--paper);\n  border: 1px solid var(--line);\n  padding: 20px;\n  border-radius: 14px;\n  margin-top: 14px;\n  width: 100%;\n}\n.wtt-kb .kb-form,\n.wtt-kb .kb-item {\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n}\n.wtt-kb .kb-grid {\n  display: grid;\n  gap: 14px;\n  grid-template-columns: repeat(auto-fill, minmax(min(100%, 245px), 1fr));\n  margin-top: 18px;\n}\n.wtt-kb .kb-grid .kb-item {\n  margin: 0;\n  min-height: 144px;\n  gap: 4px;\n}\n.wtt-kb .kb-item:hover {\n  border-color: var(--blue);\n}\n.wtt-kb .kb-item i {\n  background: color-mix(in srgb, var(--blue) 9%, transparent);\n  color: var(--blue);\n  border-radius: 10px;\n  padding: 9px;\n  display: flex;\n  margin-bottom: 12px;\n  align-self: flex-start;\n}\n.wtt-kb .kb-item strong {\n  font-size: 16px;\n}\n.wtt-kb .kb-find {\n  padding: 8px 12px;\n  flex-wrap: nowrap;\n  color: var(--dim);\n  margin-bottom: 20px;\n}\n.wtt-kb .kb-find input {\n  font: inherit;\n  background: none;\n  color: var(--ink);\n  border: none;\n  min-width: 0;\n  flex: 1;\n  outline-offset: 4px;\n}\n.wtt-kb .kb-text,\n.wtt-kb [role='alert'] {\n  white-space: pre-wrap;\n  margin-bottom: 12px;\n}\n.wtt-kb [role='alert'] {\n  color: var(--dsw-alias-state-error-primary, #ca4230);\n  margin-top: 10px;\n}\n.wtt-kb [role='status']:not(:empty) {\n  padding: 12px 0;\n  color: var(--dim);\n}\n.wtt-kb .kb-back {\n  color: var(--blue);\n  margin-bottom: 14px;\n}\n.wtt-kb .kb-doc {\n  border-bottom: 1px solid var(--line);\n  padding: 12px 0;\n}\n.wtt-kb .kb-doc button:first-child {\n  flex: 1;\n  min-width: 0;\n  overflow-wrap: anywhere;\n}\n.wtt-kb .kb-doc small,\n.wtt-kb details button {\n  display: block;\n}\n.wtt-kb details button,\n.wtt-kb .kb-doc button:first-child:hover {\n  color: var(--blue);\n}\n.wtt-kb dialog {\n  border: 1px solid var(--line);\n  width: min(760px, 94vw);\n  max-height: 84vh;\n  padding: 0 22px 20px;\n  border-radius: 16px;\n  color: var(--ink);\n  background: var(--paper);\n}\n.wtt-kb dialog::backdrop {\n  background: #10152255;\n}\n.wtt-kb dialog header {\n  position: sticky;\n  top: 0;\n  padding: 15px 0;\n  background: var(--paper);\n}\n.wtt-kb pre {\n  font: inherit;\n  white-space: pre-wrap;\n  overflow-wrap: anywhere;\n}\n.wtt-kb blockquote {\n  border-left: 3px solid var(--blue);\n  margin: 16px 0;\n  padding-left: 12px;\n}\n@container (max-width:520px) {\n  .wtt-kb nav {\n    gap: 12px;\n  }\n  .wtt-kb .kb-auto {\n    margin-left: 0;\n  }\n  .wtt-kb .kb-card {\n    padding: 15px;\n  }\n  .wtt-kb header {\n    gap: 12px;\n  }\n}\n.wtt-kb .kb-share {\n  margin: 14px 0;\n  font-size: 13px;\n}\n.wtt-kb details summary {\n  cursor: pointer;\n  color: var(--blue);\n}\n.wtt-kb .kb-share label {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 8px;\n  align-items: center;\n  padding: 8px 0;\n  border-bottom: 1px solid var(--line);\n}\n.wtt-kb .kb-pick {\n  margin-top: 36px;\n}\n.wtt-kb .kb-grid button:focus-visible {\n  outline: 2px solid var(--blue);\n  outline-offset: 3px;\n}\n.wtt-kb .kb-folder {\n  display: grid;\n  grid-template-columns: minmax(0, 1fr) auto;\n  align-items: center;\n  gap: 10px;\n}\n.wtt-kb .kb-pages {\n  justify-content: center;\n  margin-block: 14px;\n}\n";document.head.append(node);return ()=>node.remove()});return plugin.apply(ctx)}}}});
+const plugin=module.exports;return {...plugin,apply(ctx){ctx.effect(()=>{const node=document.createElement('style');node.textContent=".wtt-kb,\n.wtt-kb-popup {\n  --bg: var(--dsw-alias-bg-base, #fafafa);\n  --paper: var(--dsw-alias-bg-layer-1, #fff);\n  --ink: var(--dsw-alias-label-primary, #1f232a);\n  --dim: var(--dsw-alias-label-secondary, #656c77);\n  --line: var(--dsw-alias-border-l2, #ddd);\n  --blue: var(--dsw-alias-link, #3066c9);\n}\n.wtt-kb {\n  height: 100%;\n  background: var(--bg);\n  color: var(--ink);\n  overflow: auto;\n  container-type: inline-size;\n  font: inherit;\n  font-size: 14px;\n  line-height: 1.6;\n}\n.wtt-kb * {\n  box-sizing: border-box;\n}\n.wtt-kb .kb-inner {\n  max-width: 1040px;\n  padding: clamp(16px, 4cqw, 44px);\n  margin: auto;\n  overflow-wrap: anywhere;\n}\n.wtt-kb :is(fieldset, h1, h2, h3) {\n  border: none;\n  padding: 0;\n  margin: 0;\n  min-width: 0;\n}\n.wtt-kb h1 {\n  font-size: 21px;\n  font-weight: 630;\n  letter-spacing: -0.5px;\n}\n.wtt-kb h2 {\n  font-size: 18px;\n}\n.wtt-kb h3 {\n  font-size: 15px;\n}\n.wtt-kb :where(.kb-row, header, nav, .kb-find) {\n  display: flex;\n  gap: 10px;\n  align-items: center;\n  flex-wrap: wrap;\n}\n.wtt-kb :is(.kb-between, header) {\n  justify-content: space-between;\n}\n.wtt-kb nav {\n  margin: 24px 0 22px;\n  align-items: end;\n  border-bottom: 1px solid var(--line);\n  gap: 16px;\n}\n.wtt-kb\n  :where(\n    nav > button,\n    .kb-doc button:first-child,\n    .kb-back,\n    .kb-item,\n    dialog details button\n  ) {\n  background: none;\n  cursor: pointer;\n  font: inherit;\n  color: inherit;\n  border: 0;\n  text-align: left;\n  padding: 0;\n}\n.wtt-kb nav > button {\n  border-bottom: 2px solid transparent;\n  padding: 8px 2px;\n  color: var(--dim);\n}\n.wtt-kb nav button[aria-pressed='true'] {\n  color: var(--blue);\n  border-color: currentColor;\n  font-weight: 600;\n}\n.wtt-kb nav > button small {\n  margin-left: 6px;\n}\n\n.wtt-kb select,\n.wtt-kb-popup :is(select, textarea) {\n  color: inherit;\n  font: inherit;\n  background: var(--paper);\n  border: 1px solid var(--line);\n  border-radius: 9px;\n  padding: 6px 12px;\n  max-width: 100%;\n}\n.wtt-kb-popup textarea {\n  min-height: 112px;\n  resize: vertical;\n}\n.wtt-kb :is(.kb-meta, small, p) {\n  color: var(--dim);\n  font-size: 13px;\n}\n.wtt-kb .kb-meta {\n  margin-block: 8px;\n}\n.wtt-kb .kb-card,\n.wtt-kb .kb-find {\n  background: var(--paper);\n  border: 1px solid var(--line);\n  padding: 20px;\n  border-radius: 14px;\n  margin-top: 14px;\n  width: 100%;\n}\n.wtt-kb .kb-item {\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n}\n.wtt-kb .kb-grid {\n  display: grid;\n  gap: 14px;\n  grid-template-columns: repeat(auto-fill, minmax(min(100%, 245px), 1fr));\n  margin-top: 18px;\n}\n.wtt-kb .kb-grid .kb-item {\n  margin: 0;\n  min-height: 144px;\n  gap: 4px;\n}\n.wtt-kb .kb-item:hover {\n  border-color: var(--blue);\n}\n.wtt-kb .kb-item i {\n  background: color-mix(in srgb, var(--blue) 9%, transparent);\n  color: var(--blue);\n  border-radius: 10px;\n  padding: 9px;\n  display: flex;\n  margin-bottom: 12px;\n  align-self: flex-start;\n}\n.wtt-kb .kb-item strong {\n  font-size: 16px;\n}\n.wtt-kb .kb-find {\n  padding: 8px 12px;\n  flex-wrap: nowrap;\n  color: var(--dim);\n  margin-bottom: 20px;\n}\n.wtt-kb .kb-find input {\n  font: inherit;\n  background: none;\n  color: var(--ink);\n  border: none;\n  min-width: 0;\n  flex: 1;\n  outline-offset: 4px;\n}\n.wtt-kb .kb-text,\n.wtt-kb-popup [role='alert'],\n.wtt-kb [role='alert'] {\n  white-space: pre-wrap;\n  margin-bottom: 12px;\n}\n.wtt-kb [role='alert'] {\n  color: var(--dsw-alias-state-error-primary, #ca4230);\n  margin-top: 10px;\n}\n.wtt-kb [role='status']:not(:empty) {\n  padding: 12px 0;\n  color: var(--dim);\n}\n.wtt-kb .kb-back {\n  color: var(--blue);\n  margin-bottom: 14px;\n}\n.wtt-kb .kb-doc {\n  border-bottom: 1px solid var(--line);\n  padding: 12px 0;\n}\n.wtt-kb .kb-doc button:first-child {\n  flex: 1;\n  min-width: 0;\n  overflow-wrap: anywhere;\n}\n.wtt-kb .kb-doc small,\n.wtt-kb dialog details button {\n  display: block;\n}\n.wtt-kb dialog details button,\n.wtt-kb .kb-doc button:first-child:hover {\n  color: var(--blue);\n}\n.wtt-kb dialog {\n  border: 1px solid var(--line);\n  width: min(760px, 94vw);\n  max-height: 84vh;\n  padding: 0 22px 20px;\n  border-radius: 16px;\n  color: var(--ink);\n  background: var(--paper);\n}\n.wtt-kb dialog::backdrop {\n  background: #10152255;\n}\n.wtt-kb dialog header {\n  position: sticky;\n  top: 0;\n  padding: 15px 0;\n  background: var(--paper);\n}\n.wtt-kb pre {\n  font: inherit;\n  white-space: pre-wrap;\n  overflow-wrap: anywhere;\n}\n.wtt-kb blockquote {\n  border-left: 3px solid var(--blue);\n  margin: 16px 0;\n  padding-left: 12px;\n}\n@container (max-width:520px) {\n  .wtt-kb .kb-card {\n    padding: 15px;\n  }\n  .wtt-kb header {\n    gap: 12px;\n  }\n}\n.wtt-kb .kb-share {\n  margin: 14px 0;\n  font-size: 13px;\n}\n.wtt-kb details summary,\n.wtt-kb-popup .kb-path-help summary {\n  cursor: pointer;\n  color: var(--blue);\n}\n.wtt-kb .kb-share label {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 8px;\n  align-items: center;\n  padding: 8px 0;\n  border-bottom: 1px solid var(--line);\n}\n.wtt-kb .kb-pick {\n  margin-top: 36px;\n}\n.wtt-kb .kb-grid button:focus-visible {\n  outline: 2px solid var(--blue);\n  outline-offset: 3px;\n}\n.wtt-kb-popup .kb-folder {\n  display: grid;\n  grid-template-columns: minmax(0, 1fr) auto;\n  align-items: center;\n  gap: 10px;\n}\n.wtt-kb .kb-pages {\n  justify-content: center;\n  margin-block: 14px;\n}\n\n.wtt-kb .kb-scope {\n  gap: 6px;\n  max-width: 100%;\n  flex-wrap: nowrap;\n  color: var(--dim);\n  font-size: 13px;\n}\n.wtt-kb .kb-scope label {\n  flex: none;\n}\n.wtt-kb .kb-scope select {\n  min-width: 0;\n  max-width: min(245px, 50cqw);\n  color: var(--ink);\n  text-overflow: ellipsis;\n}\n\n.wtt-kb .kb-setting {\n  display: flex;\n  align-items: center;\n  gap: 12px;\n  justify-content: space-between;\n  margin-left: auto;\n  padding-bottom: 10px;\n}\n.wtt-kb .kb-setting-title {\n  font-size: 14px;\n  font-weight: 550;\n  display: flex;\n  align-items: center;\n  line-height: 1.4;\n}\n.wtt-kb .kb-setting small {\n  font-size: 12px;\n  display: block;\n}\n.wtt-kb .kb-capture {\n  padding: 12px 0;\n  margin-top: 14px;\n  border-block: 1px solid var(--line);\n}\n.wtt-kb .kb-help {\n  color: var(--dim);\n  font: inherit;\n  cursor: pointer;\n  display: grid;\n  place-items: center;\n  width: 26px;\n  height: 26px;\n  flex: none;\n  background: none;\n  border: none;\n  padding: 0;\n  border-radius: 50%;\n}\n.wtt-kb .kb-help span {\n  display: grid;\n  place-items: center;\n  border: 1.3px solid currentColor;\n  border-radius: 50%;\n  width: 16px;\n  height: 16px;\n  line-height: 1;\n  font-size: 11px;\n  font-weight: 600;\n}\n.wtt-kb .kb-help:hover,\n.wtt-kb .kb-help[aria-expanded='true'] {\n  color: var(--blue);\n  background: color-mix(in srgb, var(--blue) 12%, transparent);\n}\n.wtt-kb .kb-entries {\n  display: grid;\n  grid-template-columns: repeat(2, minmax(0, 1fr));\n  gap: 14px;\n  margin-bottom: 20px;\n}\n.wtt-kb .kb-entry {\n  cursor: pointer;\n  display: flex;\n  align-items: center;\n  gap: 14px;\n  text-align: left;\n  color: inherit;\n  font: inherit;\n  padding: 18px;\n  border: 1px solid color-mix(in srgb, var(--blue) 28%, var(--line));\n  border-radius: 14px;\n  background: color-mix(in srgb, var(--blue) 5%, var(--paper));\n  transition:\n    background 0.14s,\n    border-color 0.14s;\n}\n.wtt-kb .kb-entry i {\n  display: grid;\n  place-items: center;\n  width: 38px;\n  height: 38px;\n  background: color-mix(in srgb, var(--blue) 14%, transparent);\n  border-radius: 11px;\n  color: var(--blue);\n  flex: none;\n}\n.wtt-kb .kb-entry strong {\n  font-size: 16px;\n  display: block;\n  margin-bottom: 2px;\n}\n.wtt-kb .kb-entry > svg {\n  margin-left: auto;\n  flex: none;\n  color: var(--blue);\n  width: 17px;\n}\n.wtt-kb .kb-entry:hover {\n  background: color-mix(in srgb, var(--blue) 10%, var(--paper));\n  border-color: var(--blue);\n}\n.wtt-kb .kb-list-title {\n  margin-top: 24px;\n}\n.wtt-kb .kb-libraries {\n  margin-top: 10px;\n}\n.wtt-kb .kb-libraries .kb-item {\n  min-height: 0;\n  display: grid;\n  grid-template-columns: auto 1fr;\n  column-gap: 12px;\n  row-gap: 2px;\n  padding: 16px;\n  align-content: center;\n}\n.wtt-kb .kb-libraries i {\n  grid-row: span 2;\n  margin: 0;\n  align-self: center;\n  color: var(--dim);\n  background: color-mix(in srgb, var(--dim) 9%, transparent);\n}\n.wtt-kb .kb-libraries .kb-item:hover i {\n  color: var(--blue);\n}\n.wtt-kb .kb-empty {\n  display: grid;\n  justify-items: center;\n  gap: 8px;\n  text-align: center;\n  margin-block: 56px;\n}\n.wtt-kb .kb-empty svg {\n  color: var(--blue);\n  width: 28px;\n  height: 28px;\n}\n.wtt-kb .kb-find:focus-within {\n  border-color: var(--blue);\n}\n.wtt-kb .kb-find input:focus {\n  outline: none;\n}\n.wtt-kb .kb-find input::placeholder {\n  color: var(--dim);\n}\n.wtt-kb .kb-meta[open] > div {\n  margin-top: 8px;\n}\n.wtt-kb :is(.kb-entry, .kb-help, .kb-doc button, .kb-item):focus-visible,\n.wtt-kb-popup .kb-pick-files:focus-visible {\n  outline: 2px solid var(--blue);\n  outline-offset: 2px;\n}\n.wtt-kb-popup[role='dialog'] {\n  max-height: 100%;\n  width: min(480px, 100%);\n  color: var(--ink);\n  overflow-wrap: anywhere;\n  font-size: 14px;\n  line-height: 1.6;\n}\n.wtt-kb-popup .kb-scroll {\n  overflow-y: auto;\n}\n.wtt-kb-popup .kb-guide p {\n  margin: 0;\n}\n.wtt-kb-popup .kb-guide p + p {\n  margin-top: 12px;\n}\n.wtt-kb-popup .kb-guide code {\n  color: var(--blue);\n}\n.wtt-kb-popup .kb-fields {\n  display: grid;\n  gap: 16px;\n  margin: 0;\n  min-width: 0;\n  padding: 0;\n  border: 0;\n}\n.wtt-kb-popup :is(.kb-field, .kb-fields label) {\n  display: flex;\n  min-width: 0;\n  flex-direction: column;\n  gap: 6px;\n}\n.wtt-kb-popup .kb-fields small {\n  color: var(--dim);\n  font-size: 13px;\n}\n.wtt-kb-popup .kb-pick-files {\n  background: color-mix(in srgb, var(--blue) 5%, transparent);\n  color: var(--blue);\n  border: 1px dashed currentColor;\n  border-radius: 10px;\n  padding: 20px 8px;\n  cursor: pointer;\n  font: inherit;\n  display: flex;\n  align-items: center;\n  justify-content: center;\n  gap: 10px;\n}\n.wtt-kb-popup .kb-selected {\n  max-height: 96px;\n  overflow: auto;\n}\n.wtt-kb-popup .kb-fields [role='alert'] {\n  color: var(--dsw-alias-state-error-primary, #c84434);\n}\n@container (max-width:740px) {\n  .wtt-kb .kb-entry {\n    padding: 12px;\n    gap: 9px;\n  }\n  .wtt-kb .kb-entry small {\n    font-size: 12px;\n  }\n}\n@container (max-width:650px) {\n  .wtt-kb .kb-entries {\n    grid-template-columns: 1fr;\n    gap: 10px;\n  }\n  .wtt-kb nav {\n    gap: 12px;\n    margin-top: 14px;\n  }\n  .wtt-kb nav .kb-setting {\n    width: 100%;\n    margin: 0;\n    order: -1;\n    padding: 8px 0;\n    border-top: 1px solid var(--line);\n  }\n  .wtt-kb .kb-find {\n    gap: 6px;\n    padding: 8px;\n  }\n  .wtt-kb .kb-find input {\n    font-size: 13px;\n  }\n  .wtt-kb .kb-scope {\n    width: 100%;\n  }\n  .wtt-kb .kb-scope select {\n    flex: 1;\n    max-width: none;\n  }\n}\n@media (max-width: 460px) {\n  .wtt-kb-popup .kb-folder {\n    grid-template-columns: 1fr;\n  }\n}\n\n.wtt-kb-popup .kb-path-help {\n  font-size: 13px;\n}\n.wtt-kb-popup .kb-path-help code {\n  display: block;\n  line-height: 1.65;\n  margin-top: 6px;\n}\n.wtt-kb-popup .kb-scroll {\n  min-height: 0;\n}\n.wtt-kb .kb-doc button:first-child:hover strong {\n  text-decoration: underline;\n}\n.wtt-kb .kb-entry small {\n  display: block;\n}\n.wtt-kb-popup .kb-pick-files:hover {\n  background: color-mix(in srgb, var(--blue) 12%, transparent);\n}\n";document.head.append(node);return ()=>node.remove()});return plugin.apply(ctx)}}}});

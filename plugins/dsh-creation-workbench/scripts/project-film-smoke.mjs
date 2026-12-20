@@ -165,7 +165,7 @@ async function requestRevision(page,canvas,panel,second,read,wait,workspace,out)
   await image.evaluate(img=>img.decode());
   if(out)await preview.screenshot({path:path.join(out,'查看成果-V2.png')});
   await preview.getByRole('button',{name:'关闭成果预览'}).click();
-  await canvas.getByRole('button',{name:'打开小瓦'}).click();
+  await canvas.getByRole('button',{name:'打开小小瓦'}).click();
   if(!natural)await edit.click();
   if(inChat){
     const caption=panel.getByRole('group',{name:'正在修改'});
@@ -197,7 +197,7 @@ async function requestRevision(page,canvas,panel,second,read,wait,workspace,out)
   }else{
     const dialog=page.getByRole('dialog',{name:'提修改意见'});
     const field=dialog.getByRole('textbox',{name:'修改意见'});
-    const send=dialog.getByRole('button',{name:'发送给小瓦'});
+    const send=dialog.getByRole('button',{name:'发送给小小瓦'});
     await field.fill('取消这条意见');
     await dialog.getByRole('button',{name:'取消'}).click();
     await dialog.waitFor({state:'hidden'});
@@ -268,7 +268,7 @@ export async function checkFilm(page,canvas,api,workspace,model){
     do{p=await read();if(p&&predicate(p))return p;await delay(250);}while(Date.now()<end);
     throw Error('短片等待超时 '+JSON.stringify(p?.steps.map(s=>[s.title,s.state,s.error])));
   };
-  await canvas.getByRole('button',{name:'打开小瓦'}).click();
+  await canvas.getByRole('button',{name:'打开小小瓦'}).click();
   const panel=canvas.locator('.wtt-agent-float.is-open'),input=panel.locator('[contenteditable=true]').last();
   await input.fill('请做一条四镜头介绍短片，先分镜，再审片，再渲染。');await input.press('Enter');
   const review=panel.getByRole('region',{name:'对话授权'});
@@ -277,7 +277,7 @@ export async function checkFilm(page,canvas,api,workspace,model){
   if(out)await panel.screenshot({path:path.join(out,'简版分工.png')});
   await review.getByRole('button',{name:'调整分工'}).click();
   for(const name of ['写剧本和分镜','生成四帧审片图','渲染介绍短片']){
-    assert.equal(await review.getByLabel(name+'的助手').inputValue(),'','默认应由小瓦负责 '+name);
+    assert.equal(await review.getByLabel(name+'的助手').inputValue(),'','默认应由小小瓦负责 '+name);
   }
   assert((await read()).steps.every(s=>!s.assistantId));
   await review.getByLabel('写剧本和分镜的助手').selectOption('writer');
@@ -398,7 +398,7 @@ export async function checkFilm(page,canvas,api,workspace,model){
       await panel.locator('.wtt-agent-step[data-current]').getByText('执行中',{exact:true}).waitFor();
       if(out)await panel.screenshot({path:path.join(out,'采用V3后继续渲染.png')});
     }
-    await panel.getByRole('button',{name:'收起小瓦'}).click();
+    await panel.getByRole('button',{name:'收起小小瓦'}).click();
     await panel.waitFor({state:'hidden'});
   }finally{renderGate.resolve();}
   const completed=await wait(p=>p.state==='done');
@@ -407,11 +407,11 @@ export async function checkFilm(page,canvas,api,workspace,model){
   assert.deepEqual(cards.slice(0,2),firstCards,'渲染后原有卡片位置不变');
   const jump=page.getByText('定位卡片',{exact:true}).filter({visible:true});
   await jump.waitFor();
-  assert.equal(await view(),beforeRender,'小瓦收起后出卡、提示都不打断当前视口');
+  assert.equal(await view(),beforeRender,'小小瓦收起后出卡、提示都不打断当前视口');
   if(out)await page.screenshot({path:path.join(out,'成片已上画布.png')});
   await jump.click({trial:!revise});
   if(revise)await checkLocated(page,canvas,panel,cards[2],render.receipts[0].versionId);
-  await canvas.getByRole('button',{name:'打开小瓦'}).click();
+  await canvas.getByRole('button',{name:'打开小小瓦'}).click();
   await panel.getByRole('button',{name:'聊天',exact:true}).click();
   const chatJump=panel.locator('.wtt-chat-activity').getByRole('button',{name:/定位卡片/});
   await chatJump.waitFor();

@@ -228,7 +228,7 @@ async function checkSend(page, canvas, cases, api) {
       console.log('PASS 卡片打开原生模型菜单');
     }
     await draft.fill('合成发送刷新，不调用模型');
-    assert.equal(await draft.inputValue(),'合成发送刷新，不调用模型','原创作框保留草稿，不插入小瓦指令');
+    assert.equal(await draft.inputValue(),'合成发送刷新，不调用模型','原创作框保留草稿，不插入小小瓦指令');
     assert.equal(await composer.locator('.wtt-agent-input-actions,.wtt-agent-welcome,.wtt-agent-review').count(),0);
     const viewport = canvas.locator('.react-flow__viewport');
     await viewport.evaluate(node => { node.dataset.sendMarker = 'mounted'; });
@@ -784,13 +784,13 @@ try {
       await materialComposer.locator('textarea').first().waitFor();
       await materialComposer.getByRole('button',{name:'关闭卡片创作框'}).click();
       const toolbar=canvas.getByRole('toolbar',{name:'白板工具'});
-      const launcher=toolbar.getByRole('button',{name:'打开小瓦'});
+      const launcher=toolbar.getByRole('button',{name:'打开小小瓦'});
       const before=await launcher.boundingBox();
       const materialTool=await toolbar.getByRole('button',{name:'添加素材'}).boundingBox();
       assert.equal(before.width,materialTool.width);
       assert.equal(before.x,materialTool.x);
       assert(before.y>=materialTool.y+materialTool.height);
-      assert.equal(await canvas.getByRole('button',{name:'打开小瓦'}).count(),1);
+      assert.equal(await canvas.getByRole('button',{name:'打开小小瓦'}).count(),1);
       const logo=launcher.locator('img');
       await logo.evaluate(img=>img.decode());
       assert.equal(await logo.evaluate(img=>img.naturalWidth),128);
@@ -800,7 +800,7 @@ try {
       await canvas.focus();await page.keyboard.press('Meta+a');
       await launcher.focus();await launcher.press('Enter');
       const panel=canvas.locator('.wtt-agent-float.is-open');
-      await panel.getByRole('heading',{name:'小瓦',exact:true}).waitFor();
+      await panel.getByRole('heading',{name:'小小瓦',exact:true}).waitFor();
       assert.equal(await panel.evaluate(el=>getComputedStyle(el).borderColor),'rgb(0, 47, 167)');
       assert.match(await panel.evaluate(el=>getComputedStyle(el).boxShadow),/18px/,'浮窗应有克莱因蓝外光晕');
       assert.equal(await launcher.getAttribute('aria-expanded'),'true');
@@ -810,7 +810,7 @@ try {
       await page.mouse.move(titleBar.x-20,titleBar.y-16,{steps:8});await page.mouse.up();
       assert((await panel.boundingBox()).x<firstPosition.x-80);
       assert.deepEqual(await launcher.boundingBox(),before);
-      await panel.getByRole('button',{name:'收起小瓦'}).click();
+      await panel.getByRole('button',{name:'收起小小瓦'}).click();
       assert.equal(await launcher.evaluate(button=>button===document.activeElement),true);
       assert.equal(await launcher.getAttribute('aria-expanded'),'false');
       assert.equal(await panel.count(),0);
@@ -924,7 +924,7 @@ try {
       const fallbackSkillMenu=page.getByRole('region',{name:'选择技能',exact:true});
       const skillOptions=noNativeSkillMenu?fallbackSkillMenu:panel.locator('[data-trigger-menu]').filter({hasText:'wtt-qa-layout'});
       async function checkSkillMenuBounds(){
-        const menu=await skillOptions.boundingBox(),button=await skillsButton.boundingBox(),nav=await panel.getByRole('navigation',{name:'小瓦视图'}).boundingBox();
+        const menu=await skillOptions.boundingBox(),button=await skillsButton.boundingBox(),nav=await panel.getByRole('navigation',{name:'小小瓦视图'}).boundingBox();
         assert(menu&&button&&nav);
         const viewport=page.viewportSize();
         assert(menu.x>=0&&menu.x+menu.width<=viewport.width+1&&menu.y>=nav.y+nav.height-1&&menu.y+menu.height<=button.y+1,
@@ -964,7 +964,7 @@ try {
         await skillsButton.click();await skillOptions.waitFor();
         await page.keyboard.press('Escape');await skillOptions.waitFor({state:'hidden'});
         await skillsButton.click();await skillOptions.waitFor();
-        await panel.getByRole('heading',{name:'小瓦',exact:true}).click();await skillOptions.waitFor({state:'hidden'});
+        await panel.getByRole('heading',{name:'小小瓦',exact:true}).click();await skillOptions.waitFor({state:'hidden'});
         await skillsButton.click();await skillOptions.waitFor();
         await plansTab.press('Enter');await chatTab.press('Enter');
         await skillOptions.waitFor({state:'hidden'});
@@ -986,7 +986,7 @@ try {
         },{w:oldSize.width,h:oldSize.height},{timeout:3000});
         const resized=await panel.boundingBox();
         assert(resized.width<oldSize.width-25&&resized.height<oldSize.height-25);
-        await panel.getByRole('button',{name:'收起小瓦'}).click();await launcher.click();
+        await panel.getByRole('button',{name:'收起小小瓦'}).click();await launcher.click();
         assert.equal((await panel.boundingBox()).width,resized.width);
         await panel.getByText('已选 2 张',{exact:true}).click();
         await panel.getByRole('button',{name:'移除引用 采访乙'}).click();
@@ -1073,7 +1073,7 @@ try {
         await approve.click();
         assert.equal(await chatTab.getAttribute('aria-pressed'),'true');
       }
-      await panel.getByRole('button',{name:'收起小瓦'}).click();
+      await panel.getByRole('button',{name:'收起小小瓦'}).click();
       const checkHandoff=process.env.WTT_AGENT_SMOKE_HANDOFF==='1';
       assert(!checkHandoff||(planReview&&process.env.WTT_AGENT_SMOKE_QUESTION==='1'),'交接冒烟需要计划授权与原生提问');
       let adoptedVersion;
@@ -1089,13 +1089,13 @@ try {
         const card=page.locator('.wcc-card-composer:visible');
         const answer=card.getByRole('radio',{name:'采用采访原文',exact:true}).last();
         await answer.waitFor({timeout:20000});
-        assert.equal(await launcher.getAttribute('aria-expanded'),'true','跨画布回复时保留小瓦');
+        assert.equal(await launcher.getAttribute('aria-expanded'),'true','跨画布回复时保留小小瓦');
         await panel.locator('.wtt-agent-plan[open]').getByRole('button',{name:reply,exact:true}).waitFor();
         const a=await panel.boundingBox(),b=await card.boundingBox();
-        assert(a.x+a.width<=b.x||b.x+b.width<=a.x,'桌面卡片对话不能被小瓦遮住');
+        assert(a.x+a.width<=b.x||b.x+b.width<=a.x,'桌面卡片对话不能被小小瓦遮住');
         if(process.env.WTT_SMOKE_ARTIFACTS)await page.screenshot({path:path.join(process.env.WTT_SMOKE_ARTIFACTS,'跨画布并排回复.png')});
         await answer.click({timeout:20000});await answer.press('Enter');
-        if(!checkHandoff)await panel.getByRole('button',{name:'收起小瓦'}).click();
+        if(!checkHandoff)await panel.getByRole('button',{name:'收起小小瓦'}).click();
       }
       if(checkHandoff){
         const deadline=Date.now()+16000;
@@ -1122,19 +1122,19 @@ try {
         assert.equal((await state()).sessionId,bound);
         if(fixture.referenceId)await input.filter({hasText:'保留这段草稿'}).waitFor();
         // 草稿里已有可点击的技能引用，直接定位到正文末尾继续输入。
-        await input.press('End');await page.keyboard.insertText('小瓦原草稿');
+        await input.press('End');await page.keyboard.insertText('小小瓦原草稿');
         await plansTab.click();
         const desktop=page.viewportSize();
         await page.setViewportSize({width:390,height:844});
         await panel.getByRole('button',{name:'打开卡片对话',exact:true}).first().click();
         await card.locator('.wcc-creation-conversation').waitFor();
-        assert(await panel.isVisible(),'打开同画布卡片对话时小瓦应保持打开');
-        assert.doesNotMatch(await card.innerText(),/小瓦原草稿/);
+        assert(await panel.isVisible(),'打开同画布卡片对话时小小瓦应保持打开');
+        assert.doesNotMatch(await card.innerText(),/小小瓦原草稿/);
         const nav=await header.boundingBox(),frame=await card.boundingBox();
-        assert(nav.y+nav.height<=frame.y,'窄屏应露出小瓦标题和返回入口');
+        assert(nav.y+nav.height<=frame.y,'窄屏应露出小小瓦标题和返回入口');
         if(process.env.WTT_SMOKE_ARTIFACTS)await page.screenshot({path:path.join(process.env.WTT_SMOKE_ARTIFACTS,'窄窗卡片对话.png')});
         await chatTab.click();
-        await input.filter({hasText:'小瓦原草稿'}).waitFor();
+        await input.filter({hasText:'小小瓦原草稿'}).waitFor();
         await input.click({position:{x:8,y:10}});
         assert.equal((await state()).sessionId,bound);
         await page.setViewportSize(desktop);
@@ -1142,7 +1142,7 @@ try {
         await panel.getByRole('button',{name:'打开卡片对话',exact:true}).first().click();
         await card.getByText('你正在处理',{exact:true}).waitFor();
         await chatTab.click();
-        await input.filter({hasText:'小瓦原草稿'}).waitFor();
+        await input.filter({hasText:'小小瓦原草稿'}).waitFor();
         await card.locator('.wcc-creation-conversation [contenteditable=true]').last().click();
         assert(await panel.isVisible()&&await input.isVisible(),'两边均可直接操作');
         if(process.env.WTT_SMOKE_ARTIFACTS)await page.screenshot({path:path.join(process.env.WTT_SMOKE_ARTIFACTS,'返回原聊天.png')});
@@ -1175,13 +1175,13 @@ try {
         await panel.getByRole('button',{name:'查看成果 V2',exact:true}).waitFor();
         assert.equal((await state()).plans[0].steps[1].taskId,null);
         await panel.getByRole('button',{name:'继续剩余步骤',exact:true}).click();
-        await panel.getByRole('button',{name:'收起小瓦'}).click();
+        await panel.getByRole('button',{name:'收起小小瓦'}).click();
       }
       if(mode==='step'){
         await launcher.click();
         await review.getByRole('list',{name:'计划分工'}).getByText('分镜',{exact:true}).waitFor({timeout:25000});
         await review.getByRole('button',{name:'执行此项',exact:true}).click();
-        await panel.getByRole('button',{name:'收起小瓦'}).click();
+        await panel.getByRole('button',{name:'收起小小瓦'}).click();
       }
       const repairMissing=process.env.WTT_AGENT_MISSING_SKILL==='repair';
       if(repairMissing){
@@ -1349,7 +1349,7 @@ try {
         await header.screenshot({path:path.join(process.env.WTT_SMOKE_ARTIFACTS,'窄窗任务标题栏.png')});
         await chatTab.press('Enter');
         await checkHeaderLogo(false);
-        console.log('PASS 小瓦聊天、任务、项目笔记均保留原版 W，窄屏深色标题栏与键盘返回正常');
+        console.log('PASS 小小瓦聊天、任务、项目笔记均保留原版 W，窄屏深色标题栏与键盘返回正常');
       }
       if(noNativeSkillMenu){
         await skillsButton.click();
@@ -1361,7 +1361,7 @@ try {
         await page.keyboard.press('Escape');await fallbackSkillMenu.waitFor({state:'hidden'});
         console.log('PASS 原生技能菜单缺失时使用同一会话目录，搜索、插入、取消和窄屏均可用');
       }
-      await panel.getByRole('button',{name:'收起小瓦'}).click();await launcher.waitFor();
+      await panel.getByRole('button',{name:'收起小小瓦'}).click();await launcher.waitFor();
       const compact=await launcher.boundingBox();
       const rail=await toolbar.boundingBox();
       assert(compact.x>=rail.x&&compact.x+compact.width<=rail.x+rail.width&&compact.y+compact.height<=680);
@@ -1389,9 +1389,9 @@ try {
     if (readPerfCases) await checkReadPerformance(page, canvas, readPerfCases, api);
     if (stressCases) await checkCanvasStress(page, canvas, stressCases, api);
     if(independent){
-      assert.deepEqual(agentRequests,[],'原画布创作不能自动建立小瓦会话、加载助手、发消息或批准计划');
+      assert.deepEqual(agentRequests,[],'原画布创作不能自动建立小小瓦会话、加载助手、发消息或批准计划');
       assert.equal(await canvas.locator('.wtt-agent-float.is-open,.wtt-agent-welcome,.wtt-agent-input-actions').count(),0);
-      console.log('PASS 画布独立使用，未打开小瓦、创建会话或触发助手执行');
+      console.log('PASS 画布独立使用，未打开小小瓦、创建会话或触发助手执行');
     }
     assert.deepEqual(await page.locator('.wtt-model-feedback').allTextContents(), [], '工作台不应显示模型目录读取错误');
     assert.deepEqual(errors, [], '页面不应抛出运行错误');

@@ -44,7 +44,7 @@ export async function checkPlanTemplates(page,panel,historyPlan){
   assert.deepEqual(await plan.locator('.wtt-agent-step-title').allTextContents(),['脚本','分镜']);
   await button(plan,'停止任务').click();
   await button(panel,'聊天').click();
-  const nav=panel.getByRole('navigation',{name:'小瓦视图'});
+  const nav=panel.getByRole('navigation',{name:'小小瓦视图'});
   const launch=button(nav,'从模板新建任务');
   assert(await launch.evaluate(el=>el.nextElementSibling?.getAttribute('aria-label')==='新建对话'));
   const shot=async (root,name)=>{if(process.env.WTT_SMOKE_ARTIFACTS)await root.screenshot({path:path.join(process.env.WTT_SMOKE_ARTIFACTS,name+'.png')});};

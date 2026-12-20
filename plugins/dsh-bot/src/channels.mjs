@@ -18,7 +18,7 @@ export function channels(ctx, db, sessions, services, settings, tasks, chats, pl
     const bots = settings.profiles(workspace).filter((b) => b.enabled)
     const roster = [chief, ...bots]
     const options = [
-      { kind: 'workbench', id: 'workbench', name: '工作台小瓦' },
+      { kind: 'workbench', id: 'workbench', name: '小小瓦 · 创作工作台' },
       { kind: 'chief', id: chief.id, name: '小瓦 · 总助手' },
       ...bots.map(({ id, name, revision }) => ({ kind: 'dm', id, name, revision })),
       ...rooms

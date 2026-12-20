@@ -43,7 +43,10 @@ export function watchCommands(source, open, space) {
         space(request)
         continue
       }
-      if (event.data.source.rpcId && deliveryIntent(content[0].text)) {
+      if (
+        event.data.source.rpcId &&
+        (deliveryIntent(content[0].text) || projectCandidate(content[0].text))
+      ) {
         // 由 turnTail 展示，避免发送后自动抢占右栏。
         continue
       }
@@ -389,4 +392,36 @@ export function deliveryIntent(raw) {
     ...(library && { library: true }),
     ...(market && { market: true }),
   }
+}
+
+// 筛出可规划的文字委托。项目、技能和执行人都不能由这层规则直接决定。
+export function projectCandidate(raw) {
+  if (typeof raw !== 'string' || !raw.trim() || raw.length > 2000) return false
+  const t = raw.trim().replace(/^(?:小瓦[，,：:\s]*)?/, '')
+  if (
+    /(?:^|\s)\/[a-z]|(?:@|＠)(?!小小瓦)|^(?:打开|展开|帮我打开|交给工作台|切换|看看|查看|介绍|解释|教我|(?:请问|想问一下)?(?:如何|为什么|能不能|能否|是否|怎么|什么是|可否))|[?？]$|吗[。！!]*$|取消|停止|先别|别做|不执行|不启动|不要做|不要写|不需要写|别写|请勿|勿写|不做|不生成|暂停|无需生成|不要生成|不用写|不要调用|不需要调用|不用工作台|不要用工作台|不使用工作台|不委托|别调用|只讨论|只聊|举例说明|仅解释|翻译|模拟|发布到|转发|发给|上传|购买|付款|付费|删掉|删除|覆盖|替换原|运行脚本|测试脚本|自动化脚本|部署脚本|代码|程序|编程|[Pp]ython|[Ss]hell|[Jj]ava[Ss]cript|[Pp][Pp][Tt]|课件|出题|股票|行情|网页|HTML|互动看板|海报|新建机器人|创建机器人/.test(
+      t,
+    )
+  )
+    return false
+  if (
+    !/(?:做|写|创作|制作|生成|准备|产出|策划|输出|整理|编排|编导|拍|拆|给我|设计|规划|交付|拟|完成|改编)/.test(
+      t,
+    )
+  )
+    return false
+  const film =
+    /剧本|脚本|分镜|口播稿|台词|视频.{0,8}提示词|资产卡|拍摄清单|镜头表|旁白稿|短剧|微电影文案/.test(
+      t,
+    )
+  if (!film && /视频|图片|动画|音频/.test(t)) return false
+  return (
+    film ||
+    /(?:策划案|策划书|长文|宣传文案|演讲稿|培训手册|白皮书|公众号文章|调研报告|课程大纲)/.test(t) ||
+    /小小瓦|(?:画布|工作台).*(?:创作|稿|文|方案|计划)|(?:写|做|创作|生成|整理|策划|制作|输出).*(?:上画布|到画布|放在画布|放进画布)/s.test(
+      t,
+    ) ||
+    (/(?:再|然后|接着|分别|并|最后|分步|一条龙|→|\n\s*2[.、])/.test(t) &&
+      /方案|文案|文章|报告|策划|讲稿|手册|故事|笔记|清单|大纲|提纲|长文|文稿/.test(t))
+  )
 }

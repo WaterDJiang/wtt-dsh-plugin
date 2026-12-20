@@ -29,6 +29,22 @@ function Step({ done, title, detail, run }) {
 export function TurnTask({ job, open, api, sessionId, reload }) {
   const [error, fail] = useState('')
   const [busy, lock] = useState(false)
+  if (job.clarification)
+    return (
+      <article className="wt-turn-task">
+        <b>小瓦</b>
+        <p>{job.error}</p>
+      </article>
+    )
+  if (job.project)
+    return (
+      <ProjectCard
+        job={job}
+        open={open}
+        call={(action, data) => api(action, { ...data, sessionId })}
+        reload={reload}
+      />
+    )
   const { child, follow, phase } = job
   const done = phase === 'completed'
   const target = child || job
@@ -149,9 +165,11 @@ export function TurnTask({ job, open, api, sessionId, reload }) {
       {problem && <p role="alert">{problem}</p>}
       <div className="wt-step-actions">
         {phase === 'blocked' ? (
-          <Button size="sm" onClick={() => open(taskPanel, { view: 'manage' })}>
-            机器人管理
-          </Button>
+          job.clarification ? null : (
+            <Button size="sm" onClick={() => open(taskPanel, { view: 'manage' })}>
+              机器人管理
+            </Button>
+          )
         ) : (
           <>
             {phase === 'generating' && (
@@ -180,6 +198,155 @@ export function TurnTask({ job, open, api, sessionId, reload }) {
                       : '任务详情'}
             </Button>
           </>
+        )}
+      </div>
+    </article>
+  )
+}
+
+export function ProjectCard({ job, open, call, reload, back }) {
+  const [error, fail] = useState('')
+  const [busy, lock] = useState(false)
+  const [stop, ask] = useState(false)
+  const { project, id, revision, phase } = job
+  const paused = project.state === 'paused'
+  async function doAction(action, output) {
+    if (busy) return
+    lock(true)
+    fail('')
+    try {
+      const current = await call(action, { id, revision, confirmed: true })
+      if (action === 'job') {
+        if (current.blocked || !current.target) throw Error(current.blocked || '请核对目标画布')
+        const found =
+          output &&
+          current.project.steps
+            .flatMap((s) => s.outputs)
+            .find((o) => o.cardId === output.cardId && o.versionId === output.versionId)
+        if (output && !found) throw Error('成果版本已变化，请刷新')
+        open('wtt-creation-workbench', { ...current.target, ...found })
+      } else await reload()
+    } catch (e) {
+      fail(e.message)
+    } finally {
+      lock(false)
+      ask(false)
+    }
+  }
+  return (
+    <article className="wt-turn-task" aria-label="小瓦任务进度" data-state={back ? undefined : phase}>
+      <div className="wt-plan-heading">
+        <b>{project.title || '小小瓦 · 创作工作台'}</b>
+        <span role="status" data-state={back ? phase : undefined}>
+          {paused ? '已暂停' : phase === 'review' ? '计划预览' : labels[phase]}
+        </span>
+      </div>
+      <small>
+        {[job.destination, job.step, job.sources > 0 && '已检索 ' + job.sources + ' 条资料']
+          .filter(Boolean)
+          .join(' · ')}
+      </small>
+      {back && <p>小瓦 · {project.lead} · 小小瓦</p>}
+      {!!job.quotes?.length && (
+        <details>
+          <summary>已核对的资料摘录</summary>
+          {job.quotes.map((quote, i) => (
+            <p key={i}>{quote}</p>
+          ))}
+        </details>
+      )}
+      {project.steps.map((s, i) => (
+        <React.Fragment key={i}>
+          <Step
+            done={s.state === 'done'}
+            title={s.title}
+            detail={[
+              s.worker,
+              ...(s.skills || []).filter((k) => !s.skipped?.includes(k)),
+              s.interaction
+                ? '待处理'
+                : s.state === 'working'
+                  ? '执行中'
+                  : s.state === 'blocked'
+                    ? '需处理'
+                    : s.state === 'checking'
+                      ? '验收中'
+                      : s.outputs.length
+                        ? 'V' + s.outputs[0].number
+                        : '待执行',
+            ]
+              .filter(Boolean)
+              .join(' · ')}
+            run={s.outputs.length ? () => doAction('job', s.outputs[0]) : undefined}
+          />
+          {s.outputs.slice(1).map((o, n) => (
+            <Button key={o.versionId} size="sm" onClick={() => doAction('job', o)}>
+              成果 {n + 2} · V{o.number}
+            </Button>
+          ))}
+          {!!s.skipped?.length && <small>未使用的技能 · {s.skipped.join('、')}</small>}
+          {job.instructions?.[i] && (
+            <details>
+              <summary>步骤要求</summary>
+              <p>{job.instructions[i]}</p>
+            </details>
+          )}
+        </React.Fragment>
+      ))}
+      {(error || job.blocked || job.error) && (
+        <p role="alert">{error || job.blocked || job.error}</p>
+      )}
+      <div className="wt-step-actions">
+        {project.canApprove && !job.blocked && (
+          <Button size="sm" disabled={busy} onClick={() => doAction('approve')}>
+            确认执行计划
+          </Button>
+        )}
+        {project.sent &&
+          phase === 'generating' &&
+          project.state &&
+          project.state !== 'stopping' && (
+            <>
+              <Button
+                size="sm"
+                disabled={busy}
+                onClick={() => doAction(paused ? 'resume' : 'pause')}
+              >
+                {paused ? '继续' : '暂停后续步骤'}
+              </Button>
+              {stop ? (
+                <>
+                  <Button size="sm" disabled={busy} onClick={() => doAction('cancel')}>
+                    确认停止
+                  </Button>
+                  <Button size="sm" onClick={() => ask(false)}>
+                    返回
+                  </Button>
+                </>
+              ) : (
+                <Button size="sm" onClick={() => ask(true)}>
+                  停止
+                </Button>
+              )}
+            </>
+          )}
+        {project.sent && project.state && (
+          <Button size="sm" disabled={busy} onClick={() => doAction('job')}>
+            在画布中查看
+          </Button>
+        )}
+        {back ? (
+          <Button size="sm" onClick={back}>
+            返回任务记录
+          </Button>
+        ) : (
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => open(taskPanel, { view: 'history', jobId: id })}
+          >
+            任务详情
+          </Button>
         )}
       </div>
     </article>

@@ -2,7 +2,7 @@ import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import qrcode from 'qrcode-generator';
 import { DialogBody, DialogFooter, DialogHeader, UiButton } from './ui/controls.jsx';
 import { UserError } from './user-feedback.jsx';
-import { projectAgentWeChatTitle } from './project-agent-name.mjs';
+import { projectAgentName, projectAgentWeChatTitle } from './project-agent-name.mjs';
 
 const labels={unbound:'微信未连接',preparing:'正在获取二维码…',scan:'用微信扫一扫',scanned:'请在手机微信上确认',
   pin:'微信需要验证',connecting:'微信已绑定',online:'微信已连接',expired:'微信授权已过期',
@@ -109,12 +109,12 @@ export function ProjectWeChatDialog({ projectId, canvasId, request, onClose }) {
             {selected&&<small id={pathId} className="wtt-wechat-path">{selected.path}</small>}
           </div>
           {state.routed&&phase!=='expired'&&(restoring?<div>
-            <p>改回后，后续微信消息将由工作台小瓦接待。</p>
+            <p>改回后，后续微信消息将由工作台的{projectAgentName}接待。</p>
             <div className="wtt-wechat-actions">
               <UiButton disabled={busy} onClick={()=>setRestoring(null)}>取消</UiButton>
               <UiButton variant="primary" disabled={busy} onClick={()=>void change('restore-workbench',{routeVersion:restoring})}>确认切换</UiButton>
             </div>
-          </div>:<UiButton disabled={busy} onClick={()=>setRestoring(state.routeVersion)}>改回工作台小瓦</UiButton>)}
+          </div>:<UiButton disabled={busy} onClick={()=>setRestoring(state.routeVersion)}>改回{projectAgentName}</UiButton>)}
           <div className="wtt-wechat-actions">
             <UiButton disabled={busy} onClick={()=>void change('disconnect',{routeVersion:state.routeVersion})}>断开微信</UiButton>
             {canSave&&<UiButton variant="primary" disabled={busy} onClick={()=>void change('parent',{parentProjectId:parent,routeVersion:state.routeVersion})}>保存目录</UiButton>}

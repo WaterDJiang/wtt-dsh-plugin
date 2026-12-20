@@ -16,7 +16,7 @@ export async function smartReply({fixture,text,turn,task,canvas,ended,canRegiste
   if(ended)return {};
   if(turn&&!task&&text.includes(prompt)){
     const raw=[...text.matchAll(/\[工作台发送现场\] (\{[^\n]+\})/gu)].at(-1);
-    assert(raw,'小瓦缺少本轮发送现场');
+    assert(raw,'小小瓦缺少本轮发送现场');
     const snapshot=JSON.parse(raw[1]);
     const writer=snapshot.assistants?.find(item=>item.name==='编剧');
     assert(writer?.role,'自动分工缺少编剧职责');
@@ -113,7 +113,7 @@ export async function checkSmart(page,canvas,api,fixture,agentModel){
   await page.setViewportSize(size);
   await button('关闭设置').click();
   assert.equal(await panel.count(),0);
-  await canvas.getByRole('button',{name:'打开小瓦',exact:true}).click();
+  await canvas.getByRole('button',{name:'打开小小瓦',exact:true}).click();
   await input.waitFor();
   await panel.getByRole('button',{name:'更多',exact:true}).click();
   await page.getByRole('button',{name:'工作台设置',exact:true}).click();
@@ -132,7 +132,7 @@ export async function checkSmart(page,canvas,api,fixture,agentModel){
   await shotSettings('工作记录');
   await button('模型与连接').click();
   assert(await button('模型设置').isEnabled());
-  assert(await button('用微信找小瓦').isEnabled());
+  assert(await button('用微信找小小瓦').isEnabled());
   await page.evaluate(()=>{
     document.documentElement.dataset.dsThemeSource='dark';
     document.documentElement.style.colorScheme='dark';
@@ -147,7 +147,7 @@ export async function checkSmart(page,canvas,api,fixture,agentModel){
   await manager.waitFor();
   await manager.getByRole('button',{name:'关闭窗口'}).click();
   await manager.waitFor({state:'hidden'});
-  console.log('PASS 画布与小瓦共用设置、默认小瓦、记忆开关重开、要求保存与移除、记录查询及窄屏');
+  console.log('PASS 画布与小小瓦共用设置、默认小小瓦、记忆开关重开、要求保存与移除、记录查询及窄屏');
   await checkBlankChat(panel);
   const before=await viewport();
   await send(prompt);
@@ -209,7 +209,7 @@ export async function checkSmart(page,canvas,api,fixture,agentModel){
   assert.equal(await viewport(),before,'交付与修改不能抢走画布视口');
   assert.equal(agentModel.calls.filter(call=>call.action==='plan').length,1);
   assert.deepEqual(agentModel.calls.filter(call=>call.name==='course_register_artifacts').map(call=>call.id),[step.taskId,next.taskId]);
-  console.log('PASS 小瓦智能安排编剧，文字单步直接交付，主输入框修改同卡 V2，聊天确认采用，原版本和视口保留');
+  console.log('PASS 小小瓦智能安排编剧，文字单步直接交付，主输入框修改同卡 V2，聊天确认采用，原版本和视口保留');
   await send(separate);
   const fresh=await wait(state=>state.plans.length===3&&state.plans[0].state==='done');
   const [own]=fresh.plans[0].steps[0].receipts;

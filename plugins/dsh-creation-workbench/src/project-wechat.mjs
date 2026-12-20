@@ -1,3 +1,4 @@
+import { projectAgentName } from './project-agent-name.mjs';
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
@@ -97,7 +98,7 @@ export class ProjectWeChat {
   }
 
   routeLabel(account) {
-    if(!account.receiver)return '工作台小瓦';
+    if(!account.receiver)return projectAgentName+' · 创作工作台';
     try{return this.receiverService()?.describe(account.receiver)||'接待对象不可用';}
     catch{return '接待对象不可用';}
   }

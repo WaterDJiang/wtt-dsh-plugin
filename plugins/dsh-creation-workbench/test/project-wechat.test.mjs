@@ -145,10 +145,12 @@ test('微信扫码、中文接续、已送达计划确认和真实成果跨项�
   assert(!JSON.stringify(wx.status()).includes('token-test-only'));
   put('foreign','新建项目 不该创建',{from_user_id:'foreign'});
   put('group','新建项目 群聊项目',{group_id:'group'});
-  put('hello','小瓦，你好');
-  await until(()=>saw('我是小瓦。现在在「甲项目 / 采访画布」。','hello'));
+  put('hello','小小瓦，你好');
+  await until(()=>saw('我是小小瓦。现在在「甲项目 / 采访画布」。','hello'));
+  put('old-name','小瓦，你好');
+  await until(()=>saw('我是小小瓦。','old-name'));
   put('legacy-hello','你好');
-  await until(()=>saw('我是小瓦。','legacy-hello'));
+  await until(()=>saw('我是小小瓦。','legacy-hello'));
   put('menu','菜单');
   await until(()=>saw('1. 切换画布','menu'));
   put(1,'1');
@@ -174,7 +176,7 @@ test('微信扫码、中文接续、已送达计划确认和真实成果跨项�
   put(4,'换个项目');
   await until(()=>saw('想去哪一个项目？',4));
   const number=sent.find(item=>item.token==='context-4').text.match(/(\d+)\. 乙项目/u)[1];
-  put('ordinal','小瓦，第'+number+'个');
+  put('ordinal','小小瓦，第'+number+'个');
   await until(()=>saw('乙项目 / 素材画布','ordinal'));
   put('stale-plan','按这个做');
   await until(()=>saw('先把计划发给你核对','stale-plan'));
@@ -216,7 +218,7 @@ test('微信扫码、中文接续、已送达计划确认和真实成果跨项�
   put(5,'可以');
   await until(()=>saw('采访交付」已确认',5));
   await until(()=>saw('这一步需要你确认',5));
-  put('approve-step','小瓦，开始做吧');
+  put('approve-step','小小瓦，开始做吧');
   await until(()=>saw('采访交付」这一步已确认','approve-step'));
   put('legacy','确认 '+code);
   await until(()=>saw('已经确认过了','legacy'));
@@ -313,7 +315,7 @@ test('微信新旧账号不自动切换接待。收件快照、旧版迁移、�
   wx.close();wx=start();
   assert.equal(inbox()[0].receiver,null);
   assert.equal(wx.currentReceiver().target,null);
-  assert.equal(wx.status().receiverName,'工作台小瓦');
+  assert.equal(wx.status().receiverName,'小小瓦 · 创作工作台');
   assert.doesNotMatch(JSON.stringify(wx.status()),/owner-1|test-value-only|WTT_WECHAT_BOT/);
   await wx.process(account);await wx.flush(account);
   assert.match(sent.at(-1),/原画布/);

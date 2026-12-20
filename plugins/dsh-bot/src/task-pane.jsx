@@ -194,9 +194,12 @@ export function TaskPane({
               ? old
               : item,
           )
-          if (isActive(item)) return void poll(item.revision)
+          if (item.project && isActive(item)) {
+            timer = setTimeout(poll, 1000)
+            return
+          } else if (isActive(item)) return void poll(item.revision)
           // 已显示预览仍须复核撤权和原件变化。
-          if (item.draft || item.blocked) timer = setTimeout(poll, 5500)
+          if (item.draft || item.quotes?.length || item.blocked) timer = setTimeout(poll, 5500)
         } else {
           list(item)
           timer = setTimeout(poll, item.some(isActive) ? 1000 : 10000)
@@ -209,7 +212,8 @@ export function TaskPane({
     received.current = null
     if (last?.key === key && last.item.id === screen.jobId) {
       if (isActive(last.item)) poll(last.item.revision)
-      else if (last.item.draft || last.item.blocked) timer = setTimeout(poll, 5500)
+      else if (last.item.draft || last.item.quotes?.length || last.item.blocked)
+        timer = setTimeout(poll, 5500)
     } else poll()
     return () => {
       live = false

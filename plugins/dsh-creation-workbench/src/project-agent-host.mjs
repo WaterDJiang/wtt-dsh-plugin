@@ -120,6 +120,7 @@ export function projectAgents(ctx,projects,{catalogReady,verifyTaskSkills,taskCo
     },
     validateModel,
     bound(service,sessionId){owners.set(sessionId,projects.idOf(service));},
+    botAllowed(id,canvasId){return getService('wttBotSessions')?.allowsStep?.(id,canvasId)===true;},
     sessionRunning(sessionId){
       const native=sessionId&&getService('agents')?.get(sessionId);
       return Boolean(native?.status==='running'||native?.inbox?.nextTurn?.length||native?.inbox?.nextStep?.length);

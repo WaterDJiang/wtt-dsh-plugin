@@ -47,6 +47,18 @@ async function fixture(t) {
             const data = JSON.parse(messages[0].content[0].text)
             calls.push(data)
             await state.wait?.promise
+            if (data.task === 'wtt-orchestrate') {
+              yield {
+                type: 'text-delta',
+                text: JSON.stringify({
+                  action: state.routing || 'delegate',
+                  writerId: state.writerId,
+                  question: '补充主题',
+                  outputs: ['剧本'],
+                }),
+              }
+              return
+            }
             if (data.task === 'wtt-plan') {
               const steps = data.stages.map((stage, i) => ({
                 instruction: '只做' + stage,
@@ -150,6 +162,7 @@ async function fixture(t) {
   }
   const open = () => controller({ get: (key) => host[key] }, db, sessions)
   let hub = open()
+  state.allowed = (...a) => hub.allowsStep(...a)
   state.restart = () => {
     hub.close()
     hub = open()
@@ -800,4 +813,115 @@ test('周报只读取授权且选定的行情，指定其他代码时不得静�
   assert.equal(report.market.snapshotId, 's1')
   assert.ok(s.calls.at(-1).sources.some((r) => r.id === 'S1'))
   assert.equal(s.count, 0)
+})
+
+function fakePlanner(s) {
+  const steps = [{ title: '剧本', instruction: '写剧本', state: 'ready', outputs: [] }]
+  s.submitted = 0
+  s.host.wttCanvasV1.delegate = {
+    async prepare({ goal }) {
+      s.planned = goal
+      return { title: '短剧', steps }
+    },
+    async submit({ id, target }, plan, check) {
+      await check()
+      assert.equal(s.allowed(id, target.canvasId), true)
+      s.submitted++
+      return (s.live = { id, title: plan.title, state: 'running', steps })
+    },
+    status: () => s.live,
+    async control({ id }, cmd) {
+      assert.equal(id, s.live.id)
+      s.live.state = { pause: 'paused', resume: 'running', stop: 'stopped' }[cmd]
+      return s.live
+    },
+  }
+}
+test('桌面委托按会话补全、并发去重、重启只回读，完成须有真实版本', async (t) => {
+  const s = await fixture(t)
+  fakePlanner(s)
+  s.routing = 'clarify'
+  const first = await s.send('帮我写剧本', undefined, 'user', 'a', 1)
+  assert.equal(first.error, '补充主题')
+  assert.equal(await s.send('角色是柴犬', undefined, 'user', 'b', 2), undefined)
+  s.routing = 'delegate'
+  const rpc = randomUUID()
+  const go = () => s.send('角色是柴犬', rpc, 'user', 'a', 2)
+  const [a, b] = await Promise.all([go(), go()])
+  assert.equal(a.id, b.id)
+  await sleep()
+  assert.match(s.planned, /帮我写剧本[\s\S]*柴犬/)
+  assert.equal(s.submitted, 1)
+  assert.equal(s.allowed(a.id, 'D'), false)
+  s.restart()
+  await go()
+  assert.equal(s.submitted, 1)
+  await s.api('pause', { id: a.id })
+  assert.equal(s.live.state, 'paused')
+  await s.api('resume', { id: a.id })
+  assert.equal(s.live.state, 'running')
+  s.live.state = 'done'
+  s.live.steps = [
+    { title: '剧本', state: 'done', outputs: [{ cardId: 'x', versionId: 'a', number: 1 }] },
+  ]
+  assert.equal((await s.until(a, 'completed')).project.steps[0].outputs[0].number, 1)
+  assert.equal(s.allowed(a.id, 'C'), false)
+})
+test('委托执行中的权限收窄阻止下一步骤，停止仍可执行', async (t) => {
+  const s = await fixture(t)
+  fakePlanner(s)
+  const { id } = await s.send('帮我写柴犬脚本', undefined, 'user', 'a', 1)
+  await sleep()
+  assert.equal(s.allowed(id, 'C'), true)
+  await s.api('space.permission', { revision: 1, readOnly: true, confirmed: true })
+  assert.equal(s.allowed(id, 'C'), false)
+  await assert.rejects(s.api('resume', { id }))
+  await s.api('cancel', { id })
+  assert.equal(s.live.state, 'stopped')
+})
+test('只预览不写入，桥未接通不转为成功', async (t) => {
+  const s = await fixture(t)
+  fakePlanner(s)
+  const preview = await s.until(await s.send('帮我写柴犬脚本，先预览', undefined, 'user', 'a', 1))
+  assert.equal(preview.project.canApprove, false)
+  await assert.rejects(s.approve(preview), /仅预览/)
+  assert.equal(s.submitted, 0)
+  delete s.host.wttCanvasV1.delegate
+  const failed = await s.until(await s.send('帮我写柴犬脚本', undefined, 'user', 'a', 2), 'failed')
+  assert.match(failed.error, /更新并启用/)
+})
+
+test('总助手能选择已授权的自建创作机器人，拒绝伪造的角色', async (t) => {
+  const s = await fixture(t)
+  fakePlanner(s)
+  const custom = await s.api('saveProfile', {
+    profile: {
+      ...baseProfile('custom'),
+      name: '反转短剧编审',
+      mission: '审稿',
+      rights: ['writeText'],
+    },
+  })
+  s.writerId = custom.id
+  const row = await s.send('写一条讲师的反转短剧', undefined, 'user', 'a', 1)
+  await sleep()
+  assert.equal((await s.api('job', { id: row.id })).project.lead, custom.name)
+  s.writerId = 'forged'
+  const invalid = await s.send('帮我写剧本', undefined, 'user', 'a', 2)
+  assert.match(invalid.error, /不可用/)
+  assert.equal(s.submitted, 1)
+})
+test('未选项目时先询问，选好后继续，切换画布停止放行旧任务', async (t) => {
+  const s = await fixture(t)
+  fakePlanner(s)
+  await s.api('space.select', { projectId: '', revision: 1 })
+  const row = await s.send('帮我写柴犬脚本', undefined, 'user', 'a', 1)
+  assert.match(row.error, /选择项目/)
+  assert.equal(s.submitted, 0)
+  await s.api('bind', { selection: { canvas: { projectId: 'P', canvasId: 'C' }, revision: 2 } })
+  const job = await s.send('继续', undefined, 'user', 'a', 2)
+  await sleep()
+  assert.equal(s.allowed(job.id, 'C'), true)
+  await s.api('bind', { selection: { canvas: { projectId: 'P', canvasId: 'D' }, revision: 3 } })
+  assert.equal(s.allowed(job.id, 'C'), false)
 })

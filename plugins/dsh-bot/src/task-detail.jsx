@@ -1,3 +1,4 @@
+import { ProjectCard } from './turn-task.jsx'
 import React, { useState } from 'react'
 import { Btn, Block, Toggle, ErrorText, Source, modelLabel, labelFor } from './task-common.jsx'
 import { Input } from './task-common.jsx'
@@ -204,6 +205,16 @@ export function Detail({
   const [agreed, set] = useState(null)
   const [stop, confirm] = useState(false)
   if (!job) return <p>正在读取任务…</p>
+  if (job.project)
+    return (
+      <ProjectCard
+        job={job}
+        open={jump}
+        call={call}
+        back={back}
+        reload={() => update(job.id, () => call('job', { id: job.id }))}
+      />
+    )
   const { id, revision, phase, kind, draft, receipt, headVersionId: head, source, options } = job
   const exam = kind === 'exam',
     lesson = kind === 'lesson',

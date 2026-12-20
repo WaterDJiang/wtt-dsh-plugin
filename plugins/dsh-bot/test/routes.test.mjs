@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { route, watchCommands, deliveryIntent } from '../src/routes.mjs'
+import { route, watchCommands, deliveryIntent, projectCandidate } from '../src/routes.mjs'
 
 test('明确的中文指令打开对应面板', () => {
   for (const [text, key] of [
@@ -148,4 +148,28 @@ test('课件与出题保留顺序和数量，否定、咨询、外发、特殊�
     '根据手册制作 5 页入职课件',
   ])
     assert.equal(deliveryIntent(text), undefined, text)
+})
+
+test('文字委托保留嵌入的教学问题，避开咨询、否定、程序、费用、外发和点名', () => {
+  for (const text of [
+    '请帮我写脚本',
+    '用合适的技能做一条搞笑反转短剧',
+    '@小小瓦 写剧本并拆分镜',
+    '帮我写一条讲师脚本，主题是怎么写提示词。',
+    '先写文章大纲，再生成成稿',
+  ])
+    assert.ok(projectCandidate(text), text)
+  for (const text of [
+    '咨询',
+    '怎么写视频脚本',
+    '请问能不能做分镜',
+    '不要写脚本',
+    '帮我写 Python 脚本',
+    '请写分镜再付费生成',
+    '帮我写脚本发给客户',
+    '@编剧 帮我写脚本',
+    '帮我制作课件和脚本',
+    '/tool 写脚本',
+  ])
+    assert.equal(projectCandidate(text), false, text)
 })

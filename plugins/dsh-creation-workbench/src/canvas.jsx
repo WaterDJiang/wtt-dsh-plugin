@@ -674,7 +674,7 @@ function CanvasContent({ botAsset, onBotVisit, fileRecycleSignal, fileOrganizati
   const sourceSize = !blankPoint && sourceNode ? nodeSize(sourceNode) : { width: 0, height: 0 }
   function composerPosition([x, y, zoom]) {
     if (cardSide) {
-      // 临时让出另一侧或顶部给小瓦，不移动画布或改写平时的卡旁位置。
+      // 临时让出另一侧或顶部给小小瓦，不移动画布或改写平时的卡旁位置。
       const width = cardSide === 'below' ? Math.min(600, canvasSize.width - 24) : Math.min(600, canvasSize.width / 2 - 20)
       const left = cardSide === 'below' ? (canvasSize.width - width) / 2 : cardSide === 'left' ? 12 : canvasSize.width - width - 12
       return { x: left, y: 76, width }
@@ -3446,6 +3446,9 @@ function CanvasContent({ botAsset, onBotVisit, fileRecycleSignal, fileOrganizati
       if (!card) throw Error('原卡片已移出画布，请重新选择。')
       if (card.outputCard) await openOutputCard(card, botAsset.versionId, { agentAction:'preview' })
       else openCardDetails(card)
+      if (mounted.current && botSeen.current === botAsset.ticket && activeRef.current) {
+        await flow.fitView({ nodes: [{ id: card.id }], padding: 0.55, maxZoom: 1, duration: 160 })
+      }
     })().catch(cause => setError(messageOf(cause)))
   }, [botAsset, loading, board, active, flow.viewportInitialized])
 

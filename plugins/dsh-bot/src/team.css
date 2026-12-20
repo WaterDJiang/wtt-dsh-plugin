@@ -1,4 +1,5 @@
 /* 仅由处在主会话的 WTT Bot 挂载，复用宿主字号、前景色和主题。 */
+.wb-tasks .wt-turn-task,
 .wt-layout,
 .wt-modal {
   --wt-ink: var(--dsw-alias-label-primary, CanvasText);
@@ -956,6 +957,9 @@
   align-items:center;
   gap:8px;
 }
+.wb-tasks .wt-turn-task details {margin:4px 0 10px}
+.wb-tasks .wt-turn-task summary {cursor:pointer;min-height:32px;line-height:32px;color:var(--wt-blue)}
+.wb-tasks .wt-turn-task details p {margin:4px 0 8px;white-space:pre-wrap}
 .wt-turn-task .wt-plan-heading {justify-content:space-between;margin-bottom:8px}
 .wt-turn-task [role=status]{font-size:13px;color:var(--wt-blue)}
 .wt-turn-task .wt-step {

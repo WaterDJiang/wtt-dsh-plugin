@@ -295,7 +295,7 @@ export function policy(ctx, sessions, services, settings, verifyTeam, matchesIM)
         ? { evidence: [], notes: [] }
         : await retrieve(services, workspace, profile, job, signal)
     if (job.requireLibrary && !knowledge.evidence.length)
-      throw Error('所选资料库未命中原文，未生成课件。请核对检索词和资料范围')
+      throw Error('所选资料库未命中原文，未生成成果。请核对检索词和资料范围')
     if (knowledge.notes.length || knowledge.evidence.length || job.inherited.length)
       job.privateContext = true
     const sources = evidenceFor({ document, knowledge, market })
@@ -328,6 +328,11 @@ export function policy(ctx, sessions, services, settings, verifyTeam, matchesIM)
         signal,
       )
       return { kind, questions, title: job.source.title + ' · V' + job.source.number + ' 练习' }
+    }
+    if (job.project) {
+      await verifyEvidence(job, signal, true, knowledge.epoch)
+      job.project.epoch = knowledge.epoch
+      return { mission: profile.mission, sources }
     }
     const draft = await compose(
       ctx,

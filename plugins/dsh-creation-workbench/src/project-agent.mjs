@@ -266,7 +266,7 @@ export class ProjectAgent {
       return {id};
     }
     const sources=limitSourceContent(this.freezeByCanvas(refs,requirementId));
-    const assistant=!template&&(assistantId||text.trimStart().startsWith('@'))
+    const assistant=origin!=='bot'&&!template&&(assistantId||text.trimStart().startsWith('@'))
       ?forMessage(projectAssistants(this).assistants,text,assistantId):undefined;
     const skills=extractSkillNames(text);
     // Capture a possible revision separately. It never becomes a source or an edge on a new creation.
@@ -292,11 +292,11 @@ export class ProjectAgent {
     if(turn.origin==='wechat')context.origin='微信';
     return [
       '[工作台发送现场] '+json(context),
-      '你是'+projectAgentName+'，负责理解目标、完成创作并统一回复。用创作者的语言直接说结果、目前进展和下一步，不把内部工具名、编号或派发过程当回复。不要代替没运行的助手发言。',
+      '你是'+projectAgentName+'，是 WTT 创作工作台的项目助手，负责理解目标、完成创作并统一回复。用创作者的语言直接说结果、目前进展和下一步，不把内部工具名、编号或派发过程当回复。不要代替没运行的助手发言。',
       '普通问答、讨论、查进度和澄清直接回答，不建计划、不生成卡片。目标清楚就开始。只有缺少会影响交付的关键信息时才简短追问，例如交付形式、指向哪份素材或要保留哪个版本。',
       '新的创作任务必须用 plan 提交步骤，即使只有一段短文案也要提交 text 步骤。一步对应一份可核对的交付，不把思考或沟通过程当步骤。多步先简短告诉用户谁负责什么、哪里等他确认。用 dependsOn 传递前序成果。',
       turn.assistant?'本轮使用用户点名的 assistant，保留其模型和技能。':turn.preferences?.autoAssign===false
-        ?'本轮各步由小瓦自己完成，不指定 assistantId，不虚构分工或要求用户先创建助手。拆分步骤时直接说明做什么和交付什么。'
+        ?'本轮各步由'+projectAgentName+'自己完成，不指定 assistantId，不虚构分工或要求用户先创建助手。拆分步骤时直接说明做什么和交付什么。'
         :'按 assistants 的职责为合适的 DSH 步骤选择 assistantId，也可自己完成。沿用助手配置时省略 modelSelection 和 selectedSkills。',
       '用户本轮调用的 skills 按需写进步骤 selectedSkills。不要根据任务名称猜测技能名，未确认有对应技能时把创作要求写进提示词。'+(turn.preferences?.suggestMemory===false?'本轮禁止调用 suggest。':'')+
         (turn.preferences?.recallHistory===false?'仅在用户明确要求查阅记录时使用 search、evidence。':''),
@@ -456,7 +456,7 @@ export class ProjectAgent {
     }
     const {number,cardId,requirementId,versionId,taskId}=current.choice;
     const {node}=this.service.cards.describe({requirementId,cardId,versionId});
-    if(!node.sourceHash||['missing','changed','modified','unavailable'].includes(node.status))throw Error(`V${number} 文件已丢失或变更。请在原卡保存新版，或在小瓦任务进度里换一张成果卡。`);
+    if(!node.sourceHash||['missing','changed','modified','unavailable'].includes(node.status))throw Error(`V${number} 文件已丢失或变更。请在原卡保存新版，或在${projectAgentName}任务进度里换一张成果卡。`);
     const updated={number,cardId,requirementId,versionId,taskId,title:node.title,hash:node.sourceHash};
     const prior=readReceipts(this.linkedCard(input));
     const receipts=prior.some(card=>card.cardId===cardId)?prior.map(card=>card.cardId===cardId?updated:card):[updated,...prior];
@@ -786,7 +786,7 @@ export class ProjectAgent {
     }
     const update=data=>{
       if(input.command==='select-step-assistant'){
-        if(typeof input.assistantId!=='string')throw Error('请选择助手或小瓦');
+        if(typeof input.assistantId!=='string')throw Error('请选择助手或'+projectAgentName);
         return assignStep(data,input.assistantId?findAssistant(projectAssistants(this).assistants,input.assistantId):null);
       }
       if(!selectingModel){
@@ -1283,7 +1283,14 @@ export class ProjectAgent {
     const revision=s.revision_task&&parse(s.revision_task);
     const external=d.executor==='codex';
     let receipts;
-    const allowed=()=>dispatch&&this.live(id)&&this.db.prepare("SELECT authorized FROM pa_steps WHERE id=? AND coalesce(operation_id,id)=? AND handoff=0 AND state IN ('ready','working') AND NOT EXISTS (SELECT 1 FROM pa_changes WHERE plan_id=? AND state='pending' AND start<=?)").get(s.id,s.operation_id||s.id,id,s.seq)?.authorized
+    const delegated=this.db.prepare("SELECT 1 FROM pa_turns WHERE id=? AND json_extract(data,'$.origin')='bot'").get(id);
+    const permitted=()=>!delegated||this.host.botAllowed?.(id,d.requirementId)===true;
+    if(dispatch&&!permitted()&&(!s.task_id||this.service.tasks.get(s.task_id).dispatchStatus==='draft')){
+      this.results.pausePlan(id);
+      this.db.prepare("UPDATE pa_steps SET error='总助手授权或项目已变化，请回到小瓦核对' WHERE id=?").run(s.id);
+      return;
+    }
+    const allowed=()=>dispatch&&permitted()&&this.live(id)&&this.db.prepare("SELECT authorized FROM pa_steps WHERE id=? AND coalesce(operation_id,id)=? AND handoff=0 AND state IN ('ready','working') AND NOT EXISTS (SELECT 1 FROM pa_changes WHERE plan_id=? AND state='pending' AND start<=?)").get(s.id,s.operation_id||s.id,id,s.seq)?.authorized
       &&(!receipts||json(receipts)===json(this.dependencyReceipts(id,d.deps)));
     const stillObserving=()=>!this.service.store.closed&&this.db.prepare(`SELECT 1 FROM pa_steps s JOIN pa_plans p ON p.id=s.plan_id
       WHERE s.id=? AND s.task_id=? AND (s.state<>'done' OR s.handoff=1) AND p.state IN ${openPlans}`).get(s.id,task.id);

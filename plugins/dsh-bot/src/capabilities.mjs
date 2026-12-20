@@ -29,6 +29,7 @@ export function discover(ctx, agent, messages, goal) {
   return {
     tools,
     skills,
+    explicit,
     native,
     text: [
       native && tools.length ? '本轮工具名：' + tools.slice(0, 80).join('、') : '',

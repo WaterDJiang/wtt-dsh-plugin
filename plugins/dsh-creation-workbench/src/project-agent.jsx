@@ -24,7 +24,7 @@ import './project-agent.css';
 
 const labels={auto:'全自动',plan:'先规划后执行',step:'逐项确认'};
 const statuses={done:'已完成',running:'执行中',paused:'已暂停',approval:'等你确认计划',stopped:'已停止',stopping:'停止待核对',blocked:'待核对',working:'执行中',ready:'待执行',checking:'待验收','review-waiting':'等你验收','awaiting-version':'等你确认成果'};
-const chatModes={smart:'小瓦安排',...labels};
+const chatModes={smart:assistantName+'安排',...labels};
 const reviewLabel='确认并开始';
 function stored(storage,key,fallback){try{return JSON.parse(storage.getItem(key))??fallback;}catch{return fallback;}}
 function persist(storage,key,value){try{storage.setItem(key,JSON.stringify(value));}catch{/* Position is optional in read-only browser storage. */}}
@@ -724,7 +724,7 @@ export const ProjectAgentFloat=React.memo(function ProjectAgentFloat({skillCatal
         const ok=plan.state==='done'
           ?await act(plan,'revise-completed',{...extra,sessionId:session,requestId,requirementId})
           :await act(plan,'request-revision',extra);
-        if(ok!==true)throw Error(ok||'请等待小瓦更新后再发送。');
+        if(ok!==true)throw Error(ok||'请等待'+assistantName+'更新后再发送。');
         setTracking(true);persist(sessionStorage,key+':tracking',true);
         setEdit(null);
       }finally{postingEdit.current=false;}
@@ -773,7 +773,7 @@ export const ProjectAgentFloat=React.memo(function ProjectAgentFloat({skillCatal
   const pageTo=value=>{revisionIntent.current=null;setFocusPlan(null);setPage(value);};
   const list=state?.view==='plans'&&state.focusPlan===focusPlan&&state.query===query&&state.filter===filter&&state.page===page?state:null;
   const matched=list?.matched??list?.total??0;
-  const emptyText={all:'还没有任务。去聊天，告诉小瓦你想做什么。',waiting:'没有需要你处理的任务',history:'还没有历史任务',running:'没有正在执行的任务'};
+  const emptyText={all:'还没有任务。去聊天，告诉'+assistantName+'你想做什么。',waiting:'没有需要你处理的任务',history:'还没有历史任务',running:'没有正在执行的任务'};
   const focused=list?.plans.find(p=>p.id===focusPlan);
   useLayoutEffect(()=>{
     const root=queue.current;

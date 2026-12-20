@@ -1,5 +1,10 @@
 import React, { useEffect, useState, useRef } from 'react'
-import { Button, Input } from '@deepseek-ai/dsh-client-ui-primitives'
+import {
+  Button,
+  Input,
+  Modal,
+  Switch,
+} from '@deepseek-ai/dsh-client-ui-primitives'
 import logo from './assets/wattter-agent.png'
 const id = 'wtt-knowledge',
   title = 'WTT 记忆知识库'
@@ -25,6 +30,7 @@ const Btn = ({ primary, children, ...p }) => (
   </Button>
 )
 const icons = {
+  next: 'M9 6l6 6-6 6',
   folder:
     'M3 7V5a1 1 0 011-1h5l2 3h9a1 1 0 011 1v10a2 2 0 01-2 2H5a2 2 0 01-2-2V7z M3 10h18',
   book: 'M5 19V5a2 2 0 012-2h12v14H7a2 2 0 000 4h12 M17 17v4 M9 8h6',
@@ -66,6 +72,12 @@ function file64(file) {
     r.onload = () => resolve(r.result.split(',')[1])
     r.onerror = () => reject(Error('读取文件失败'))
     r.readAsDataURL(file)
+  })
+}
+function updatedAt(timestamp) {
+  return new Date(timestamp).toLocaleString('zh-CN', {
+    dateStyle: 'medium',
+    timeStyle: 'short',
   })
 }
 function sourceLine(h) {
@@ -119,6 +131,262 @@ function Pagination({ offset, count, onPage }) {
     </div>
   )
 }
+const formats = '.txt,.md,.mdx,.markdown,.pdf,.docx,.doc,.xlsx,.xls,.ppt,.pptx'
+function Help({ title, children }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <>
+      <button
+        type="button"
+        className="kb-help"
+        aria-label={title}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        onClick={() => setOpen(true)}
+      >
+        <span aria-hidden="true">?</span>
+      </button>
+      <Modal
+        open={open}
+        title={title}
+        closeLabel="关闭说明"
+        onClose={() => setOpen(false)}
+        className="wtt-kb-popup"
+        contentClassName="kb-scroll"
+      >
+        <div className="kb-guide">{children}</div>
+      </Modal>
+    </>
+  )
+}
+function Entry({ icon, title, description, onClick }) {
+  return (
+    <button type="button" className="kb-entry" onClick={onClick}>
+      <i>
+        <Icon type={icon} />
+      </i>
+      <span>
+        <strong>{title}</strong>
+        <small>{description}</small>
+      </span>
+      <Icon type="next" />
+    </button>
+  )
+}
+function LibraryEditor({
+  form,
+  edit,
+  save,
+  scopeName,
+  targets,
+  busy,
+  error,
+  fail,
+  renderFactorySlot,
+}) {
+  const { mode, target, files = [] } = form
+  const move = mode === 'move',
+    wiki = mode === 'wiki' || move,
+    note = mode === 'note'
+  const picker = useRef(null)
+  const update = (patch) => {
+    fail('')
+    edit({ ...form, ...patch })
+  }
+  const close = () => {
+    if (!busy) {
+      fail('')
+      edit(null)
+    }
+  }
+  const heading = note
+    ? form.id
+      ? '编辑记忆'
+      : '添加记忆'
+    : move
+      ? '更改 Wiki 文件夹'
+      : wiki
+        ? '连接已有 Wiki'
+        : '导入本地文件'
+  const submit = note
+    ? '保存记忆'
+    : move
+      ? '核对并更新'
+      : wiki
+        ? '连接并同步'
+        : !files.length
+          ? target
+            ? '导入文件'
+            : '创建空资料库'
+          : (target ? '导入' : '创建并导入') + ' ' + files.length + ' 份'
+  const setRoot = (root) => {
+    const folder = (s) =>
+      (s || '').split(/[\\/]/).filter(Boolean).at(-1)?.slice(0, 100) || ''
+    update({
+      root,
+      name:
+        !form.name || form.name === folder(form.root)
+          ? folder(root)
+          : form.name,
+    })
+  }
+  return (
+    <Modal
+      open
+      title={heading}
+      className="wtt-kb-popup"
+      contentClassName="kb-scroll"
+      closeLabel="关闭"
+      onClose={close}
+      description={'使用范围 · ' + scopeName}
+      footer={
+        <>
+          <Btn disabled={!!busy} onClick={close}>
+            取消
+          </Btn>
+          <Btn
+            primary
+            type="submit"
+            form="wtt-kb-editor"
+            disabled={!!busy || (!!target && !files.length)}
+          >
+            {submit}
+          </Btn>
+        </>
+      }
+    >
+      <form id="wtt-kb-editor" onSubmit={save}>
+        <fieldset disabled={!!busy} className="kb-fields">
+          {note ? (
+            <label>
+              记忆内容
+              <textarea
+                data-modal-autofocus
+                required
+                maxLength={1200}
+                placeholder="例如，写周报时先列结论，再写进展和风险。"
+                value={form.body}
+                onChange={(e) => update({ body: e.target.value })}
+              />
+              <small>请勿填写密码或密钥。{form.body.length} / 1200</small>
+            </label>
+          ) : (
+            <>
+              {wiki ? (
+                <>
+                  <div className="kb-field">
+                    <label htmlFor="wtt-kb-path">Wiki 文件夹</label>
+                    <div className="kb-folder">
+                      <Input
+                        id="wtt-kb-path"
+                        data-modal-autofocus
+                        required
+                        placeholder="粘贴文件夹的完整路径"
+                        value={form.root || ''}
+                        onChange={(e) => setRoot(e.target.value)}
+                      />
+                      <DirectoryPicker
+                        renderFactorySlot={renderFactorySlot}
+                        onError={fail}
+                        onPicked={setRoot}
+                      />
+                    </div>
+                    <small>
+                      {move
+                        ? '请选择移动后的文件夹，保留文档内容和相对路径。'
+                        : '插件从 index.md 找到文档，每两分钟检查更新，不改动原文件。'}
+                    </small>
+                    <details className="kb-path-help">
+                      <summary>该选哪个文件夹？</summary>
+                      <small>
+                        选择包含以下任一索引的文件夹。只有零散文件时，请用「导入本地文件」。
+                      </small>
+                      <code>
+                        index.md
+                        <br />
+                        indexes/index.md
+                        <br />
+                        wiki/index.md
+                        <br />
+                        wiki/indexes/index.md
+                      </code>
+                    </details>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="kb-field">
+                    <input
+                      ref={picker}
+                      type="file"
+                      multiple
+                      hidden
+                      accept={formats}
+                      onChange={(e) => {
+                        if (e.target.files.length)
+                          update({ files: [...e.target.files] })
+                        e.target.value = ''
+                      }}
+                    />
+                    <button
+                      data-modal-autofocus
+                      type="button"
+                      className="kb-pick-files"
+                      onClick={() => picker.current.click()}
+                    >
+                      <Icon type="upload" />
+                      {files.length ? '重新选择文件' : '选择文件（可多选）'}
+                    </button>
+                    {!!files.length && (
+                      <small className="kb-selected">
+                        {files.map((f) => f.name).join('、')}
+                      </small>
+                    )}
+                    <small>
+                      PDF、Word、Excel、PPT、Markdown、TXT，每份最多 20
+                      MiB。扫描件请先识别文字。资料库会在本机保存副本。
+                    </small>
+                  </div>
+                  {!!targets.length && (
+                    <label>
+                      导入到
+                      <select
+                        value={target || ''}
+                        onChange={(e) => update({ target: e.target.value })}
+                      >
+                        <option value="">新建资料库</option>
+                        {targets.map((l) => (
+                          <option key={l.id} value={l.id}>
+                            {l.name}
+                            {!l.enabled ? '（已停用）' : ''}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
+                </>
+              )}
+              {!move && !target && (
+                <label>
+                  资料库名称
+                  <Input
+                    required
+                    maxLength={100}
+                    placeholder={wiki ? '默认使用文件夹名称' : '例如，产品手册'}
+                    value={form.name || ''}
+                    onChange={(e) => update({ name: e.target.value })}
+                  />
+                </label>
+              )}
+            </>
+          )}
+          {busy && <small role="status">{busy}</small>}
+          {error && <div role="alert">{error}</div>}
+        </fieldset>
+      </form>
+    </Modal>
+  )
+}
 function App({ renderFactorySlot, botTarget }) {
   const [readyScope, loaded] = useState(null),
     [scope, select] = useState(''),
@@ -135,8 +403,7 @@ function App({ renderFactorySlot, botTarget }) {
     [result, answer] = useState(null),
     [view, preview] = useState(null)
   const searching = useRef(null)
-  const file = useRef(null),
-    dialog = useRef(null)
+  const dialog = useRef(null)
   const lib = data.libraries.find((l) => l.id === active)
   const call = (action, fields, signal) => api(scope, action, fields, signal)
   const options = data.workspaces.filter((w) => w.id !== scope)
@@ -242,11 +509,17 @@ function App({ renderFactorySlot, botTarget }) {
       if(doc)preview({...doc,lib,hit:botTarget})
     })
   },[botTarget,readyScope,busy])
+  function start(next) {
+    fail('')
+    tell('')
+    edit(next)
+  }
   async function save(e) {
     e.preventDefault()
     await run(
       async () => {
         if (form.mode === 'note') {
+          if (!form.body.trim()) throw Error('请填写要保存的内容')
           if (
             scope === '*' &&
             !confirm('保存为全局记忆？所有项目都可以检索这条内容。')
@@ -259,17 +532,31 @@ function App({ renderFactorySlot, botTarget }) {
           })
           change('记忆')
           await refresh(null, 0, 0)
+          tell('记忆已保存')
         } else if (form.mode === 'move') {
           await call('relocate', { lib: active, root: form.root })
           await refresh(active, 0)
           tell('已更新 Wiki 位置')
         } else {
-          const newLib = await call('create', {
-            name: form.name,
-            root: form.root,
-          })
+          if (!form.target && !form.name?.trim())
+            throw Error('请填写资料库名称')
+          if (form.mode === 'wiki' && !form.root?.trim())
+            throw Error('请选择 Wiki 文件夹')
+          const key = form.target
+            ? Number(form.target)
+            : (
+                await call('create', {
+                  name: form.name,
+                  root: form.root?.trim(),
+                })
+              ).id
           change('资料库')
-          await refresh(newLib.id, 0)
+          edit(null)
+          if (form.files?.length) await upload(key, form.files)
+          else {
+            await refresh(key, 0)
+            tell(form.mode === 'wiki' ? 'Wiki 已连接' : '资料库已创建')
+          }
         }
         edit(null)
         answer(null)
@@ -282,40 +569,40 @@ function App({ renderFactorySlot, botTarget }) {
           : '保存中…',
     )
   }
-  async function upload(files) {
-    if (!files.length) return
-    await run(async () => {
-      const errors = []
-      let added = 0,
-        skipped = 0
-      for (const [i, f] of files.entries()) {
-        wait('导入 ' + (i + 1) + ' / ' + files.length + ' · ' + f.name)
-        try {
-          if (f.size > 20971520) throw Error('超过 20 MiB')
-          const same = (
-            await call('list', { lib: active, filter: f.name })
-          ).find((d) => d.path === f.name)
-          if (same && !confirm('替换「' + f.name + '」在本库中的副本？')) {
-            skipped++
-            continue
-          }
-          const r = await call('upload', {
-            lib: active,
-            filename: f.name,
-            content: await file64(f),
-            replace: same?.hash,
-          })
-          if (r.unchanged) skipped++
-          else added++
-        } catch (e) {
-          errors.push(f.name + ' · ' + e.message)
+  async function upload(key, files) {
+    const errors = []
+    let added = 0,
+      skipped = 0
+    for (const [i, f] of files.entries()) {
+      wait('导入 ' + (i + 1) + ' / ' + files.length + ' · ' + f.name)
+      try {
+        if (f.size > 20971520) throw Error('超过 20 MiB')
+        const same = (await call('list', { lib: key, filter: f.name })).find(
+          (d) => d.path === f.name,
+        )
+        if (same && !confirm('替换「' + f.name + '」在本库中的副本？')) {
+          skipped++
+          continue
         }
+        const r = await call('upload', {
+          lib: key,
+          filename: f.name,
+          content: await file64(f),
+          replace: same?.hash,
+        })
+        if (r.unchanged) skipped++
+        else added++
+      } catch (e) {
+        errors.push(f.name + ' · ' + e.message)
       }
-      await refresh(active, 0)
-      answer(null)
-      tell('导入 ' + added + ' 份，跳过 ' + skipped + ' 份')
-      if (errors.length) fail(errors.join('\n'))
-    })
+    }
+    await refresh(key, 0)
+    answer(null)
+    tell('已导入 ' + added + ' 份，跳过 ' + skipped + ' 份')
+    if (errors.length)
+      fail(
+        errors.length + ' 份导入失败，可重新选择文件。\n' + errors.join('\n'),
+      )
   }
   function open(h) {
     return run(async () => {
@@ -331,14 +618,14 @@ function App({ renderFactorySlot, botTarget }) {
     run(
       async () => {
         await call(action, fields)
-        if (action === 'forget' && form?.id === fields.id) edit(null)
+        if (action === 'sync') tell('已检查 Wiki 更新')
         answer(null)
         await refresh(key, 0)
       },
       action === 'sync' ? '正在同步…' : '更新中…',
     )
   }
-  const newNote = () => edit({ mode: 'note', body: '' })
+  const newNote = () => start({ mode: 'note', body: '' })
   function search(e) {
     e.preventDefault()
     if (!query.trim()) {
@@ -361,11 +648,17 @@ function App({ renderFactorySlot, botTarget }) {
       }
     }, '搜索中…')
   }
-  const modes = {
-    new: '新建资料库',
-    move: '重新定位 Wiki',
-    wiki: '连接 Wiki',
-    note: form?.id ? '编辑记忆' : '新增记忆',
+  const scopeName =
+    scope === '*'
+      ? '所有项目'
+      : data.workspaces.find((w) => w.id === scope)?.title || '当前项目'
+  const targets = data.libraries.filter((l) => !l.root && !l.shared)
+  const memory = tab === '记忆'
+  const home = !lib && !memory
+  const clearSearch = () => {
+    fail('')
+    answer(null)
+    ask('')
   }
   const notes = result?.notes ?? data.notes
   return (
@@ -376,44 +669,65 @@ function App({ renderFactorySlot, botTarget }) {
             <img src={logo} width="32" height="32" alt="" />
             <h1>{title}</h1>
           </div>
-          <select
-            aria-label="资料与记忆范围"
-            value={scope}
-            disabled={!!busy}
-            onChange={(e) => {
-              if (e.target.value === scope) return
-              loaded(null)
-              reset()
-              change('资料库')
-              select(e.target.value)
-              show({
-                ...data,
-                libraries: [],
-                notes: [],
-                noteCount: 0,
-                noteOffset: 0,
-                capture: false,
-              })
-            }}
-          >
-            {!scope && (
-              <option value="" disabled>
-                选择范围
-              </option>
-            )}
-            <option value="*">全局 · 所有项目</option>
-            {data.workspaces.map((w) => (
-              <option key={w.id} value={w.id} title={w.path}>
-                项目 · {w.title}
-              </option>
-            ))}
-          </select>
+          {scope && (
+            <div className="kb-row kb-scope">
+              <label htmlFor="kb-scope">使用范围</label>
+              <select
+                id="kb-scope"
+                aria-label="资料与记忆范围"
+                value={scope}
+                disabled={!!busy}
+                onChange={(e) => {
+                  if (e.target.value === scope) return
+                  loaded(null)
+                  reset()
+                  change('资料库')
+                  select(e.target.value)
+                  show({
+                    ...data,
+                    libraries: [],
+                    notes: [],
+                    noteCount: 0,
+                    noteOffset: 0,
+                    capture: false,
+                  })
+                }}
+              >
+                <option value="*">全局 · 所有项目</option>
+                {data.workspaces.map((w) => (
+                  <option key={w.id} value={w.id} title={w.path}>
+                    项目 · {w.title}
+                  </option>
+                ))}
+              </select>
+              <Help title="使用范围怎么选？">
+                <p>
+                  <b>全局</b>　所有项目的对话都能使用，适合个人偏好、通用手册。
+                </p>
+                <p>
+                  <b>项目</b>
+                  　适合项目要求和内部资料。可单独共享资料库，记忆只在本项目使用。
+                </p>
+                <p>
+                  这里决定你在面板里查看和保存的内容。聊天时，DSH
+                  根据工作目录识别项目，找不到项目时只查全局。
+                </p>
+              </Help>
+            </div>
+          )}
         </header>
         {!scope && error && <div role="alert">{error}</div>}
         {!scope && !error && readyScope === '' && (
           <>
-            <h2 className="kb-pick">选择资料和记忆的使用范围</h2>
+            <h2 className="kb-pick">哪些项目可以使用这些内容？</h2>
             <div className="kb-grid">
+              <button className="kb-card kb-item" onClick={() => select('*')}>
+                <i>
+                  <Icon type="book" />
+                </i>
+                <strong>全局 · 所有项目</strong>
+                <small>通用手册、个人偏好</small>
+              </button>
               {data.workspaces.map((w) => (
                 <button
                   className="kb-card kb-item"
@@ -423,17 +737,10 @@ function App({ renderFactorySlot, botTarget }) {
                   <i>
                     <Icon type="folder" />
                   </i>
-                  <strong>{w.title}</strong>
+                  <strong>项目 · {w.title}</strong>
                   <small>{w.path}</small>
                 </button>
               ))}
-              <button className="kb-card kb-item" onClick={() => select('*')}>
-                <i>
-                  <Icon type="book" />
-                </i>
-                <strong>全局</strong>
-                <small>所有项目均可使用</small>
-              </button>
             </div>
           </>
         )}
@@ -463,120 +770,222 @@ function App({ renderFactorySlot, botTarget }) {
                   </small>
                 </button>
               ))}
-              <label className="kb-auto">
-                <input
-                  type="checkbox"
+              <div className="kb-setting">
+                <div>
+                  <div className="kb-setting-title">
+                    对话时自动查资料和记忆
+                    <Help title="对话时会查哪些内容？">
+                      <p>
+                        开启后，所有项目的 DSH
+                        对话都会按问题查找全局、本项目和共享给本项目的内容。
+                      </p>
+                      <p>
+                        最多将 4 份资料的片段和 3
+                        条记忆发给当前模型。没有匹配或查找超时就跳过。这个开关只查找内容，不会把聊天写入记忆。
+                      </p>
+                      <p>
+                        关闭后仍可在这里搜索，历史对话保留已有引用。在 DSH
+                        原生对话里也可以输入 <code>/wtt-search 关键词</code>。
+                      </p>
+                    </Help>
+                  </div>
+                  <small>
+                    所有项目 ·{' '}
+                    {data.auto
+                      ? '相关内容会发送给当前模型'
+                      : '已关闭，可手动搜索'}
+                  </small>
+                </div>
+                <Switch
+                  label="对话时自动查资料和记忆"
                   checked={!!data.auto}
-                  onChange={(e) => {
-                    const enabled = e.target.checked
+                  onChange={(enabled) => {
                     if (
                       !enabled ||
                       confirm(
-                        '对全部项目开启自动引用？相关全局和当前项目资料会加入新请求，发送给当前对话模型。',
+                        '为所有项目开启自动查找？\n\n每次提问时，匹配的全局、本项目和共享资料片段及记忆会发送给当前对话模型。',
                       )
                     )
                       mutate('auto', { enabled })
                   }}
                 />
-                对话自动引用
-              </label>
+              </div>
             </nav>
-            {lib && (
-              <button className="kb-back" onClick={reset}>
-                ← 全部资料库
-              </button>
+            {home && !result && (
+              <div className="kb-entries">
+                <Entry
+                  icon="folder"
+                  title="连接已有 Wiki"
+                  description="选择含 index.md 的文件夹，原文件只读"
+                  onClick={() => start({ mode: 'wiki' })}
+                />
+                <Entry
+                  icon="upload"
+                  title="导入本地文件"
+                  description="把 PDF、Word、表格等存入新库或已有库"
+                  onClick={() => start({ mode: 'new' })}
+                />
+              </div>
             )}
-            <div className="kb-row kb-between">
-              <h2>
-                {lib?.name ?? (tab === '资料库' ? '我的资料库' : '我的记忆')}
-              </h2>
-              <div className="kb-row">
-                {lib ? (
-                  lib.shared ? (
-                    <small>只读共享</small>
-                  ) : (
-                    <>
+            {memory && !result && (
+              <>
+                <div className="kb-row kb-between">
+                  <div>
+                    <h2>{scope === '*' ? '通用偏好' : '项目要求与偏好'}</h2>
+                    {scope === '*' && (
+                      <small>
+                        想在对话里保存记忆？先在「使用范围」选择具体项目。
+                      </small>
+                    )}
+                  </div>
+                  <Btn primary onClick={newNote}>
+                    ＋ 添加记忆
+                  </Btn>
+                </div>
+                {scope !== '*' && (
+                  <div className="kb-setting kb-capture">
+                    <div>
+                      <div className="kb-setting-title">
+                        用「记住：」保存项目记忆
+                        <Help title="怎样从对话保存记忆？">
+                          <p>
+                            开启后，在本项目的 DSH
+                            或小瓦对话里单独发一行，例如「记住：所有报价都用人民币」。
+                          </p>
+                          <p>
+                            普通消息不会变成记忆。临时要求、跨项目要求和疑似密钥等会跳过。请在这里核对保存结果，关闭此项会保留已有记忆。
+                          </p>
+                          <p>
+                            DSH 原生项目对话还可以直接使用{' '}
+                            <code>/wtt-remember 内容</code>，无需开启此项。
+                          </p>
+                        </Help>
+                      </div>
+                      <small>
+                        仅本项目 · 单独发送一行，如「记住：周报先写结论」
+                      </small>
+                    </div>
+                    <Switch
+                      checked={!!data.capture}
+                      label="用「记住：」保存项目记忆"
+                      onChange={(enabled) => mutate('capture', { enabled })}
+                    />
+                  </div>
+                )}
+              </>
+            )}
+            {lib && (
+              <>
+                <button className="kb-back" onClick={reset}>
+                  ← 返回资料库
+                </button>
+                <div className="kb-row kb-between">
+                  <div>
+                    <h2>{lib.name}</h2>
+                    <small>
+                      {lib.root ? '本地 Wiki' : '导入文件'} · {lib.count} 份
+                      {lib.shared ? ' · 来自其他项目，只读' : ''}
+                      {!lib.enabled ? ' · 已暂停检索和共享' : ''}
+                    </small>
+                  </div>
+                  {!lib.shared && (
+                    <div className="kb-row">
                       {lib.root ? (
                         <Btn
                           primary
                           onClick={() => mutate('sync', { lib: active })}
                         >
-                          同步
+                          立即同步
                         </Btn>
                       ) : (
-                        <Btn primary onClick={() => file.current.click()}>
+                        <Btn
+                          primary
+                          onClick={() =>
+                            start({ mode: 'new', target: String(active) })
+                          }
+                        >
                           导入文件
                         </Btn>
                       )}
-                      <input
-                        ref={file}
-                        type="file"
-                        hidden
-                        multiple
-                        accept=".txt,.md,.mdx,.markdown,.pdf,.docx,.doc,.xlsx,.xls,.ppt,.pptx"
-                        onChange={(e) => {
-                          upload([...e.target.files])
-                          e.target.value = ''
-                        }}
-                      />
                       <Btn
-                        onClick={() =>
-                          mutate('enabled', {
-                            lib: active,
-                            enabled: !lib.enabled,
-                          })
-                        }
+                        onClick={() => {
+                          if (
+                            !lib.enabled ||
+                            confirm(
+                              '暂停「' +
+                                lib.name +
+                                '」的检索和共享？保留库内资料，可随时恢复。',
+                            )
+                          )
+                            mutate('enabled', {
+                              lib: active,
+                              enabled: !lib.enabled,
+                            })
+                        }}
                       >
-                        {lib.enabled ? '停用' : '启用'}
+                        {lib.enabled ? '暂停使用' : '恢复使用'}
                       </Btn>
                       <Btn
+                        variant="ghost"
                         onClick={() => {
                           if (
                             confirm(
                               lib.root
-                                ? '解除连接并清除索引？保留原始文件。'
-                                : '删除此库及其中所有导入副本？此操作不可撤销。',
+                                ? '断开「' +
+                                    lib.name +
+                                    '」并清除本地索引？原文件会保留。'
+                                : '删除「' +
+                                    lib.name +
+                                    '」及其中所有导入副本？原文件会保留，删除后无法恢复本库。',
                             )
                           )
                             mutate('remove', { lib: active }, null)
                         }}
                       >
-                        {lib.root ? '解除连接' : '删除库'}
+                        {lib.root ? '断开连接' : '删除资料库'}
                       </Btn>
-                    </>
-                  )
-                ) : tab === '记忆' ? (
-                  <Btn primary onClick={newNote}>
-                    ＋ 新增记忆
-                  </Btn>
-                ) : (
-                  data.libraries.length > 0 && (
-                    <>
-                      <Btn onClick={() => edit({ mode: 'wiki' })}>
-                        连接 Wiki
-                      </Btn>
-                      <Btn primary onClick={() => edit({ mode: 'new' })}>
-                        ＋ 新建资料库
-                      </Btn>
-                    </>
-                  )
+                    </div>
+                  )}
+                </div>
+                {lib.offline && (
+                  <p role="alert">
+                    {lib.shared
+                      ? '来源不可用，请联系共享方同步资料。'
+                      : '找不到原索引或文件已变动。请先同步，目录已移动时请更改文件夹。'}
+                  </p>
                 )}
-              </div>
-            </div>
-            {lib?.shared && lib.offline && (
-              <div className="kb-meta">来源离线或索引已变更，已暂停引用。</div>
-            )}
-            {lib && !lib.shared && lib.root && (
-              <div className="kb-row kb-meta">
-                <span>
-                  {lib.offline
-                    ? '索引已变更或来源离线，已暂停引用。请同步或重新定位。'
-                    : lib.root}
-                </span>
-                <Btn onClick={() => edit({ mode: 'move', root: '' })}>
-                  重新定位
-                </Btn>
-              </div>
+                {lib.root && !lib.shared && (
+                  <details className="kb-meta" key={lib.id} open={lib.offline}>
+                    <summary>
+                      同步详情 ·{' '}
+                      {lib.updated ? updatedAt(lib.updated) : '等待首次同步'}
+                    </summary>
+                    <div className="kb-row">
+                      <span>
+                        {lib.root}/{lib.summary.indexRel}
+                      </span>
+                      <Btn onClick={() => start({ mode: 'move', root: '' })}>
+                        更改文件夹
+                      </Btn>
+                    </div>
+                    <small>启用时每两分钟检查一次变化，不会改写原文件。</small>
+                  </details>
+                )}
+                {lib.summary.missing?.length > 0 && (
+                  <details>
+                    <summary>
+                      无法打开的链接 · {lib.summary.missing.length}
+                    </summary>
+                    {lib.summary.missing.join('、')}
+                  </details>
+                )}
+                {lib.summary.failed > 0 && (
+                  <details>
+                    <summary>{lib.summary.failed} 份未导入</summary>
+                    {lib.summary.errors.join('、')}
+                  </details>
+                )}
+              </>
             )}
             {lib && scope !== '*' && !lib.shared && available.length > 0 && (
               <details className="kb-share" key={lib.id}>
@@ -584,6 +993,9 @@ function App({ renderFactorySlot, botTarget }) {
                   共享给其他项目
                   {lib.recipients.length ? ' · ' + lib.recipients.length : ''}
                 </summary>
+                <small>
+                  勾选后，对方可查看此库和后续更新。取消勾选即可撤销，记忆不会共享。
+                </small>
                 {available.map((w) => (
                   <label key={w.id} title={w.path}>
                     <input
@@ -596,7 +1008,7 @@ function App({ renderFactorySlot, botTarget }) {
                           confirm(
                             '允许「' +
                               w.title +
-                              '」检索和预览此库的全部资料及后续更新？开启自动引用后，相关内容会发送给对话模型。',
+                              '」检索和预览此库的全部资料及后续更新？开启对话自动查找后，相关内容会发送给当前模型。',
                           )
                         )
                           mutate('share', {
@@ -613,250 +1025,153 @@ function App({ renderFactorySlot, botTarget }) {
               </details>
             )}
             {form && (
-              <form className="kb-card kb-form" onSubmit={save}>
-                <h3>{modes[form.mode]}</h3>
-                {form.mode === 'note' ? (
-                  <textarea
-                    autoFocus
-                    required
-                    maxLength="1200"
-                    placeholder="输入希望记住的内容"
-                    aria-label="记忆内容"
-                    value={form.body}
-                    onChange={(e) => edit({ ...form, body: e.target.value })}
-                  />
-                ) : (
-                  <>
-                    {form.mode !== 'move' && (
-                      <Input
-                        autoFocus
-                        required
-                        maxLength={100}
-                        placeholder="资料库名称"
-                        aria-label="资料库名称"
-                        value={form.name || ''}
-                        onChange={(e) =>
-                          edit({ ...form, name: e.target.value })
-                        }
-                      />
-                    )}
-                    {(form.mode === 'wiki' || form.mode === 'move') && (
-                      <>
-                        <div className="kb-folder">
-                          <Input
-                            required
-                            placeholder="粘贴 Wiki 根目录的绝对路径"
-                            aria-label="Wiki 根目录"
-                            value={form.root || ''}
-                            onChange={(e) =>
-                              edit({ ...form, root: e.target.value })
-                            }
-                          />
-                          <DirectoryPicker
-                            renderFactorySlot={renderFactorySlot}
-                            onError={fail}
-                            onPicked={(path) => {
-                              const name =
-                                path.split(/[\\/]/).filter(Boolean).at(-1) || ''
-                              edit({
-                                ...form,
-                                root: path,
-                                name: form.name || name.slice(0, 100),
-                              })
-                            }}
-                          />
-                        </div>
-                        <small>
-                          {form.mode === 'move'
-                            ? '请输入移动后的完整目录，卡片相对路径和内容须保持一致。'
-                            : '只读连接。请选择包含 index.md 或 wiki 索引的目录。'}
-                        </small>
-                      </>
-                    )}
-                  </>
-                )}
-                <div className="kb-row kb-between">
-                  <small>{scope === '*' ? '全局可用' : '当前项目'}</small>
-                  <div className="kb-row">
-                    <Btn
-                      onClick={() => {
-                        edit(null)
-                        fail('')
-                      }}
-                    >
-                      取消
-                    </Btn>
-                    <Btn primary type="submit">
-                      保存
-                    </Btn>
-                  </div>
-                </div>
+              <LibraryEditor
+                {...{
+                  form,
+                  edit,
+                  save,
+                  scopeName,
+                  targets,
+                  busy,
+                  error,
+                  fail,
+                  renderFactorySlot,
+                }}
+              />
+            )}
+            {((lib && lib.enabled && !lib.offline && lib.count > 0) ||
+              (!lib &&
+                ((home && data.libraries.length > 0) ||
+                  data.noteCount > 0))) && (
+              <form className="kb-find" onSubmit={search}>
+                <Icon type="search" />
+                <input
+                  maxLength={2000}
+                  type="search"
+                  aria-label={memory ? '搜索记忆' : '搜索资料'}
+                  placeholder={
+                    lib
+                      ? '在这个资料库中搜索标题或正文'
+                      : memory
+                        ? '搜索记忆中的关键词'
+                        : '搜索' +
+                          (scope === '*' ? '全局' : '本项目') +
+                          '资料和记忆'
+                  }
+                  value={query}
+                  onChange={(e) => {
+                    ask(e.target.value)
+                    answer(null)
+                  }}
+                />
+                <Btn type="submit">搜索</Btn>
               </form>
             )}
-            {lib && (
-              <div className="kb-meta">
-                {lib.count} 份 ·{' '}
-                {lib.root
-                  ? '本地 Wiki'
-                  : 'Markdown、TXT、文本 PDF、Word、Excel、PPT · 单份 ≤ 20 MiB'}
-                {!lib.enabled && ' · 已停用'}
-                {lib.root && !lib.shared && (
-                  <>
-                    {' '}
-                    · {lib.summary.indexRel} ·{' '}
-                    {lib.updated
-                      ? new Date(lib.updated).toLocaleString()
-                      : '同步中'}
-                  </>
-                )}
-                {lib.summary.missing?.length > 0 && (
-                  <details>
-                    <summary>待核对链接</summary>
-                    {lib.summary.missing.join('、')}
-                  </details>
-                )}
-                {lib.summary.failed > 0 && (
-                  <details>
-                    <summary>{lib.summary.failed} 份未导入</summary>
-                    {lib.summary.errors.join('、')}
-                  </details>
-                )}
-              </div>
+            {!form && (
+              <>
+                <div role="status">
+                  {busy === '搜索中…' ? '' : busy || notice}
+                </div>
+                {error && !view && <div role="alert">{error}</div>}
+              </>
             )}
-            {tab === '资料库' &&
-              (lib || data.libraries.length > 0 || data.notes.length > 0) && (
-                <form className="kb-find" onSubmit={search}>
-                  <Icon type="search" />
-                  <input
-                    maxLength={2000}
-                    type="search"
-                    aria-label="搜索资料"
-                    placeholder={
-                      lib ? '搜索本库正文和标题' : '搜索当前范围的资料和记忆'
-                    }
-                    value={query}
-                    onChange={(e) => {
-                      ask(e.target.value)
-                      answer(null)
-                    }}
-                  />
-                  <Btn type="submit">搜索</Btn>
-                </form>
-              )}
-            <div role="status">{busy === '搜索中…' ? '' : busy || notice}</div>
-            {error && <div role="alert">{error}</div>}
             {result ? (
               <>
                 <div className="kb-row kb-between">
-                  <h3>搜索结果</h3>
-                  <Btn
-                    onClick={() => {
-                      answer(null)
-                      ask('')
-                    }}
-                  >
-                    返回
-                  </Btn>
+                  <h3>
+                    搜索结果 ·{' '}
+                    {(!memory ? result.hits.length : 0) + result.notes.length}
+                  </h3>
+                  <Btn onClick={clearSearch}>清除搜索</Btn>
                 </div>
-                {!result.hits.length && !result.notes.length && (
-                  <p>未找到相关内容</p>
+                {(memory || !result.hits.length) && !result.notes.length && (
+                  <p>
+                    没有匹配的内容。试试原文里的关键词或编号，或切换使用范围。
+                  </p>
                 )}
-                {result.hits.map((h) => (
-                  <button
-                    key={h.doc}
-                    className="kb-item kb-card"
-                    onClick={() => open(h)}
-                  >
-                    <strong>{h.title}</strong>
-                    <small>
-                      {h.library} · {h.path} · {sourceLine(h)}
-                    </small>
-                    <span>{h.body.slice(0, 260)}</span>
-                  </button>
-                ))}
-              </>
-            ) : null}
-            {tab === '资料库' && !result && !lib && (
-              <div className="kb-grid">
-                {data.libraries.map((l) => (
-                  <button
-                    key={l.id}
-                    className="kb-card kb-item"
-                    onClick={() => run(() => refresh(l.id, 0))}
-                  >
-                    <i>
-                      <Icon type={l.root ? 'folder' : 'book'} />
-                    </i>
-                    <strong>{l.name}</strong>
-                    <small>
-                      {l.root ? '本地 Wiki' : '导入资料'} · {l.count} 份
-                      {l.shared && ' · 只读共享'}
-                      {l.offline && ' · 待同步'}
-                      {!l.enabled && ' · 已停用'}
-                    </small>
-                  </button>
-                ))}
-                {!data.libraries.length &&
-                  !form &&
-                  [
-                    ['wiki', 'folder', '连接 Wiki', '只读使用已有目录和索引'],
-                    [
-                      'new',
-                      'upload',
-                      '新建资料库',
-                      '导入 Word、PDF、表格等文件',
-                    ],
-                    ['note', 'note', '新增记忆', '保存项目要求或个人偏好'],
-                  ].map(([mode, type, label, desc]) => (
+                {!memory &&
+                  result.hits.map((h) => (
                     <button
-                      key={mode}
-                      className="kb-card kb-item"
-                      onClick={() => edit({ mode, body: '' })}
+                      key={h.doc}
+                      className="kb-item kb-card"
+                      onClick={() => open(h)}
                     >
-                      <i>
-                        <Icon type={type} />
-                      </i>
-                      <strong>{label}</strong>
-                      <small>{desc}</small>
+                      <strong>{h.title}</strong>
+                      <small>
+                        {h.library} · {h.path} · {sourceLine(h)}
+                      </small>
+                      <span>{h.body.slice(0, 260)}</span>
                     </button>
                   ))}
-              </div>
-            )}
-            {tab === '记忆' && scope !== '*' && (
+              </>
+            ) : null}
+            {home && !result && (
               <>
-                <p>
-                  DSH 原生对话可用 <code>/wtt-remember 内容</code>
-                  。小瓦可开启下方选项。
-                </p>
-                <label className="kb-auto">
-                  <input
-                    type="checkbox"
-                    checked={!!data.capture}
-                    onChange={(e) =>
-                      mutate('capture', { enabled: e.target.checked })
-                    }
-                  />
-                  同时保存以「记住：」开头的单行项目要求
-                </label>
+                {data.libraries.length > 0 ? (
+                  <h3 className="kb-list-title">已添加的资料库</h3>
+                ) : (
+                  <div className="kb-empty">
+                    <Icon type="book" />
+                    <strong>还没有资料库</strong>
+                    <small>添加资料后，可按关键词搜索并查看原文。</small>
+                    <Btn variant="ghost" onClick={newNote}>
+                      只想记下偏好？添加记忆
+                    </Btn>
+                  </div>
+                )}
+                <div className="kb-grid kb-libraries">
+                  {data.libraries.map((l) => (
+                    <button
+                      key={l.id}
+                      className="kb-card kb-item"
+                      onClick={() => run(() => refresh(l.id, 0))}
+                    >
+                      <i>
+                        <Icon type={l.root ? 'folder' : 'book'} />
+                      </i>
+                      <strong>{l.name}</strong>
+                      <small>
+                        {l.root ? 'Wiki · 只读同步' : '文件副本'} · {l.count} 份
+                        {l.shared && ' · 其他项目共享'}
+                        {!!l.recipients.length &&
+                          ' · 已共享给 ' + l.recipients.length + ' 个项目'}
+                        {l.offline && ' · 待同步'}
+                        {!l.enabled && ' · 已停用'}
+                      </small>
+                    </button>
+                  ))}
+                </div>
               </>
             )}
-            {(tab === '记忆' || result) &&
+            {memory && !result && !notes.length && (
+              <div className="kb-empty">
+                <Icon type="note" />
+                <strong>还没有保存记忆</strong>
+                <small>
+                  {scope === '*'
+                    ? '试试添加「先给结论，再列依据」，所有项目都能使用。'
+                    : '试试添加「本项目的报价统一用人民币」。'}
+                </small>
+              </div>
+            )}
+            {(memory || result) &&
               notes.map((n) => (
                 <article key={n.id} className="kb-card">
                   <div className="kb-text">{n.body}</div>
                   <div className="kb-row kb-between">
                     <small>
+                      {result && '记忆 · '}
                       {n.origin === 'chat'
                         ? '对话 · '
                         : n.origin === 'command'
                           ? '命令 · '
-                          : ''}
-                      {new Date(n.updated).toLocaleString()}
+                          : '手动添加 · '}
+                      {updatedAt(n.updated)}
                     </small>
                     <div className="kb-row">
                       <Btn
                         onClick={() =>
-                          edit({
+                          start({
                             mode: 'note',
                             id: n.id,
                             previous: n.body,
@@ -868,7 +1183,11 @@ function App({ renderFactorySlot, botTarget }) {
                       </Btn>
                       <Btn
                         onClick={() => {
-                          if (confirm('删除这条记忆？'))
+                          if (
+                            confirm(
+                              '删除这条记忆？删除后无法恢复，历史对话中的内容会保留。',
+                            )
+                          )
                             mutate('forget', { id: n.id })
                         }}
                       >
@@ -878,7 +1197,7 @@ function App({ renderFactorySlot, botTarget }) {
                   </div>
                 </article>
               ))}
-            {tab === '记忆' && !result && (
+            {memory && !result && (
               <Pagination
                 offset={data.noteOffset}
                 count={data.noteCount || 0}
@@ -890,8 +1209,10 @@ function App({ renderFactorySlot, botTarget }) {
                 {!lib.count && (
                   <p>
                     {lib.root
-                      ? '尚无可用卡片'
-                      : '选择「导入文件」添加第一份资料。'}
+                      ? '尚无可预览的文档，请检查 Wiki 索引中的链接。'
+                      : lib.shared
+                        ? '共享方尚未导入文件。'
+                        : '点击「导入文件」添加第一份资料。'}
                   </p>
                 )}
                 {docs.map((d) => (
@@ -900,13 +1221,19 @@ function App({ renderFactorySlot, botTarget }) {
                       <strong>{d.title}</strong>
                       <small>
                         {d.path}
-                        {!d.linked && ' · 目录补查'}
+                        {lib.root && !d.linked && ' · 未列入索引'}
                       </small>
                     </button>
                     {!lib.root && !lib.shared && (
                       <Btn
                         onClick={() => {
-                          if (confirm('移除「' + d.path + '」的导入副本？'))
+                          if (
+                            confirm(
+                              '移除「' +
+                                d.path +
+                                '」的本库副本？原文件会保留。',
+                            )
+                          )
                             mutate('forgetFile', {
                               lib: active,
                               doc: d.id,
@@ -928,7 +1255,14 @@ function App({ renderFactorySlot, botTarget }) {
             )}
           </fieldset>
         )}
-        <dialog ref={dialog} onClose={() => preview(null)}>
+        <dialog
+          aria-label="资料原文"
+          ref={dialog}
+          onClose={() => {
+            preview(null)
+            fail('')
+          }}
+        >
           {view && (
             <>
               <header>
@@ -947,7 +1281,7 @@ function App({ renderFactorySlot, botTarget }) {
               )}
               {!!view.links.length && (
                 <details>
-                  <summary>关联卡片 · {view.links.length}</summary>
+                  <summary>关联文档 · {view.links.length}</summary>
                   {view.links.map((path) => (
                     <button
                       key={path}
