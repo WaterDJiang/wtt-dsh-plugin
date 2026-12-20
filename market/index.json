@@ -1641,6 +1641,19 @@
       },
       "versions": [
         {
+          "version": "0.14.0",
+          "publishTimestamp": 1797782725,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/WaterDJiang/wtt-dsh-plugin",
+            "commit": "ad611f33a13974e62ae117ab46ec9ff788f5a1d5",
+            "path": "plugins/dsh-bot"
+          },
+          "engines": {
+            "dsh": ">=0.3.0-rc.2"
+          }
+        },
+        {
           "version": "0.13.1",
           "publishTimestamp": 1797781585,
           "source": {
