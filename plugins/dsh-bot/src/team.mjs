@@ -219,7 +219,7 @@ export function team(ctx, db, sessions, services, settings, tasks) {
         const profile = roster.find((b) => b.id === row.bot)
         if (!profile?.enabled || profile.revision !== permission.revision) throw Error()
         await verifySources(services, workspace, permission, signal)
-        settings.profile(workspace, row.bot, permission.revision)
+        if (row.bot !== chief.id) settings.profile(workspace, row.bot, permission.revision)
       } catch {
         signal.throwIfAborted()
         post.text = ''
@@ -362,7 +362,15 @@ export function team(ctx, db, sessions, services, settings, tasks) {
         const result = await respond(
           ctx,
           services,
-          { workspace, room: { type: 'group' }, bot, signal, stage, data: { ...data, ...details } },
+          {
+            workspace,
+            pluginContext: { session, agent, group: true },
+            room: { type: 'group' },
+            bot,
+            signal,
+            stage,
+            data: { ...data, ...details },
+          },
           () => {},
           check,
         )
@@ -830,6 +838,14 @@ export function team(ctx, db, sessions, services, settings, tasks) {
           services,
           {
             workspace,
+            pluginContext:
+              !channel && !quote && !scope.guest && !work
+                ? {
+                    session,
+                    group: plan.invited || room.type === 'group',
+                    readOnly: !!details.relay || !!plan.together,
+                  }
+                : null,
             room: plan.invited || target?.group ? { type: 'group' } : room,
             bot,
             signal,
@@ -858,6 +874,7 @@ export function team(ctx, db, sessions, services, settings, tasks) {
             result.text = '建议由 @' + person.name + ' 按用户要求接手本轮创作。'
           } else result.text = '正在匹配有权限的创作成员。'
         }
+        if (result.operations?.length) delete meta.chatOnly
         finish.run('done', JSON.stringify({ ...result, channel, ...meta }), seq)
         return result.guard
           ? { name: bot.name, private: true }

@@ -274,7 +274,32 @@ const Post = React.memo(function Post({ row, bot, quote, actions, group, canRetr
               omitHtml
             />
           ))}
-        {busy && (
+        {row.approval && busy && (
+          <section aria-label="确认插件操作">
+            <pre
+              style={{
+                whiteSpace: 'pre-wrap',
+                overflowWrap: 'anywhere',
+                maxHeight: 260,
+                overflow: 'auto',
+              }}
+            >
+              {row.approval.details}
+            </pre>
+            <Button size="sm" onClick={() => actions.current.decide(row.approval.id, false)}>
+              拒绝
+            </Button>
+            <Button size="sm" onClick={() => actions.current.decide(row.approval.id, true)}>
+              仅允许这一次
+            </Button>
+          </section>
+        )}
+        {row.operations?.map((op, i) => (
+          <small key={i}>
+            {op.plugin} · {op.action} · 已返回
+          </small>
+        ))}
+        {busy && !row.approval && (
           <span role="status" className="wt-typing">
             {row.text ? '正在输入…' : '正在思考…'}
           </span>
@@ -611,6 +636,10 @@ export function Chat({
   const actions = useRef(null)
   useLayoutEffect(() => {
     actions.current = {
+      decide: (id, allow) =>
+        call('pluginDecision', { id, allow })
+          .then(() => posts.sync())
+          .catch((e) => fail(e.message)),
       job: (jobId) => open(taskPanel, { view: 'history', jobId }),
       sources: (row) => open(taskPanel, { view: 'new', kind: 'reader', goal: row.query }),
       tag,

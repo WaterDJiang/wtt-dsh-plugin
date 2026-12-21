@@ -529,3 +529,23 @@ test('常用词超过一页时保留早期精确匹配，自动引用只给用�
     0,
   )
 })
+
+test('Agent 复用真实资料库检索、撤权和机器人记忆隔离',async t=>{
+ const {api,create}=await fixture(t)
+ const {knowledgeProvider}=await import('../src/bot-bridge.mjs')
+ const {knowledgeActions}=await import('../src/agent-actions.mjs')
+ const ctx={get:()=>({get:id=>id==='one'})}
+ const p=knowledgeActions(ctx,api,knowledgeProvider(ctx,api))
+ const lib=await create('培训')
+ const target={workspace:'one',ids:[lib],botId:'writer'}
+ const invoke=(action,data,scope=target)=>p.invoke(action,data,scope,new AbortController().signal)
+ await invoke('upload',{lib,filename:'方向.md',text:'蓝色指南针是演示资料。'})
+ const hits=await invoke('search',{lib,query:'指南针'})
+ assert.ok(hits.length)
+ await assert.rejects(invoke('search',{lib,query:'指南针'},{...target,ids:[]}))
+ await invoke('remember',{body:'偏好短标题'})
+ assert.equal((await invoke('memories',{})).length,1)
+ assert.equal((await invoke('memories',{},{...target,botId:'other'})).length,0)
+ await invoke('enabled',{lib,enabled:false})
+ await assert.rejects(invoke('search',{lib,query:'指南针'}))
+})

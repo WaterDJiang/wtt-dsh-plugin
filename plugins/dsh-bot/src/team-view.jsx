@@ -598,10 +598,17 @@ function Team({
                 <span>
                   {title}
                   <small>
-                    {plugins?.plugins
-                      ?.find((p) => p.id === key)
-                      ?.actions.map((a) => a.label)
-                      .join(' · ')}
+                    {plugins?.plugins?.find((p) => p.id === key)?.actions.length > 0 && (
+                      <details>
+                        <summary>
+                          {plugins.plugins.find((p) => p.id === key).actions.length} 项操作
+                        </summary>
+                        {plugins.plugins
+                          .find((p) => p.id === key)
+                          .actions.map((a) => a.label)
+                          .join(' · ')}
+                      </details>
+                    )}
                   </small>
                 </span>
                 <Button

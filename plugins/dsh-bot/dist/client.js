@@ -7796,7 +7796,29 @@ var Post = import_react17.default.memo(function Post2({ row, bot, quote, actions
               omitHtml: true
             }
           )),
-          busy && /* @__PURE__ */ (0, import_jsx_runtime16.jsx)("span", { role: "status", className: "wt-typing", children: row.text ? "\u6B63\u5728\u8F93\u5165\u2026" : "\u6B63\u5728\u601D\u8003\u2026" }),
+          row.approval && busy && /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)("section", { "aria-label": "\u786E\u8BA4\u63D2\u4EF6\u64CD\u4F5C", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(
+              "pre",
+              {
+                style: {
+                  whiteSpace: "pre-wrap",
+                  overflowWrap: "anywhere",
+                  maxHeight: 260,
+                  overflow: "auto"
+                },
+                children: row.approval.details
+              }
+            ),
+            /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(import_dsh_client_ui_primitives11.Button, { size: "sm", onClick: () => actions.current.decide(row.approval.id, false), children: "\u62D2\u7EDD" }),
+            /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(import_dsh_client_ui_primitives11.Button, { size: "sm", onClick: () => actions.current.decide(row.approval.id, true), children: "\u4EC5\u5141\u8BB8\u8FD9\u4E00\u6B21" })
+          ] }),
+          row.operations?.map((op, i) => /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)("small", { children: [
+            op.plugin,
+            " \xB7 ",
+            op.action,
+            " \xB7 \u5DF2\u8FD4\u56DE"
+          ] }, i)),
+          busy && !row.approval && /* @__PURE__ */ (0, import_jsx_runtime16.jsx)("span", { role: "status", className: "wt-typing", children: row.text ? "\u6B63\u5728\u8F93\u5165\u2026" : "\u6B63\u5728\u601D\u8003\u2026" }),
           row.needsSource && /* @__PURE__ */ (0, import_jsx_runtime16.jsx)("small", { children: "\u672C\u8F6E\u672A\u67E5\u8D44\u6599\uFF0C\u53EF\u5728\u300C\u68C0\u7D22\u8D44\u6599\u300D\u4E2D\u9009\u62E9\u539F\u6587\u3002" }),
           row.error && /* @__PURE__ */ (0, import_jsx_runtime16.jsx)("div", { role: "alert", children: row.error }),
           ok && row.chatOnly && !row.canvasReceipt && !row.newVersion && /* @__PURE__ */ (0, import_jsx_runtime16.jsx)("small", { children: "\u4EC5\u53C2\u4E0E\u8BA8\u8BBA\uFF0C\u672A\u521B\u5EFA\u4EA4\u4ED8\u4EFB\u52A1" }),
@@ -8064,6 +8086,7 @@ function Chat({
   const actions = (0, import_react17.useRef)(null);
   (0, import_react17.useLayoutEffect)(() => {
     actions.current = {
+      decide: (id2, allow) => call("pluginDecision", { id: id2, allow }).then(() => posts.sync()).catch((e) => fail(e.message)),
       job: (jobId) => open(taskPanel, { view: "history", jobId }),
       sources: (row) => open(taskPanel, { view: "new", kind: "reader", goal: row.query }),
       tag,
@@ -9243,7 +9266,13 @@ function Team({
       panels.filter(([key]) => ctx.slots.entries("main").some((e) => e.options.key === key)).map(([key, , title]) => /* @__PURE__ */ (0, import_jsx_runtime18.jsxs)("div", { className: "wt-extension", children: [
         /* @__PURE__ */ (0, import_jsx_runtime18.jsxs)("span", { children: [
           title,
-          /* @__PURE__ */ (0, import_jsx_runtime18.jsx)("small", { children: plugins?.plugins?.find((p) => p.id === key)?.actions.map((a) => a.label).join(" \xB7 ") })
+          /* @__PURE__ */ (0, import_jsx_runtime18.jsx)("small", { children: plugins?.plugins?.find((p) => p.id === key)?.actions.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime18.jsxs)("details", { children: [
+            /* @__PURE__ */ (0, import_jsx_runtime18.jsxs)("summary", { children: [
+              plugins.plugins.find((p) => p.id === key).actions.length,
+              " \u9879\u64CD\u4F5C"
+            ] }),
+            plugins.plugins.find((p) => p.id === key).actions.map((a) => a.label).join(" \xB7 ")
+          ] }) })
         ] }),
         /* @__PURE__ */ (0, import_jsx_runtime18.jsx)(
           import_dsh_client_ui_primitives13.Button,

@@ -2,7 +2,11 @@
 
 # WTT 股票分析
 
-**0.5.29**　WTT Bot 可从小瓦对话定位证券，按日线或周线打开本插件。机器人只读本机归档，引用行情时保留数据日期与复权方式。打开图表后仍按股票插件原有规则更新单股行情。
+## 0.6.0 · Agent 调用
+
+WTT Bot 0.18.0 可查询本地快照、财务和指标，管理自选。联网更新、模型调用及保存策略逐次确认。
+
+
 
 在 DeepSeek Harness（DSH）侧栏打开 **WTT 股票分析**，搜索一只 A 股，把行情同步到本机 SQLite，就能离线切换日、周、月、年线，查看筹码集中度、RSI支撑压力和已归档财报。
 
@@ -85,7 +89,7 @@ npm pack --ignore-scripts
 将生成的 `.tgz` 复制到目标电脑。在安装包所在目录执行下方命令（文件名以实际生成的为准）。Web 版将 `desktop` 换为 `web`。
 
 ```sh
-dsh plugin --profile desktop add "$PWD/wtt-dsh-wanalysis-0.5.29.tgz"
+dsh plugin --profile desktop add "$PWD/wtt-dsh-wanalysis-0.6.0.tgz"
 ```
 
 ### 安装后第一次打开

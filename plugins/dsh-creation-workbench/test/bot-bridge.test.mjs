@@ -26,7 +26,7 @@ function context(t) {
     rmSync(root, { recursive: true, force: true });
   });
   const target = { projectId: api.projects()[0].id, canvasId: service.store.ensureDefaultCanvas().id };
-  return { target, api, service, root };
+  return { target, api, service, root,projects };
 }
 const signal = () => new AbortController().signal;
 
@@ -368,3 +368,18 @@ test('小瓦读取所选画布项目的最新助手设置，拒绝错误画布',
   assert.notEqual(api.assistants(target).revision,team.revision);
   assert.throws(()=>api.assistants({...target,canvasId:randomUUID()}));
 });
+
+test('Agent 写入当前画布，版本可核验，目录不暴露磁盘路径',async t=>{
+ const {canvasActions}=await import('../src/agent-actions.mjs')
+ const {projects,api,target}=context(t)
+ const plugin=canvasActions(projects,api,()=>assert.fail('交付无需网络或界面'))
+ const call=(name,data={})=>plugin.invoke(name,data,target,signal(),()=>{})
+ assert.ok((await call('projects')).every(p=>!p.path))
+ const {source}=await call('publish',{title:'自动交付',markdown:'来自团队的第一稿'})
+ assert.ok((await call('cards')).some(c=>c.cardId===source.cardId))
+ assert.match((await call('read',source)).text,/第一稿/)
+ const revised=await call('revise',{title:'修订',markdown:'第二稿',source})
+ assert.equal(revised.source.cardId,source.cardId)
+ assert.notEqual(revised.source.versionId,source.versionId)
+ await assert.rejects(call('open-project'))
+})

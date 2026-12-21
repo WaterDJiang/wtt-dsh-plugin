@@ -1,3 +1,4 @@
+import { examActions } from './agent-actions.mjs';
 import { join } from 'node:path';
 import { homedir } from 'node:os';
 import { openStore } from './store.mjs';
@@ -34,7 +35,7 @@ export function apply(ctx) {
     ctx,
   );
   ctx.effect(() => () => store.close());
-  ctx.provide?.('wttExamV1', store.bot);
+  ctx.provide?.('wttExamV1', {...store.bot,agent:examActions(store)});
   ctx.effect(() =>
     ctx.connection.fetch.register({
       path: '/api/wtt-course-exam',

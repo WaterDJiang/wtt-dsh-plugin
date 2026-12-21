@@ -65,3 +65,18 @@ test('V3 课件预览无写入，10 题逐字校验，重开不重复登记', as
   assert.throws(()=>store.bot.publish(req,document),/已变化/);
   assert.equal((await state()).questions.length,10);
 });
+
+test('Agent 新建、改名、归档恢复与旧课程版本失效',async t=>{
+ const {examActions}=await import('../src/agent-actions.mjs')
+ const dir=mkdtempSync(join(tmpdir(),'wtt-exam-actions-'))
+ const store=openStore(dir,{get:()=>null})
+ t.after(()=>{store.close();rmSync(dir,{recursive:true,force:true})})
+ const api=examActions(store)
+ const {id}=await api.invoke('create',{name:'练习'}, {})
+ const target=store.bot.projects().find(p=>p.id===id)
+ await api.invoke('renameProject',{name:'练习二'},target)
+ assert.equal((await api.invoke('state',{},target)).docs.length,0)
+ await api.invoke('deleteProject',{name:'练习二',mode:'keep'},target)
+ await api.invoke('restoreProject',{archivedId:id},{})
+ await assert.rejects(api.invoke('state',{},target),/变化/)
+})

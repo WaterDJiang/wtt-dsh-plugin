@@ -1,3 +1,4 @@
+import { canvasActions } from './agent-actions.mjs';
 import { realpath } from 'node:fs/promises';
 import { createUserMessage } from '@deepseek-ai/dsh-llm';
 import { defineTool } from '@deepseek-ai/dsh-tools';
@@ -75,7 +76,8 @@ export function apply(ctx, config = {}) {
 
   ctx.effect(() => () => { void catalogReady.then(catalog => catalog.close()).catch(() => {}); });
   ctx.effect(() => () => projects.close());
-  ctx.provide?.('wttCanvasV1', {...canvasProvider(projects),delegate:projectDelegation(projects,()=>coordinators,catalogReady)});
+  const provider = canvasProvider(projects);
+  ctx.provide?.('wttCanvasV1', {...provider,agent:canvasActions(projects,provider,request=>workbenchRoute.fetch(request)),delegate:projectDelegation(projects,()=>coordinators,catalogReady)});
   const documentPreviews = new Map();
   const environmentFor = async service => {
     const result = service.environment();
@@ -122,15 +124,22 @@ export function apply(ctx, config = {}) {
     if(incoming.length)runner.activeTurns.clear();
     const contexts=incoming.map(m=>runner.promptContext(agent.id,m.source.rpcId)).filter(Boolean);
     if(!contexts.length)return decision;
-    const text=contexts.join('\n');
+    const text=['可使用 wtt_plugins 查询和调用已接入的 WTT 插件。项目计划仍由 workbench_project 执行。',...contexts].join('\n');
     return {...decision,messages:[...decision.messages,createUserMessage({content:[{type:'text',text}],source:{kind:'wtt-project-agent',form:'snapshot',sections:[{name:'画布与授权',text}]}})]};
   });
   ctx.on?.('tools/pre-execute',(exec,next)=>{
     const runner=coordinators.bySession(exec.agent);
     if (!runner) return next();
+    if(exec.name==='wtt_plugins'){
+      const active=[...runner.activeTurns]
+      if(!active.length||active.some(id=>{
+        const row=runner.db.prepare('SELECT data FROM pa_turns WHERE id=? AND session_id=?').get(id,exec.agent.id)
+        return !row||JSON.parse(row.data).origin==='wechat'
+      }))return Promise.resolve({kind:'deny',reason:'需要工作台桌面对话。'})
+    }
     const allowed=runner.results.active.has(exec.agent.id)
       ? ['workbench_project_review','run_code','tool_search']
-      : ['workbench_project','ask_user_question','run_code','tool_search'];
+      : ['workbench_project','wtt_plugins','ask_user_question','run_code','tool_search'];
     if(allowed.includes(exec.name))return next();
     return Promise.resolve({kind:'deny',reason:'请通过 workbench_project 提交项目计划，原任务会话在用户授权后执行创作。'});
   });
@@ -156,7 +165,7 @@ export function apply(ctx, config = {}) {
       }
     },
   }));
-  ctx.effect(() => ctx.connection.fetch.register({
+  const workbenchRoute = {
     path: '/api/wtt-creation-workbench',
     methods: ['GET', 'HEAD', 'POST'],
     requestBody: 'buffered',
@@ -607,7 +616,8 @@ export function apply(ctx, config = {}) {
         return Response.json({ error: error.message || '操作失败，请保留输入后重试' }, { status: error.status === 413 ? 413 : 400, headers });
       }
     },
-  }));
+  };
+  ctx.effect(() => ctx.connection.fetch.register(workbenchRoute));
 
   const textOutput = {
     schema: { type: 'string' },

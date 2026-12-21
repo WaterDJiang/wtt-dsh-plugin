@@ -67,6 +67,21 @@ export function operationList(services, profiles, binding) {
         protocol: mode === 'task' ? api.delegate.protocol || 1 : undefined,
       })
     }
+    const exposed = api?.agent?.actions
+    if (exposed) {
+      for (const [method, { label, args, risk }] of Object.entries(exposed)) {
+        if (binding.readOnly && !['read', 'scope'].includes(risk)) continue
+        if (actions.some((a) => a.method === method)) continue
+        actions.push({
+          method,
+          label,
+          inputs: args,
+          access: risk,
+          mode: risk === 'read' ? 'read' : 'confirm',
+          actors: ['xiaowa', ...profiles.filter((p) => p.enabled).map((p) => p.id)],
+        })
+      }
+    }
     return { id, version, actions }
   })
 }

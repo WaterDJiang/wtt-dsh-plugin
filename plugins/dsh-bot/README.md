@@ -1,5 +1,9 @@
 # WTT Bot
 
+## 0.18.0 · Agent 调用
+
+在「管理 → 插件状态」展开已启用的插件查看操作。小瓦、私聊机器人和群成员按当前会话调用，原生 Agent 和小小瓦可以用 `wtt_plugins` 查询目录。试试“查看当前画布有哪些卡片”或“把这段话另存为新卡”。只能在匹配的项目内沿用已有授权。新增写入、覆盖、移除、联网、模型费用和权限变更要单次确认。只读模式阻止变更。请以插件实际回执为准。
+
 在 DeepSeek Harness（DSH）打开 **WTT Bot**。左侧「我的团队」可以找**小瓦**、单独找一位专业机器人，或新建群聊。要看原稿、行情、试卷或资料时，从右侧展开原插件，左边继续聊。窄窗点「团队」切换会话。四个插件各自的入口和项目都保留。
 
 ## 从目标开始
@@ -180,7 +184,7 @@
 
 ## 安装和更新
 
-`@wtt/dsh-bot` 0.17.0，DSH 0.3.0-rc.2 起，Node.js 24.19 起。可单独安装，无需 DS Bot。跨插件功能需要在同一个宿主启用相应插件。未安装或版本不支持的功能会提示缺少的能力。制作课件还需要工作台使用的 Python 环境可导入 `python-pptx`。
+`@wtt/dsh-bot` 0.18.0，DSH 0.3.0-rc.2 起，Node.js 24.19 起。可单独安装，无需 DS Bot。跨插件功能需要在同一个宿主启用相应插件。未安装或版本不支持的功能会提示缺少的能力。制作课件还需要工作台使用的 Python 环境可导入 `python-pptx`。
 
 退出桌面应用后执行对应命令，再打开 DSH。更新时使用同一分支。也可以在 DSH「发现」中添加 [WTT 市场索引](https://raw.githubusercontent.com/WaterDJiang/wtt-dsh-plugin/main/market/index.json)，按版本安装。
 
@@ -190,9 +194,9 @@ dsh plugin --profile desktop add 'github:WaterDJiang/wtt-dsh-plugin#bot-stable&p
 
 | 按需安装 | 支持联动的版本 | 正式分支 |
 | --- | --- | --- |
-| [创作工作台](https://github.com/WaterDJiang/wtt-dsh-plugin/tree/main/plugins/dsh-creation-workbench) | 0.73.0 | workbench-stable |
-| [股票分析](https://github.com/WaterDJiang/wtt-dsh-plugin/tree/main/plugins/dsh-wanalysis) | 0.5.29 | stock-stable |
-| [题库](https://github.com/WaterDJiang/wtt-dsh-plugin/tree/main/plugins/dsh-course-exam) | 0.9.0 | exam-stable |
-| [记忆知识库](https://github.com/WaterDJiang/wtt-dsh-plugin/tree/main/plugins/dsh-knowledge) | 0.2.0 | knowledge-stable |
+| [创作工作台](https://github.com/WaterDJiang/wtt-dsh-plugin/tree/main/plugins/dsh-creation-workbench) | 0.74.0 | workbench-stable |
+| [股票分析](https://github.com/WaterDJiang/wtt-dsh-plugin/tree/main/plugins/dsh-wanalysis) | 0.6.0 | stock-stable |
+| [题库](https://github.com/WaterDJiang/wtt-dsh-plugin/tree/main/plugins/dsh-course-exam) | 0.10.0 | exam-stable |
+| [记忆知识库](https://github.com/WaterDJiang/wtt-dsh-plugin/tree/main/plugins/dsh-knowledge) | 0.3.0 | knowledge-stable |
 
 [全部安装命令与更新说明](https://github.com/WaterDJiang/wtt-dsh-plugin#长期安装与更新)

@@ -1,3 +1,4 @@
+import { agentPlugins } from './agent-plugins.mjs'
 import { pluginOperations } from './plugin-operations.mjs'
 import { messaging } from './im.mjs'
 import { spaces } from './spaces.mjs'
@@ -13,6 +14,7 @@ export function controller(ctx, db, sessions, skillHome) {
   const services = directory(ctx)
   const settings = preferences(db, services)
   const operations = pluginOperations(ctx, db, services, sessions, settings)
+  services.plugins = agentPlugins(ctx, services, sessions, settings)
   services.skills = skillDirectory(ctx, settings, skillHome)
   async function validateSelection(workspace, skills, signal, previous = []) {
     if (skills == null) return
@@ -31,6 +33,7 @@ export function controller(ctx, db, sessions, skillHome) {
     const { sessionId, action } = p
     const workspace = sessions.workspace(sessionId)
     if (!workspace) throw Error('请在当前工作区的小瓦专属会话中操作')
+    if (action === 'team.pluginDecision') return services.plugins.decide(sessionId, p.id, p.allow)
     if (action?.startsWith('im.')) return im.manage(p, workspace, signal)
     if (action === 'capabilities') return operations.list(sessionId, p.botId)
     if (action === 'space.list') {
@@ -270,6 +273,7 @@ export function controller(ctx, db, sessions, skillHome) {
     receiver: channel.bridge,
     restore: im.restore,
     close() {
+      services.plugins.close()
       im.close()
       chats.close()
       tasks.close()

@@ -1,7 +1,7 @@
 // package.json
 var package_default = {
   name: "@wtt/dsh-knowledge",
-  version: "0.2.0",
+  version: "0.3.0",
   description: "\u53EA\u8BFB\u8FDE\u63A5\u672C\u5730 Wiki\uFF0C\u5BFC\u5165 PDF\u3001Office \u548C\u6587\u672C\uFF0C\u6309\u9879\u76EE\u68C0\u7D22\u3001\u5171\u4EAB\u8D44\u6599\u5E76\u4FDD\u5B58\u5BF9\u8BDD\u8BB0\u5FC6\u3002",
   private: true,
   type: "module",
@@ -170,6 +170,69 @@ import {
 function inside(root, file) {
   const part = relative(root, file);
   return part !== ".." && !part.startsWith(".." + sep) && !isAbsolute(part);
+}
+
+// src/agent-actions.mjs
+var actions = {
+  libraries: { risk: "read", label: "\u53EF\u7528\u8D44\u6599\u5E93", args: [] },
+  list: { risk: "read", label: "\u8D44\u6599\u76EE\u5F55", args: ["lib"] },
+  search: { risk: "read", label: "\u68C0\u7D22\u539F\u6587", args: ["lib", "query"] },
+  preview: { risk: "read", label: "\u6838\u5BF9\u6765\u6E90", args: ["lib", "path", "hash"] },
+  memories: { risk: "read", label: "\u672C\u673A\u5668\u4EBA\u8BB0\u5FC6", args: ["query"] },
+  remember: { risk: "overwrite", label: "\u65B0\u589E\u6216\u4FEE\u8BA2\u8BB0\u5FC6", args: ["body", "id", "previous"] },
+  forget: { risk: "delete", label: "\u5FD8\u8BB0\u6307\u5B9A\u8BB0\u5FC6", args: ["id"] },
+  create: { risk: "write", label: "\u65B0\u5EFA\u672C\u9879\u76EE\u8D44\u6599\u5E93", args: ["name"] },
+  sync: { risk: "write", label: "\u540C\u6B65\u8D44\u6599\u5E93", args: ["lib"] },
+  upload: { risk: "write", label: "\u6DFB\u52A0\u6587\u672C\u8D44\u6599", args: ["lib", "filename", "text"] },
+  enabled: { risk: "permission", label: "\u8C03\u6574\u8D44\u6599\u5E93\u542F\u7528\u72B6\u6001", args: ["lib", "enabled"] },
+  share: { risk: "permission", label: "\u66F4\u6539\u9879\u76EE\u5171\u4EAB", args: ["lib", "target", "enabled"] },
+  forgetFile: { risk: "delete", label: "\u79FB\u9664\u6307\u5B9A\u8D44\u6599", args: ["lib", "doc", "hash"] },
+  remove: { risk: "delete", label: "\u79FB\u9664\u9879\u76EE\u8D44\u6599\u5E93", args: ["lib"] }
+};
+function knowledgeActions(ctx, api, provider) {
+  return {
+    actions,
+    async invoke(action, data, target, signal) {
+      if (!Object.hasOwn(actions, action)) throw Error("\u77E5\u8BC6\u5E93\u64CD\u4F5C\u4E0D\u53EF\u7528");
+      const { workspace, botId, ids } = target;
+      if (!workspace || workspace === "*" || !ctx.get("workspaceRegistry")?.get(workspace))
+        throw Error("\u5DE5\u4F5C\u533A\u4E0D\u53EF\u7528");
+      if (["memories", "remember", "forget"].includes(action)) {
+        if (!botId) throw Error("\u4EC5\u5728\u673A\u5668\u4EBA\u672C\u4EBA\u79C1\u804A\u7BA1\u7406\u8BB0\u5FC6");
+        return provider[action]({ ...data, workspace, botId, scope: "bot" }, signal);
+      }
+      const libs = await provider.libraries(workspace, signal);
+      if (action === "libraries") return libs.filter((l) => target.all || ids.includes(l.id));
+      if (action === "create")
+        return api.call({ action, scope: workspace, name: data.name }, signal);
+      const library = libs.find((l) => l.id === data.lib);
+      if (!library || !ids.includes(library.id)) throw Error("\u8BF7\u5148\u5728\u5F53\u524D\u5DE5\u4F5C\u533A\u7ED1\u5B9A\u8D44\u6599\u5E93");
+      if (action === "preview" || action === "search")
+        return provider[action]({ ...data, workspace }, signal);
+      if (action === "list") {
+        if (!library.enabled) throw Error("\u8D44\u6599\u5E93\u5DF2\u505C\u7528");
+        return api.call(
+          { action, lib: data.lib, scope: library.origin === "\u5168\u5C40" ? "*" : workspace },
+          signal
+        );
+      }
+      if (library.origin !== "\u9879\u76EE") throw Error("\u4EC5\u5141\u8BB8\u7BA1\u7406\u5F53\u524D\u9879\u76EE\u62E5\u6709\u7684\u8D44\u6599\u5E93");
+      if (action === "share" && !ctx.get("workspaceRegistry")?.get(data.target))
+        throw Error("\u5171\u4EAB\u76EE\u6807\u4E0D\u53EF\u7528");
+      if (action === "upload")
+        return api.call(
+          {
+            action,
+            scope: workspace,
+            lib: data.lib,
+            filename: data.filename,
+            content: Buffer.from(data.text, "utf8").toString("base64")
+          },
+          signal
+        );
+      return api.call({ ...data, action, scope: workspace }, signal);
+    }
+  };
 }
 
 // src/host.mjs
@@ -402,7 +465,8 @@ function apply(ctx) {
   const api = service(
     join2(process.env.DSH_HOME || join2(homedir(), ".dsh"), name)
   );
-  ctx.provide?.("wttKnowledgeV1", knowledgeProvider(ctx, api));
+  const provider = knowledgeProvider(ctx, api);
+  ctx.provide?.("wttKnowledgeV1", { ...provider, agent: knowledgeActions(ctx, api, provider) });
   api.ready.catch((e) => ctx.logger?.warn?.("\u77E5\u8BC6\u5E93\u540E\u53F0\u542F\u52A8\u5931\u8D25", e.message));
   let syncing = false;
   const interval = setInterval(async () => {

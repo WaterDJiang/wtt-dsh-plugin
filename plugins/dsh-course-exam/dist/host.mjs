@@ -1,3 +1,75 @@
+// src/agent-actions.mjs
+var actions = {
+  list: { risk: "scope", label: "\u9879\u76EE\u76EE\u5F55", args: [] },
+  models: { risk: "read", label: "\u547D\u9898\u6A21\u578B", args: [] },
+  create: { risk: "write", label: "\u65B0\u5EFA\u9898\u5E93", args: ["name"] },
+  demo: { risk: "write", label: "\u793A\u4F8B\u9898\u5E93", args: [] },
+  renameProject: { risk: "overwrite", label: "\u91CD\u547D\u540D\u9898\u5E93", args: ["name"] },
+  deleteProject: { risk: "delete", label: "\u5220\u9664\u9879\u76EE", args: ["name", "mode"] },
+  restoreProject: { risk: "write", label: "\u6062\u590D\u5F52\u6863", args: ["archivedId"] },
+  state: { risk: "read", label: "\u8BFE\u7A0B\u8D44\u6599\u4E0E\u7EC3\u4E60\u8FDB\u5EA6", args: [] },
+  saveProfile: { risk: "overwrite", label: "\u4FDD\u5B58\u5B66\u4E60\u6863\u6848", args: ["tier", "note"] },
+  generateMap: { risk: "model", label: "\u751F\u6210\u77E5\u8BC6\u56FE\u8C31", args: ["force", "selection"] },
+  dialogue: {
+    risk: "model",
+    label: "\u7B54\u9898\u5BF9\u8BDD",
+    args: ["after", "message", "q", "round", "selection"]
+  },
+  followUp: {
+    risk: "model",
+    label: "\u9010\u9898\u8FFD\u95EE",
+    args: ["after", "message", "q", "round", "selection"]
+  },
+  explainTopic: {
+    risk: "model",
+    label: "\u8BB2\u89E3\u77E5\u8BC6\u70B9",
+    args: ["force", "note", "questionId", "selection", "sourceKeys", "tier", "topic"]
+  },
+  projectFiles: { risk: "scope", label: "\u67E5\u770B\u5176\u4ED6\u8BFE\u7A0B\u8D44\u6599", args: ["from"] },
+  copyFiles: { risk: "write", label: "\u590D\u5236\u8BFE\u7A0B\u8D44\u6599", args: ["from", "versions"] },
+  reusePaper: {
+    risk: "model",
+    label: "\u590D\u7528\u8BD5\u5377",
+    args: ["counts", "ids", "mode", "paper", "selection", "title"]
+  },
+  import: { risk: "write", label: "\u5BFC\u5165\u6750\u6599", args: ["base64", "name", "role"] },
+  recognizeImage: { risk: "model", label: "\u8BC6\u522B\u56FE\u7247", args: ["id", "version"] },
+  original: { risk: "read", label: "\u67E5\u770B\u539F\u4EF6", args: ["id"] },
+  revise: { risk: "overwrite", label: "\u4FEE\u8BA2\u6750\u6599", args: ["id", "markdown", "version"] },
+  source: { risk: "read", label: "\u5B9A\u4F4D\u539F\u6587", args: ["full", "index", "version"] },
+  fillBank: {
+    risk: "model",
+    label: "\u6269\u5145\u9898\u5E93",
+    args: ["target", "sampleVersion", "counts", "selection"]
+  },
+  bankVariant: { risk: "model", label: "\u9898\u76EE\u53D8\u5F0F", args: ["q", "selection", "type"] },
+  drawBank: { risk: "write", label: "\u62BD\u5377", args: ["counts", "startNow"] },
+  generate: { risk: "model", label: "\u751F\u6210\u8BD5\u5377", args: ["config", "counts", "selection", "title"] },
+  replace: { risk: "model", label: "\u66FF\u6362\u8BD5\u9898", args: ["paper", "q", "selection"] },
+  start: { risk: "write", label: "\u5F00\u59CB\u7EC3\u4E60", args: ["paper"] },
+  retry: { risk: "write", label: "\u9519\u9898\u91CD\u7EC3", args: ["paper"] },
+  strengthen: { risk: "model", label: "\u4E13\u9879\u5F3A\u5316", args: ["paper", "selection", "topic"] },
+  toggleBookmark: { risk: "overwrite", label: "\u5207\u6362\u6536\u85CF", args: ["q"] },
+  dueReview: { risk: "write", label: "\u5230\u671F\u590D\u4E60", args: [] },
+  bookmarkRetry: { risk: "write", label: "\u6536\u85CF\u91CD\u7EC3", args: [] },
+  submit: { risk: "write", label: "\u63D0\u4EA4\u4F5C\u7B54", args: ["checks", "q", "round", "value"] },
+  self: { risk: "write", label: "\u81EA\u8BC4", args: ["checks", "q", "round", "value"] }
+};
+function examActions(store) {
+  return {
+    actions,
+    async invoke(action, data, target, signal) {
+      if (!Object.hasOwn(actions, action)) throw Error("\u9898\u5E93\u64CD\u4F5C\u4E0D\u53EF\u7528");
+      if (action === "restoreProject")
+        return store.dispatch({ action, course: data.archivedId }, signal);
+      if (["list", "models", "create", "demo"].includes(action))
+        return store.dispatch({ ...data, action }, signal);
+      const { id } = store.bot.check(target);
+      return store.dispatch({ ...data, action, course: id, archived: false }, signal);
+    }
+  };
+}
+
 // src/host.mjs
 import { join as join2 } from "node:path";
 import { homedir } from "node:os";
@@ -638,7 +710,7 @@ async function explainTopicWithModel(ctx, { topic, sources, question = null, pro
 // package.json
 var package_default = {
   name: "@wtt/dsh-course-exam",
-  version: "0.9.0",
+  version: "0.10.0",
   private: true,
   description: "\u628A\u8BFE\u7A0B\u8BB2\u4E49\u53D8\u6210\u81EA\u5DF1\u7684\u7EC3\u4E60\u9898\u5E93\u3002\u4E0A\u4F20\u8D44\u6599\uFF0C\u53EF\u9009\u4E00\u4EFD\u8003\u8BD5\u6837\u9898\uFF0C\u8BA9 AI \u6309\u8BFE\u7A0B\u51FA\u9898\uFF1B\u6BCF\u6B21\u4ECE\u9898\u5E93\u62BD\u4E00\u5957\u65B0\u5377\uFF0C\u4EA4\u9898\u5C31\u80FD\u770B\u7B54\u6848\u3001\u89E3\u6790\u548C\u539F\u6587\uFF0C\u518D\u56F4\u7ED5\u9519\u9898\u548C\u8584\u5F31\u77E5\u8BC6\u70B9\u7EE7\u7EED\u7EC3\u3002",
   type: "module",
@@ -2026,7 +2098,7 @@ function apply(ctx) {
     ctx
   );
   ctx.effect(() => () => store.close());
-  ctx.provide?.("wttExamV1", store.bot);
+  ctx.provide?.("wttExamV1", { ...store.bot, agent: examActions(store) });
   ctx.effect(
     () => ctx.connection.fetch.register({
       path: "/api/wtt-course-exam",

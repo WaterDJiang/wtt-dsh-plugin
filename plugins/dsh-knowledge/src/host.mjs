@@ -292,11 +292,13 @@ export async function officePDF(ctx, p, signal) {
     )
   }
 }
+import { knowledgeActions } from './agent-actions.mjs'
 export function apply(ctx) {
   const api = service(
     join(process.env.DSH_HOME || join(homedir(), '.dsh'), name),
   )
-  ctx.provide?.('wttKnowledgeV1', knowledgeProvider(ctx, api))
+  const provider = knowledgeProvider(ctx, api)
+  ctx.provide?.('wttKnowledgeV1', {...provider,agent:knowledgeActions(ctx,api,provider)})
   api.ready.catch((e) => ctx.logger?.warn?.('知识库后台启动失败', e.message))
   let syncing = false
   const interval = setInterval(async () => {
