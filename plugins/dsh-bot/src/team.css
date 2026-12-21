@@ -958,7 +958,23 @@
   gap:8px;
 }
 .wb-tasks .wt-turn-task details {margin:4px 0 10px}
-.wb-tasks .wt-turn-task summary {cursor:pointer;min-height:32px;line-height:32px;color:var(--wt-blue)}
+.wt-turn-task summary {cursor:pointer;min-height:32px;line-height:32px;color:var(--wt-blue);overflow-wrap:anywhere}
+.wt-turn-task summary:focus-visible {outline:2px solid var(--wt-blue);outline-offset:2px}
+.wt-turn-task .wt-step-actions button {max-width:100%;white-space:normal;overflow-wrap:anywhere;height:auto;min-height:32px}
+.wt-turn-task details>small {display:block;overflow-wrap:anywhere}
+.wt-turn-task .wt-batches {
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  gap:6px;
+  margin-top:10px;
+  overflow-wrap:anywhere;
+}
+.wt-turn-task .wt-batches > div {flex:1 0 154px}
+.wt-turn-task .wt-batches :is(span,small) {color:var(--wt-secondary);font-size:13px}
+.wt-turn-task .wt-batches button {min-height:32px;max-width:100%;height:auto;white-space:normal}
+.wt-turn-task .wt-plan-heading b {min-width:0;overflow-wrap:anywhere}
+.wt-turn-task [role=alert] {overflow-wrap:anywhere}
 .wb-tasks .wt-turn-task details p {margin:4px 0 8px;white-space:pre-wrap}
 .wt-turn-task .wt-plan-heading {justify-content:space-between;margin-bottom:8px}
 .wt-turn-task [role=status]{font-size:13px;color:var(--wt-blue)}
@@ -978,11 +994,19 @@
 .wt-sidebar .wt-records {width:100%;justify-content:flex-start;gap:9px;min-height:36px}
 .wt-modal .wt-extension {display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px solid var(--wt-rule)}
 .wt-modal .wt-extension small {flex:none}
+.wt-modal .wt-extension span {min-width:0;overflow-wrap:anywhere}
+.wt-modal .wt-extension span small {display:block;line-height:1.6;color:var(--wt-secondary)}
+.wt-modal details p {overflow-wrap:anywhere}
 
 .wt-turn-task .wt-reason { margin: 6px 4px; color: var(--wt-secondary); font-size: 13px; }
 .wt-turn-task .wt-reason summary { cursor: pointer; width: fit-content; padding: 5px 0; }
 .wt-turn-task .wt-reason p { margin: 3px 0; }
 
+.wt-chat .wt-inbox {
+  max-height: min(230px,30vh);
+  overflow:auto;
+  overflow-wrap:anywhere;
+}
 .wt-chat .wt-decision {
   display: flex;
   gap: 8px;
@@ -992,8 +1016,7 @@
   margin-bottom: 8px;
   border: 1px solid var(--wt-rule);
   border-radius: 14px;
-  max-height: 190px;
-  overflow: auto;
+  min-width:0;
 }
 .wt-chat .wt-decision b {
   flex-basis: 100%;
@@ -1001,7 +1024,6 @@
 }
 .wt-chat .wt-decision small {
   flex-basis: 100%;
-  opacity: 0.8;
 }
 .wt-chat .wt-decision button {
   max-width: 100%;

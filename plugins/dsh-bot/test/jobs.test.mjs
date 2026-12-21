@@ -1,223 +1,14 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { DatabaseSync } from 'node:sqlite'
+import { fixture, fakePlanner } from './jobs-fixture.mjs'
 import { randomUUID } from 'node:crypto'
 import { baseProfile } from '../src/profiles.mjs'
 import { chief, planTurn } from '../src/team-routing.mjs'
 import { operation } from '../src/dispatch.mjs'
-import { controller } from '../src/controller.mjs'
 import { validateDraft } from '../src/generation.mjs'
 
 const model = { provider: 'local', model: 'scripted' }
 const sleep = () => new Promise((resolve) => setImmediate(resolve))
-async function fixture(t) {
-  const db = new DatabaseSync(':memory:')
-  db.exec(
-    "CREATE TABLE bot_session(id TEXT PRIMARY KEY);INSERT INTO bot_session VALUES ('a'),('b')",
-  )
-  const calls = [],
-    deliveries = new Map()
-  const target = { projectId: 'P', canvasId: 'C', title: '课程' }
-  const course = { id: 'E', name: '入门', epoch: null }
-  const state = {
-    db,
-    calls,
-    deliveries,
-    epoch: 0,
-    head: 'V3',
-    count: 0,
-    body: '开会前用一句话说明目标。',
-  }
-  const source = {
-    ...target,
-    cardId: 'card',
-    nodeId: 'node',
-    versionId: 'V3',
-    number: 3,
-    hash: 'b'.repeat(64),
-    type: 'pptx',
-    title: '会议',
-  }
-  const host = (state.host = {
-    agentDefaultModel: { currentSelection: () => model },
-    llm: {
-      async prepareCall() {
-        await state.onPrepare?.()
-        return {
-          config: {},
-          async *stream({ messages }) {
-            const data = JSON.parse(messages[0].content[0].text)
-            calls.push(data)
-            await state.wait?.promise
-            if (data.task === 'wtt-chat') {
-              yield { type: 'text-delta', text: state.reply || '收到' }
-              return
-            }
-            if (data.task === 'wtt-orchestrate') {
-              yield {
-                type: 'text-delta',
-                text: JSON.stringify({
-                  action: state.routing || 'delegate',
-                  writerId: state.writerId,
-                  question: '补充主题',
-                  outputs: ['剧本'],
-                }),
-              }
-              return
-            }
-            if (data.task === 'wtt-plan') {
-              const steps = data.stages.map((stage, i) => ({
-                instruction: '只做' + stage,
-                id: state.illegal
-                  ? 'nobody'
-                  : data.candidates.find((p) => p.name === data.named[i])?.id || 'writer',
-              }))
-              yield { type: 'text-delta', text: JSON.stringify({ steps }) }
-              return
-            }
-            const refs = data.options.cite
-              ? [{ id: 'K1', quote: state.forge ? '虚构的来源不应通过' : state.body }]
-              : []
-            const pages = Array.from({ length: data.pageCount }, () => ({
-              title: '准备',
-              lead: '对齐目标',
-              layout: 'steps',
-              points: ['确认参会范围', '明确分工'],
-              refs,
-              notes: '现场提问',
-            }))
-            yield {
-              type: 'text-delta',
-              text: JSON.stringify({
-                title: '会议',
-                markdown: data.assignment?.step || '示例',
-                refs,
-                pages,
-              }),
-            }
-          },
-        }
-      },
-    },
-    wttCanvasV1: {
-      api: 1,
-      id: 'wtt-creation-workbench',
-      projects: () => [{ id: 'P', name: '项目' }],
-      check: (o) => ({ ...target, canvasId: o.canvasId }),
-      checkTemplate() {},
-      cards: () => [{ ...source, headVersionId: state.head, versions: [{ versionId: 'V3' }] }],
-      async read() {
-        return { source: { ...source, headVersionId: state.head }, text: '已采用的第三版' }
-      },
-      receipt: (r) => deliveries.get(r.operationId),
-      async publish(r, guard) {
-        await guard()
-        state.count++
-        const result = {
-          source: { ...source, headVersionId: state.head },
-          validation: { operationId: r.operationId },
-        }
-        deliveries.set(r.operationId, result)
-        await state.afterWrite?.()
-        if (state.lost) throw Error('响应丢失')
-        return result
-      },
-    },
-    wttExamV1: {
-      api: 1,
-      id: 'wtt-course-exam',
-      projects: () => [course],
-      check: () => course,
-      async preview({ document, count, beforeSend }) {
-        await beforeSend()
-        calls.push({ document })
-        return Array(count).fill({ stem: '题目' })
-      },
-      receipt: (r) => deliveries.get(r.operationId),
-      publish(r) {
-        state.count++
-        const result = { operationId: r.operationId, paperId: 'paper', source: r.source }
-        deliveries.set(r.operationId, result)
-        return result
-      },
-    },
-    wttKnowledgeV1: {
-      api: 1,
-      id: 'wtt-knowledge',
-      libraries: () => [{ id: 1, enabled: true }],
-      revision: () => state.epoch,
-      memories: () => [{ body: '只作语言偏好' }],
-      preview: async () => {
-        if (state.revoked) throw Error('已撤权')
-      },
-      search: async () => [
-        {
-          lib: 1,
-          library: '手册',
-          title: '会议准备',
-          path: '会议.md',
-          hash: '9',
-          body: state.body,
-        },
-      ],
-    },
-  })
-  const sessions = {
-    native: (id) => id === 'a',
-    workspace: (id) => (['a', 'b'].includes(id) ? 'workspace' : null),
-  }
-  const open = () => controller({ get: (key) => host[key] }, db, sessions, null)
-  let hub = open()
-  state.allowed = (...a) => hub.allowsStep(...a)
-  state.restart = () => {
-    hub.close()
-    hub = open()
-  }
-  t.after(() => {
-    hub.close()
-    db.close()
-  })
-  const api = (state.api = (action, fields = {}, signal = new AbortController().signal) =>
-    hub.run({ action, sessionId: 'a', ...fields }, signal))
-  await api('bind', { selection: { canvas: target, course, revision: 0 } })
-  const profile = (await api('context')).profiles[0]
-  state.profile = await api('saveProfile', {
-    profile: { ...profile, libraries: [{ id: 1, mode: 'cite' }] },
-  })
-  state.start = (extra) =>
-    api('start', {
-      id: randomUUID(),
-      confirmed: true,
-      botId: 'lesson',
-      botRevision: 1,
-      goal: '会议流程',
-      model,
-      bindingRevision: 1,
-      ...extra,
-    })
-  state.until = async ({ id }, phase = 'review') => {
-    for (let i = 0; i < 50; i++) {
-      await sleep()
-      const j = await api('job', { id })
-      if (j.phase === phase) return j
-      if (!['generating', 'publishing'].includes(j.phase))
-        throw Error(j.phase + ' ' + j.error + ' ' + j.blocked)
-    }
-    throw Error('timeout ' + phase)
-  }
-  state.approve = ({ id, revision }, opts) =>
-    api('approve', { id, revision, confirmed: true, ...opts })
-  state.send = (text, rpcId = randomUUID(), kind = 'user', sid = 'a', turn) =>
-    hub.dispatch(
-      sid,
-      { source: { kind, rpcId }, content: [{ type: 'text', text }] },
-      new AbortController().signal,
-      turn,
-    )
-  state.report = () => hub.report('a')
-  return state
-}
-
 test('并发独立、二次确认、重复请求和另一个会话的任务隔离，模型不能指定写入内容', async (t) => {
   const s = await fixture(t)
   const id = randomUUID()
@@ -821,28 +612,6 @@ test('周报只读取授权且选定的行情，指定其他代码时不得静�
   assert.equal(s.count, 0)
 })
 
-function fakePlanner(s) {
-  const steps = [{ title: '剧本', instruction: '写剧本', state: 'ready', outputs: [] }]
-  s.submitted = 0
-  s.host.wttCanvasV1.delegate = {
-    async prepare({ goal }) {
-      s.planned = goal
-      return { title: '短剧', steps }
-    },
-    async submit({ id, target }, plan, check) {
-      await check()
-      assert.equal(s.allowed(id, target.canvasId), true)
-      s.submitted++
-      return (s.live = { id, title: plan.title, state: 'running', steps })
-    },
-    status: () => s.live,
-    async control({ id }, cmd) {
-      assert.equal(id, s.live.id)
-      s.live.state = { pause: 'paused', resume: 'running', stop: 'stopped' }[cmd]
-      return s.live
-    },
-  }
-}
 test('桌面委托按会话补全、并发去重、重启只回读，完成须有真实版本', async (t) => {
   const s = await fixture(t)
   fakePlanner(s)
@@ -1229,4 +998,318 @@ test('旧版群主点名群外创作助手，确认后仍需明确邀请且不�
   await done()
   assert.equal(s.submitted, 1)
   assert.doesNotMatch(s.planned, /橘猫/)
+})
+
+test('A15 A17 登记失败整体回滚，迁移两次不激活旧记录', async (t) => {
+  const { s, call, send, done } = await groupFixture(t)
+  s.db.exec(
+    "CREATE TRIGGER fail_attach BEFORE INSERT ON bot_execution BEGIN SELECT RAISE(ABORT,'fixture write failed'); END",
+  )
+  await send('写一份柴犬短剧剧本')
+  const history = await done()
+  assert.match(history.at(-1).text, /未派单.*fixture write failed/)
+  for (const table of ['bot_job', 'bot_transition', 'bot_origin', 'bot_outbox'])
+    assert.equal(s.db.prepare('SELECT count(*) n FROM ' + table).get().n, 0)
+  assert.equal(s.submitted, 0)
+  s.db.exec('DROP TRIGGER fail_attach')
+  s.restart()
+  s.restart()
+  assert.equal((await call('jobs')).length, 0)
+  assert.equal((await done()).length, history.length)
+  assert.equal(s.db.prepare('PRAGMA integrity_check').get().integrity_check, 'ok')
+})
+test('A16 A17 重入与另做，来源唯一且只有接收成功才有执行端', async (t) => {
+  for (let n = 0; n < 10; n++) {
+    const s = await fixture(t)
+    fakePlanner(s)
+    const rpc = randomUUID()
+    const run = () => s.send('请写一条小狗短剧剧本', rpc, 'user', 'a', 1)
+    const [first, next] = await Promise.all([run(), run()])
+    await sleep()
+    assert.equal(first.id, next.id)
+    s.restart()
+    assert.equal((await run()).id, first.id)
+    const log = () =>
+      s.db
+        .prepare('SELECT state FROM bot_transition WHERE job=? ORDER BY revision')
+        .all(first.id)
+        .map((r) => r.state)
+    assert.deepEqual(log(), ['registered', 'planning', 'ready', 'submitted', 'accepted'])
+    await s.api('job', { id: first.id })
+    assert.equal(log().filter((x) => x === 'accepted').length, 1)
+    const another = await s.send('请另写一版小狗短剧剧本', randomUUID(), 'user', 'a', 2)
+    await sleep()
+    assert.notEqual(first.id, another.id)
+    assert.equal(s.submitted, 2)
+    assert.equal(s.db.prepare('SELECT count(*) n FROM bot_origin').get().n, 2)
+  }
+})
+test('A14 A17 工作台忙、拒收、回执不明分开处理。只有可证明未接收的才允许提交原计划', async (t) => {
+  for (const known of [true, false]) {
+    const s = await fixture(t)
+    fakePlanner(s)
+    const api = s.host.wttCanvasV1.delegate
+    const submit = api.submit
+    api.protocol = 2
+    api.unclaimed = () => known
+    api.submit = () => {
+      throw Error(known ? '工作台忙' : '执行端拒绝')
+    }
+    const job = await s.until(
+      await s.send('帮我写柴犬短剧剧本', undefined, 'user', 'a', 1),
+      'failed',
+    )
+    assert.match(job.error, /工作台忙|执行端拒绝/)
+    assert.ok(!job.project.state)
+    assert.equal(job.project.canResubmit, known)
+    assert.equal(s.submitted, 0)
+    api.submit = submit
+    const again = () =>
+      s.api('project.resubmit', { id: job.id, revision: job.revision, confirmed: true })
+    if (!known) {
+      await assert.rejects(again)
+      continue
+    }
+    await again()
+    await sleep()
+    assert.equal(s.submitted, 1)
+    assert.equal(s.calls.length, 1)
+  }
+})
+test('A18 画布问题跨重启恢复，重复消费不派两次，没有画布可回到工作台', async (t) => {
+  const { s, send, call, done } = await groupFixture(t)
+  const canvas = s.host.wttCanvasV1
+  canvas.canvases = () => []
+  const { ask: empty } = await send('请写一份小狗剧本')
+  assert.ok(empty.empty)
+  canvas.canvases = () => [
+    { id: 'D', title: '长标题画布' },
+    { id: 'C', title: '课程' },
+  ]
+  const { ask } = await call('team.answer', { questionId: empty.questionId, confirmed: true })
+  assert.equal(ask.boards.length, 2)
+  s.restart()
+  const inbox = await call('team.history')
+  assert.equal(inbox.pending[0].questionId, ask.questionId)
+  const answer = () =>
+    call('team.answer', { questionId: ask.questionId, confirmed: true, canvasId: 'D' })
+  await answer()
+  await assert.rejects(answer, /已处理/)
+  await done()
+  assert.equal(s.submitted, 1)
+  const [job] = await call('jobs')
+  assert.equal((await call('job', { id: job.id })).target.canvasId, 'D')
+  assert.equal((await call('team.history')).pending.length, 0)
+})
+test('A19 多个问题必须指明，撤权、跨会话、过期及取消后拒绝消费', async (t) => {
+  const { s, send, call, done } = await groupFixture(t)
+  for (const name of ['橘猫', '小狗']) {
+    await send('等我确认后再写' + name + '短剧剧本')
+    await done()
+  }
+  const questions = (await call('team.history')).pending
+  assert.equal(questions.length, 2)
+  await assert.rejects(send('确认'), /多项/)
+  const q = { confirmed: true, questionId: questions[0].questionId }
+  await assert.rejects(s.api('team.answer', q))
+  await call('team.answer', { ...q, cancel: true })
+  await assert.rejects(call('team.answer', q), /已处理/)
+  s.db.exec('UPDATE bot_question SET expires=1')
+  await assert.rejects(call('team.answer', { ...q, questionId: questions[1].questionId }), /过期/)
+  await send('等我确认后再写一份短剧剧本')
+  await done()
+  const last = (await call('team.history')).pending[0]
+  s.db.exec('UPDATE bot_room SET revision=revision+1')
+  await assert.rejects(call('team.answer', { ...q, questionId: last.questionId }), /变化/)
+  assert.equal(s.submitted, 0)
+})
+test('A21 四处中断各十次，恢复只查编号，未投递的仅做一次', async (t) => {
+  for (let n = 0; n < 10; n++) {
+    for (const point of ['registered', 'submitted', 'received', 'written']) {
+      const s = await fixture(t)
+      fakePlanner(s)
+      if (point === 'written') {
+        const draft = await s.until(await s.start())
+        s.afterWrite = () => s.restart()
+        await s.approve(draft)
+        await s.until(draft, 'completed')
+        assert.equal(s.count, 1)
+        assert.equal(s.calls.length, 1)
+        continue
+      }
+      const api = s.host.wttCanvasV1.delegate
+      const submit = api.submit
+      let crash
+      if (point === 'registered') {
+        // 还未请求规划模型，先保留登记态，关掉原执行器。
+        const original = api.prepare
+        api.prepare = async (...args) => {
+          await crash.promise
+          return original(...args)
+        }
+        crash = Promise.withResolvers()
+      } else if (point === 'submitted') {
+        api.submit = async (...args) => {
+          const result = await submit(...args)
+          s.restart()
+          return result
+        }
+      }
+      const created = await s.send('写一份橘猫短剧剧本', randomUUID(), 'user', 'a', 1)
+      await sleep()
+      if (point === 'registered') {
+        const id = created.id
+        s.db.prepare("UPDATE bot_outbox SET state='registered' WHERE job=?").run(id)
+        s.restart()
+        crash.resolve()
+      }
+      await sleep()
+      assert.equal(s.submitted, 1, point)
+      s.live.state = 'done'
+      s.live.steps = [
+        { title: '剧本', state: 'done', outputs: [{ cardId: 'card', versionId: 'v1', number: 1 }] },
+      ]
+      if (point === 'received') s.restart()
+      const result = await s.until(created, 'completed')
+      assert.equal(result.project.steps[0].outputs[0].versionId, 'v1')
+      assert.equal(s.submitted, 1)
+      assert.equal(
+        s.db.prepare("SELECT count(*) n FROM bot_transition WHERE state='delivered'").get().n,
+        1,
+      )
+    }
+  }
+})
+
+test('A18 主对话多画布按本次委托选择，零画布新建后可刷新，重开和双击均不重复派单', async (t) => {
+  for (const quantity of [0, 1, 2]) {
+    const s = await fixture(t)
+    fakePlanner(s)
+    let boards = [
+      { id: 'C', title: '课程' },
+      { id: 'D', title: '剧本' },
+    ].slice(0, quantity)
+    s.host.wttCanvasV1.canvases = () => boards
+    await s.api('bind', { selection: { revision: 1, canvas: null } })
+    let job = await s.send('帮我写一个柴犬短剧剧本', randomUUID(), 'user', 'a', 2)
+    if (quantity !== 1) {
+      assert.equal(job.phase, 'review', JSON.stringify(job))
+      assert.equal(job.project.boards.length, quantity)
+      assert.equal(s.submitted, 0)
+      s.restart()
+      const action = (canvasId) =>
+        s.api('project.canvas', { id: job.id, revision: job.revision, confirmed: true, canvasId })
+      if (!quantity) {
+        await assert.rejects(action(), /创建画布/)
+        boards = [{ id: 'D', title: '新增' }]
+        job = await action()
+      }
+      await assert.rejects(action('F'), /移除/)
+      const result = await Promise.allSettled([action('D'), action('D')])
+      assert.equal(result.filter((r) => r.status === 'fulfilled').length, 1)
+    }
+    await sleep()
+    const now = await s.api('job', { id: job.id })
+    assert.equal(now.target.canvasId, quantity === 1 ? 'C' : 'D')
+    assert.equal(s.submitted, 1)
+    assert.equal(s.db.prepare("SELECT count(*) n FROM bot_question WHERE state='open'").get().n, 0)
+  }
+})
+test('A35 实际交付链转交大纲、独立评审、只修订被退回的大纲并再审，必需结论缺失时停止', async (t) => {
+  for (const answer of ['revise', 'absent', 'loop']) {
+    const s = await fixture(t)
+    const add = (name) =>
+      s.api('saveProfile', {
+        profile: { ...baseProfile('custom'), name, mission: name, rights: ['writeText'] },
+      })
+    const worker = await add('大纲设计')
+    const reviewer = await add('评审助手')
+    let reviews = 0
+    s.result = ({ assignment: a }) => {
+      if (a?.step === '选题') return { suggest: { step: '大纲', id: worker.id } }
+      if (a?.reviewOf && answer !== 'absent') {
+        reviews++
+        return {
+          review: {
+            action: reviews === 1 || answer === 'loop' ? 'revise' : 'accept',
+            step: a.reviewOf,
+            reason: '核对章节覆盖',
+          },
+        }
+      }
+    }
+    const started = await s.send('先选题，再做大纲，然后评审，最后制作3页PPT，面向新人讲会议技巧。')
+    const delivered = answer === 'revise'
+    const j = await s.until(started, delivered ? 'completed' : 'failed')
+    assert.equal(s.count, delivered ? 1 : 0)
+    if (!delivered) {
+      assert.match(j.error, answer === 'loop' ? /预算/ : /评审未明确/)
+      continue
+    }
+    const assignments = s.calls.flatMap((c) => (c.assignment ? [c.assignment] : []))
+    assert.deepEqual(
+      assignments.map((a) => a.step),
+      ['选题', '大纲', '评审', '大纲', '评审', '制作可编辑课件'],
+    )
+    assert.equal(assignments[3].feedback.reason, '核对章节覆盖')
+    assert.equal(assignments.at(-1).previous.length, 3)
+    const [first, outline, review] = s.db
+      .prepare("SELECT * FROM bot_execution WHERE step<>'root' ORDER BY step")
+      .all()
+    assert.equal(outline.parent, first.step)
+    assert.equal(JSON.parse(outline.person).id, worker.id)
+    assert.equal(JSON.parse(review.person).id, reviewer.id)
+    assert.deepEqual([first.attempt, outline.attempt, review.attempt], [1, 2, 2])
+  }
+})
+
+test('A22 停止后同一任务的迟到版本只核对一次，重启和重复回报不能唤醒下一步', async (t) => {
+  const s = await fixture(t)
+  fakePlanner(s)
+  const { id } = await s.send('帮我写柴犬脚本', undefined, 'user', 'a', 1)
+  await sleep()
+  await s.api('cancel', { id })
+  const late = { cardId: 'card1', versionId: 'late-1', number: 1 }
+  const live = s.live
+  live.steps[0].outputs.push(late, late)
+  live.state = 'done'
+  s.live = { ...live, id: randomUUID() }
+  const before = await s.api('job', { id })
+  assert.equal(before.project.steps[0].outputs.length, 0)
+  s.live = live
+  s.restart()
+  const after = await s.api('job', { id })
+  assert.equal(after.phase, 'cancelled')
+  assert.match(after.step, /迟到版本/)
+  assert.deepEqual(after.project.steps[0].outputs, [late])
+  assert.equal(after.project.state, 'stopped')
+  assert.equal((await s.api('job', { id })).revision, after.revision)
+  await assert.rejects(s.api('resume', { id }))
+  assert.equal(s.allowed(id, 'C'), false)
+  assert.equal(s.submitted, 1)
+  assert.equal(s.db.prepare('SELECT state FROM bot_outbox WHERE job=?').get(id).state, 'cancelled')
+})
+
+test('A17 A22 未知状态和错误任务编号一律待核对，恢复查询只读原任务', async (t) => {
+  for (const mode of ['bad-state', 'bad-id', 'timeout']) {
+    const s = await fixture(t)
+    fakePlanner(s)
+    const { id } = await s.send('请写一条小狗短剧剧本', undefined, 'user', 'a', 1)
+    await sleep()
+    const api = s.host.wttCanvasV1.delegate
+    api.status = () =>
+      mode === 'timeout'
+        ? null
+        : mode === 'bad-id'
+          ? { ...s.live, id: randomUUID() }
+          : { ...s.live, state: 'mismatch' }
+    const job = await s.api('job', { id })
+    assert.equal(job.phase, 'failed')
+    assert.match(job.step, /待核对/)
+    assert.equal(job.project.code, 'RECEIPT_UNKNOWN')
+    api.status = () => s.live
+    const result = await s.api('project.check', { id, revision: job.revision, confirmed: true })
+    assert.equal(result.phase, 'generating')
+    assert.equal(s.submitted, 1)
+  }
 })

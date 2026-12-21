@@ -747,6 +747,7 @@ export class ProjectAgent {
       const useRequirements=turn.preferences?.useRequirements!==false;
       const revisions=useRequirements?this.memory.effective([requirementId,scope].filter(Boolean)).map(s=>[s.id,s.revision]):[];
       const draft={title:step.title,type:step.type,useSelection:step.useSelection!==false,...(turn.brief&&{brief:turn.brief}),...stepSettings(step,executor),requirementId,revisions,deps:[...new Set(deps)],sources:limitSourceContent([...sources.values()]),scope,review:step.review===true,sessionId:turn.sessionId,executor,modelSelection,acceptance};
+      if(turn.origin==='bot' && step.botDelivery)draft.botDelivery=step.botDelivery;
       if(!useRequirements)draft.useRequirements=false;
       if(!turn.assistant&&(!step.assistantId||(!manual&&turn.preferences?.autoAssign===false)))return draft;
       const assistant=turn.assistant||findAssistant(assistants??=projectAssistants(this).assistants,step.assistantId);
@@ -1283,6 +1284,7 @@ export class ProjectAgent {
     const revision=s.revision_task&&parse(s.revision_task);
     const external=d.executor==='codex';
     let receipts;
+    if (d.botDelivery && s.state==='blocked' && s.receipt) return;
     const delegated=this.db.prepare("SELECT 1 FROM pa_turns WHERE id=? AND json_extract(data,'$.origin')='bot'").get(id);
     const permitted=()=>!delegated||this.host.botAllowed?.(id,d.requirementId)===true;
     if(dispatch&&!permitted()&&(!s.task_id||this.service.tasks.get(s.task_id).dispatchStatus==='draft')){
@@ -1325,6 +1327,13 @@ export class ProjectAgent {
       const budget=this.service.production.usage(task.id)?.budgetStop;
       if(budget)throw Error(budget);
       if(saved.length && !activePhases.includes(phase) && (external || !this.host.settled || await this.host.settled(this.service,task))){
+        if(delegated && d.botDelivery && !external && this.host.botEvidence){
+          const trace=await this.host.botEvidence(this.service,task).catch(()=>undefined);
+          if(trace){
+            const attempts=d.botDelivery.executions||[];
+            d.botDelivery.executions=[...attempts.filter(e=>e.taskId!==task.id),{taskId:task.id,...trace}].slice(-2);
+          }
+        }
         if(stillObserving())this.results.collect(s,task,saved);
         return;
       }

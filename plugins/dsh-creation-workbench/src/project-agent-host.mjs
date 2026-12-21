@@ -6,6 +6,7 @@ import { freezeMessage } from '@deepseek-ai/dsh-llm';
 import {planTemplates,readTemplate} from './project-plan-templates.mjs';
 import {projectAssistants} from './project-assistants.mjs';
 import { ProjectAgent } from './project-agent.mjs';
+import { executionEvidence } from './bot-delivery.mjs';
 import { resultReviewSource } from './project-result-review.mjs';
 import { findCodex, ProjectCodexExecutor } from './project-codex-executor.mjs';
 import { readHostModelCatalog } from './model-selection.mjs';
@@ -232,6 +233,12 @@ export function projectAgents(ctx,projects,{catalogReady,verifyTaskSkills,taskCo
       try{if(lease.header.cwd!==service.workspaceRoot)throw Error('原任务会话项目不符');
         return lease.projections?.values.userQuestions?.active?.[0]||null;
       }finally{lease[Symbol.dispose]();}
+    },
+    async botEvidence(service,task){
+      const live=getService('agents')?.get(task.sessionId)?.session;
+      const record=live || await controller('sessionController').inspect(task.sessionId);
+      if(record.header?.cwd!==service.workspaceRoot || record.header.id!==task.sessionId)return;
+      return executionEvidence(live ? live.snapshotEvents() : record.events, task.requestId);
     },
     async settled(service,task){
       const state=await taskControl.inspect(service,{requirementId:task.requirementId,taskId:task.id});

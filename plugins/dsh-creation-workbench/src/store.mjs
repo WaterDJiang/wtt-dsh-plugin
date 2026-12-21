@@ -148,6 +148,11 @@ export class WorkbenchStore {
   }
 
   getCanvas(id) { return this.getRequirement(id); }
+  getCanvasTitle(id) {
+    id = entityId(id, '画布标识');
+    if (this.closed) throw new Error('工作台已关闭');
+    return this.db.prepare('SELECT id, title FROM requirements WHERE id=?').get(id) || null;
+  }
   listCanvases() { return this.listRequirements(); }
   listCanvasTitles() {
     return this.db.prepare('SELECT id, title FROM requirements ORDER BY updated_at DESC, id').all();

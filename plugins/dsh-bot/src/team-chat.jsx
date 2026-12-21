@@ -59,6 +59,7 @@ function taskInput(bot, text = '') {
 
 function usePosts(call, sessionId, reload, roster, last) {
   const [list, update] = useState(null)
+  const [questions, inbox] = useState([])
   const [active, setActive] = useState(null)
   const [error, fail] = useState('')
   const [more, show] = useState(false)
@@ -91,6 +92,7 @@ function usePosts(call, sessionId, reload, roster, last) {
           return [...before, ...result.items]
         })
         setActive(result.active)
+        inbox(result.pending || [])
         if (result.active) {
           first = result.first
           turn = result.active
@@ -192,7 +194,20 @@ function usePosts(call, sessionId, reload, roster, last) {
       loading(false)
     }
   }
-  return { list, active, error, more, older, previous, sync, scroll, bottom, readPosition, away }
+  return {
+    list,
+    questions,
+    active,
+    error,
+    more,
+    older,
+    previous,
+    sync,
+    scroll,
+    bottom,
+    readPosition,
+    away,
+  }
 }
 
 const Post = React.memo(function Post({ row, bot, quote, actions, group, canRetry }) {
@@ -336,7 +351,6 @@ export function Chat({
   const [error, fail] = useState('')
   const [busy, lock] = useState(false)
   const [pending, mark] = useState(null)
-  const [decision, decide] = useState(null)
   const [spaceRequest, requestSpace] = useState(null)
   const box = useRef(null),
     request = useRef(null),
@@ -442,7 +456,7 @@ export function Chat({
     reply(positions.get(question.quote) || null)
     fill(goal)
   }
-  async function send(choice) {
+  async function send() {
     if (busy || active || pending || !text.trim() || !list) return
     const space = !quote && !together && spaceCommand(text)
     if (space) {
@@ -474,13 +488,13 @@ export function Chat({
       const result = await call('send', {
         ...body,
         turn,
-        choice: choice?.confirmed ? choice : undefined,
       })
-      if (alive.current) decide(null)
       if (result?.ask) {
         if (alive.current) {
           mark(null)
-          decide({ ...result.ask, id })
+          input('')
+          request.current = null
+          mode(undefined)
         }
         return
       }
@@ -590,16 +604,33 @@ export function Chat({
     [list, positions, data.roster, data.cards, group, active, api, session, open, reload],
   )
   const intent = group && !quote && groupIntent(text, plan)
-  const choice =
-    decision?.id ===
-    JSON.stringify({
-      text: text.trim(),
-      signature: plan.signature,
-      collaborate: together,
-      quote: quote?.seq,
-    })
-      ? decision
-      : null
+  async function answer(choice, extra = {}) {
+    if (busy || active) return
+    fail('')
+    lock(true)
+    try {
+      await call('answer', {
+        questionId: choice.questionId,
+        confirmed: true,
+        invite: choice.invite,
+        ...(choice.kind === 'clarify' && { text }),
+        ...extra,
+      })
+      if (!alive.current) return
+      if (choice.kind === 'clarify' && !extra.cancel) input('')
+      posts.bottom()
+      window.dispatchEvent(new CustomEvent('wtt-space-refresh', { detail: session }))
+      box.current?.focus()
+    } catch (e) {
+      if (alive.current) fail(e.message)
+    } finally {
+      if (alive.current) {
+        lock(false)
+        posts.sync()
+        reload()
+      }
+    }
+  }
   const hint = selected
     ? '↑ ↓ 选择 · Enter 点名'
     : plan.error ||
@@ -709,42 +740,71 @@ export function Chat({
           </Button>
         )}
         <div className="wt-width">
-          {choice && (
-            <div className="wt-decision" role="group" aria-label="确认本次分工">
-              <b>{choice.names ? '邀请群外成员参与本轮？' : '选择画布后继续'}</b>
-              {choice.names ? (
-                <>
-                  <small>仅共享本轮任务和所需资料，不加入群聊。</small>
+          {!!posts.questions.length && !active && (
+            <div className="wt-inbox">
+              {posts.questions.map((choice) => (
+                <div
+                  key={choice.questionId}
+                  className="wt-decision"
+                  role="group"
+                  aria-label="确认本次分工"
+                >
+                  <b>
+                    {choice.names
+                      ? '邀请群外成员参与本轮？'
+                      : choice.empty
+                        ? '这个项目还没有画布'
+                        : choice.boards
+                          ? '选择画布后继续'
+                          : choice.kind === 'hold'
+                            ? '待你确认'
+                            : '补充后继续'}
+                  </b>
+                  <small>{choice.label}</small>
+                  {choice.names && <small>仅共享本轮任务和所需资料，不加入群聊。</small>}
+                  {choice.boards ? (
+                    choice.boards.map((b, i) => (
+                      <Button
+                        key={b.id}
+                        size="sm"
+                        disabled={busy}
+                        onClick={() => answer(choice, { canvasId: b.id })}
+                      >
+                        {choice.names ? '邀请' + choice.names.join('、') + ' · ' : ''}
+                        {b.title || '画布 ' + (i + 1)}
+                      </Button>
+                    ))
+                  ) : choice.empty ? (
+                    <>
+                      <Button size="sm" onClick={() => open('wtt-creation-workbench')}>
+                        打开工作台
+                      </Button>
+                      <Button size="sm" disabled={busy} onClick={() => answer(choice)}>
+                        已新建，继续
+                      </Button>
+                    </>
+                  ) : (
+                    <Button
+                      size="sm"
+                      disabled={busy || (choice.kind === 'clarify' && !text.trim())}
+                      onClick={() => answer(choice)}
+                    >
+                      {choice.names
+                        ? '邀请' + choice.names.join('、')
+                        : choice.kind === 'hold'
+                          ? '确认继续'
+                          : '用输入框内容补充'}
+                    </Button>
+                  )}
                   <Button
                     size="sm"
                     disabled={busy}
-                    onClick={() => send({ confirmed: true, invite: choice.invite })}
+                    onClick={() => answer(choice, { cancel: true })}
                   >
-                    邀请{choice.names.join('、')}
+                    取消
                   </Button>
-                </>
-              ) : (
-                choice.boards.map((b, i) => (
-                  <Button
-                    key={b.id}
-                    size="sm"
-                    disabled={busy}
-                    onClick={() =>
-                      send({
-                        confirmed: true,
-                        invite: choice.invite,
-                        revision: choice.revision,
-                        canvasId: b.id,
-                      })
-                    }
-                  >
-                    {b.title || '画布 ' + (i + 1)}
-                  </Button>
-                ))
-              )}
-              <Button size="sm" disabled={busy} onClick={() => decide(null)}>
-                取消
-              </Button>
+                </div>
+              ))}
             </div>
           )}
           {posts.error && (
@@ -807,7 +867,6 @@ export function Chat({
               aria-activedescendant={selected ? menu + selected.id : undefined}
               placeholder={mobile ? '和' + name + '聊聊…' : '发消息，输入 @ 点名成员…'}
               onChange={(e) => {
-                decide(null)
                 input(e.target.value)
                 move(e.target.selectionStart)
                 choose(0)

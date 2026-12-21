@@ -595,7 +595,15 @@ function Team({
             .filter(([key]) => ctx.slots.entries('main').some((e) => e.options.key === key))
             .map(([key, , title]) => (
               <div key={key} className="wt-extension">
-                <span>{title}</span>
+                <span>
+                  {title}
+                  <small>
+                    {plugins?.plugins
+                      ?.find((p) => p.id === key)
+                      ?.actions.map((a) => a.label)
+                      .join(' · ')}
+                  </small>
+                </span>
                 <Button
                   size="sm"
                   variant="ghost"
@@ -617,12 +625,33 @@ function Team({
             '宿主未提供插件目录'
           ) : (
             <>
-              <p>当前助手可用的工具和技能由 DSH 按会话授权。仅提供界面的插件需手动打开。</p>
+              {(plugins.tools?.length > 0 || plugins.skills?.length > 0) && (
+                <details>
+                  <summary>
+                    本轮可用工具 {plugins.tools.length} · 技能 {plugins.skills.length}
+                  </summary>
+                  <p>{plugins.tools.join('、')}</p>
+                  <p>{plugins.skills.join('、')}</p>
+                </details>
+              )}
               {plugins.entries
                 .filter((item) => !item.name.startsWith('@wtt/'))
                 .map((item, i) => (
                   <div className="wt-extension" key={i}>
-                    <span>{item.name}</span>
+                    <span>
+                      {item.name} {item.version}
+                      <small>
+                        {plugins.extensions
+                          ?.filter((op) => op.name === item.name)
+                          .map(
+                            (op) =>
+                              op.method +
+                              ' · ' +
+                              { read: '只读', write: '原插件确认', task: '可查进度' }[op.mode],
+                          )
+                          .join(' / ')}
+                      </small>
+                    </span>
                     <small>{item.status}</small>
                   </div>
                 ))}

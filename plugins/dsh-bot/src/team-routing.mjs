@@ -70,7 +70,7 @@ function teamwork(request) {
   )
 }
 
-function conversationText(text) {
+export function conversationText(text) {
   return text
     .replace(/^\s*>.*$/gm, '')
     .replace(/```[\s\S]*?(?:```|$)|`[^`]*`|“[^”]*”|「[^」]*」|『[^』]*』|"[^"]*"/gu, ' ')

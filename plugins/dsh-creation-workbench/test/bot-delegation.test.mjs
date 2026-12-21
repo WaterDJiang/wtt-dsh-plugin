@@ -37,7 +37,7 @@ test('模型不决定画布、媒体生成、执行器、文件、授权或未�
 });
 
 test('工作台拒绝查询其他画布和原生会话的委托', () => {
-  const service = { store: { getCanvas: () => ({}) } };
+  const service = { store: { getCanvasTitle: () => ({}) } };
   const read = projectDelegation({ get: () => service }, () => ({
     get: () => ({
       db: {

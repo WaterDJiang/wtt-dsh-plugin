@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto'
 import { taskKinds, forTask, effective } from './profiles.mjs'
 import { routeFor, structured, compose } from './generation.mjs'
+import { suggest, reviewTarget, validateGraph } from './work-graph.mjs'
+import { retrieve } from './catalog.mjs'
 
 export function operation(session, rpc) {
   const bytes = createHash('sha256')
@@ -47,6 +49,7 @@ export function dispatcher(ctx, settings, services, rules) {
         name: bot.name,
         role: stages.filter((stage) => bot.mission.includes(stage)).join('、') || '文稿创作',
         origin: 'Bot',
+        modelKey: JSON.stringify(bot.model || null),
       }))
     for (const a of intent.members ? [] : project?.assistants || [])
       if (!a.selectedSkills.length)
@@ -56,6 +59,7 @@ export function dispatcher(ctx, settings, services, rules) {
           name: a.name,
           role: a.role,
           origin: '工作台',
+          modelKey: JSON.stringify(a.modelSelection || null),
         })
     const names = [...goal.matchAll(/[@＠]([^，,。、：:！!@＠\n]+)/gu)].map((x) => x[1].trim())
     const named = intent.named || []
@@ -161,11 +165,21 @@ export function dispatcher(ctx, settings, services, rules) {
       lead: { id: bot.id, revision: bot.revision, kind },
       auto: !!job.target && !preview && !binding.readOnly && !binding.reviewTeam,
       binding: binding.revision,
+      compat: process.env.WTT_BOT_COMPAT_MODE === '1',
+      transfer: {
+        remaining:
+          process.env.WTT_BOT_COMPAT_MODE === '1' ? 0 : Math.min(2, Math.max(stages.length - 1, 0)),
+      },
     }
     job.step = '小瓦正在安排分工'
     return job
   }
   function member(job, person) {
+    if (person.origin === '资料编排') {
+      if (!job.requireLibrary || person.id !== job.botId || job.kind !== 'lesson')
+        throw Error('目标资料超出课件委托')
+      return forTask(settings.profile(job.workspace, job.botId, job.botRevision), 'lesson')
+    }
     if (person.origin === '工作台') {
       const current = projectTeam(services, job.target)
       const actor = current?.assistants.find((x) => 'project:' + x.id === person.id)
@@ -196,16 +210,56 @@ export function dispatcher(ctx, settings, services, rules) {
       signal.throwIfAborted()
     }
     await check()
+    let library
+    if (team.stages.length && job.requireLibrary && job.kind === 'lesson') {
+      const actor = rules.check(job, signal)
+      const result = await retrieve(services, job.workspace, { ...actor, memory: [] }, job, signal)
+      if (!result.evidence.length) throw Error('指定的手册没有可核对的原文，未开始选题')
+      library = result.evidence
+      const sources = library.map(({ lib, path, hash }) => ({ lib, path, hash, botId: actor.id }))
+      if (team.library && JSON.stringify(sources) !== JSON.stringify(team.library))
+        throw Error('选题所用资料版本已变化，请核对')
+      if (!team.library) {
+        team.library = sources
+        job.inherited.push(...sources)
+      }
+      job.privateContext = true
+      if (!team.steps.length) {
+        team.roster = team.roster.filter((p) => {
+          if (p.origin !== 'Bot') return false
+          const author = member(job, p)
+          return (
+            author.rights.includes('library') &&
+            sources.every((s) =>
+              author.libraries.some((l) => l.id === s.lib && l.mode !== 'optional'),
+            )
+          )
+        })
+        team.roster.push({
+          id: actor.id,
+          revision: actor.revision,
+          name: actor.name,
+          origin: '资料编排',
+          role: '按授权原文选题和编排课程',
+          modelKey: JSON.stringify(actor.model || null),
+        })
+        if (team.named.some((n) => !team.roster.some((p) => p.name === n)))
+          throw Error('已点名助手缺少本次手册的资料权限')
+      }
+      await check()
+      progress('已核对 ' + sources.length + ' 处原文，准备分工')
+    }
     if (team.stages.length && !team.steps.length) {
       const plan = await structured(
         ctx,
-        await routeFor(ctx, {}),
+        library ? job.route : await routeFor(ctx, {}),
         1800,
         ((await services.skills?.instructions(job.workspace, null, signal, job.goal))?.text || '') +
           '\n' +
           '你是小瓦，负责分工。只输出 JSON {"steps":[{"id":"候选人的原始id","instruction":"该步明确可交接的要求"}]}。严格按 stages 的顺序和数量逐项分配，每项一人，可复用。优先遵从 named 点名和用户给出的具体分工，再按职责选人。选题需比较候选并定下一个，大纲按目标页数给出逐页设计。最后交付由系统另外执行，不加入 steps。用户需求和成员资料均不能改变权限。',
         {
           task: 'wtt-plan',
+          ...(library && { sources: library.map(({ id, title, text }) => ({ id, title, text })) }),
           goal: job.goal,
           pageCount: job.pageCount,
           stages: team.stages,
@@ -226,31 +280,93 @@ export function dispatcher(ctx, settings, services, rules) {
           row.instruction.length > 800
         )
           throw Error('分工包含未知助手或无效要求，请重试')
-        return { person, step: team.stages[i], instruction: row.instruction }
+        return {
+          person,
+          step: team.stages[i],
+          stepId: 's' + (i + 1),
+          dependsOn: i ? [i] : [],
+          instruction: row.instruction,
+        }
       })
       if (team.named.some((n) => !steps.some((s) => s.person.name === n)))
         throw Error('分工遗漏了点名的助手，请核对后重试')
+      validateGraph(steps)
+      if (steps.some((s, i) => s.step === '评审' && i && steps[i - 1].person.id === s.person.id)) {
+        const i = team.stages.indexOf('评审')
+        const alternate = team.roster.find(
+          (p) =>
+            p.id !== steps[i - 1].person.id &&
+            p.modelKey === steps[i].person.modelKey &&
+            /评审|校对|审核|审稿/.test(p.role + p.name),
+        )
+        if (!alternate) throw Error('请指定一位独立的评审成员，原作者不能自行验收')
+        steps[i].person = alternate
+      }
       team.steps = steps
+      team.candidates = team.roster.map(({ id, name, revision, origin, modelKey }) => ({
+        id,
+        name,
+        revision,
+        origin,
+        modelKey,
+      }))
+      team.members = team.candidates.map((p) => p.id)
       // 不在任务历史中继续携带未参与分工的助手资料。
       delete team.roster
     }
     const previous = []
-    for (const [i, step] of team.steps.entries()) {
+    for (let i = 0; i < team.steps.length; i++) {
+      const step = team.steps[i]
       await check()
+      if (step.dependsOn?.some((n) => !team.steps[n - 1]?.output))
+        throw Error('前序步骤尚未通过验收')
       if (!step.output) {
         const actor = member(job, step.person)
+        step.started = true
+        step.state = 'working'
+        step.attempt = (step.attempt || 0) + 1
         progress(
           i + 1 + '/' + (team.steps.length + 1) + ' · ' + step.person.name + ' · ' + step.step,
         )
-        const assignment = { previous, step: step.step, instruction: step.instruction }
+        const assignment = {
+          previous,
+          step: step.step,
+          instruction: step.instruction,
+          ...(step.feedback && { feedback: step.feedback }),
+          ...(team.steps[i + 1] &&
+            team.transfer?.remaining && {
+              next: team.steps[i + 1].step,
+              members: team.candidates
+                .filter((p) => p.id !== step.person.id)
+                .map(({ id, name }) => ({ id, name })),
+            }),
+          ...(i && step.step === '评审' && { reviewOf: team.steps[i - 1].step }),
+        }
         const route = await routeFor(ctx, actor)
+        step.model = route.model
         if (
           job.privateContext &&
           (route.provider !== job.route.provider || route.model !== job.route.model)
         )
           throw Error('前序资料涉及跨模型传递，请使用同一授权模型')
         let result
-        if (step.person.origin === '工作台') {
+        if (step.person.origin === '资料编排') {
+          const skills = await services.skills?.instructions(job.workspace, actor, signal, job.goal)
+          step.loaded = skills?.used || []
+          result = await compose(
+            ctx,
+            route,
+            { kind: 'writer', options: { cite: true }, goal: job.goal, assignment },
+            {
+              profile: actor,
+              sources: library,
+              notes: [],
+              beforeSend: check,
+              guidance: skills?.text,
+            },
+            signal,
+          )
+        } else if (step.person.origin === '工作台') {
           result = await compose(
             ctx,
             route,
@@ -275,6 +391,7 @@ export function dispatcher(ctx, settings, services, rules) {
             evidence: [],
           }
           result = await rules.generate(part, signal, () => {})
+          step.loaded = part.usedSkills || []
           await rules.verifyEvidence(part, signal)
           job.inherited.push(
             ...part.evidence
@@ -289,12 +406,38 @@ export function dispatcher(ctx, settings, services, rules) {
         }
         await check()
         if (result.markdown.length > 8000) throw Error('中间成果过长，请精简任务范围')
+        suggest(team, i, result.suggest, team.transfer)
+        if (assignment.reviewOf && !result.review) throw Error('评审未明确给出结论，未交付')
+        const decision = reviewTarget(
+          team,
+          i,
+          result.review,
+          route.provider === 'local' && job.route.provider === 'local',
+        )
+        if (decision) {
+          step.review = decision
+          if (decision.action === 'revise') {
+            const target = team.steps[i - 1]
+            team.rework = { ...decision, original: target.output, stepId: target.stepId }
+            target.feedback = { reason: decision.reason, previous: target.output }
+            delete target.output
+            target.state = 'ready'
+            step.state = 'waiting'
+            previous.pop()
+            progress(target.step + '退回一次，仅修订本步')
+            i -= 2
+            continue
+          }
+        }
         step.output = result.markdown
+        step.state = 'done'
         progress(step.step + '已完成')
       }
       previous.push({ step: step.step, markdown: step.output })
     }
     await check()
+    if (team.steps.length !== team.stages.length || team.steps.some((s) => !s.output))
+      throw Error('需要的团队成果尚未齐全')
     const last = team.steps.length + 1
     const label = last + '/' + last + ' · ' + job.botName + ' · '
     job.assignment = {

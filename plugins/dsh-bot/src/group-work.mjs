@@ -1,4 +1,5 @@
-import { planTurn, withoutMentions } from './team-routing.mjs'
+import { directiveText } from './story-scope.mjs'
+import { planTurn, withoutMentions, conversationText } from './team-routing.mjs'
 import { deliveryIntent, projectCandidate, taskCommand } from './routes.mjs'
 import { taskKinds, forTask } from './profiles.mjs'
 
@@ -28,7 +29,9 @@ export function groupIntent(text, plan) {
     !projectCandidate(goal)
   )
     goal = '创作：' + goal
-  const directive = goal
+  if (/先别|别执行|暂停|取消|不执行|不许执行|不要继续|暂时不做|评价|点评|只评审|只审核/.test(goal))
+    return
+  const directive = directiveText(goal)
     .replace(/“[^”]*”|「[^」]*」|『[^』]*』|"[^"]*"|（[^）]*）|\([^)]*\)/gu, ' ')
     .trim()
   if (
@@ -67,7 +70,7 @@ export function groupIntent(text, plan) {
   if (!chain && !project) return
   if (
     project &&
-    !/(?:写|编|做|拟|交付|生成|重做|制作|创作|撰写|提交|输出|产出|拍摄|设计|策划|完成|规划|改编|整理|给我|放到画布)/.test(
+    !/(?:继续|接着|拆|写|编|做|拟|交付|生成|重做|制作|创作|撰写|提交|输出|产出|拍摄|设计|策划|完成|规划|改编|整理|给我|放到画布)/.test(
       directive.replace(/创作助手|工作台|创作中心/g, ''),
     )
   )
@@ -119,8 +122,19 @@ export function groupScope(room, roster, plan, request, settings, services, p) {
     plan.signature,
     guests.map((b) => [b.id, b.revision]),
   ])
-  if (guests.length && request?.invite !== signature)
-    return { ask: { invite: signature, names: guests.map((b) => b.name) } }
+  if (guests.length && request?.invite !== signature) {
+    const choice = { invite: signature, names: guests.map((b) => b.name) }
+    const binding = intent && settings.binding(room.session)
+    if (binding?.projectId && !binding.canvas) {
+      const available = services.get('canvas').canvases(binding.projectId)
+      if (available.length > 1)
+        Object.assign(choice, {
+          revision: binding.revision,
+          boards: available.map(({ id, title }) => ({ id, title })),
+        })
+    }
+    return { ask: choice }
+  }
   if (!intent) return { guest: !!guests.length }
   const binding = settings.binding(room.session)
   const { revision, projectId } = binding
@@ -130,7 +144,8 @@ export function groupScope(room, roster, plan, request, settings, services, p) {
   if (!binding.canvas) {
     if (!projectId) throw Error('请先在下方选择工作项目，再发送任务')
     const boards = services.get('canvas').canvases(projectId)
-    if (!boards.length) throw Error('当前项目还没有画布，请在工作台新建后再发送')
+    if (!boards.length)
+      return { ask: { empty: true, revision, invite: guests.length ? signature : undefined } }
     const selected =
       boards.length === 1 && !request?.canvasId
         ? boards[0]
@@ -167,20 +182,39 @@ export function groupScope(room, roster, plan, request, settings, services, p) {
 }
 // 群主只提供人选，不能从回复中提取任务、授权或素材。
 export function handoffTarget(text, roster, owner) {
+  if (typeof text === 'string' && text.trim().startsWith('{')) {
+    try {
+      const proposal = JSON.parse(text)
+      if (
+        proposal.action !== 'suggest' ||
+        Object.keys(proposal).some((k) => !['action', 'memberId'].includes(k))
+      )
+        return
+      return roster.find((b) => b.id !== owner && b.enabled && b.id === proposal.memberId)
+    } catch {
+      return
+    }
+  }
   const targets = new Set()
-  for (const line of (text || '').replace(/\*\*/g, '').split(/[。；\n]/u)) {
-    const call = line.match(/^\s*(?:[-•]\s*)?[@＠]\s*(.+)$/u)
-    if (!call) continue
-    const person = roster
-      .filter((b) => call[1].startsWith(b.name))
-      .sort((a, b) => b.name.length - a.name.length)[0]
-    if (!person || !person.enabled || person.id === owner) continue
-    const rest = call[1].slice(person.name.length).replace(/^[，,：:\s]+/u, '')
-    if (
-      /^(?:请|麻烦|接手|负责|按|开始|重新|帮忙|执行|回答|补充)/u.test(rest) &&
-      !/^(?:请|麻烦)?(?:不要|先别|别|勿|暂停|停止)/u.test(rest)
-    )
-      targets.add(person)
+  const clean = conversationText(String(text || '')).replace(/\*\*/g, '')
+  const sorted = [...roster].sort((a, b) => b.name.length - a.name.length)
+  for (const line of clean.split(/[。；;\n]/u)) {
+    if (/举例|假设|比如|示例|如果|复述|转述|引用|能否|[?？]/.test(line)) continue
+    for (const segment of line.split(/[，,](?=\s*[@＠])/u)) {
+      const match = segment.match(
+        /^\s*(?:[-•]\s*)?(?:(?:安排如下|分工|交接|执行人|请|交给)[：:\s]*)?(?:[@＠]\s*|由)(.+)$/u,
+      )
+      if (!match) continue
+      const person = sorted.find((b) => match[1].startsWith(b.name))
+      if (!person || !person.enabled || person.id === owner) continue
+      if (sorted.some((b) => b.id !== person.id && b.name === person.name)) return
+      const rest = match[1].slice(person.name.length).replace(/^[，,：:\s]+/u, '')
+      if (
+        /^(?:请|麻烦|接手|负责|按|开始|重新|帮忙|执行|回答|补充)/u.test(rest) &&
+        !/^(?:请|麻烦)?(?:先)?(?:不要|不必|不用|别|勿|暂停|停止|取消|暂缓)/u.test(rest)
+      )
+        targets.add(person)
+    }
   }
   if (targets.size === 1) return [...targets][0]
 }
@@ -273,6 +307,6 @@ export function resumeWork(rows, text, room, roster, revision, lastJob) {
     if (user.scope && !pending && plan.signature !== user.scope.signature) return
     if (!groupIntent(goal, plan)) return
     if (!plan.tagged.some((b) => b.id !== 'xiaowa') && target) plan.tagged = [target]
-    return { goal, plan, held: pending?.held }
+    return { goal, plan, held: pending?.held, questionId: pending?.questionId }
   }
 }

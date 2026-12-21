@@ -59,6 +59,8 @@ export async function inventory(ctx) {
       )
       .map((e) => ({
         name: e.moduleName,
+        ...(typeof e.version === 'string' &&
+          /^\d+\.\d+\.\d+[-.\w+]*$/.test(e.version) && { version: e.version }),
         status: !e.enabled
           ? '未启用'
           : e.fiberPhase === 'active'

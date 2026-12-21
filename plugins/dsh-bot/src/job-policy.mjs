@@ -1,5 +1,7 @@
 import { allowed, effective, forTask, examScope } from './profiles.mjs'
 import { retrieve } from './catalog.mjs'
+import { writes, targetLock, readTogether } from './work-graph.mjs'
+import { snapshot, questionProof, checkReceipt } from './delivery-proof.mjs'
 import { compose, evidenceFor, routeFor } from './generation.mjs'
 
 const same = (a, b, keys) => keys.every((k) => a?.[k] === b?.[k])
@@ -34,6 +36,7 @@ export function requestFor(job) {
 
 export function policy(ctx, sessions, services, settings, verifyTeam, matchesIM) {
   const canvas = () => services.get('canvas', 'read')
+  const write = writes()
   const exam = () => services.get('exam', 'preview')
 
   // 审批绑定的是已登记的业务对象，不跟随任一业务页当前显示的项目。
@@ -52,6 +55,11 @@ export function policy(ctx, sessions, services, settings, verifyTeam, matchesIM)
       options,
     } = job
     if (sessions.workspace(sessionId) !== workspace) throw Error('原会话已归档或移出工作区')
+    if (checkBinding)
+      for (const [key, version] of Object.entries(job.versions || {})) {
+        if (services.find(key)?.version !== version)
+          throw Error('所需插件已变化，请更新选择并重新核对')
+      }
     const p = forTask(settings.profile(workspace, botId, botRevision), kind)
     if (job.team) verifyTeam(job)
     if (examScope(p)) throw Error(examScope(p))
@@ -171,8 +179,24 @@ export function policy(ctx, sessions, services, settings, verifyTeam, matchesIM)
       }
     }
     const delegate = question && origin?.kind === 'lesson'
+    const versions = {}
+    for (const key of [
+      target && 'canvas',
+      stock && 'stock',
+      question && 'exam',
+      (optional.length || inherited.size || profile.libraries.some((l) => l.mode !== 'optional')) &&
+        'knowledge',
+    ].filter(Boolean)) {
+      const version = services.find(key)?.version
+      if (version) versions[key] = version
+    }
     const job = {
       id,
+      versions,
+      proof: {
+        exam: !!services.find('exam')?.actions?.publish,
+        canvas: !!services.find('canvas')?.actions?.receipt,
+      },
       sessionId,
       workspace,
       kind,
@@ -241,15 +265,17 @@ export function policy(ctx, sessions, services, settings, verifyTeam, matchesIM)
     if (!refs.length && expectedEpoch === undefined) return
     const kb = services.get('knowledge', 'preview')
     const epoch = expectedEpoch ?? kb.revision()
-    const seen = new Set()
+    const seen = new Set(),
+      lookups = []
     for (const { lib, path, hash, botId } of refs) {
       const origin = botId ? settings.profile(job.workspace, botId) : profile
       allowed(origin, 'library')
       if (!origin.libraries.some((l) => l.id === lib)) throw Error('原机器人已解除资料库绑定')
       const key = JSON.stringify([lib, path, hash])
-      if (!seen.has(key)) await kb.preview({ workspace: job.workspace, lib, path, hash }, signal)
+      if (!seen.has(key)) lookups.push({ workspace: job.workspace, lib, path, hash })
       seen.add(key)
     }
+    await readTogether(lookups, (ref) => kb.preview(ref, signal), signal)
     if (kb !== services.find('knowledge') || epoch !== kb.revision())
       throw Error('资料或授权已变化，请重新核对')
     check(job, signal, checkBinding)
@@ -267,7 +293,14 @@ export function policy(ctx, sessions, services, settings, verifyTeam, matchesIM)
   }
   async function inputs(job, signal, head) {
     const profile = check(job, signal)
-    const document = job.source ? await canvas().read(job.source, signal) : null
+    const [document, market] = await readTogether(
+      [
+        () => (job.source ? canvas().read(job.source, signal) : null),
+        () => (job.stock ? services.get('stock', 'quote').quote(job.stock) : null),
+      ],
+      (read) => read(),
+      signal,
+    )
     if (
       document &&
       (!same(document.source, job.source, sourceKeys) ||
@@ -275,7 +308,7 @@ export function policy(ctx, sessions, services, settings, verifyTeam, matchesIM)
         (job.revise && head !== job.source.versionId))
     )
       throw Error('原稿或最新版本已改变，请重新核对')
-    const market = job.stock ? await services.get('stock', 'quote').quote(job.stock) : null
+    if (job.stock) snapshot(job.stock, market, job.goal)
     if (job.snapshotId && market?.snapshotId !== job.snapshotId)
       throw Error('本机行情已变化，请按新行情另建任务')
     await verifyEvidence(job, signal)
@@ -308,12 +341,7 @@ export function policy(ctx, sessions, services, settings, verifyTeam, matchesIM)
     job.evidence = sources.map(({ text, ...locator }) => locator)
     if (market) {
       job.snapshotId = market.snapshotId
-      job.market = {
-        asOf: market.asOf,
-        adjust: market.adjust,
-        period: market.period,
-        snapshotId: market.snapshotId,
-      }
+      job.market = snapshot(job.stock, market, job.goal)
     }
     const beforeSend = async () => {
       await verifyEvidence(job, signal, true, knowledge.epoch)
@@ -349,6 +377,7 @@ export function policy(ctx, sessions, services, settings, verifyTeam, matchesIM)
         },
         signal,
       )
+      questionProof(questions, job.count, document)
       return { kind, questions, title: job.source.title + ' · V' + job.source.number + ' 练习' }
     }
     if (job.project) {
@@ -368,6 +397,24 @@ export function policy(ctx, sessions, services, settings, verifyTeam, matchesIM)
       { sources, notes: knowledge.notes, profile, beforeSend, guidance },
       signal,
     )
+    if (draft.kind === 'writer' && market) {
+      const s = job.market
+      draft.markdown +=
+        '\n\n数据来源 · 本机行情 ' +
+        s.market +
+        ' ' +
+        s.symbol +
+        ' · ' +
+        (s.period === 'daily' ? '日线' : '周线') +
+        ' · ' +
+        s.first +
+        ' 至 ' +
+        s.last +
+        ' · 截至 ' +
+        s.asOf +
+        ' · 快照 ' +
+        s.snapshotId
+    }
     if (kind === 'lesson' && job.target && canvas().prepareDeck) {
       await verifyEvidence(job, signal, true, knowledge.epoch)
       progress('检查版式、页数和可编辑性')
@@ -380,12 +427,36 @@ export function policy(ctx, sessions, services, settings, verifyTeam, matchesIM)
     return services.get(job.kind === 'exam' ? 'exam' : 'canvas', 'receipt').receipt(requestFor(job))
   }
   async function publish(job, signal) {
+    const api = job.kind === 'exam' ? exam() : canvas()
+    return write(
+      targetLock(job, api),
+      async () => {
+        if (api !== (job.kind === 'exam' ? exam() : canvas())) throw Error('插件已切换，请重新核对')
+        check(job, signal)
+        const existing = receipt(job)
+        if (existing) return existing
+        const result = await commit(job, signal)
+        const verified = receipt(job)
+        checkReceipt(job, verified)
+        if (!verified || (result?.source && !same(verified.source, result.source, sourceKeys)))
+          throw Error('写入后未能回读匹配版本，请核对原插件')
+        return verified
+      },
+      signal,
+    )
+  }
+  async function commit(job, signal) {
     if (!job.target || settings.binding(job.sessionId).readOnly)
       throw Error('请先选择目标并允许确认写入')
     const { document } = await inputs(job, signal, job.approvedHead)
     const request = requestFor(job)
     const guard = async () => {
       await verifyEvidence(job, signal)
+      if (job.stock) {
+        const latest = await services.get('stock', 'quote').quote(job.stock)
+        if (snapshot(job.stock, latest, job.goal).snapshotId !== job.snapshotId)
+          throw Error('行情已变化，请重新生成报告')
+      }
       if (job.source && currentHead(job) !== job.approvedHead)
         throw Error('原稿已有新版本，请重新确认')
     }

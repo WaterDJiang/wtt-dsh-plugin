@@ -1,3 +1,4 @@
+import { verifyBatch } from './bot-delivery.mjs';
 import { randomUUID } from 'node:crypto';
 import { extractSkillNames } from './skill-commands.mjs';
 
@@ -56,9 +57,31 @@ export class ProjectResultReview {
     if (saved.length > 24) throw Error('此步骤产出了超过 24 张成果卡，请在原任务核对交付范围');
     const sources = this.runner.freezeByCanvas(saved, step.data.requirementId);
     const receipts = saved.map((card, index) => ({...card, title: sources[index].title, hash: sources[index].hash}));
+    const delivery=step.data.botDelivery;
+    let issue;
+    if (delivery) {
+      if (sources.length!==1 || step.revision_task)throw Error('总助手文字步骤需要一张独立成果卡，请核对原任务');
+      if (sources[0].noteTruncated) throw Error('正文过长，无法核对委托条目，请在工作台核对');
+      const result=verifyBatch({...delivery,items:delivery.pending||delivery.items},sources[0].content);
+      const earlier=delivery.earlier||[];
+      if (earlier.length) this.runner.freezeByCanvas(earlier, step.data.requirementId);
+      receipts[0].items=result.verified;
+      receipts.unshift(...earlier);
+      delivery.verified=receipts.flatMap(r=>r.items);
+      delivery.missing=result.missing;
+      issue=result.error;
+    }
     const ready = this.transaction(() => {
       const current = this.db.prepare("SELECT * FROM pa_steps WHERE id=? AND task_id=? AND handoff=0 AND state NOT IN ('done','checking','review-waiting','awaiting-version')").get(step.id,task.id);
       if (!current) return;
+      if (delivery) {
+        this.db.prepare('UPDATE pa_steps SET data=? WHERE id=?').run(JSON.stringify(step.data),step.id);
+        if (issue) {
+          this.db.prepare("UPDATE pa_steps SET state='blocked',receipt=?,artifact_set=?,error=? WHERE id=?")
+            .run(JSON.stringify(receipts[0]),JSON.stringify(receipts),issue,step.id);
+          return false;
+        }
+      }
       const reviewId = step.data.acceptance ? this.enqueue(current, step.data) : null;
       this.db.prepare('UPDATE pa_steps SET state=?,receipt=?,artifact_set=?,result_review_id=?,revision_task=NULL,error=NULL WHERE id=?')
         .run(reviewId ? 'checking' : requiresVersionConfirmation(step.data)?'awaiting-version':'done', JSON.stringify(receipts[0]), JSON.stringify(receipts), reviewId, step.id);

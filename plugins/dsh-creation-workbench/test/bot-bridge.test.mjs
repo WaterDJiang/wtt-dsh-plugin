@@ -83,6 +83,27 @@ test('项目、正文、历史版本与凭据均由工作台复核，不能在�
   await assert.rejects(api.read(result.source), /外改/);
 });
 
+test('续作核对三张现行成果只构造一次画布目录，重复验证仍读取文件', async (t) => {
+  const { target, service, api, root } = context(t);
+  const sources = [];
+  for (let i = 0; i < 3; i++) {
+    const draft = { kind: 'writer', title: '脚本' + i, markdown: '第' + (i + 1) + '条正文' };
+    const result = await api.publish({ target, draft, operationId: randomUUID() }, () => {}, signal());
+    sources.push(result.source);
+  }
+  // 另建一张画布，强制目录失效后再计数。
+  const other = service.store.createCanvas({ title: '其他画布', operationId: randomUUID() });
+  const build = t.mock.method(service.canvas, 'getRawBoard');
+  for (const ref of [...sources, ...sources]) assert.equal(api.verify(ref).hash, ref.hash);
+  assert.equal(build.mock.callCount(), 1);
+  assert.throws(() => api.verify({ ...sources[0], versionId: sources[1].versionId }), /版本/);
+  assert.throws(() => api.verify({ ...sources[0], canvasId: other.id }), /目标画布/);
+  const file = service.tasks.files.get(sources[1].sourceRef.split(':')[1]);
+  assert.equal(api.verify(sources[1]).hash, sources[1].hash);
+  writeFileSync(join(root, file.path), '外部修订');
+  assert.throws(() => api.verify(sources[1]), /外改/);
+});
+
 test('课件原生元素、备注、页数、读取和同卡追版', async (t) => {
   const { target, api, service } = context(t);
   const draft = {

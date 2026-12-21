@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { readTogether } from './work-graph.mjs'
 import { roles, allowed, baseProfile, validateProfile } from './profiles.mjs'
 import { panels } from './routes.mjs'
 
@@ -221,8 +222,13 @@ export async function retrieve(services, workspace, profile, { query, optional =
   const epoch = knowledge.revision()
   const evidence = [],
     notes = []
-  for (const library of libraries) {
-    const hits = await knowledge.search({ workspace, lib: library.id, query }, signal)
+  const batches = await readTogether(
+    libraries,
+    (library) => knowledge.search({ workspace, lib: library.id, query }, signal),
+    signal,
+  )
+  for (const [index, library] of libraries.entries()) {
+    const hits = batches[index]
     if (!hits.length && required.includes(library))
       throw Error('必查库没有命中，请核对检索词和资料范围')
     for (const hit of hits.slice(0, 3)) {

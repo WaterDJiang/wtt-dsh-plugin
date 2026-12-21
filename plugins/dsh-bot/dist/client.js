@@ -2119,6 +2119,20 @@ function projectLabel(projects, current) {
   return projects.some((p) => p.id !== current.id && p.name === current.name) ? current.name + " \xB7 " + current.path : current.name;
 }
 
+// src/story-scope.mjs
+function directiveText(text) {
+  return text.replace(
+    /(?:无需|不要|不用|禁止|不再|不得|不必|不能)(?:再)?(?:重写|改写|改编|重新(?:生成|撰写|创作)|新写|重做)(?:旧|原|已有的?|这份)?(?:剧本|脚本)(?=[，,。；;！!、）)\s]|$)/gu,
+    "\u4FDD\u7559\u539F\u7A3F"
+  ).replace(
+    /(?:不能|不许|不要|禁止|不得)(?:开口)?(?:说话|讲话|说台词|出现台词|拟人化)(?=[，,。；;！!、）)\s]|$)/gu,
+    "\u65E0\u53F0\u8BCD"
+  ).replace(
+    /(?:不要|不必|不用|禁止|不要再|暂不|无需|先不|不得)(?:实际)?(?:生成|制作|输出|渲染)(?:任何)?(?:视频|图片|影片|成片|配音|音频)(?:(?:[和、或及])(?:视频|图片|影片|成片|配音|音频))*(?=[，,。；;！!）)\s]|$)/gu,
+    "\u4EC5\u505A\u6587\u5B57"
+  );
+}
+
 // src/routes.mjs
 var panels = [
   ["wtt-creation-workbench", "\u521B\u4F5C", "\u521B\u4F5C\u5DE5\u4F5C\u53F0"],
@@ -2395,12 +2409,16 @@ function deliveryIntent(raw) {
 }
 function projectCandidate(raw) {
   if (typeof raw !== "string" || !raw.trim() || raw.length > 2e3) return false;
-  const t = raw.trim().replace(/^(?:小瓦[，,：:\s]*)?/, "");
+  if (/^\s*(?:[>‘“「『\x60"]|(?:请)?(?:评价|点评|假设|比如|举例|复述|帮我评价|讨论))|先别|不要继续|不想生成/u.test(
+    raw
+  ))
+    return false;
+  const t = directiveText(raw).trim().replace(/^(?:小瓦[，,：:\s]*)?/, "");
   if (/(?:^|\s)\/[a-z]|(?:@|＠)(?!小小瓦)|^(?:打开|展开|帮我打开|交给工作台|切换|看看|查看|介绍|解释|教我|(?:请问|想问一下)?(?:如何|为什么|能不能|能否|是否|怎么|什么是|可否))|[?？]$|吗[。！!]*$|取消|停止|先别|别做|不执行|不启动|不要做|不要写|不需要写|别写|请勿|勿写|不做|不生成|暂停|无需生成|不要生成|不用写|不要调用|不需要调用|不用工作台|不要用工作台|不使用工作台|不委托|别调用|只讨论|只聊|举例说明|仅解释|翻译|模拟|发布到|转发|发给|上传|购买|付款|付费|删掉|删除|覆盖|替换原|运行脚本|测试脚本|自动化脚本|部署脚本|代码|程序|编程|[Pp]ython|[Ss]hell|[Jj]ava[Ss]cript|[Pp][Pp][Tt]|课件|出题|股票|行情|网页|HTML|互动看板|海报|新建机器人|创建机器人/.test(
     t
   ))
     return false;
-  if (!/(?:做|写|创作|制作|生成|准备|产出|策划|输出|整理|编排|编导|拍|拆|给我|设计|规划|交付|拟|完成|改编)/.test(
+  if (!/(?:继续|接着|做|写|创作|制作|生成|准备|产出|策划|输出|整理|编排|编导|拍|拆|给我|设计|规划|交付|拟|完成|改编)/.test(
     t
   ))
     return false;
@@ -2410,7 +2428,9 @@ function projectCandidate(raw) {
   if (!film && /视频|图片|动画|音频/.test(t)) return false;
   return film || /(?:策划案|策划书|长文|宣传文案|演讲稿|培训手册|白皮书|公众号文章|调研报告|课程大纲)/.test(t) || /小小瓦|(?:画布|工作台).*(?:创作|稿|文|方案|计划)|(?:写|做|创作|生成|整理|策划|制作|输出).*(?:上画布|到画布|放在画布|放进画布)/s.test(
     t
-  ) || /(?:再|然后|接着|分别|并|最后|分步|一条龙|→|\n\s*2[.、])/.test(t) && /方案|文案|文章|报告|策划|讲稿|手册|故事|笔记|清单|大纲|提纲|长文|文稿/.test(t);
+  ) || /(?:再|然后|接着|分别|并|最后|分步|一条龙|→|\n\s*2[.、])/.test(
+    t.replace(/^(?:(?:请|帮我|麻烦你?)[，,\s]*)*(?:接着|继续|然后|再)/u, "")
+  ) && /方案|文案|文章|报告|策划|讲稿|手册|故事|笔记|清单|大纲|提纲|长文|文稿/.test(t);
 }
 
 // src/space-picker.jsx
@@ -4940,6 +4960,64 @@ function Step({ done, title, detail, run }) {
     run && /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(Glyph, { name: "next", size: 14 })
   ] });
 }
+var kinds = { script: "\u5267\u672C", storyboard: "\u5206\u955C", video_prompt: "\u89C6\u9891\u63D0\u793A\u8BCD", assets: "\u8D44\u4EA7\u5361" };
+function range(items) {
+  const consecutive = items.length > 1 && items.every((n, i) => !i || items[i - 1] === n - 1);
+  return "\u7B2C " + (consecutive ? items[0] + "\u2013" + items.at(-1) : items.join("\u3001")) + " \u6761";
+}
+function NumberedProgress({ steps, visit, busy, blocked }) {
+  const grouped = Array.from(new Set(steps.map((s) => s.outputKind)));
+  return grouped.map((kind) => {
+    const list = steps.filter((s) => s.outputKind === kind);
+    const done = list.reduce((n, s) => n + (s.verified?.length || 0), 0);
+    const all = list.reduce((n, s) => n + s.items.length, 0);
+    const pending = list.find((s) => s.state !== "done");
+    return /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("section", { className: "wt-batches", "aria-label": kinds[kind], children: [
+      /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { children: [
+        /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("b", { children: kinds[kind] }),
+        " ",
+        /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("span", { children: [
+          "\u5DF2\u6838\u5BF9 ",
+          done,
+          "/",
+          all,
+          " \u6761"
+        ] })
+      ] }),
+      list.flatMap(
+        (s) => s.outputs.map((o) => {
+          const items = o.items?.length ? range(o.items) : "\u6838\u5BF9\u539F\u7A3F";
+          return /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)(
+            import_dsh_client_ui_primitives5.Button,
+            {
+              variant: "outline",
+              size: "sm",
+              disabled: busy || !!blocked,
+              "aria-label": kinds[kind] + " \xB7 " + items + " \xB7 V" + o.number,
+              title: s.worker + " \xB7 " + s.title,
+              onClick: () => visit(o),
+              children: [
+                items,
+                " \xB7 V",
+                o.number
+              ]
+            },
+            o.versionId
+          );
+        })
+      ),
+      pending && !pending.canFill && /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("small", { children: [
+        pending.worker,
+        " \xB7",
+        " ",
+        pending.state === "working" ? "\u6B63\u5728\u521B\u4F5C" : pending.state === "checking" ? "\u6838\u9A8C\u4E2D" : pending.state === "blocked" || pending.interaction ? "\u9700\u5904\u7406" : "\u5F85\u6267\u884C",
+        " ",
+        "\xB7 ",
+        range(pending.items)
+      ] })
+    ] }, kind);
+  });
+}
 function TurnTask({ job, open, api: api2, sessionId, reload }) {
   const [error, fail] = (0, import_react9.useState)("");
   const [busy, lock] = (0, import_react9.useState)(false);
@@ -5076,16 +5154,23 @@ function ProjectCard({ job, open, call, reload, back }) {
   const [busy, lock] = (0, import_react9.useState)(false);
   const [stop, ask] = (0, import_react9.useState)(false);
   const { project, id: id2, revision, phase } = job;
+  const numbered = !back && phase !== "review" && project.steps.length >= 3 && project.steps.every((s) => kinds[s.outputKind] && s.items?.length);
   const paused = project.state === "paused";
-  async function doAction(action, output) {
+  async function doAction(action, output, sourceJob) {
     if (busy) return;
     lock(true);
     fail("");
     try {
-      const current = await call(action, { id: id2, revision, confirmed: true });
+      const current = await call(action, {
+        id: id2,
+        revision,
+        confirmed: true,
+        ...sourceJob && { sourceJob },
+        ...action === "project.canvas" && { canvasId: output?.id }
+      });
       if (action === "job") {
         if (current.blocked || !current.target) throw Error(current.blocked || "\u8BF7\u6838\u5BF9\u76EE\u6807\u753B\u5E03");
-        const found = output && current.project.steps.flatMap((s) => s.outputs).find((o) => o.cardId === output.cardId && o.versionId === output.versionId);
+        const found = output && current.project.steps.flatMap((s) => s.outputs).concat(current.project.inputs || []).find((o) => o.cardId === output.cardId && o.versionId === output.versionId);
         if (output && !found) throw Error("\u6210\u679C\u7248\u672C\u5DF2\u53D8\u5316\uFF0C\u8BF7\u5237\u65B0");
         open("wtt-creation-workbench", { ...current.target, ...found });
       } else await reload();
@@ -5105,7 +5190,7 @@ function ProjectCard({ job, open, call, reload, back }) {
       children: [
         /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { className: "wt-plan-heading", children: [
           /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("b", { children: project.title || "\u5C0F\u5C0F\u74E6 \xB7 \u521B\u4F5C\u5DE5\u4F5C\u53F0" }),
-          /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("span", { role: "status", "data-state": back ? phase : void 0, children: paused ? "\u5DF2\u6682\u505C" : phase === "review" ? "\u8BA1\u5212\u9884\u89C8" : labels[phase] })
+          /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("span", { role: "status", "data-state": back ? phase : void 0, children: paused ? "\u5DF2\u6682\u505C" : phase === "review" ? project.boards ? "\u5F85\u9009\u753B\u5E03" : project.choices ? "\u5F85\u9009\u539F\u7A3F" : "\u8BA1\u5212\u9884\u89C8" : phase === "generating" ? project.steps.some((s) => s.state === "blocked" || s.interaction) ? "\u5F85\u5904\u7406" : project.state ? "\u5DF2\u63A5\u5355" : project.sent ? "\u7B49\u5F85\u63A5\u5355" : "\u5DF2\u767B\u8BB0" : labels[phase] })
         ] }),
         /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("small", { children: [job.destination, job.step, job.sources > 0 && "\u5DF2\u68C0\u7D22 " + job.sources + " \u6761\u8D44\u6599"].filter(Boolean).join(" \xB7 ") }),
         (back || job.groupOwner) && /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("p", { children: [
@@ -5118,27 +5203,110 @@ function ProjectCard({ job, open, call, reload, back }) {
           "\u89C4\u5212\u5DF2\u52A0\u8F7D \xB7 ",
           job.usedSkills.join("\u3001")
         ] }),
+        project.boards && !job.blocked && phase === "review" && /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { className: "wt-step-actions", role: "group", "aria-label": "\u9009\u62E9\u672C\u6B21\u4EA4\u4ED8\u753B\u5E03", children: [
+          project.boards.map((b) => /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(
+            import_dsh_client_ui_primitives5.Button,
+            {
+              disabled: busy,
+              size: "sm",
+              onClick: () => doAction("project.canvas", b),
+              children: b.title
+            },
+            b.id
+          )),
+          !project.boards.length && /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)(import_jsx_runtime9.Fragment, { children: [
+            /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(import_dsh_client_ui_primitives5.Button, { size: "sm", onClick: () => open("wtt-creation-workbench"), children: "\u6253\u5F00\u5DE5\u4F5C\u53F0" }),
+            /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(import_dsh_client_ui_primitives5.Button, { size: "sm", disabled: busy, onClick: () => doAction("project.canvas"), children: "\u5237\u65B0\u753B\u5E03" })
+          ] })
+        ] }),
+        project.choices && !job.blocked && phase === "review" && /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("div", { className: "wt-step-actions", role: "group", "aria-label": "\u9009\u62E9\u5267\u672C\u7248\u672C", children: project.choices.map((choice, i) => /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)(
+          import_dsh_client_ui_primitives5.Button,
+          {
+            disabled: busy,
+            size: "sm",
+            onClick: () => doAction("project.select", null, choice.jobId),
+            children: [
+              "\u7B2C ",
+              i + 1,
+              " \u5957 \xB7 ",
+              new Date(choice.updated).toLocaleString(),
+              " \xB7 ",
+              choice.count,
+              " \u6761",
+              " \xB7 V" + choice.versions.join("/V"),
+              choice.stale ? "\uFF08\u6709\u65B0\u7248\uFF09" : ""
+            ]
+          },
+          choice.jobId
+        )) }),
+        (project.inputs?.length > 0 || project.model) && !job.blocked && /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("details", { children: [
+          /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("summary", { children: [
+            project.inputs?.length && "\u6CBF\u7528 " + project.inputs.length + " \u5F20\u539F\u7A3F",
+            project.model && "\u89C4\u5212\u6A21\u578B " + project.model
+          ].filter(Boolean).join(" \xB7 ") }),
+          project.inputs?.map((r) => /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(
+            Step,
+            {
+              done: true,
+              title: "\u5267\u672C \xB7 \u7B2C " + r.items.join("\u3001") + " \u6761",
+              detail: "V" + r.number,
+              run: () => doAction("job", r)
+            },
+            r.versionId
+          )),
+          project.steps.map((s, i) => /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)(import_react9.default.Fragment, { children: [
+            /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("small", { children: [
+              "\u7B2C ",
+              i + 1,
+              " \u6B65 \xB7",
+              " ",
+              [
+                s.worker,
+                s.items?.length && range(s.items),
+                s.model?.model && "\u6307\u5B9A " + s.model.model,
+                s.skills?.length && "\u6240\u9009\u6280\u80FD " + s.skills.join("\u3001")
+              ].filter(Boolean).join(" \xB7 ")
+            ] }),
+            numbered && !!s.skipped?.length && /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("small", { children: [
+              "\u672A\u4F7F\u7528\u7684\u6280\u80FD \xB7 ",
+              s.skipped.join("\u3001")
+            ] }),
+            s.executions?.map((e) => /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("small", { children: [
+              e.models?.length && "\u5B9E\u9645\u6A21\u578B " + e.models.map((m) => m.provider + "/" + m.model).join("\u3001"),
+              e.loaded?.length && "\u5DF2\u52A0\u8F7D " + e.loaded.join("\u3001"),
+              e.returned?.length && "\u5DE5\u5177\u5DF2\u8FD4\u56DE " + e.returned.join("\u3001")
+            ].filter(Boolean).join(" \xB7 ") }, e.taskId))
+          ] }, i))
+        ] }),
         !!job.quotes?.length && /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("details", { children: [
           /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("summary", { children: "\u5DF2\u6838\u5BF9\u7684\u8D44\u6599\u6458\u5F55" }),
           job.quotes.map((quote, i) => /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("p", { children: quote }, i))
         ] }),
-        project.steps.map((s, i) => /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)(import_react9.default.Fragment, { children: [
+        numbered ? /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(
+          NumberedProgress,
+          {
+            steps: project.steps,
+            blocked: job.blocked,
+            busy,
+            visit: (o) => doAction("job", o)
+          }
+        ) : project.steps.map((s, i) => /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)(import_react9.default.Fragment, { children: [
           /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(
             Step,
             {
               done: s.state === "done",
-              title: s.title,
+              title: s.title + (s.items?.length ? " \xB7 \u7B2C " + s.items.join("\u3001") + " \u6761" : ""),
               detail: [
                 s.worker,
-                ...(s.skills || []).filter((k) => !s.skipped?.includes(k)),
+                s.verified?.length && "\u5DF2\u6838 " + s.verified.length + "/" + s.items.length,
+                s.outputs[0]?.items?.length > 0 && s.outputs.length > 1 && "\u7B2C " + s.outputs[0].items.join("\u3001") + " \u6761",
                 s.interaction ? "\u5F85\u5904\u7406" : s.state === "working" ? "\u6267\u884C\u4E2D" : s.state === "blocked" ? "\u9700\u5904\u7406" : s.state === "checking" ? "\u9A8C\u6536\u4E2D" : s.outputs.length ? "V" + s.outputs[0].number : "\u5F85\u6267\u884C"
               ].filter(Boolean).join(" \xB7 "),
               run: s.outputs.length ? () => doAction("job", s.outputs[0]) : void 0
             }
           ),
           s.outputs.slice(1).map((o, n) => /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)(import_dsh_client_ui_primitives5.Button, { size: "sm", onClick: () => doAction("job", o), children: [
-            "\u6210\u679C ",
-            n + 2,
+            o.items?.length ? "\u7B2C " + o.items.join("\u3001") + " \u6761" : "\u6210\u679C " + (n + 2),
             " \xB7 V",
             o.number
           ] }, o.versionId)),
@@ -5153,6 +5321,24 @@ function ProjectCard({ job, open, call, reload, back }) {
         ] }, i)),
         (error || job.blocked || job.error) && /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("p", { role: "alert", children: error || job.blocked || job.error }),
         /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { className: "wt-step-actions", children: [
+          project.canReplan && !job.blocked && /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(import_dsh_client_ui_primitives5.Button, { size: "sm", disabled: busy, onClick: () => doAction("project.replan"), children: "\u91CD\u65B0\u89C4\u5212\u4E00\u6B21" }),
+          project.canResubmit && !job.blocked && /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(import_dsh_client_ui_primitives5.Button, { size: "sm", disabled: busy, onClick: () => doAction("project.resubmit"), children: "\u6309\u539F\u8BA1\u5212\u518D\u63D0\u4EA4" }),
+          project.sent && phase === "failed" && !job.blocked && /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(import_dsh_client_ui_primitives5.Button, { size: "sm", disabled: busy, onClick: () => doAction("project.check"), children: "\u6838\u5BF9\u539F\u4EFB\u52A1" }),
+          phase === "generating" && !job.blocked && project.state === "running" && project.steps.filter((s) => s.canFill).map((s) => /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)(
+            import_dsh_client_ui_primitives5.Button,
+            {
+              size: "sm",
+              disabled: busy,
+              onClick: () => doAction("project.fill"),
+              children: [
+                "\u4EC5\u8865\u7B2C ",
+                s.missing.join("\u3001"),
+                " \u6761"
+              ]
+            },
+            s.stepId
+          )),
+          !project.sent && (phase === "review" || phase === "generating") && /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(import_dsh_client_ui_primitives5.Button, { size: "sm", disabled: busy, onClick: () => doAction("cancel"), children: "\u53D6\u6D88\u59D4\u6258" }),
           project.canApprove && !job.blocked && /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(import_dsh_client_ui_primitives5.Button, { size: "sm", disabled: busy, onClick: () => doAction("approve"), children: "\u786E\u8BA4\u6267\u884C\u8BA1\u5212" }),
           project.sent && phase === "generating" && project.state && project.state !== "stopping" && /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)(import_jsx_runtime9.Fragment, { children: [
             /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(
@@ -5461,7 +5647,18 @@ function Detail({
             s.name,
             s.origin === "\u5DE5\u4F5C\u53F0" ? "\uFF08\u5DE5\u4F5C\u53F0\uFF09" : ""
           ] }),
-          /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("div", { children: s.output?.replace(/^# [^\n]+\n\n/, "") || "\u6682\u65E0\u6210\u679C" })
+          /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("div", { children: s.output?.replace(/^# [^\n]+\n\n/, "") || "\u6682\u65E0\u6210\u679C" }),
+          s.model && /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("small", { children: [
+            s.model,
+            s.loaded?.length && "\u5DF2\u52A0\u8F7D " + s.loaded.join("\u3001"),
+            s.attempt > 1 && "\u7B2C " + s.attempt + " \u6B21",
+            s.parentStep && "\u8F6C\u81EA " + s.parentStep
+          ].filter(Boolean).join(" \xB7 ") }),
+          s.review && /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("p", { children: [
+            s.review.by,
+            " \xB7 ",
+            s.review.reason
+          ] })
         ] }, i)),
         /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { children: [
           draft ? "\u2713 " : "",
@@ -5488,7 +5685,8 @@ function Detail({
         "\u672C\u673A\u5F52\u6863 \xB7 \u622A\u81F3 ",
         job.market.asOf,
         " \xB7 ",
-        job.market.adjust === "qfq" ? "\u524D\u590D\u6743" : "\u4E0D\u590D\u6743"
+        job.market.adjust === "qfq" ? "\u524D\u590D\u6743" : "\u4E0D\u590D\u6743",
+        job.market.first && " \xB7 " + job.market.market + " " + job.market.first + " \u81F3 " + job.market.last + " \xB7 \u5FEB\u7167 " + String(job.market.snapshotId).slice(0, 10)
       ] }),
       /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(ErrorText, { children: job.blocked || job.error }),
       job.pointers?.map((r, i) => /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("small", { children: [
@@ -7030,7 +7228,9 @@ function groupIntent(text, plan) {
     goal
   ) && !projectCandidate(goal))
     goal = "\u521B\u4F5C\uFF1A" + goal;
-  const directive = goal.replace(/“[^”]*”|「[^」]*」|『[^』]*』|"[^"]*"|（[^）]*）|\([^)]*\)/gu, " ").trim();
+  if (/先别|别执行|暂停|取消|不执行|不许执行|不要继续|暂时不做|评价|点评|只评审|只审核/.test(goal))
+    return;
+  const directive = directiveText(goal).replace(/“[^”]*”|「[^」]*」|『[^』]*』|"[^"]*"|（[^）]*）|\([^)]*\)/gu, " ").trim();
   if (!directive || /[?？]|吗[。！!]*$|能否|可否|如何|为什么|怎么|是不是|能不能|是否|可不可以|有没有|什么意思|只聊|讨论|建议|举例|假设|比如|譬如|翻译|解释|复述|模拟|看看|如果|取消|暂停|先别|不必|不用|不需要|不要|暂不|别(?:做|写|执行|生成)|停止|不执行|不做|先不|不生成|禁止|发布|付费|上传|外发|购买|删除|覆盖|替换原|别再|别发|勿|仅聊天|不准|别改|不许|不能|不想|没让|还没|只是问|刚刚|刚才写的|^\s*[>\x60]/mu.test(
     directive
   ))
@@ -7050,7 +7250,7 @@ function groupIntent(text, plan) {
     };
   const project = projectCandidate(directive) && projectCandidate(goal) && (!chain || /剧本|脚本|分镜|提示词|小小瓦/.test(goal));
   if (!chain && !project) return;
-  if (project && !/(?:写|编|做|拟|交付|生成|重做|制作|创作|撰写|提交|输出|产出|拍摄|设计|策划|完成|规划|改编|整理|给我|放到画布)/.test(
+  if (project && !/(?:继续|接着|拆|写|编|做|拟|交付|生成|重做|制作|创作|撰写|提交|输出|产出|拍摄|设计|策划|完成|规划|改编|整理|给我|放到画布)/.test(
     directive.replace(/创作助手|工作台|创作中心/g, "")
   ))
     return;
@@ -7098,6 +7298,7 @@ function taskInput(bot, text = "") {
 }
 function usePosts(call, sessionId, reload, roster, last) {
   const [list, update] = (0, import_react16.useState)(null);
+  const [questions, inbox] = (0, import_react16.useState)([]);
   const [active, setActive] = (0, import_react16.useState)(null);
   const [error, fail] = (0, import_react16.useState)("");
   const [more, show] = (0, import_react16.useState)(false);
@@ -7128,6 +7329,7 @@ function usePosts(call, sessionId, reload, roster, last) {
           return [...before, ...result.items];
         });
         setActive(result.active);
+        inbox(result.pending || []);
         if (result.active) {
           first = result.first;
           turn = result.active;
@@ -7224,7 +7426,20 @@ function usePosts(call, sessionId, reload, roster, last) {
       loading(false);
     }
   }
-  return { list, active, error, more, older, previous, sync, scroll, bottom, readPosition, away };
+  return {
+    list,
+    questions,
+    active,
+    error,
+    more,
+    older,
+    previous,
+    sync,
+    scroll,
+    bottom,
+    readPosition,
+    away
+  };
 }
 var Post = import_react16.default.memo(function Post2({ row, bot, quote, actions, group, canRetry }) {
   const [copied, set] = (0, import_react16.useState)("");
@@ -7342,7 +7557,6 @@ function Chat({
   const [error, fail] = (0, import_react16.useState)("");
   const [busy, lock] = (0, import_react16.useState)(false);
   const [pending, mark] = (0, import_react16.useState)(null);
-  const [decision, decide] = (0, import_react16.useState)(null);
   const [spaceRequest, requestSpace] = (0, import_react16.useState)(null);
   const box = (0, import_react16.useRef)(null), request = (0, import_react16.useRef)(null), alive = (0, import_react16.useRef)(true);
   const posts = usePosts(
@@ -7434,7 +7648,7 @@ function Chat({
     reply(positions.get(question.quote) || null);
     fill(goal);
   }
-  async function send(choice2) {
+  async function send() {
     if (busy || active || pending || !text.trim() || !list) return;
     const space = !quote && !together && spaceCommand(text);
     if (space) {
@@ -7465,14 +7679,14 @@ function Chat({
     try {
       const result = await call("send", {
         ...body,
-        turn,
-        choice: choice2?.confirmed ? choice2 : void 0
+        turn
       });
-      if (alive.current) decide(null);
       if (result?.ask) {
         if (alive.current) {
           mark(null);
-          decide({ ...result.ask, id: id2 });
+          input("");
+          request.current = null;
+          mode(void 0);
         }
         return;
       }
@@ -7579,12 +7793,33 @@ function Chat({
     [list, positions, data.roster, data.cards, group, active, api2, session, open, reload]
   );
   const intent = group && !quote && groupIntent(text, plan);
-  const choice = decision?.id === JSON.stringify({
-    text: text.trim(),
-    signature: plan.signature,
-    collaborate: together,
-    quote: quote?.seq
-  }) ? decision : null;
+  async function answer(choice, extra = {}) {
+    if (busy || active) return;
+    fail("");
+    lock(true);
+    try {
+      await call("answer", {
+        questionId: choice.questionId,
+        confirmed: true,
+        invite: choice.invite,
+        ...choice.kind === "clarify" && { text },
+        ...extra
+      });
+      if (!alive.current) return;
+      if (choice.kind === "clarify" && !extra.cancel) input("");
+      posts.bottom();
+      window.dispatchEvent(new CustomEvent("wtt-space-refresh", { detail: session }));
+      box.current?.focus();
+    } catch (e) {
+      if (alive.current) fail(e.message);
+    } finally {
+      if (alive.current) {
+        lock(false);
+        posts.sync();
+        reload();
+      }
+    }
+  }
   const hint = selected ? "\u2191 \u2193 \u9009\u62E9 \xB7 Enter \u70B9\u540D" : plan.error || (intent ? (plan.tagged?.[0]?.name || owner?.name) + " \xB7 \u5B89\u6392\u4EFB\u52A1" : plan.together ? owner?.name + "\u4E3B\u6301 \xB7 " + plan.calls + " \u6B21\u6A21\u578B\u8C03\u7528" : plan.calls > 1 ? plan.calls + " \u4F4D\u6210\u5458\u5206\u522B\u56DE\u590D" : group || plan.invited ? (plan.selected[0]?.name || "\u7FA4\u4E3B") + "\u56DE\u590D" : owner?.model || data.model || "DSH \u9ED8\u8BA4\u6A21\u578B");
   const canSend = !!list && !busy && !pending && !!text.trim() && !plan.error && text.length <= 6e3;
   const sample = group ? members.some((b) => b.kind === "lesson") ? "\u7EC4\u7EC7\u5927\u5BB6\u8BBE\u8BA1\u4E00\u95E8 AI \u4F01\u4E1A\u57F9\u8BAD\u8BFE\u7A0B" : "\u8BF7\u5927\u5BB6\u5206\u522B\u4ECB\u7ECD\u81EA\u5DF1\u80FD\u5E2E\u6211\u5B8C\u6210\u4EC0\u4E48" : prompts[owner?.kind];
@@ -7673,39 +7908,53 @@ function Chat({
         "\u56DE\u5230\u6700\u65B0"
       ] }),
       /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)("div", { className: "wt-width", children: [
-        choice && /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)("div", { className: "wt-decision", role: "group", "aria-label": "\u786E\u8BA4\u672C\u6B21\u5206\u5DE5", children: [
-          /* @__PURE__ */ (0, import_jsx_runtime15.jsx)("b", { children: choice.names ? "\u9080\u8BF7\u7FA4\u5916\u6210\u5458\u53C2\u4E0E\u672C\u8F6E\uFF1F" : "\u9009\u62E9\u753B\u5E03\u540E\u7EE7\u7EED" }),
-          choice.names ? /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)(import_jsx_runtime15.Fragment, { children: [
-            /* @__PURE__ */ (0, import_jsx_runtime15.jsx)("small", { children: "\u4EC5\u5171\u4EAB\u672C\u8F6E\u4EFB\u52A1\u548C\u6240\u9700\u8D44\u6599\uFF0C\u4E0D\u52A0\u5165\u7FA4\u804A\u3002" }),
-            /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)(
-              import_dsh_client_ui_primitives10.Button,
-              {
-                size: "sm",
-                disabled: busy,
-                onClick: () => send({ confirmed: true, invite: choice.invite }),
-                children: [
-                  "\u9080\u8BF7",
-                  choice.names.join("\u3001")
-                ]
-              }
-            )
-          ] }) : choice.boards.map((b, i) => /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(
-            import_dsh_client_ui_primitives10.Button,
-            {
-              size: "sm",
-              disabled: busy,
-              onClick: () => send({
-                confirmed: true,
-                invite: choice.invite,
-                revision: choice.revision,
-                canvasId: b.id
-              }),
-              children: b.title || "\u753B\u5E03 " + (i + 1)
-            },
-            b.id
-          )),
-          /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(import_dsh_client_ui_primitives10.Button, { size: "sm", disabled: busy, onClick: () => decide(null), children: "\u53D6\u6D88" })
-        ] }),
+        !!posts.questions.length && !active && /* @__PURE__ */ (0, import_jsx_runtime15.jsx)("div", { className: "wt-inbox", children: posts.questions.map((choice) => /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)(
+          "div",
+          {
+            className: "wt-decision",
+            role: "group",
+            "aria-label": "\u786E\u8BA4\u672C\u6B21\u5206\u5DE5",
+            children: [
+              /* @__PURE__ */ (0, import_jsx_runtime15.jsx)("b", { children: choice.names ? "\u9080\u8BF7\u7FA4\u5916\u6210\u5458\u53C2\u4E0E\u672C\u8F6E\uFF1F" : choice.empty ? "\u8FD9\u4E2A\u9879\u76EE\u8FD8\u6CA1\u6709\u753B\u5E03" : choice.boards ? "\u9009\u62E9\u753B\u5E03\u540E\u7EE7\u7EED" : choice.kind === "hold" ? "\u5F85\u4F60\u786E\u8BA4" : "\u8865\u5145\u540E\u7EE7\u7EED" }),
+              /* @__PURE__ */ (0, import_jsx_runtime15.jsx)("small", { children: choice.label }),
+              choice.names && /* @__PURE__ */ (0, import_jsx_runtime15.jsx)("small", { children: "\u4EC5\u5171\u4EAB\u672C\u8F6E\u4EFB\u52A1\u548C\u6240\u9700\u8D44\u6599\uFF0C\u4E0D\u52A0\u5165\u7FA4\u804A\u3002" }),
+              choice.boards ? choice.boards.map((b, i) => /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)(
+                import_dsh_client_ui_primitives10.Button,
+                {
+                  size: "sm",
+                  disabled: busy,
+                  onClick: () => answer(choice, { canvasId: b.id }),
+                  children: [
+                    choice.names ? "\u9080\u8BF7" + choice.names.join("\u3001") + " \xB7 " : "",
+                    b.title || "\u753B\u5E03 " + (i + 1)
+                  ]
+                },
+                b.id
+              )) : choice.empty ? /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)(import_jsx_runtime15.Fragment, { children: [
+                /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(import_dsh_client_ui_primitives10.Button, { size: "sm", onClick: () => open("wtt-creation-workbench"), children: "\u6253\u5F00\u5DE5\u4F5C\u53F0" }),
+                /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(import_dsh_client_ui_primitives10.Button, { size: "sm", disabled: busy, onClick: () => answer(choice), children: "\u5DF2\u65B0\u5EFA\uFF0C\u7EE7\u7EED" })
+              ] }) : /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(
+                import_dsh_client_ui_primitives10.Button,
+                {
+                  size: "sm",
+                  disabled: busy || choice.kind === "clarify" && !text.trim(),
+                  onClick: () => answer(choice),
+                  children: choice.names ? "\u9080\u8BF7" + choice.names.join("\u3001") : choice.kind === "hold" ? "\u786E\u8BA4\u7EE7\u7EED" : "\u7528\u8F93\u5165\u6846\u5185\u5BB9\u8865\u5145"
+                }
+              ),
+              /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(
+                import_dsh_client_ui_primitives10.Button,
+                {
+                  size: "sm",
+                  disabled: busy,
+                  onClick: () => answer(choice, { cancel: true }),
+                  children: "\u53D6\u6D88"
+                }
+              )
+            ]
+          },
+          choice.questionId
+        )) }),
         posts.error && /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)("div", { role: "alert", children: [
           posts.error,
           /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(import_dsh_client_ui_primitives10.Button, { size: "sm", onClick: posts.sync, children: "\u91CD\u8FDE" })
@@ -7756,7 +8005,6 @@ function Chat({
               "aria-activedescendant": selected ? menu + selected.id : void 0,
               placeholder: mobile ? "\u548C" + name2 + "\u804A\u804A\u2026" : "\u53D1\u6D88\u606F\uFF0C\u8F93\u5165 @ \u70B9\u540D\u6210\u5458\u2026",
               onChange: (e) => {
-                decide(null);
                 input(e.target.value);
                 move(e.target.selectionStart);
                 choose2(0);
@@ -8650,7 +8898,10 @@ function Team({
     ),
     modal === "capabilities" && /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)(import_dsh_client_ui_primitives12.Modal, { open: true, title: "\u63D2\u4EF6\u72B6\u6001", className: "wt-modal", onClose: () => show(null), children: [
       panels.filter(([key]) => ctx.slots.entries("main").some((e) => e.options.key === key)).map(([key, , title]) => /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)("div", { className: "wt-extension", children: [
-        /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("span", { children: title }),
+        /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)("span", { children: [
+          title,
+          /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("small", { children: plugins?.plugins?.find((p) => p.id === key)?.actions.map((a) => a.label).join(" \xB7 ") })
+        ] }),
         /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(
           import_dsh_client_ui_primitives12.Button,
           {
@@ -8666,9 +8917,25 @@ function Team({
         )
       ] }, key)),
       !plugins ? "\u6B63\u5728\u8BFB\u53D6\u5BBF\u4E3B\u6CE8\u518C\u4FE1\u606F\u2026" : plugins.error ? /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("p", { role: "alert", children: plugins.error }) : !plugins.available ? "\u5BBF\u4E3B\u672A\u63D0\u4F9B\u63D2\u4EF6\u76EE\u5F55" : /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)(import_jsx_runtime17.Fragment, { children: [
-        /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("p", { children: "\u5F53\u524D\u52A9\u624B\u53EF\u7528\u7684\u5DE5\u5177\u548C\u6280\u80FD\u7531 DSH \u6309\u4F1A\u8BDD\u6388\u6743\u3002\u4EC5\u63D0\u4F9B\u754C\u9762\u7684\u63D2\u4EF6\u9700\u624B\u52A8\u6253\u5F00\u3002" }),
+        (plugins.tools?.length > 0 || plugins.skills?.length > 0) && /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)("details", { children: [
+          /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)("summary", { children: [
+            "\u672C\u8F6E\u53EF\u7528\u5DE5\u5177 ",
+            plugins.tools.length,
+            " \xB7 \u6280\u80FD ",
+            plugins.skills.length
+          ] }),
+          /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("p", { children: plugins.tools.join("\u3001") }),
+          /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("p", { children: plugins.skills.join("\u3001") })
+        ] }),
         plugins.entries.filter((item) => !item.name.startsWith("@wtt/")).map((item, i) => /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)("div", { className: "wt-extension", children: [
-          /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("span", { children: item.name }),
+          /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)("span", { children: [
+            item.name,
+            " ",
+            item.version,
+            /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("small", { children: plugins.extensions?.filter((op) => op.name === item.name).map(
+              (op) => op.method + " \xB7 " + { read: "\u53EA\u8BFB", write: "\u539F\u63D2\u4EF6\u786E\u8BA4", task: "\u53EF\u67E5\u8FDB\u5EA6" }[op.mode]
+            ).join(" / ") })
+          ] }),
           /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("small", { children: item.status })
         ] }, i))
       ] })
@@ -9009,4 +9276,4 @@ function apply(ctx) {
  * SOFTWARE.
  */
 
-const plugin=module.exports;return {...plugin,apply(ctx){ctx.effect(()=>{const node=document.createElement('style');node.textContent="/* 仅在小瓦会话内显示入口，不改工作区、模型菜单或原插件的布局。 */\n.wtt-bot-home {\n  height: 100%;\n  padding: 24px;\n  display: grid;\n  place-items: center;\n  overflow: auto;\n  color: var(--dsw-alias-label-primary, inherit);\n}\n.wtt-bot-home > div {\n  display: flex;\n  flex-direction: column;\n  width: min(100%, 460px);\n  gap: 16px;\n  align-items: stretch;\n}\n.wtt-bot-home > span,\n.wtt-bot-home p {\n  color: var(--dsw-alias-label-secondary, inherit);\n  font-size: 14px;\n}\n.wtt-bot-home img {\n  align-self: center;\n}\n.wtt-bot-home h1 {\n  font-size: 24px;\n  line-height: 1.35;\n  font-weight: 580;\n  margin: 0 0 10px;\n  text-align: center;\n  text-wrap: balance;\n}\n.wtt-bot-home [role='alert'] {\n  color: var(--dsw-alias-state-error-primary, #bf3737);\n}\n.wb-spaces {\n  display: flex;\n  flex-direction: column;\n  gap: 4px;\n  overflow: auto;\n  max-height: min(51vh, 475px);\n  padding: 4px;\n}\n.wb-spaces button {\n  display: flex;\n  align-items: center;\n  gap: 14px;\n  width: 100%;\n  padding: 14px;\n  border: 0;\n  border-radius: 12px;\n  cursor: pointer;\n  text-align: left;\n  min-width: 0;\n  background: transparent;\n  font: inherit;\n  font-size: 15px;\n  color: inherit;\n}\n.wb-spaces button span {\n  flex: 1;\n  min-width: 0;\n  overflow-wrap: anywhere;\n}\n.wb-spaces button svg:last-child {\n  opacity: 0.5;\n}\n.wb-spaces button:hover,\n.wb-spaces button:focus-visible {\n  background: color-mix(in srgb, currentColor 6%, transparent);\n}\n.wtt-bot-dock {\n  order: 1;\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  flex-wrap: wrap;\n  padding: 4px 0 8px;\n  container: wb-dock / inline-size;\n  width: 100%;\n  min-width: 0;\n  font-size: 14px;\n  color: var(--dsw-alias-label-primary, inherit);\n}\n.wtt-bot-dock .wb-tools {\n  display: flex;\n  align-items: center;\n  gap: 3px;\n  flex-wrap: wrap;\n}\n.wtt-bot-dock .wb-tools button {\n  display: inline-flex;\n  align-items: center;\n  height: 34px;\n  gap: 6px;\n  padding-inline: 9px;\n  font-size: 14px;\n}\n.wtt-bot-dock [role='alert'] {\n  width: 100%;\n  color: var(--dsw-alias-state-error-primary, #c34540);\n  overflow-wrap: anywhere;\n}\n.wtt-bot-pane {\n  height: 100%;\n  width: 100%;\n  min-width: 0;\n  overflow: auto;\n  position: relative;\n}\n.wtt-bot-pane > p {\n  padding: 24px;\n}\n\n.wb-tasks {\n  --wb-muted: var(--dsw-alias-label-secondary, #707784);\n  --wb-ink: var(--dsw-alias-label-primary, CanvasText);\n  --wb-line: var(--dsw-alias-border-l2, #d6dbe2);\n  --wb-base: var(--dsw-alias-bg-base, Canvas);\n  --wb-surface: var(--dsw-alias-bg-layer-1, Canvas);\n  --wb-link: color-mix(\n    in srgb,\n    var(--dsw-alias-link, #3675e8) 76%,\n    var(--dsw-alias-label-primary, CanvasText)\n  );\n  --wb-danger: color-mix(in srgb, var(--dsw-alias-state-error-primary, #c34540) 62%, var(--wb-ink));\n  position: relative;\n  height: 100%;\n  overflow: auto;\n  scrollbar-gutter: stable;\n  background: var(--wb-base);\n  color: var(--wb-ink);\n  font-size: 14px;\n  line-height: 1.55;\n  overflow-wrap: anywhere;\n  container: wb-area / inline-size;\n}\n.wb-tasks :is(header, .wb-row, .wb-actions, .wb-foot) {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  flex-wrap: wrap;\n}\n.wb-tasks :is(header, .wb-row) {\n  justify-content: space-between;\n}\n.wb-tasks header,\n.wb-tasks .wb-foot {\n  position: sticky;\n  z-index: 3;\n  background: var(--wb-base);\n}\n.wb-tasks header {\n  top: 0;\n  padding: 12px 18px;\n  border-bottom: 1px solid var(--wb-line);\n}\n.wb-tasks .wb-foot {\n  bottom: 0;\n  padding: 12px 0;\n  border-top: 1px solid var(--wb-line);\n}\n.wb-tasks :is(.wb-content, .wb-block, .wb-stack, .wb-result, .wb-history, .wb-field, .wb-summary) {\n  min-width: 0;\n  display: flex;\n  flex-direction: column;\n  gap: 10px;\n  align-items: stretch;\n}\n.wb-tasks .wb-content {\n  max-width: 720px;\n  margin: 0 auto;\n  gap: 16px;\n  padding: 16px 20px;\n}\n.wb-tasks .wb-block + .wb-block {\n  padding-top: 14px;\n  border-top: 1px solid var(--wb-line);\n}\n.wb-tasks h3,\n.wb-tasks p {\n  margin: 0;\n}\n.wb-tasks h3 {\n  font-weight: 600;\n  font-size: 16px;\n  line-height: 1.5;\n}\n.wb-tasks strong {\n  font-weight: 550;\n}\n.wb-tasks small,\n.wb-tasks .wb-field > span:first-child {\n  font-size: 13px;\n  color: var(--wb-muted);\n}\n.wb-tasks :is(.wb-field, .wb-summary, .wb-history) {\n  gap: 5px;\n}\n.wb-tasks .wb-grow,\n.wb-tasks .wb-row > span:first-child {\n  flex: 1;\n  min-width: 0;\n}\n.wb-tasks select,\n.wb-tasks textarea {\n  box-sizing: border-box;\n  font: inherit;\n  min-width: 0;\n  width: 100%;\n  border: 1px solid var(--wb-line);\n  padding: 7px 10px;\n  border-radius: 9px;\n  background: var(--wb-surface);\n  color: inherit;\n  text-overflow: ellipsis;\n}\n.wb-tasks select:disabled {\n  color: var(--wb-muted);\n}\n.wb-tasks textarea {\n  resize: vertical;\n  min-height: 62px;\n}\n.wb-tasks .wb-error {\n  background: color-mix(in srgb, var(--wb-danger) 7%, var(--wb-base));\n  color: var(--wb-danger);\n  padding: 9px 12px;\n  border-radius: 9px;\n}\n.wb-tasks .wb-content > .wb-error:first-child {\n  position: sticky;\n  top: 60px;\n  z-index: 4;\n}\n.wb-tasks .wb-paper,\n.wb-tasks .wb-result {\n  background: var(--wb-surface);\n  color: inherit;\n  padding: 14px;\n  border-radius: 12px;\n  border: 1px solid var(--wb-line);\n}\n.wb-tasks .wb-result[hidden] {\n  display: none;\n}\n.wb-tasks .wb-paper {\n  white-space: pre-wrap;\n  line-height: 1.75;\n  max-height: 48vh;\n  overflow: auto;\n}\n.wb-tasks .wb-result ul {\n  padding-left: 20px;\n  list-style: disc;\n  margin: 0;\n}\n.wb-tasks blockquote {\n  margin: 0;\n  padding: 0 0 0 12px;\n  color: var(--wb-muted);\n  font-size: 13px;\n  border-left: 2px solid var(--wb-line);\n}\n.wb-tasks blockquote small {\n  display: block;\n}\n.wb-tasks .wb-link {\n  font: inherit;\n  font-size: 13px;\n  text-align: left;\n  border: 0;\n  background: none;\n  padding: 0;\n  cursor: pointer;\n  color: var(--wb-link);\n}\n.wb-tasks summary {\n  cursor: pointer;\n  color: var(--wb-muted);\n}\n.wb-tasks [data-state] {\n  font-size: 13px;\n  flex: none;\n  color: var(--wb-muted);\n}\n.wb-tasks :is([data-state='review'], [data-state='completed']) {\n  color: var(--wb-link);\n}\n.wb-tasks :is([data-state='failed'], [data-state='interrupted']) {\n  color: var(--wb-danger);\n}\n@container wb-area (min-width: 460px) {\n  .wb-tasks .wb-field:has(select),\n  .wb-tasks .wb-field:has(input[type='number']) {\n    display: grid;\n    grid-template-columns: minmax(102px, 0.48fr) minmax(0, 1fr);\n    gap: 12px;\n    align-items: center;\n  }\n}\n@container wb-area (max-width: 359px) {\n  .wb-tasks header,\n  .wb-tasks .wb-content {\n    padding-inline: 10px;\n  }\n  .wb-tasks .wb-row {\n    gap: 5px;\n  }\n  .wb-tasks .wb-result {\n    padding: 10px;\n  }\n}\n\n.wb-surface {\n  height: 100%;\n  display: flex;\n  flex-direction: column;\n}\n.wb-original {\n  position: relative;\n  min-height: 0;\n  flex: 1;\n  overflow: auto;\n}\n.wb-related {\n  display: flex;\n  align-items: center;\n  gap: 10px;\n  padding: 5px 12px;\n  font-size: 13px;\n  color: var(--dsw-alias-label-secondary, #737780);\n  border-bottom: 1px solid var(--dsw-alias-border-l2, #ddd);\n}\n.wb-related > span:first-child {\n  flex: 1;\n  min-width: 0;\n  text-overflow: ellipsis;\n  overflow: hidden;\n  white-space: nowrap;\n}\n.wb-related > span[role='alert'] {\n  color: var(--dsw-alias-state-error-primary, #c34540);\n}\n\n.wb-tasks .wb-launch,\n.wb-tasks .wb-records {\n  display: flex;\n  flex-direction: column;\n}\n.wb-tasks .wb-launch button,\n.wb-tasks button.wb-history {\n  color: inherit;\n  font: inherit;\n  cursor: pointer;\n  border: 0;\n  text-align: left;\n  background: transparent;\n  padding: 14px 10px;\n  border-radius: 10px;\n}\n.wb-tasks .wb-launch button {\n  display: flex;\n  align-items: center;\n  gap: 14px;\n}\n.wb-tasks .wb-launch button > span:nth-child(2) {\n  min-width: 0;\n  flex: 1;\n  display: grid;\n  gap: 3px;\n}\n.wb-tasks .wb-launch small {\n  white-space: nowrap;\n  overflow: hidden;\n  text-overflow: ellipsis;\n}\n.wb-tasks .wb-launch button > svg {\n  color: var(--wb-muted);\n}\n.wb-tasks .wb-icon {\n  display: grid;\n  place-items: center;\n  height: 38px;\n  width: 38px;\n  border-radius: 12px;\n  background: color-mix(in srgb, var(--wb-link) 8%, var(--wb-base));\n  color: var(--wb-link);\n}\n.wb-tasks .wb-launch strong {\n  font-size: 15px;\n}\n.wb-tasks .wb-records .wb-history + .wb-history {\n  position: relative;\n}\n.wb-tasks .wb-records .wb-history + .wb-history:before {\n  content: '';\n  position: absolute;\n  inset: 0 10px auto;\n  border-top: 1px solid var(--wb-line);\n}\n.wb-tasks :is(.wb-launch button, .wb-history):is(:hover, :focus-visible) {\n  background: color-mix(in srgb, currentColor 4%, transparent);\n}\n.wb-tasks .wb-right {\n  margin-left: auto;\n}\n.wb-tasks .wb-meta {\n  color: var(--wb-muted);\n}\n.wb-tasks [data-state] {\n  font-size: 12px;\n  font-weight: 540;\n  display: inline-flex;\n  align-items: center;\n  gap: 5px;\n}\n.wb-tasks [data-state]::before {\n  content: '';\n  display: inline-block;\n  width: 6px;\n  height: 6px;\n  border-radius: 50%;\n  background: currentColor;\n}\n.wb-tasks [data-state='completed'] {\n  color: var(--wb-muted);\n}\n.wb-tasks [data-state='review'] {\n  color: var(--wb-link);\n}\n.wb-tasks .wb-info > div {\n  padding: 8px 0 0;\n}\n.wb-tasks .wb-info summary,\n.wb-tasks .wb-result summary,\n.wb-tasks .wb-link {\n  min-height: 28px;\n  line-height: 1.6;\n}\n.wb-tasks .wb-info summary {\n  font-size: 13px;\n}\n.wb-tasks .wb-working {\n  display: flex;\n  align-items: center;\n  gap: 12px;\n}\n.wb-tasks progress {\n  accent-color: var(--wb-link);\n  height: 6px;\n  max-width: 32%;\n}\n.wb-tasks :is(input, textarea, select, button, summary) {\n  scroll-margin-block: 96px;\n}\n.wb-tasks .wb-foot {\n  gap: 10px;\n}\n.wb-tasks .wb-foot button {\n  min-height: 34px;\n}\n.wb-tasks .wb-content > .wb-block > h3,\n.wb-tasks .wb-content > .wb-block:first-child .wb-row h3 {\n  font-size: 17px;\n}\n.wb-tasks .wb-result[data-page] {\n  padding: 18px;\n  gap: 12px;\n}\n.wb-tasks .wb-result[data-page] h3 {\n  font-size: 17px;\n}\n.wb-tasks .wb-result[data-page] small:first-child {\n  font-variant-numeric: tabular-nums;\n}\n.wb-tasks\n  :is(\n    .wb-content,\n    .wb-block,\n    .wb-row,\n    .wb-actions,\n    .wb-field,\n    .wb-stack,\n    .wb-summary,\n    .wb-foot,\n    .wb-result\n  )\n  > * {\n  min-width: 0;\n  max-width: 100%;\n}\n.wb-tasks :is(.wb-history strong, .wb-link) {\n  overflow-wrap: anywhere;\n}\n.wb-tasks .wb-history strong {\n  display: -webkit-box;\n  -webkit-line-clamp: 2;\n  -webkit-box-orient: vertical;\n  overflow: hidden;\n}\n.wb-tasks .wb-link {\n  white-space: normal;\n}\n.wb-tasks .wb-row [role='switch'] {\n  flex-shrink: 0;\n}\n:is(.wb-tasks, .wtt-bot-home, .wtt-bot-dock)\n  :is(button, select, input, textarea, summary):focus-visible {\n  outline: 2px solid var(--dsw-alias-link, #3675e8);\n  outline-offset: 2px;\n}\n@container wb-area (max-width:380px) {\n  .wb-tasks .wb-result[data-page] {\n    padding: 12px;\n  }\n  .wb-tasks .wb-launch button {\n    padding-inline: 4px;\n  }\n  .wb-tasks .wb-foot small {\n    order: 3;\n    width: 100%;\n  }\n  .wb-tasks .wb-foot button {\n    min-height: 36px;\n  }\n}\n@media (prefers-reduced-motion: reduce) {\n  .wb-tasks *,\n  .wtt-bot-dock * {\n    animation-duration: 0.01ms !important;\n    transition-duration: 0.01ms !important;\n    scroll-behavior: auto !important;\n  }\n}\n\n.wb-tasks :is(input, textarea)::placeholder,\n.wb-tasks .wb-model-picker button span {\n  color: var(--wb-muted);\n  opacity: 1;\n}\n\n/* 机器人列表和个人设置沿用任务区与宿主主题。 */\n.wb-tasks {\n  --wt-base: var(--wb-base);\n  --wt-ink: var(--dsw-alias-label-primary, CanvasText);\n  --wb-soft: color-mix(in srgb, var(--wt-ink) 5%, var(--wb-base));\n  --wb-note: color-mix(in srgb, var(--wt-ink) 70%, var(--wb-base));\n}\n.wb-roster {\n  display: flex;\n  flex-direction: column;\n  min-width: 0;\n  gap: 4px;\n}\n.wb-roster > .wb-row {\n  margin-bottom: 12px;\n}\n.wb-roster h4 {\n  font: inherit;\n  font-size: 13px;\n  font-weight: 500;\n  margin: 16px 0 5px;\n  color: var(--wb-note);\n}\n.wb-person-line,\n.wb-person-open,\n.wb-identity,\n.wb-avatar,\n.wb-template-grid button {\n  display: flex;\n  align-items: center;\n  min-width: 0;\n  gap: 8px;\n}\n.wb-person-line {\n  border-radius: 12px;\n  gap: 2px;\n  padding-right: 4px;\n}\n.wb-person-open,\n.wb-avatar,\n.wb-avatars button,\n.wb-template-grid button {\n  border: 0;\n  border-radius: 10px;\n  text-align: left;\n  padding: 8px;\n  background: transparent;\n  color: inherit;\n  cursor: pointer;\n  font: inherit;\n}\n.wb-person-open {\n  flex: 1;\n  gap: 12px;\n  min-height: 60px;\n}\n.wb-person-open > span:nth-child(2) {\n  min-width: 0;\n  flex: 1;\n}\n.wb-person-open strong,\n.wb-tasks .wb-ellip {\n  display: block;\n  white-space: nowrap;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  color: inherit;\n}\n.wb-tasks .wb-ellip {\n  color: var(--wb-note);\n  margin-top: 2px;\n}\n.wb-person-line:hover,\n.wb-roster > .wb-person-open:hover,\n.wb-avatar:hover,\n.wb-avatars button:hover,\n.wb-template-grid button:hover {\n  background: var(--wb-soft);\n}\n.wb-avatar {\n  gap: 5px;\n  padding: 4px;\n  align-self: flex-end;\n}\n.wb-avatars button {\n  padding: 4px;\n}\n.wb-identity .wb-field {\n  min-width: 0;\n  flex: 1;\n}\n.wb-profile-title {\n  min-height: 32px;\n}\n.wb-profile-title button {\n  padding-inline: 5px;\n}\n.wb-profile-title h3 {\n  flex: 1;\n  text-align: center;\n}\n.wb-back {\n  display: inline-flex;\n  transform: rotate(180deg);\n}\n.wb-template-grid,\n.wb-permissions {\n  display: grid;\n  grid-template-columns: repeat(2, minmax(0, 1fr));\n  gap: 8px;\n}\n.wb-template-grid button {\n  border: 1px solid var(--wb-line);\n  padding: 9px 10px;\n  line-height: 1.35;\n  min-height: 46px;\n  gap: 8px;\n}\n.wb-template-grid button[aria-pressed='true'],\n.wb-avatars button[aria-pressed='true'] {\n  border-color: var(--wb-link);\n  background: color-mix(in srgb, var(--wb-link) 8%, var(--wb-base));\n  box-shadow: inset 0 0 0 1px var(--wb-link);\n  font-weight: 550;\n}\n.wb-mission-label {\n  font-size: 13px;\n  color: var(--wb-note);\n}\n.wb-permissions {\n  column-gap: 30px;\n  row-gap: 6px;\n}\n.wb-permissions .wb-row {\n  min-height: 34px;\n  flex-wrap: nowrap;\n}\n.wb-tasks .wb-foot [role='alert'] {\n  font-size: 13px;\n  max-width: 100%;\n  color: var(--wb-danger);\n}\n.wb-status summary {\n  padding-block: 8px;\n}\n.wb-status .wb-row {\n  padding: 4px 0;\n}\n@container wb-area (min-width:540px) {\n  .wb-template-grid {\n    grid-template-columns: repeat(3, minmax(0, 1fr));\n  }\n}\n@container wb-area (max-width:467px) {\n  .wb-permissions {\n    grid-template-columns: 1fr;\n  }\n  .wb-profile-title h3 {\n    order: -1;\n    flex-basis: 100%;\n    text-align: left;\n  }\n}\n@container wb-area (max-width:330px) {\n  .wb-template-grid button {\n    padding-inline: 6px;\n    gap: 4px;\n    font-size: 13px;\n  }\n  .wb-person-open {\n    gap: 6px;\n    padding-inline: 2px;\n  }\n}\n\n.wb-space-controls,\n.wb-space-row,\n.wb-space-actions {\n  display: flex;\n  align-items: center;\n  gap: 4px;\n  min-width: 0;\n}\n.wb-space-controls {\n  max-width: 100%;\n}\n.wb-space-controls button:first-child {\n  min-width: 0;\n  gap: 5px;\n  max-width: min(180px, 42vw);\n}\n.wb-space-controls button:first-child span {\n  text-overflow: ellipsis;\n  white-space: nowrap;\n  overflow: hidden;\n}\n.wb-space-controls button:last-child {\n  color: var(--dsw-alias-label-secondary, inherit);\n  flex: none;\n}\n.wb-space-modal .wb-spaces {\n  max-height: min(39vh, 360px);\n}\n.wb-space-modal .wb-spaces button {\n  padding: 10px;\n  gap: 10px;\n  font-size: 14px;\n}\n.wb-space-modal .wb-space-row button:first-child {\n  flex: 1;\n}\n.wb-space-modal .wb-space-row button:last-child {\n  width: auto;\n  color: var(--wt-secondary);\n  font-size: 13px;\n}\n.wb-space-modal [aria-pressed='true'] {\n  background: var(--wt-tint);\n}\n.wb-space-modal .wt-form {\n  grid-template-columns: minmax(0, 1fr);\n}\n.wb-space-modal small {\n  overflow-wrap: anywhere;\n}\n.wb-space-modal .wt-form .wb-space-check,\n.wb-space-modal fieldset label {\n  display: flex;\n  align-items: center;\n  gap: 7px;\n}\n.wb-space-modal fieldset {\n  border: 1px solid var(--wt-rule);\n  border-radius: 10px;\n  min-width: 0;\n}\n.wb-space-actions {\n  flex-wrap: wrap;\n  border-top: 1px solid var(--wt-rule);\n  padding-top: 10px;\n}\n@container wb-dock (max-width:520px) {\n  .wb-space-controls button {\n    padding-inline: 5px;\n    font-size: 13px;\n  }\n  .wtt-bot-dock .wb-tools button {\n    padding-inline: 4px;\n    font-size: 13px;\n  }\n}\n.wt-modal.wb-space-modal input::placeholder {\n  color: var(--wt-secondary);\n  opacity: 1;\n}\n\n.wb-tasks .wb-steps {\n  display: grid;\n  gap: 8px;\n  padding-block: 8px;\n  overflow-wrap: anywhere;\n}\n.wb-tasks .wb-steps summary {\n  cursor: pointer;\n}\n.wb-tasks .wb-steps details > div {\n  padding: 8px 12px;\n  white-space: pre-wrap;\n}\n\n.wb-tasks .wb-delete {\n  color: var(--wb-danger);\n}\n.wb-tasks .wb-skill-tag {\n  color: var(--wb-link);\n  background: color-mix(in srgb, var(--wb-link) 9%, transparent);\n  border: 0;\n  border-radius: 8px;\n  font-size: 13px;\n  padding: 4px 8px;\n  overflow-wrap: anywhere;\n  max-width: 100%;\n}\n.wb-tasks button.wb-skill-tag,\n.wb-tasks summary {\n  cursor: pointer;\n}\n.wb-tasks .wb-skill-picker > .wb-row {\n  margin: 10px 0;\n}\n.wb-tasks .wb-skill-picker > .wb-row > :first-child {\n  min-width: 0;\n  flex: 1 1 120px;\n}\n.wb-tasks .wb-skill-list {\n  overflow: auto;\n  max-height: min(34vh, 300px);\n}\n.wb-tasks .wb-skill-list label {\n  display: flex;\n  align-items: center;\n  gap: 9px;\n  cursor: pointer;\n  padding: 7px;\n  border-radius: 8px;\n}\n.wb-tasks .wb-skill-list label:hover {\n  background: color-mix(in srgb, currentColor 6%, transparent);\n}\n.wb-tasks .wb-skill-list input {\n  width: 16px;\n  height: 16px;\n  flex-shrink: 0;\n}\n.wb-tasks .wb-skill-list span {\n  min-width: 0;\n}\n.wb-tasks .wb-skill-list small.wb-ellip {\n  display: block;\n}\n.wb-tasks .wb-skill-picker summary,\n.wb-tasks .wb-notes summary {\n  color: var(--wb-link);\n}\n.wb-tasks .wb-notes[open] > summary {\n  margin-bottom: 10px;\n}\n\n/* 仅由处在主会话的 WTT Bot 挂载，复用宿主字号、前景色和主题。 */\n.wb-tasks .wt-turn-task,\n.wt-layout,\n.wt-modal {\n  --wt-ink: var(--dsw-alias-label-primary, CanvasText);\n  --wt-base: var(--dsw-alias-bg-base, Canvas);\n  --wt-secondary: color-mix(in srgb, var(--wt-ink) 69%, var(--wt-base));\n  --wt-rule: color-mix(in srgb, var(--wt-ink) 11%, var(--wt-base));\n  --wt-light: color-mix(in srgb, var(--wt-ink) 4%, var(--wt-base));\n  --wt-hover: color-mix(in srgb, var(--wt-ink) 7%, var(--wt-base));\n  --wt-blue: color-mix(in srgb, var(--dsw-alias-link, #366fea) 68%, var(--wt-ink));\n  --wt-tint: color-mix(in srgb, #3f7cfe 11%, var(--wt-base));\n  --wt-error: color-mix(in srgb, var(--dsw-alias-state-error-primary, #cf4435) 72%, var(--wt-ink));\n  color: var(--wt-ink);\n  font-size: 14px;\n  line-height: 1.55;\n  overflow-wrap: anywhere;\n}\n.wt-layout {\n  display: flex;\n  flex: 1;\n  min-width: 0;\n  min-height: 0;\n}\n.wt-layout :is(.wt-sidebar, .wt-main, .wt-post, .wt-foot, .wt-box, .wt-width, .wt-top),\n.wt-modal .wt-sidebar {\n  box-sizing: border-box;\n}\n.wt-layout :is(button, textarea, input, select):focus-visible,\n.wt-modal :is(button, input, select):focus-visible {\n  outline: 2px solid var(--wt-blue);\n  outline-offset: 2px;\n}\n.wt-layout :is(.wt-sidebar, .wt-chat) small,\n.wt-modal small {\n  color: var(--wt-secondary);\n  font-size: 12px;\n  font-weight: 400;\n}\n.wt-layout [role='alert'],\n.wt-modal [role='alert'] {\n  font-size: 13px;\n  color: var(--wt-error);\n  padding: 5px 0;\n}\n.wt-main > .wt-error {\n  padding: 4px 16px;\n}\n.wt-layout .wt-main {\n  flex: 1;\n  min-width: 0;\n  min-height: 0;\n  display: flex;\n  flex-direction: column;\n  position: relative;\n}\n.wt-sidebar {\n  /* 会话列的拖动手柄可能横穿侧栏。让控件在可操作层接收鼠标。 */\n  position: relative;\n  z-index: 1;\n  display: flex;\n  flex-direction: column;\n  flex: none;\n  min-height: 0;\n  width: clamp(196px, 15vw, 248px);\n  border-right: 1px solid var(--wt-rule);\n  padding: 10px 12px;\n  gap: 8px;\n}\n.wt-layout .wt-head,\n.wt-modal .wt-head,\n.wt-section,\n.wt-row,\n.wt-person,\n.wt-create,\n.wt-manage,\n.wt-members,\n.wt-byline,\n.wt-reply,\n.wt-sendrow,\n.wt-picks label,\n.wt-example,\n.wt-actions {\n  display: flex;\n  align-items: center;\n  min-width: 0;\n  gap: 9px;\n}\n.wt-head,\n.wt-section,\n.wt-form .wt-row {\n  justify-content: space-between;\n}\n.wt-head {\n  height: 36px;\n  padding-inline: 9px 1px;\n  flex: none;\n}\n.wt-head strong {\n  font-weight: 600;\n  font-size: 15px;\n}\n.wt-directory {\n  display: flex;\n  flex-direction: column;\n  min-height: 0;\n  gap: 3px;\n  overflow-y: auto;\n  overscroll-behavior: contain;\n  padding: 4px;\n  flex: 1;\n}\n.wt-section {\n  margin-top: 14px;\n  padding-inline: 8px 0;\n  height: 28px;\n  flex: none;\n}\n.wt-section h3,\n.wt-directory p {\n  font-weight: 500;\n  font-size: 13px;\n  margin: 0;\n  color: var(--wt-secondary);\n}\n.wt-person,\n.wt-create,\n.wt-manage,\n.wt-example,\n.wt-byline button,\n.wt-menu button {\n  box-sizing: border-box;\n  flex: none;\n  background: transparent;\n  color: inherit;\n  border: 0;\n  cursor: pointer;\n  border-radius: 10px;\n  font: inherit;\n  text-align: left;\n  line-height: 1.5;\n  padding: 8px 9px;\n}\n.wt-person,\n.wt-create,\n.wt-manage {\n  min-height: 44px;\n  width: 100%;\n}\n.wt-person > span:nth-child(2),\n.wt-members button > span:nth-child(2),\n.wt-top h2,\n.wt-reply > span {\n  min-width: 0;\n  white-space: nowrap;\n  text-overflow: ellipsis;\n  overflow: hidden;\n}\n.wt-person small,\n.wt-top .wt-setting {\n  margin-left: auto;\n  flex: none;\n}\n.wt-create,\n.wt-manage {\n  padding-left: 14px;\n  color: var(--wt-secondary);\n}\n.wt-create {\n  background: var(--wt-light);\n  color: var(--wt-ink);\n}\n.wt-person:hover,\n.wt-create:hover,\n.wt-manage:hover,\n.wt-example:not(:disabled):hover,\n.wt-menu button:hover {\n  background: var(--wt-hover);\n}\n.wt-person[aria-current] {\n  background: var(--wt-tint);\n  font-weight: 550;\n}\n.wt-logo,\n.wt-face {\n  flex: none;\n  object-fit: contain;\n}\n.wt-face {\n  --wt-hue: #4079db;\n  display: inline-grid;\n  place-items: center;\n  border-radius: 35%;\n  background: color-mix(in srgb, var(--wt-hue) 13%, var(--wt-base));\n  color: color-mix(in srgb, var(--wt-hue) 74%, var(--wt-ink));\n}\n.wt-face[data-kind='lesson'] {\n  --wt-hue: #825add;\n}\n.wt-face[data-kind='exam'] {\n  --wt-hue: #138c73;\n}\n.wt-face[data-kind='writer'] {\n  --wt-hue: #356fd7;\n}\n.wt-face[data-kind='analyst'] {\n  --wt-hue: #bd6c28;\n}\n.wt-face[data-kind='reader'] {\n  --wt-hue: #048798;\n}\n.wt-opener {\n  display: flex;\n  padding: 3px 14px 5px;\n}\n.wt-modal.wt-drawer {\n  width: min(310px, 95vw);\n  height: min(660px, 85vh);\n}\n.wt-drawer .wt-sidebar {\n  width: 100%;\n  height: 100%;\n  border: 0;\n}\n.wt-modal {\n  max-width: calc(100vw - 34px);\n}\n.wt-modal .wt-form {\n  display: grid;\n  gap: 14px;\n  padding: 4px 4px 6px;\n  margin: 0 -4px;\n  max-height: calc(100dvh - 185px);\n  overflow-y: auto;\n}\n.wt-form > label {\n  display: grid;\n  gap: 7px;\n}\n.wt-form select {\n  font: inherit;\n  border-radius: 10px;\n  color: inherit;\n  min-height: 35px;\n  padding-inline: 9px;\n  background: var(--wt-base);\n  border: 1px solid var(--wt-rule);\n  width: 100%;\n}\n.wt-picks {\n  overflow-y: auto;\n  max-height: min(35vh, 242px);\n  border: 1px solid var(--wt-rule);\n  padding: 5px;\n  border-radius: 12px;\n}\n.wt-picks label {\n  cursor: pointer;\n  padding: 6px 7px;\n  border-radius: 7px;\n}\n.wt-picks label:hover {\n  background: var(--wt-light);\n}\n.wt-picks input {\n  accent-color: var(--wt-blue);\n  width: 16px;\n  height: 16px;\n  flex: none;\n  margin: 0 2px;\n}\n.wt-chat {\n  display: flex;\n  flex-direction: column;\n  min-height: 0;\n  height: 100%;\n  min-width: 0;\n  container: wt-chat/inline-size;\n  background: var(--wt-base);\n}\n.wt-top {\n  padding: 7px 24px 10px;\n  border-bottom: 1px solid var(--wt-rule);\n  flex: none;\n}\n.wt-top h2 {\n  font-size: 16px;\n  font-weight: 600;\n  margin: 0;\n}\n.wt-top .wt-row > small {\n  white-space: nowrap;\n}\n.wt-members {\n  flex-wrap: wrap;\n  gap: 4px 5px;\n  margin-top: 8px;\n  max-height: 90px;\n  overflow-y: auto;\n  padding: 3px;\n}\n.wt-members button {\n  background: var(--wt-light);\n  border-radius: 30px;\n  max-width: 100%;\n}\n.wt-members button small {\n  color: var(--wt-blue) !important;\n  font-weight: 500 !important;\n}\n.wt-flow {\n  flex: 1;\n  min-height: 0;\n  overflow-y: auto;\n  scrollbar-gutter: stable;\n  overscroll-behavior: contain;\n  padding: 15px 0 6px;\n  display: flex;\n  flex-direction: column;\n}\n.wt-flow:focus-visible {\n  outline: 1px solid var(--wt-blue);\n  outline-offset: -2px;\n}\n.wt-width {\n  width: min(100% - 48px, 806px);\n  margin-inline: auto;\n}\n.wt-flow .wt-width {\n  flex: none;\n}\n.wt-flow[data-away='false'] {\n  overflow-anchor: none;\n}\n.wt-flow .wt-width:has(.wt-empty) {\n  margin-block: auto;\n}\n.wt-empty {\n  display: flex;\n  flex-direction: column;\n  align-items: center;\n  text-align: center;\n  gap: 11px;\n  padding-block: 20px;\n}\n.wt-empty h3 {\n  font-size: 22px;\n  font-weight: 580;\n  margin: 0;\n}\n.wt-empty p {\n  margin: 0;\n  color: var(--wt-secondary);\n  max-width: 440px;\n  text-wrap: balance;\n  white-space: pre-wrap;\n}\n.wt-example {\n  border: 1px solid var(--wt-rule);\n  margin-top: 10px;\n  border-radius: 18px;\n  padding-inline: 14px;\n  font-size: 13px;\n  color: var(--wt-secondary);\n}\n.wt-example svg {\n  flex: none;\n}\n.wt-example:disabled {\n  cursor: default;\n}\n.wt-post {\n  display: flex;\n  align-items: flex-start;\n  gap: 12px;\n  padding: 9px 0 12px;\n}\n.wt-post[data-from='me'] {\n  justify-content: flex-end;\n}\n.wt-post[data-from='me'] .wt-copy {\n  display: flex;\n  align-items: flex-end;\n  flex-direction: column;\n  max-width: 86%;\n}\n.wt-post .wt-copy {\n  flex: 1;\n  min-width: 0;\n}\n.wt-copy [data-markdown-variant] {\n  min-width: 0;\n  overflow-x: auto;\n  white-space: normal;\n  line-height: 1.7;\n}\n.wt-byline {\n  font-size: 14px;\n  min-height: 26px;\n  margin-bottom: 4px;\n}\n.wt-byline button,\n.wt-byline strong {\n  font-weight: 550;\n  padding: 0;\n}\n.wt-byline button:hover {\n  color: var(--wt-blue);\n}\n.wt-byline time {\n  font-size: 12px;\n  color: var(--wt-secondary);\n}\n.wt-byline small:first-of-type {\n  color: var(--wt-blue);\n  background: var(--wt-tint);\n  border-radius: 6px;\n  padding: 1px 6px;\n}\n.wt-bubble {\n  max-width: 100%;\n  background: var(--wt-tint);\n  border-radius: 15px 4px 15px 15px;\n  padding: 10px 16px;\n  white-space: pre-wrap;\n  line-height: 1.65;\n  font-size: 15px;\n}\n.wt-sending {\n  margin-left: auto;\n  width: fit-content;\n  opacity: 0.72;\n}\n.wt-typing {\n  font-size: 13px;\n  color: var(--wt-secondary);\n}\n.wt-actions {\n  gap: 1px;\n  flex-wrap: wrap;\n  margin-top: 4px;\n}\n.wt-actions button {\n  font-size: 12px;\n  color: var(--wt-secondary);\n}\n.wt-actions button:has(svg) {\n  padding-inline: 6px;\n}\n.wt-actions button:hover {\n  color: var(--wt-ink);\n}\n.wt-reply,\n.wt-copy blockquote {\n  margin: 0 0 5px;\n  padding: 4px 10px;\n  border-left: 2px solid var(--wt-blue);\n  background: var(--wt-light);\n  font-size: 13px;\n  color: var(--wt-secondary);\n  max-width: 100%;\n}\n.wt-reply {\n  justify-content: space-between;\n}\n.wt-older {\n  display: flex;\n  margin: auto;\n}\n.wt-foot {\n  flex: none;\n  position: relative;\n  padding: 6px 0 22px;\n  background: var(--wt-base);\n}\n.wt-foot .wt-bottom {\n  position: absolute;\n  bottom: 100%;\n  left: 50%;\n  transform: translateX(-50%);\n  background: var(--wt-base);\n  box-shadow: 0 3px 10px #0001;\n}\n.wt-box {\n  position: relative;\n  border: 1px solid var(--wt-rule);\n  border-radius: 20px;\n  background: var(--wt-base);\n  padding: 12px;\n  box-shadow: 0 2px 15px #00000009;\n}\n.wt-box:focus-within {\n  border-color: color-mix(in srgb, var(--wt-blue) 48%, var(--wt-rule));\n}\n.wt-box textarea {\n  display: block;\n  width: 100%;\n  box-sizing: border-box;\n  padding: 4px 5px;\n  min-height: 58px;\n  max-height: 25vh;\n  resize: none;\n  outline: none !important;\n  border: 0;\n  color: inherit;\n  background: none;\n  font: inherit;\n  line-height: 1.65;\n  font-size: 15px;\n}\n.wt-box textarea::placeholder {\n  color: var(--wt-secondary);\n}\n.wt-sendrow {\n  gap: 6px;\n  flex-wrap: wrap;\n  margin-top: 5px;\n}\n.wt-sendrow small {\n  margin-left: auto;\n  white-space: normal;\n  max-width: 65%;\n  text-align: right;\n}\n.wt-sendrow button.wt-round[aria-pressed='true'] {\n  background: var(--wt-tint);\n  color: var(--wt-blue);\n}\n.wt-sendrow .wt-warn {\n  color: var(--wt-error) !important;\n}\n.wt-sendrow .wt-send {\n  border-radius: 50%;\n  padding: 0;\n  width: 34px;\n  height: 34px;\n  flex: none;\n  margin-left: 5px;\n}\n.wt-foot > .wt-width {\n  position: relative;\n}\n.wt-menu {\n  position: absolute;\n  bottom: calc(100% + 8px);\n  left: 0;\n  z-index: 5;\n  border-radius: 14px;\n  max-height: min(36vh, 286px);\n  overflow-y: auto;\n  overscroll-behavior: contain;\n  padding: 6px;\n  box-shadow: 0 6px 26px #0002;\n  background: var(--wt-base);\n  border: 1px solid var(--wt-rule);\n  width: min(252px, 95%);\n}\n.wt-menu button {\n  display: flex;\n  align-items: center;\n  width: 100%;\n  gap: 10px;\n  min-height: 39px;\n}\n.wt-menu button[aria-selected='true'] {\n  background: var(--wt-tint);\n}\n@container wt-chat (max-width:540px) {\n  .wt-top {\n    padding: 6px 10px;\n  }\n  .wt-row {\n    gap: 6px;\n  }\n  .wt-top .wt-row > small,\n  .wt-setting span,\n  .wt-top > .wt-row > :is(.wt-face, .wt-logo) {\n    display: none;\n  }\n  .wt-width {\n    width: calc(100% - 24px);\n  }\n  .wt-sendrow {\n    gap: 2px;\n  }\n  .wt-box {\n    padding: 8px;\n  }\n  .wt-foot {\n    padding-bottom: 10px;\n  }\n  .wt-sendrow button:not(.wt-send) {\n    padding-inline: 6px;\n  }\n  .wt-post {\n    gap: 8px;\n  }\n  .wt-flow {\n    padding: 6px 0;\n  }\n  .wt-post .wt-face,\n  .wt-post .wt-logo {\n    width: 24px !important;\n    height: 24px !important;\n  }\n  .wt-members {\n    max-height: 72px;\n  }\n  .wt-sendrow small {\n    flex: 1;\n    min-width: 70px;\n  }\n}\n\n/* 仅在团队对话里收起宿主空轨迹切换行。保留原生窗口控件和右栏入口。 */\n[data-phase]:has([data-conversation-variant='main'] .wt-chat)\n  > [data-slot]\n  > header[data-window-drag] {\n  min-height: 0;\n  padding-bottom: 8px;\n}\n[data-phase]:has([data-conversation-variant='main'] .wt-chat)\n  > [data-slot]\n  > header[data-window-drag]\n  div:has(> [data-conversation-tabs]) {\n  display: none;\n}\n.wt-loading {\n  margin: auto;\n  color: var(--wt-secondary);\n}\n.wt-post:nth-last-child(n + 11) .wt-copy {\n  content-visibility: auto;\n  contain-intrinsic-block-size: auto 92px;\n}\n\n.wt-section .wt-add-bot {\n  gap: 3px;\n  font-size: 13px;\n  color: var(--wt-blue);\n  padding-inline: 5px;\n}\n.wt-face[data-kind='custom'] {\n  --wt-hue: #7155c7;\n}\n.wt-face[data-kind='initial'] {\n  --wt-hue: #bf4275;\n}\n.wt-face[data-kind='initial'] b {\n  font-weight: 600;\n  line-height: 1;\n}\n\n/* 管理与第三方连接。菜单、弹窗与状态点由 DSH 提供。 */\n.wt-manage > svg:last-child {\n  margin-left: auto;\n  transform: rotate(180deg);\n}\n.wt-manage[aria-expanded='true'] {\n  background: var(--wt-hover);\n  color: var(--wt-ink);\n}\n.wt-modal.wt-channels {\n  width: min(478px, 100%);\n  max-height: 100%;\n}\n.wt-channels .wt-form {\n  padding-bottom: 12px;\n  max-height: calc(100dvh - 190px);\n  min-width: 0;\n  grid-template-columns: minmax(0, 1fr);\n  gap: 16px;\n  overscroll-behavior: contain;\n  scrollbar-width: thin;\n}\n.wt-channels\n  :is(\n    .wt-receiver,\n    .wt-channel-title,\n    .wt-channel-commit,\n    .wt-channel-visit,\n    .wt-channel-phase,\n    .wt-pin,\n    .wt-channel-location\n  ) {\n  display: flex;\n  min-width: 0;\n  align-items: center;\n  gap: 10px;\n}\n.wt-channels .wt-channel-title {\n  padding-block: 5px 16px;\n  border-bottom: 1px solid var(--wt-rule);\n}\n.wt-channel-title strong {\n  font-size: 16px;\n  font-weight: 600;\n}\n.wt-channel-title small {\n  display: block;\n  line-height: 1.55;\n}\n.wt-channels .wt-channel-title > div {\n  flex: 1;\n}\n.wt-channel-title .wt-channel-icon {\n  flex: none;\n  height: 38px;\n  width: 38px;\n  border-radius: 12px;\n  display: grid;\n  place-items: center;\n  color: color-mix(in srgb, #12a658 68%, var(--wt-ink));\n  background: color-mix(in srgb, #16b862 12%, var(--wt-base));\n}\n.wt-channel-title .wt-channel-phase {\n  font-size: 13px;\n  gap: 6px;\n  max-width: 36%;\n}\n.wt-channels .wt-channel-pair {\n  display: grid;\n  grid-template-columns: repeat(2, minmax(0, 1fr));\n  gap: 12px;\n}\n.wt-channels .wt-receiver,\n.wt-channels .wt-channel-location {\n  flex-direction: column;\n  align-items: stretch;\n}\n.wt-channels label {\n  display: grid;\n  min-width: 0;\n  grid-template-columns: minmax(0, 1fr);\n  gap: 7px;\n  font-weight: 500;\n}\n.wt-channels select {\n  min-width: 0;\n  max-width: 100%;\n  font-weight: 400;\n  text-overflow: ellipsis;\n}\n.wt-channels .wt-channel-location {\n  background: var(--wt-light);\n  padding: 10px 13px;\n  border-radius: 10px;\n  gap: 4px;\n}\n.wt-channels .wt-channel-visit {\n  justify-content: flex-end;\n}\n.wt-channels .wt-channel-commit {\n  justify-content: space-between;\n}\n.wt-channels .wt-channel-commit button {\n  flex: none;\n}\n.wt-channels .wt-channel-commit small {\n  color: var(--wt-ink);\n}\n.wt-channels .wt-pin {\n  align-items: end;\n}\n.wt-pin label {\n  flex: 1;\n}\n.wt-channel-settings summary {\n  list-style-position: inside;\n  font-size: 13px;\n  cursor: pointer;\n  color: var(--wt-secondary);\n  padding-block: 3px;\n}\n.wt-channel-settings[open] summary {\n  margin-bottom: 10px;\n}\n.wt-channel-settings .wt-channel-path {\n  user-select: text;\n  overflow-wrap: anywhere;\n}\n.wt-channel-settings button.wt-channel-danger {\n  color: var(--wt-error);\n}\n.wt-channel-settings summary:focus-visible {\n  outline: 2px solid var(--wt-blue);\n  outline-offset: 2px;\n}\n.wt-channels .wt-qr {\n  display: grid;\n  justify-items: center;\n  gap: 8px;\n}\n.wt-channels .wt-qr img {\n  max-width: 100%;\n  width: min(210px, 44vh);\n  height: auto;\n  background: white;\n  border-radius: 12px;\n  image-rendering: pixelated;\n}\n@media (max-width: 475px) {\n  .wt-channels .wt-channel-pair {\n    grid-template-columns: minmax(0, 1fr);\n  }\n  .wt-channel-title .wt-channel-icon {\n    display: none;\n  }\n  .wt-channels .wt-channel-title {\n    gap: 6px;\n  }\n  .wt-channels .wt-channel-commit {\n    align-items: stretch;\n    flex-direction: column;\n  }\n}\n\n/* 团队和历史分别滚动，成员多时仍能直接回到以前的对话。 */\n.wt-sidebar .wt-head {\n  padding: 0;\n  gap: 5px;\n}\n.wt-sidebar .wt-start {\n  flex: 1;\n  justify-content: flex-start;\n  gap: 8px;\n  height: 34px;\n  background: var(--wt-tint);\n  color: var(--wt-ink);\n  font-weight: 550;\n}\n.wt-sidebar .wt-start:hover { background: var(--wt-hover); }\n.wt-sidebar .wt-search input::placeholder { color: var(--wt-secondary); opacity: 1; }\n.wt-search { flex: none; min-width: 0; }\n.wt-search > *, .wt-search input { width: 100%; min-width: 0; box-sizing: border-box; }\n.wt-directory {\n  flex: 0 1 auto;\n  max-height: 55%;\n  padding-block: 0 4px;\n}\n.wt-directory .wt-section { margin-top: 7px; }\n.wt-toggle-team {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  flex: none;\n  padding: 4px 9px;\n  font: inherit;\n  font-size: 13px;\n  color: var(--wt-secondary);\n  border: none;\n  border-radius: 7px;\n  background: transparent;\n  cursor: pointer;\n}\n.wt-toggle-team:hover { background: var(--wt-hover); }\n.wt-drawer .wt-directory { max-height: 44%; }\n.wt-history .wt-past-row > span:last-child { flex: none; }\n.wt-history .wt-past-row > span:last-child button { padding-inline: 7px; }\n.wt-directory .wt-person, .wt-directory .wt-create {\n  padding: 5px 7px;\n  min-height: 39px;\n}\n.wt-history {\n  display: flex;\n  flex: 1 1 160px;\n  flex-direction: column;\n  min-height: min(106px, 23%);\n  border-top: 1px solid var(--wt-rule);\n}\n.wt-history .wt-section { margin-top: 6px; }\n.wt-history .wt-section button { font-size: 12px; color: var(--wt-secondary); }\n.wt-past {\n  min-height: 0;\n  overflow-y: auto;\n  overscroll-behavior: contain;\n  scrollbar-width: thin;\n  padding: 1px 3px;\n}\n.wt-past h4, .wt-past p {\n  font-size: 12px;\n  font-weight: 400;\n  color: var(--wt-secondary);\n  margin: 7px 0 3px 6px;\n}\n.wt-past-row {\n  display: flex;\n  align-items: center;\n  min-height: 36px;\n  border-radius: 9px;\n}\n.wt-past-row:hover, .wt-past-row:focus-within { background: var(--wt-hover); }\n.wt-past-row[data-selected=true] { background: var(--wt-tint); font-weight: 550; }\n.wt-past-row > span:first-child, .wt-past-title {\n  flex: 1;\n  min-width: 0;\n  text-align: left;\n  background: none;\n  border: none;\n  color: inherit;\n  font: inherit;\n  font-size: 13px;\n  padding: 8px 5px 8px 8px;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n.wt-past-title { cursor: pointer; }\n.wt-past-row > button:last-child { flex: none; padding-inline: 6px; color: var(--wt-secondary); }\n\n.wt-channels .wt-platforms {\n  display:grid;\n  grid-template-columns:repeat(4,minmax(0,1fr));\n  padding:4px;\n  gap:3px;\n  border-radius:12px;\n  background:var(--wt-tint);\n}\n.wt-platforms button {\n  min-width:0;\n  padding-inline:3px;\n  font-size:13px;\n  gap:4px;\n}\n.wt-platforms button[aria-pressed=\"true\"] {\n  background:var(--dsw-alias-bg-base,Canvas);\n  color:var(--wt-blue);\n  box-shadow:0 1px 3px #0001;\n}\n.wt-channels .wt-im-pin {\n  background:var(--wt-tint);\n  padding:12px;\n  display:grid;\n  gap:6px;\n  border-radius:10px;\n}\n.wt-im-pin code {font-size:17px;user-select:all}\n.wt-channels a {color:var(--wt-blue)}\n@media (max-width: 430px) {\n  .wt-channels .wt-form {gap:12px}\n  .wt-channels .wt-platforms {grid-template-columns:repeat(3,minmax(0,1fr))}\n}\n\n.wt-turn-task {\n  margin: 12px 0 20px;\n  padding: 14px 16px;\n  border: 1px solid var(--wt-rule);\n  border-radius: 16px;\n  background: var(--wt-light);\n  color: var(--wt-ink);\n  max-width: 640px;\n  font-size: 14px;\n}\n.wt-turn-task :is(.wt-plan-heading,.wt-step,.wt-step-actions) {\n  display:flex;\n  flex-wrap:wrap;\n  align-items:center;\n  gap:8px;\n}\n.wb-tasks .wt-turn-task details {margin:4px 0 10px}\n.wb-tasks .wt-turn-task summary {cursor:pointer;min-height:32px;line-height:32px;color:var(--wt-blue)}\n.wb-tasks .wt-turn-task details p {margin:4px 0 8px;white-space:pre-wrap}\n.wt-turn-task .wt-plan-heading {justify-content:space-between;margin-bottom:8px}\n.wt-turn-task [role=status]{font-size:13px;color:var(--wt-blue)}\n.wt-turn-task .wt-step {\n  width:100%; padding:9px 5px; border:0; border-radius:9px;\n  font:inherit; color:inherit; text-align:left; background:none;\n}\n.wt-turn-task .wt-step:enabled {cursor:pointer}\n.wt-turn-task .wt-step:enabled:hover {background:var(--wt-hover)}\n.wt-turn-task .wt-step span:nth-child(2){flex:1;min-width:0;overflow-wrap:anywhere}\n.wt-turn-task .wt-step small {display:block;color:var(--wt-secondary);font-size:13px;margin-top:2px}\n.wt-turn-task .wt-step span:first-child {border-radius:50%;display:grid;place-items:center;width:22px;height:22px;background:var(--wt-hover)}\n.wt-turn-task [data-done=true] {color:var(--wt-blue);font-weight:700}\n.wt-turn-task .wt-step-actions {border-top:1px solid var(--wt-rule);margin-top:8px;padding-top:12px}\n.wt-turn-task [role=alert] {color:var(--wt-error)}\n.wt-turn-task button:focus-visible {outline:2px solid var(--wt-blue)}\n.wt-sidebar .wt-records {width:100%;justify-content:flex-start;gap:9px;min-height:36px}\n.wt-modal .wt-extension {display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px solid var(--wt-rule)}\n.wt-modal .wt-extension small {flex:none}\n\n.wt-turn-task .wt-reason { margin: 6px 4px; color: var(--wt-secondary); font-size: 13px; }\n.wt-turn-task .wt-reason summary { cursor: pointer; width: fit-content; padding: 5px 0; }\n.wt-turn-task .wt-reason p { margin: 3px 0; }\n\n.wt-chat .wt-decision {\n  display: flex;\n  gap: 8px;\n  flex-wrap: wrap;\n  align-items: center;\n  padding: 12px;\n  margin-bottom: 8px;\n  border: 1px solid var(--wt-rule);\n  border-radius: 14px;\n  max-height: 190px;\n  overflow: auto;\n}\n.wt-chat .wt-decision b {\n  flex-basis: 100%;\n  font-size: 14px;\n}\n.wt-chat .wt-decision small {\n  flex-basis: 100%;\n  opacity: 0.8;\n}\n.wt-chat .wt-decision button {\n  max-width: 100%;\n  white-space: normal;\n  overflow-wrap: anywhere;\n}\n";document.head.append(node);return ()=>node.remove()});return plugin.apply(ctx)}}}});
+const plugin=module.exports;return {...plugin,apply(ctx){ctx.effect(()=>{const node=document.createElement('style');node.textContent="/* 仅在小瓦会话内显示入口，不改工作区、模型菜单或原插件的布局。 */\n.wtt-bot-home {\n  height: 100%;\n  padding: 24px;\n  display: grid;\n  place-items: center;\n  overflow: auto;\n  color: var(--dsw-alias-label-primary, inherit);\n}\n.wtt-bot-home > div {\n  display: flex;\n  flex-direction: column;\n  width: min(100%, 460px);\n  gap: 16px;\n  align-items: stretch;\n}\n.wtt-bot-home > span,\n.wtt-bot-home p {\n  color: var(--dsw-alias-label-secondary, inherit);\n  font-size: 14px;\n}\n.wtt-bot-home img {\n  align-self: center;\n}\n.wtt-bot-home h1 {\n  font-size: 24px;\n  line-height: 1.35;\n  font-weight: 580;\n  margin: 0 0 10px;\n  text-align: center;\n  text-wrap: balance;\n}\n.wtt-bot-home [role='alert'] {\n  color: var(--dsw-alias-state-error-primary, #bf3737);\n}\n.wb-spaces {\n  display: flex;\n  flex-direction: column;\n  gap: 4px;\n  overflow: auto;\n  max-height: min(51vh, 475px);\n  padding: 4px;\n}\n.wb-spaces button {\n  display: flex;\n  align-items: center;\n  gap: 14px;\n  width: 100%;\n  padding: 14px;\n  border: 0;\n  border-radius: 12px;\n  cursor: pointer;\n  text-align: left;\n  min-width: 0;\n  background: transparent;\n  font: inherit;\n  font-size: 15px;\n  color: inherit;\n}\n.wb-spaces button span {\n  flex: 1;\n  min-width: 0;\n  overflow-wrap: anywhere;\n}\n.wb-spaces button svg:last-child {\n  opacity: 0.5;\n}\n.wb-spaces button:hover,\n.wb-spaces button:focus-visible {\n  background: color-mix(in srgb, currentColor 6%, transparent);\n}\n.wtt-bot-dock {\n  order: 1;\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  flex-wrap: wrap;\n  padding: 4px 0 8px;\n  container: wb-dock / inline-size;\n  width: 100%;\n  min-width: 0;\n  font-size: 14px;\n  color: var(--dsw-alias-label-primary, inherit);\n}\n.wtt-bot-dock .wb-tools {\n  display: flex;\n  align-items: center;\n  gap: 3px;\n  flex-wrap: wrap;\n}\n.wtt-bot-dock .wb-tools button {\n  display: inline-flex;\n  align-items: center;\n  height: 34px;\n  gap: 6px;\n  padding-inline: 9px;\n  font-size: 14px;\n}\n.wtt-bot-dock [role='alert'] {\n  width: 100%;\n  color: var(--dsw-alias-state-error-primary, #c34540);\n  overflow-wrap: anywhere;\n}\n.wtt-bot-pane {\n  height: 100%;\n  width: 100%;\n  min-width: 0;\n  overflow: auto;\n  position: relative;\n}\n.wtt-bot-pane > p {\n  padding: 24px;\n}\n\n.wb-tasks {\n  --wb-muted: var(--dsw-alias-label-secondary, #707784);\n  --wb-ink: var(--dsw-alias-label-primary, CanvasText);\n  --wb-line: var(--dsw-alias-border-l2, #d6dbe2);\n  --wb-base: var(--dsw-alias-bg-base, Canvas);\n  --wb-surface: var(--dsw-alias-bg-layer-1, Canvas);\n  --wb-link: color-mix(\n    in srgb,\n    var(--dsw-alias-link, #3675e8) 76%,\n    var(--dsw-alias-label-primary, CanvasText)\n  );\n  --wb-danger: color-mix(in srgb, var(--dsw-alias-state-error-primary, #c34540) 62%, var(--wb-ink));\n  position: relative;\n  height: 100%;\n  overflow: auto;\n  scrollbar-gutter: stable;\n  background: var(--wb-base);\n  color: var(--wb-ink);\n  font-size: 14px;\n  line-height: 1.55;\n  overflow-wrap: anywhere;\n  container: wb-area / inline-size;\n}\n.wb-tasks :is(header, .wb-row, .wb-actions, .wb-foot) {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  flex-wrap: wrap;\n}\n.wb-tasks :is(header, .wb-row) {\n  justify-content: space-between;\n}\n.wb-tasks header,\n.wb-tasks .wb-foot {\n  position: sticky;\n  z-index: 3;\n  background: var(--wb-base);\n}\n.wb-tasks header {\n  top: 0;\n  padding: 12px 18px;\n  border-bottom: 1px solid var(--wb-line);\n}\n.wb-tasks .wb-foot {\n  bottom: 0;\n  padding: 12px 0;\n  border-top: 1px solid var(--wb-line);\n}\n.wb-tasks :is(.wb-content, .wb-block, .wb-stack, .wb-result, .wb-history, .wb-field, .wb-summary) {\n  min-width: 0;\n  display: flex;\n  flex-direction: column;\n  gap: 10px;\n  align-items: stretch;\n}\n.wb-tasks .wb-content {\n  max-width: 720px;\n  margin: 0 auto;\n  gap: 16px;\n  padding: 16px 20px;\n}\n.wb-tasks .wb-block + .wb-block {\n  padding-top: 14px;\n  border-top: 1px solid var(--wb-line);\n}\n.wb-tasks h3,\n.wb-tasks p {\n  margin: 0;\n}\n.wb-tasks h3 {\n  font-weight: 600;\n  font-size: 16px;\n  line-height: 1.5;\n}\n.wb-tasks strong {\n  font-weight: 550;\n}\n.wb-tasks small,\n.wb-tasks .wb-field > span:first-child {\n  font-size: 13px;\n  color: var(--wb-muted);\n}\n.wb-tasks :is(.wb-field, .wb-summary, .wb-history) {\n  gap: 5px;\n}\n.wb-tasks .wb-grow,\n.wb-tasks .wb-row > span:first-child {\n  flex: 1;\n  min-width: 0;\n}\n.wb-tasks select,\n.wb-tasks textarea {\n  box-sizing: border-box;\n  font: inherit;\n  min-width: 0;\n  width: 100%;\n  border: 1px solid var(--wb-line);\n  padding: 7px 10px;\n  border-radius: 9px;\n  background: var(--wb-surface);\n  color: inherit;\n  text-overflow: ellipsis;\n}\n.wb-tasks select:disabled {\n  color: var(--wb-muted);\n}\n.wb-tasks textarea {\n  resize: vertical;\n  min-height: 62px;\n}\n.wb-tasks .wb-error {\n  background: color-mix(in srgb, var(--wb-danger) 7%, var(--wb-base));\n  color: var(--wb-danger);\n  padding: 9px 12px;\n  border-radius: 9px;\n}\n.wb-tasks .wb-content > .wb-error:first-child {\n  position: sticky;\n  top: 60px;\n  z-index: 4;\n}\n.wb-tasks .wb-paper,\n.wb-tasks .wb-result {\n  background: var(--wb-surface);\n  color: inherit;\n  padding: 14px;\n  border-radius: 12px;\n  border: 1px solid var(--wb-line);\n}\n.wb-tasks .wb-result[hidden] {\n  display: none;\n}\n.wb-tasks .wb-paper {\n  white-space: pre-wrap;\n  line-height: 1.75;\n  max-height: 48vh;\n  overflow: auto;\n}\n.wb-tasks .wb-result ul {\n  padding-left: 20px;\n  list-style: disc;\n  margin: 0;\n}\n.wb-tasks blockquote {\n  margin: 0;\n  padding: 0 0 0 12px;\n  color: var(--wb-muted);\n  font-size: 13px;\n  border-left: 2px solid var(--wb-line);\n}\n.wb-tasks blockquote small {\n  display: block;\n}\n.wb-tasks .wb-link {\n  font: inherit;\n  font-size: 13px;\n  text-align: left;\n  border: 0;\n  background: none;\n  padding: 0;\n  cursor: pointer;\n  color: var(--wb-link);\n}\n.wb-tasks summary {\n  cursor: pointer;\n  color: var(--wb-muted);\n}\n.wb-tasks [data-state] {\n  font-size: 13px;\n  flex: none;\n  color: var(--wb-muted);\n}\n.wb-tasks :is([data-state='review'], [data-state='completed']) {\n  color: var(--wb-link);\n}\n.wb-tasks :is([data-state='failed'], [data-state='interrupted']) {\n  color: var(--wb-danger);\n}\n@container wb-area (min-width: 460px) {\n  .wb-tasks .wb-field:has(select),\n  .wb-tasks .wb-field:has(input[type='number']) {\n    display: grid;\n    grid-template-columns: minmax(102px, 0.48fr) minmax(0, 1fr);\n    gap: 12px;\n    align-items: center;\n  }\n}\n@container wb-area (max-width: 359px) {\n  .wb-tasks header,\n  .wb-tasks .wb-content {\n    padding-inline: 10px;\n  }\n  .wb-tasks .wb-row {\n    gap: 5px;\n  }\n  .wb-tasks .wb-result {\n    padding: 10px;\n  }\n}\n\n.wb-surface {\n  height: 100%;\n  display: flex;\n  flex-direction: column;\n}\n.wb-original {\n  position: relative;\n  min-height: 0;\n  flex: 1;\n  overflow: auto;\n}\n.wb-related {\n  display: flex;\n  align-items: center;\n  gap: 10px;\n  padding: 5px 12px;\n  font-size: 13px;\n  color: var(--dsw-alias-label-secondary, #737780);\n  border-bottom: 1px solid var(--dsw-alias-border-l2, #ddd);\n}\n.wb-related > span:first-child {\n  flex: 1;\n  min-width: 0;\n  text-overflow: ellipsis;\n  overflow: hidden;\n  white-space: nowrap;\n}\n.wb-related > span[role='alert'] {\n  color: var(--dsw-alias-state-error-primary, #c34540);\n}\n\n.wb-tasks .wb-launch,\n.wb-tasks .wb-records {\n  display: flex;\n  flex-direction: column;\n}\n.wb-tasks .wb-launch button,\n.wb-tasks button.wb-history {\n  color: inherit;\n  font: inherit;\n  cursor: pointer;\n  border: 0;\n  text-align: left;\n  background: transparent;\n  padding: 14px 10px;\n  border-radius: 10px;\n}\n.wb-tasks .wb-launch button {\n  display: flex;\n  align-items: center;\n  gap: 14px;\n}\n.wb-tasks .wb-launch button > span:nth-child(2) {\n  min-width: 0;\n  flex: 1;\n  display: grid;\n  gap: 3px;\n}\n.wb-tasks .wb-launch small {\n  white-space: nowrap;\n  overflow: hidden;\n  text-overflow: ellipsis;\n}\n.wb-tasks .wb-launch button > svg {\n  color: var(--wb-muted);\n}\n.wb-tasks .wb-icon {\n  display: grid;\n  place-items: center;\n  height: 38px;\n  width: 38px;\n  border-radius: 12px;\n  background: color-mix(in srgb, var(--wb-link) 8%, var(--wb-base));\n  color: var(--wb-link);\n}\n.wb-tasks .wb-launch strong {\n  font-size: 15px;\n}\n.wb-tasks .wb-records .wb-history + .wb-history {\n  position: relative;\n}\n.wb-tasks .wb-records .wb-history + .wb-history:before {\n  content: '';\n  position: absolute;\n  inset: 0 10px auto;\n  border-top: 1px solid var(--wb-line);\n}\n.wb-tasks :is(.wb-launch button, .wb-history):is(:hover, :focus-visible) {\n  background: color-mix(in srgb, currentColor 4%, transparent);\n}\n.wb-tasks .wb-right {\n  margin-left: auto;\n}\n.wb-tasks .wb-meta {\n  color: var(--wb-muted);\n}\n.wb-tasks [data-state] {\n  font-size: 12px;\n  font-weight: 540;\n  display: inline-flex;\n  align-items: center;\n  gap: 5px;\n}\n.wb-tasks [data-state]::before {\n  content: '';\n  display: inline-block;\n  width: 6px;\n  height: 6px;\n  border-radius: 50%;\n  background: currentColor;\n}\n.wb-tasks [data-state='completed'] {\n  color: var(--wb-muted);\n}\n.wb-tasks [data-state='review'] {\n  color: var(--wb-link);\n}\n.wb-tasks .wb-info > div {\n  padding: 8px 0 0;\n}\n.wb-tasks .wb-info summary,\n.wb-tasks .wb-result summary,\n.wb-tasks .wb-link {\n  min-height: 28px;\n  line-height: 1.6;\n}\n.wb-tasks .wb-info summary {\n  font-size: 13px;\n}\n.wb-tasks .wb-working {\n  display: flex;\n  align-items: center;\n  gap: 12px;\n}\n.wb-tasks progress {\n  accent-color: var(--wb-link);\n  height: 6px;\n  max-width: 32%;\n}\n.wb-tasks :is(input, textarea, select, button, summary) {\n  scroll-margin-block: 96px;\n}\n.wb-tasks .wb-foot {\n  gap: 10px;\n}\n.wb-tasks .wb-foot button {\n  min-height: 34px;\n}\n.wb-tasks .wb-content > .wb-block > h3,\n.wb-tasks .wb-content > .wb-block:first-child .wb-row h3 {\n  font-size: 17px;\n}\n.wb-tasks .wb-result[data-page] {\n  padding: 18px;\n  gap: 12px;\n}\n.wb-tasks .wb-result[data-page] h3 {\n  font-size: 17px;\n}\n.wb-tasks .wb-result[data-page] small:first-child {\n  font-variant-numeric: tabular-nums;\n}\n.wb-tasks\n  :is(\n    .wb-content,\n    .wb-block,\n    .wb-row,\n    .wb-actions,\n    .wb-field,\n    .wb-stack,\n    .wb-summary,\n    .wb-foot,\n    .wb-result\n  )\n  > * {\n  min-width: 0;\n  max-width: 100%;\n}\n.wb-tasks :is(.wb-history strong, .wb-link) {\n  overflow-wrap: anywhere;\n}\n.wb-tasks .wb-history strong {\n  display: -webkit-box;\n  -webkit-line-clamp: 2;\n  -webkit-box-orient: vertical;\n  overflow: hidden;\n}\n.wb-tasks .wb-link {\n  white-space: normal;\n}\n.wb-tasks .wb-row [role='switch'] {\n  flex-shrink: 0;\n}\n:is(.wb-tasks, .wtt-bot-home, .wtt-bot-dock)\n  :is(button, select, input, textarea, summary):focus-visible {\n  outline: 2px solid var(--dsw-alias-link, #3675e8);\n  outline-offset: 2px;\n}\n@container wb-area (max-width:380px) {\n  .wb-tasks .wb-result[data-page] {\n    padding: 12px;\n  }\n  .wb-tasks .wb-launch button {\n    padding-inline: 4px;\n  }\n  .wb-tasks .wb-foot small {\n    order: 3;\n    width: 100%;\n  }\n  .wb-tasks .wb-foot button {\n    min-height: 36px;\n  }\n}\n@media (prefers-reduced-motion: reduce) {\n  .wb-tasks *,\n  .wtt-bot-dock * {\n    animation-duration: 0.01ms !important;\n    transition-duration: 0.01ms !important;\n    scroll-behavior: auto !important;\n  }\n}\n\n.wb-tasks :is(input, textarea)::placeholder,\n.wb-tasks .wb-model-picker button span {\n  color: var(--wb-muted);\n  opacity: 1;\n}\n\n/* 机器人列表和个人设置沿用任务区与宿主主题。 */\n.wb-tasks {\n  --wt-base: var(--wb-base);\n  --wt-ink: var(--dsw-alias-label-primary, CanvasText);\n  --wb-soft: color-mix(in srgb, var(--wt-ink) 5%, var(--wb-base));\n  --wb-note: color-mix(in srgb, var(--wt-ink) 70%, var(--wb-base));\n}\n.wb-roster {\n  display: flex;\n  flex-direction: column;\n  min-width: 0;\n  gap: 4px;\n}\n.wb-roster > .wb-row {\n  margin-bottom: 12px;\n}\n.wb-roster h4 {\n  font: inherit;\n  font-size: 13px;\n  font-weight: 500;\n  margin: 16px 0 5px;\n  color: var(--wb-note);\n}\n.wb-person-line,\n.wb-person-open,\n.wb-identity,\n.wb-avatar,\n.wb-template-grid button {\n  display: flex;\n  align-items: center;\n  min-width: 0;\n  gap: 8px;\n}\n.wb-person-line {\n  border-radius: 12px;\n  gap: 2px;\n  padding-right: 4px;\n}\n.wb-person-open,\n.wb-avatar,\n.wb-avatars button,\n.wb-template-grid button {\n  border: 0;\n  border-radius: 10px;\n  text-align: left;\n  padding: 8px;\n  background: transparent;\n  color: inherit;\n  cursor: pointer;\n  font: inherit;\n}\n.wb-person-open {\n  flex: 1;\n  gap: 12px;\n  min-height: 60px;\n}\n.wb-person-open > span:nth-child(2) {\n  min-width: 0;\n  flex: 1;\n}\n.wb-person-open strong,\n.wb-tasks .wb-ellip {\n  display: block;\n  white-space: nowrap;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  color: inherit;\n}\n.wb-tasks .wb-ellip {\n  color: var(--wb-note);\n  margin-top: 2px;\n}\n.wb-person-line:hover,\n.wb-roster > .wb-person-open:hover,\n.wb-avatar:hover,\n.wb-avatars button:hover,\n.wb-template-grid button:hover {\n  background: var(--wb-soft);\n}\n.wb-avatar {\n  gap: 5px;\n  padding: 4px;\n  align-self: flex-end;\n}\n.wb-avatars button {\n  padding: 4px;\n}\n.wb-identity .wb-field {\n  min-width: 0;\n  flex: 1;\n}\n.wb-profile-title {\n  min-height: 32px;\n}\n.wb-profile-title button {\n  padding-inline: 5px;\n}\n.wb-profile-title h3 {\n  flex: 1;\n  text-align: center;\n}\n.wb-back {\n  display: inline-flex;\n  transform: rotate(180deg);\n}\n.wb-template-grid,\n.wb-permissions {\n  display: grid;\n  grid-template-columns: repeat(2, minmax(0, 1fr));\n  gap: 8px;\n}\n.wb-template-grid button {\n  border: 1px solid var(--wb-line);\n  padding: 9px 10px;\n  line-height: 1.35;\n  min-height: 46px;\n  gap: 8px;\n}\n.wb-template-grid button[aria-pressed='true'],\n.wb-avatars button[aria-pressed='true'] {\n  border-color: var(--wb-link);\n  background: color-mix(in srgb, var(--wb-link) 8%, var(--wb-base));\n  box-shadow: inset 0 0 0 1px var(--wb-link);\n  font-weight: 550;\n}\n.wb-mission-label {\n  font-size: 13px;\n  color: var(--wb-note);\n}\n.wb-permissions {\n  column-gap: 30px;\n  row-gap: 6px;\n}\n.wb-permissions .wb-row {\n  min-height: 34px;\n  flex-wrap: nowrap;\n}\n.wb-tasks .wb-foot [role='alert'] {\n  font-size: 13px;\n  max-width: 100%;\n  color: var(--wb-danger);\n}\n.wb-status summary {\n  padding-block: 8px;\n}\n.wb-status .wb-row {\n  padding: 4px 0;\n}\n@container wb-area (min-width:540px) {\n  .wb-template-grid {\n    grid-template-columns: repeat(3, minmax(0, 1fr));\n  }\n}\n@container wb-area (max-width:467px) {\n  .wb-permissions {\n    grid-template-columns: 1fr;\n  }\n  .wb-profile-title h3 {\n    order: -1;\n    flex-basis: 100%;\n    text-align: left;\n  }\n}\n@container wb-area (max-width:330px) {\n  .wb-template-grid button {\n    padding-inline: 6px;\n    gap: 4px;\n    font-size: 13px;\n  }\n  .wb-person-open {\n    gap: 6px;\n    padding-inline: 2px;\n  }\n}\n\n.wb-space-controls,\n.wb-space-row,\n.wb-space-actions {\n  display: flex;\n  align-items: center;\n  gap: 4px;\n  min-width: 0;\n}\n.wb-space-controls {\n  max-width: 100%;\n}\n.wb-space-controls button:first-child {\n  min-width: 0;\n  gap: 5px;\n  max-width: min(180px, 42vw);\n}\n.wb-space-controls button:first-child span {\n  text-overflow: ellipsis;\n  white-space: nowrap;\n  overflow: hidden;\n}\n.wb-space-controls button:last-child {\n  color: var(--dsw-alias-label-secondary, inherit);\n  flex: none;\n}\n.wb-space-modal .wb-spaces {\n  max-height: min(39vh, 360px);\n}\n.wb-space-modal .wb-spaces button {\n  padding: 10px;\n  gap: 10px;\n  font-size: 14px;\n}\n.wb-space-modal .wb-space-row button:first-child {\n  flex: 1;\n}\n.wb-space-modal .wb-space-row button:last-child {\n  width: auto;\n  color: var(--wt-secondary);\n  font-size: 13px;\n}\n.wb-space-modal [aria-pressed='true'] {\n  background: var(--wt-tint);\n}\n.wb-space-modal .wt-form {\n  grid-template-columns: minmax(0, 1fr);\n}\n.wb-space-modal small {\n  overflow-wrap: anywhere;\n}\n.wb-space-modal .wt-form .wb-space-check,\n.wb-space-modal fieldset label {\n  display: flex;\n  align-items: center;\n  gap: 7px;\n}\n.wb-space-modal fieldset {\n  border: 1px solid var(--wt-rule);\n  border-radius: 10px;\n  min-width: 0;\n}\n.wb-space-actions {\n  flex-wrap: wrap;\n  border-top: 1px solid var(--wt-rule);\n  padding-top: 10px;\n}\n@container wb-dock (max-width:520px) {\n  .wb-space-controls button {\n    padding-inline: 5px;\n    font-size: 13px;\n  }\n  .wtt-bot-dock .wb-tools button {\n    padding-inline: 4px;\n    font-size: 13px;\n  }\n}\n.wt-modal.wb-space-modal input::placeholder {\n  color: var(--wt-secondary);\n  opacity: 1;\n}\n\n.wb-tasks .wb-steps {\n  display: grid;\n  gap: 8px;\n  padding-block: 8px;\n  overflow-wrap: anywhere;\n}\n.wb-tasks .wb-steps summary {\n  cursor: pointer;\n}\n.wb-tasks .wb-steps details > div {\n  padding: 8px 12px;\n  white-space: pre-wrap;\n}\n\n.wb-tasks .wb-delete {\n  color: var(--wb-danger);\n}\n.wb-tasks .wb-skill-tag {\n  color: var(--wb-link);\n  background: color-mix(in srgb, var(--wb-link) 9%, transparent);\n  border: 0;\n  border-radius: 8px;\n  font-size: 13px;\n  padding: 4px 8px;\n  overflow-wrap: anywhere;\n  max-width: 100%;\n}\n.wb-tasks button.wb-skill-tag,\n.wb-tasks summary {\n  cursor: pointer;\n}\n.wb-tasks .wb-skill-picker > .wb-row {\n  margin: 10px 0;\n}\n.wb-tasks .wb-skill-picker > .wb-row > :first-child {\n  min-width: 0;\n  flex: 1 1 120px;\n}\n.wb-tasks .wb-skill-list {\n  overflow: auto;\n  max-height: min(34vh, 300px);\n}\n.wb-tasks .wb-skill-list label {\n  display: flex;\n  align-items: center;\n  gap: 9px;\n  cursor: pointer;\n  padding: 7px;\n  border-radius: 8px;\n}\n.wb-tasks .wb-skill-list label:hover {\n  background: color-mix(in srgb, currentColor 6%, transparent);\n}\n.wb-tasks .wb-skill-list input {\n  width: 16px;\n  height: 16px;\n  flex-shrink: 0;\n}\n.wb-tasks .wb-skill-list span {\n  min-width: 0;\n}\n.wb-tasks .wb-skill-list small.wb-ellip {\n  display: block;\n}\n.wb-tasks .wb-skill-picker summary,\n.wb-tasks .wb-notes summary {\n  color: var(--wb-link);\n}\n.wb-tasks .wb-notes[open] > summary {\n  margin-bottom: 10px;\n}\n\n/* 仅由处在主会话的 WTT Bot 挂载，复用宿主字号、前景色和主题。 */\n.wb-tasks .wt-turn-task,\n.wt-layout,\n.wt-modal {\n  --wt-ink: var(--dsw-alias-label-primary, CanvasText);\n  --wt-base: var(--dsw-alias-bg-base, Canvas);\n  --wt-secondary: color-mix(in srgb, var(--wt-ink) 69%, var(--wt-base));\n  --wt-rule: color-mix(in srgb, var(--wt-ink) 11%, var(--wt-base));\n  --wt-light: color-mix(in srgb, var(--wt-ink) 4%, var(--wt-base));\n  --wt-hover: color-mix(in srgb, var(--wt-ink) 7%, var(--wt-base));\n  --wt-blue: color-mix(in srgb, var(--dsw-alias-link, #366fea) 68%, var(--wt-ink));\n  --wt-tint: color-mix(in srgb, #3f7cfe 11%, var(--wt-base));\n  --wt-error: color-mix(in srgb, var(--dsw-alias-state-error-primary, #cf4435) 72%, var(--wt-ink));\n  color: var(--wt-ink);\n  font-size: 14px;\n  line-height: 1.55;\n  overflow-wrap: anywhere;\n}\n.wt-layout {\n  display: flex;\n  flex: 1;\n  min-width: 0;\n  min-height: 0;\n}\n.wt-layout :is(.wt-sidebar, .wt-main, .wt-post, .wt-foot, .wt-box, .wt-width, .wt-top),\n.wt-modal .wt-sidebar {\n  box-sizing: border-box;\n}\n.wt-layout :is(button, textarea, input, select):focus-visible,\n.wt-modal :is(button, input, select):focus-visible {\n  outline: 2px solid var(--wt-blue);\n  outline-offset: 2px;\n}\n.wt-layout :is(.wt-sidebar, .wt-chat) small,\n.wt-modal small {\n  color: var(--wt-secondary);\n  font-size: 12px;\n  font-weight: 400;\n}\n.wt-layout [role='alert'],\n.wt-modal [role='alert'] {\n  font-size: 13px;\n  color: var(--wt-error);\n  padding: 5px 0;\n}\n.wt-main > .wt-error {\n  padding: 4px 16px;\n}\n.wt-layout .wt-main {\n  flex: 1;\n  min-width: 0;\n  min-height: 0;\n  display: flex;\n  flex-direction: column;\n  position: relative;\n}\n.wt-sidebar {\n  /* 会话列的拖动手柄可能横穿侧栏。让控件在可操作层接收鼠标。 */\n  position: relative;\n  z-index: 1;\n  display: flex;\n  flex-direction: column;\n  flex: none;\n  min-height: 0;\n  width: clamp(196px, 15vw, 248px);\n  border-right: 1px solid var(--wt-rule);\n  padding: 10px 12px;\n  gap: 8px;\n}\n.wt-layout .wt-head,\n.wt-modal .wt-head,\n.wt-section,\n.wt-row,\n.wt-person,\n.wt-create,\n.wt-manage,\n.wt-members,\n.wt-byline,\n.wt-reply,\n.wt-sendrow,\n.wt-picks label,\n.wt-example,\n.wt-actions {\n  display: flex;\n  align-items: center;\n  min-width: 0;\n  gap: 9px;\n}\n.wt-head,\n.wt-section,\n.wt-form .wt-row {\n  justify-content: space-between;\n}\n.wt-head {\n  height: 36px;\n  padding-inline: 9px 1px;\n  flex: none;\n}\n.wt-head strong {\n  font-weight: 600;\n  font-size: 15px;\n}\n.wt-directory {\n  display: flex;\n  flex-direction: column;\n  min-height: 0;\n  gap: 3px;\n  overflow-y: auto;\n  overscroll-behavior: contain;\n  padding: 4px;\n  flex: 1;\n}\n.wt-section {\n  margin-top: 14px;\n  padding-inline: 8px 0;\n  height: 28px;\n  flex: none;\n}\n.wt-section h3,\n.wt-directory p {\n  font-weight: 500;\n  font-size: 13px;\n  margin: 0;\n  color: var(--wt-secondary);\n}\n.wt-person,\n.wt-create,\n.wt-manage,\n.wt-example,\n.wt-byline button,\n.wt-menu button {\n  box-sizing: border-box;\n  flex: none;\n  background: transparent;\n  color: inherit;\n  border: 0;\n  cursor: pointer;\n  border-radius: 10px;\n  font: inherit;\n  text-align: left;\n  line-height: 1.5;\n  padding: 8px 9px;\n}\n.wt-person,\n.wt-create,\n.wt-manage {\n  min-height: 44px;\n  width: 100%;\n}\n.wt-person > span:nth-child(2),\n.wt-members button > span:nth-child(2),\n.wt-top h2,\n.wt-reply > span {\n  min-width: 0;\n  white-space: nowrap;\n  text-overflow: ellipsis;\n  overflow: hidden;\n}\n.wt-person small,\n.wt-top .wt-setting {\n  margin-left: auto;\n  flex: none;\n}\n.wt-create,\n.wt-manage {\n  padding-left: 14px;\n  color: var(--wt-secondary);\n}\n.wt-create {\n  background: var(--wt-light);\n  color: var(--wt-ink);\n}\n.wt-person:hover,\n.wt-create:hover,\n.wt-manage:hover,\n.wt-example:not(:disabled):hover,\n.wt-menu button:hover {\n  background: var(--wt-hover);\n}\n.wt-person[aria-current] {\n  background: var(--wt-tint);\n  font-weight: 550;\n}\n.wt-logo,\n.wt-face {\n  flex: none;\n  object-fit: contain;\n}\n.wt-face {\n  --wt-hue: #4079db;\n  display: inline-grid;\n  place-items: center;\n  border-radius: 35%;\n  background: color-mix(in srgb, var(--wt-hue) 13%, var(--wt-base));\n  color: color-mix(in srgb, var(--wt-hue) 74%, var(--wt-ink));\n}\n.wt-face[data-kind='lesson'] {\n  --wt-hue: #825add;\n}\n.wt-face[data-kind='exam'] {\n  --wt-hue: #138c73;\n}\n.wt-face[data-kind='writer'] {\n  --wt-hue: #356fd7;\n}\n.wt-face[data-kind='analyst'] {\n  --wt-hue: #bd6c28;\n}\n.wt-face[data-kind='reader'] {\n  --wt-hue: #048798;\n}\n.wt-opener {\n  display: flex;\n  padding: 3px 14px 5px;\n}\n.wt-modal.wt-drawer {\n  width: min(310px, 95vw);\n  height: min(660px, 85vh);\n}\n.wt-drawer .wt-sidebar {\n  width: 100%;\n  height: 100%;\n  border: 0;\n}\n.wt-modal {\n  max-width: calc(100vw - 34px);\n}\n.wt-modal .wt-form {\n  display: grid;\n  gap: 14px;\n  padding: 4px 4px 6px;\n  margin: 0 -4px;\n  max-height: calc(100dvh - 185px);\n  overflow-y: auto;\n}\n.wt-form > label {\n  display: grid;\n  gap: 7px;\n}\n.wt-form select {\n  font: inherit;\n  border-radius: 10px;\n  color: inherit;\n  min-height: 35px;\n  padding-inline: 9px;\n  background: var(--wt-base);\n  border: 1px solid var(--wt-rule);\n  width: 100%;\n}\n.wt-picks {\n  overflow-y: auto;\n  max-height: min(35vh, 242px);\n  border: 1px solid var(--wt-rule);\n  padding: 5px;\n  border-radius: 12px;\n}\n.wt-picks label {\n  cursor: pointer;\n  padding: 6px 7px;\n  border-radius: 7px;\n}\n.wt-picks label:hover {\n  background: var(--wt-light);\n}\n.wt-picks input {\n  accent-color: var(--wt-blue);\n  width: 16px;\n  height: 16px;\n  flex: none;\n  margin: 0 2px;\n}\n.wt-chat {\n  display: flex;\n  flex-direction: column;\n  min-height: 0;\n  height: 100%;\n  min-width: 0;\n  container: wt-chat/inline-size;\n  background: var(--wt-base);\n}\n.wt-top {\n  padding: 7px 24px 10px;\n  border-bottom: 1px solid var(--wt-rule);\n  flex: none;\n}\n.wt-top h2 {\n  font-size: 16px;\n  font-weight: 600;\n  margin: 0;\n}\n.wt-top .wt-row > small {\n  white-space: nowrap;\n}\n.wt-members {\n  flex-wrap: wrap;\n  gap: 4px 5px;\n  margin-top: 8px;\n  max-height: 90px;\n  overflow-y: auto;\n  padding: 3px;\n}\n.wt-members button {\n  background: var(--wt-light);\n  border-radius: 30px;\n  max-width: 100%;\n}\n.wt-members button small {\n  color: var(--wt-blue) !important;\n  font-weight: 500 !important;\n}\n.wt-flow {\n  flex: 1;\n  min-height: 0;\n  overflow-y: auto;\n  scrollbar-gutter: stable;\n  overscroll-behavior: contain;\n  padding: 15px 0 6px;\n  display: flex;\n  flex-direction: column;\n}\n.wt-flow:focus-visible {\n  outline: 1px solid var(--wt-blue);\n  outline-offset: -2px;\n}\n.wt-width {\n  width: min(100% - 48px, 806px);\n  margin-inline: auto;\n}\n.wt-flow .wt-width {\n  flex: none;\n}\n.wt-flow[data-away='false'] {\n  overflow-anchor: none;\n}\n.wt-flow .wt-width:has(.wt-empty) {\n  margin-block: auto;\n}\n.wt-empty {\n  display: flex;\n  flex-direction: column;\n  align-items: center;\n  text-align: center;\n  gap: 11px;\n  padding-block: 20px;\n}\n.wt-empty h3 {\n  font-size: 22px;\n  font-weight: 580;\n  margin: 0;\n}\n.wt-empty p {\n  margin: 0;\n  color: var(--wt-secondary);\n  max-width: 440px;\n  text-wrap: balance;\n  white-space: pre-wrap;\n}\n.wt-example {\n  border: 1px solid var(--wt-rule);\n  margin-top: 10px;\n  border-radius: 18px;\n  padding-inline: 14px;\n  font-size: 13px;\n  color: var(--wt-secondary);\n}\n.wt-example svg {\n  flex: none;\n}\n.wt-example:disabled {\n  cursor: default;\n}\n.wt-post {\n  display: flex;\n  align-items: flex-start;\n  gap: 12px;\n  padding: 9px 0 12px;\n}\n.wt-post[data-from='me'] {\n  justify-content: flex-end;\n}\n.wt-post[data-from='me'] .wt-copy {\n  display: flex;\n  align-items: flex-end;\n  flex-direction: column;\n  max-width: 86%;\n}\n.wt-post .wt-copy {\n  flex: 1;\n  min-width: 0;\n}\n.wt-copy [data-markdown-variant] {\n  min-width: 0;\n  overflow-x: auto;\n  white-space: normal;\n  line-height: 1.7;\n}\n.wt-byline {\n  font-size: 14px;\n  min-height: 26px;\n  margin-bottom: 4px;\n}\n.wt-byline button,\n.wt-byline strong {\n  font-weight: 550;\n  padding: 0;\n}\n.wt-byline button:hover {\n  color: var(--wt-blue);\n}\n.wt-byline time {\n  font-size: 12px;\n  color: var(--wt-secondary);\n}\n.wt-byline small:first-of-type {\n  color: var(--wt-blue);\n  background: var(--wt-tint);\n  border-radius: 6px;\n  padding: 1px 6px;\n}\n.wt-bubble {\n  max-width: 100%;\n  background: var(--wt-tint);\n  border-radius: 15px 4px 15px 15px;\n  padding: 10px 16px;\n  white-space: pre-wrap;\n  line-height: 1.65;\n  font-size: 15px;\n}\n.wt-sending {\n  margin-left: auto;\n  width: fit-content;\n  opacity: 0.72;\n}\n.wt-typing {\n  font-size: 13px;\n  color: var(--wt-secondary);\n}\n.wt-actions {\n  gap: 1px;\n  flex-wrap: wrap;\n  margin-top: 4px;\n}\n.wt-actions button {\n  font-size: 12px;\n  color: var(--wt-secondary);\n}\n.wt-actions button:has(svg) {\n  padding-inline: 6px;\n}\n.wt-actions button:hover {\n  color: var(--wt-ink);\n}\n.wt-reply,\n.wt-copy blockquote {\n  margin: 0 0 5px;\n  padding: 4px 10px;\n  border-left: 2px solid var(--wt-blue);\n  background: var(--wt-light);\n  font-size: 13px;\n  color: var(--wt-secondary);\n  max-width: 100%;\n}\n.wt-reply {\n  justify-content: space-between;\n}\n.wt-older {\n  display: flex;\n  margin: auto;\n}\n.wt-foot {\n  flex: none;\n  position: relative;\n  padding: 6px 0 22px;\n  background: var(--wt-base);\n}\n.wt-foot .wt-bottom {\n  position: absolute;\n  bottom: 100%;\n  left: 50%;\n  transform: translateX(-50%);\n  background: var(--wt-base);\n  box-shadow: 0 3px 10px #0001;\n}\n.wt-box {\n  position: relative;\n  border: 1px solid var(--wt-rule);\n  border-radius: 20px;\n  background: var(--wt-base);\n  padding: 12px;\n  box-shadow: 0 2px 15px #00000009;\n}\n.wt-box:focus-within {\n  border-color: color-mix(in srgb, var(--wt-blue) 48%, var(--wt-rule));\n}\n.wt-box textarea {\n  display: block;\n  width: 100%;\n  box-sizing: border-box;\n  padding: 4px 5px;\n  min-height: 58px;\n  max-height: 25vh;\n  resize: none;\n  outline: none !important;\n  border: 0;\n  color: inherit;\n  background: none;\n  font: inherit;\n  line-height: 1.65;\n  font-size: 15px;\n}\n.wt-box textarea::placeholder {\n  color: var(--wt-secondary);\n}\n.wt-sendrow {\n  gap: 6px;\n  flex-wrap: wrap;\n  margin-top: 5px;\n}\n.wt-sendrow small {\n  margin-left: auto;\n  white-space: normal;\n  max-width: 65%;\n  text-align: right;\n}\n.wt-sendrow button.wt-round[aria-pressed='true'] {\n  background: var(--wt-tint);\n  color: var(--wt-blue);\n}\n.wt-sendrow .wt-warn {\n  color: var(--wt-error) !important;\n}\n.wt-sendrow .wt-send {\n  border-radius: 50%;\n  padding: 0;\n  width: 34px;\n  height: 34px;\n  flex: none;\n  margin-left: 5px;\n}\n.wt-foot > .wt-width {\n  position: relative;\n}\n.wt-menu {\n  position: absolute;\n  bottom: calc(100% + 8px);\n  left: 0;\n  z-index: 5;\n  border-radius: 14px;\n  max-height: min(36vh, 286px);\n  overflow-y: auto;\n  overscroll-behavior: contain;\n  padding: 6px;\n  box-shadow: 0 6px 26px #0002;\n  background: var(--wt-base);\n  border: 1px solid var(--wt-rule);\n  width: min(252px, 95%);\n}\n.wt-menu button {\n  display: flex;\n  align-items: center;\n  width: 100%;\n  gap: 10px;\n  min-height: 39px;\n}\n.wt-menu button[aria-selected='true'] {\n  background: var(--wt-tint);\n}\n@container wt-chat (max-width:540px) {\n  .wt-top {\n    padding: 6px 10px;\n  }\n  .wt-row {\n    gap: 6px;\n  }\n  .wt-top .wt-row > small,\n  .wt-setting span,\n  .wt-top > .wt-row > :is(.wt-face, .wt-logo) {\n    display: none;\n  }\n  .wt-width {\n    width: calc(100% - 24px);\n  }\n  .wt-sendrow {\n    gap: 2px;\n  }\n  .wt-box {\n    padding: 8px;\n  }\n  .wt-foot {\n    padding-bottom: 10px;\n  }\n  .wt-sendrow button:not(.wt-send) {\n    padding-inline: 6px;\n  }\n  .wt-post {\n    gap: 8px;\n  }\n  .wt-flow {\n    padding: 6px 0;\n  }\n  .wt-post .wt-face,\n  .wt-post .wt-logo {\n    width: 24px !important;\n    height: 24px !important;\n  }\n  .wt-members {\n    max-height: 72px;\n  }\n  .wt-sendrow small {\n    flex: 1;\n    min-width: 70px;\n  }\n}\n\n/* 仅在团队对话里收起宿主空轨迹切换行。保留原生窗口控件和右栏入口。 */\n[data-phase]:has([data-conversation-variant='main'] .wt-chat)\n  > [data-slot]\n  > header[data-window-drag] {\n  min-height: 0;\n  padding-bottom: 8px;\n}\n[data-phase]:has([data-conversation-variant='main'] .wt-chat)\n  > [data-slot]\n  > header[data-window-drag]\n  div:has(> [data-conversation-tabs]) {\n  display: none;\n}\n.wt-loading {\n  margin: auto;\n  color: var(--wt-secondary);\n}\n.wt-post:nth-last-child(n + 11) .wt-copy {\n  content-visibility: auto;\n  contain-intrinsic-block-size: auto 92px;\n}\n\n.wt-section .wt-add-bot {\n  gap: 3px;\n  font-size: 13px;\n  color: var(--wt-blue);\n  padding-inline: 5px;\n}\n.wt-face[data-kind='custom'] {\n  --wt-hue: #7155c7;\n}\n.wt-face[data-kind='initial'] {\n  --wt-hue: #bf4275;\n}\n.wt-face[data-kind='initial'] b {\n  font-weight: 600;\n  line-height: 1;\n}\n\n/* 管理与第三方连接。菜单、弹窗与状态点由 DSH 提供。 */\n.wt-manage > svg:last-child {\n  margin-left: auto;\n  transform: rotate(180deg);\n}\n.wt-manage[aria-expanded='true'] {\n  background: var(--wt-hover);\n  color: var(--wt-ink);\n}\n.wt-modal.wt-channels {\n  width: min(478px, 100%);\n  max-height: 100%;\n}\n.wt-channels .wt-form {\n  padding-bottom: 12px;\n  max-height: calc(100dvh - 190px);\n  min-width: 0;\n  grid-template-columns: minmax(0, 1fr);\n  gap: 16px;\n  overscroll-behavior: contain;\n  scrollbar-width: thin;\n}\n.wt-channels\n  :is(\n    .wt-receiver,\n    .wt-channel-title,\n    .wt-channel-commit,\n    .wt-channel-visit,\n    .wt-channel-phase,\n    .wt-pin,\n    .wt-channel-location\n  ) {\n  display: flex;\n  min-width: 0;\n  align-items: center;\n  gap: 10px;\n}\n.wt-channels .wt-channel-title {\n  padding-block: 5px 16px;\n  border-bottom: 1px solid var(--wt-rule);\n}\n.wt-channel-title strong {\n  font-size: 16px;\n  font-weight: 600;\n}\n.wt-channel-title small {\n  display: block;\n  line-height: 1.55;\n}\n.wt-channels .wt-channel-title > div {\n  flex: 1;\n}\n.wt-channel-title .wt-channel-icon {\n  flex: none;\n  height: 38px;\n  width: 38px;\n  border-radius: 12px;\n  display: grid;\n  place-items: center;\n  color: color-mix(in srgb, #12a658 68%, var(--wt-ink));\n  background: color-mix(in srgb, #16b862 12%, var(--wt-base));\n}\n.wt-channel-title .wt-channel-phase {\n  font-size: 13px;\n  gap: 6px;\n  max-width: 36%;\n}\n.wt-channels .wt-channel-pair {\n  display: grid;\n  grid-template-columns: repeat(2, minmax(0, 1fr));\n  gap: 12px;\n}\n.wt-channels .wt-receiver,\n.wt-channels .wt-channel-location {\n  flex-direction: column;\n  align-items: stretch;\n}\n.wt-channels label {\n  display: grid;\n  min-width: 0;\n  grid-template-columns: minmax(0, 1fr);\n  gap: 7px;\n  font-weight: 500;\n}\n.wt-channels select {\n  min-width: 0;\n  max-width: 100%;\n  font-weight: 400;\n  text-overflow: ellipsis;\n}\n.wt-channels .wt-channel-location {\n  background: var(--wt-light);\n  padding: 10px 13px;\n  border-radius: 10px;\n  gap: 4px;\n}\n.wt-channels .wt-channel-visit {\n  justify-content: flex-end;\n}\n.wt-channels .wt-channel-commit {\n  justify-content: space-between;\n}\n.wt-channels .wt-channel-commit button {\n  flex: none;\n}\n.wt-channels .wt-channel-commit small {\n  color: var(--wt-ink);\n}\n.wt-channels .wt-pin {\n  align-items: end;\n}\n.wt-pin label {\n  flex: 1;\n}\n.wt-channel-settings summary {\n  list-style-position: inside;\n  font-size: 13px;\n  cursor: pointer;\n  color: var(--wt-secondary);\n  padding-block: 3px;\n}\n.wt-channel-settings[open] summary {\n  margin-bottom: 10px;\n}\n.wt-channel-settings .wt-channel-path {\n  user-select: text;\n  overflow-wrap: anywhere;\n}\n.wt-channel-settings button.wt-channel-danger {\n  color: var(--wt-error);\n}\n.wt-channel-settings summary:focus-visible {\n  outline: 2px solid var(--wt-blue);\n  outline-offset: 2px;\n}\n.wt-channels .wt-qr {\n  display: grid;\n  justify-items: center;\n  gap: 8px;\n}\n.wt-channels .wt-qr img {\n  max-width: 100%;\n  width: min(210px, 44vh);\n  height: auto;\n  background: white;\n  border-radius: 12px;\n  image-rendering: pixelated;\n}\n@media (max-width: 475px) {\n  .wt-channels .wt-channel-pair {\n    grid-template-columns: minmax(0, 1fr);\n  }\n  .wt-channel-title .wt-channel-icon {\n    display: none;\n  }\n  .wt-channels .wt-channel-title {\n    gap: 6px;\n  }\n  .wt-channels .wt-channel-commit {\n    align-items: stretch;\n    flex-direction: column;\n  }\n}\n\n/* 团队和历史分别滚动，成员多时仍能直接回到以前的对话。 */\n.wt-sidebar .wt-head {\n  padding: 0;\n  gap: 5px;\n}\n.wt-sidebar .wt-start {\n  flex: 1;\n  justify-content: flex-start;\n  gap: 8px;\n  height: 34px;\n  background: var(--wt-tint);\n  color: var(--wt-ink);\n  font-weight: 550;\n}\n.wt-sidebar .wt-start:hover { background: var(--wt-hover); }\n.wt-sidebar .wt-search input::placeholder { color: var(--wt-secondary); opacity: 1; }\n.wt-search { flex: none; min-width: 0; }\n.wt-search > *, .wt-search input { width: 100%; min-width: 0; box-sizing: border-box; }\n.wt-directory {\n  flex: 0 1 auto;\n  max-height: 55%;\n  padding-block: 0 4px;\n}\n.wt-directory .wt-section { margin-top: 7px; }\n.wt-toggle-team {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  flex: none;\n  padding: 4px 9px;\n  font: inherit;\n  font-size: 13px;\n  color: var(--wt-secondary);\n  border: none;\n  border-radius: 7px;\n  background: transparent;\n  cursor: pointer;\n}\n.wt-toggle-team:hover { background: var(--wt-hover); }\n.wt-drawer .wt-directory { max-height: 44%; }\n.wt-history .wt-past-row > span:last-child { flex: none; }\n.wt-history .wt-past-row > span:last-child button { padding-inline: 7px; }\n.wt-directory .wt-person, .wt-directory .wt-create {\n  padding: 5px 7px;\n  min-height: 39px;\n}\n.wt-history {\n  display: flex;\n  flex: 1 1 160px;\n  flex-direction: column;\n  min-height: min(106px, 23%);\n  border-top: 1px solid var(--wt-rule);\n}\n.wt-history .wt-section { margin-top: 6px; }\n.wt-history .wt-section button { font-size: 12px; color: var(--wt-secondary); }\n.wt-past {\n  min-height: 0;\n  overflow-y: auto;\n  overscroll-behavior: contain;\n  scrollbar-width: thin;\n  padding: 1px 3px;\n}\n.wt-past h4, .wt-past p {\n  font-size: 12px;\n  font-weight: 400;\n  color: var(--wt-secondary);\n  margin: 7px 0 3px 6px;\n}\n.wt-past-row {\n  display: flex;\n  align-items: center;\n  min-height: 36px;\n  border-radius: 9px;\n}\n.wt-past-row:hover, .wt-past-row:focus-within { background: var(--wt-hover); }\n.wt-past-row[data-selected=true] { background: var(--wt-tint); font-weight: 550; }\n.wt-past-row > span:first-child, .wt-past-title {\n  flex: 1;\n  min-width: 0;\n  text-align: left;\n  background: none;\n  border: none;\n  color: inherit;\n  font: inherit;\n  font-size: 13px;\n  padding: 8px 5px 8px 8px;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n.wt-past-title { cursor: pointer; }\n.wt-past-row > button:last-child { flex: none; padding-inline: 6px; color: var(--wt-secondary); }\n\n.wt-channels .wt-platforms {\n  display:grid;\n  grid-template-columns:repeat(4,minmax(0,1fr));\n  padding:4px;\n  gap:3px;\n  border-radius:12px;\n  background:var(--wt-tint);\n}\n.wt-platforms button {\n  min-width:0;\n  padding-inline:3px;\n  font-size:13px;\n  gap:4px;\n}\n.wt-platforms button[aria-pressed=\"true\"] {\n  background:var(--dsw-alias-bg-base,Canvas);\n  color:var(--wt-blue);\n  box-shadow:0 1px 3px #0001;\n}\n.wt-channels .wt-im-pin {\n  background:var(--wt-tint);\n  padding:12px;\n  display:grid;\n  gap:6px;\n  border-radius:10px;\n}\n.wt-im-pin code {font-size:17px;user-select:all}\n.wt-channels a {color:var(--wt-blue)}\n@media (max-width: 430px) {\n  .wt-channels .wt-form {gap:12px}\n  .wt-channels .wt-platforms {grid-template-columns:repeat(3,minmax(0,1fr))}\n}\n\n.wt-turn-task {\n  margin: 12px 0 20px;\n  padding: 14px 16px;\n  border: 1px solid var(--wt-rule);\n  border-radius: 16px;\n  background: var(--wt-light);\n  color: var(--wt-ink);\n  max-width: 640px;\n  font-size: 14px;\n}\n.wt-turn-task :is(.wt-plan-heading,.wt-step,.wt-step-actions) {\n  display:flex;\n  flex-wrap:wrap;\n  align-items:center;\n  gap:8px;\n}\n.wb-tasks .wt-turn-task details {margin:4px 0 10px}\n.wt-turn-task summary {cursor:pointer;min-height:32px;line-height:32px;color:var(--wt-blue);overflow-wrap:anywhere}\n.wt-turn-task summary:focus-visible {outline:2px solid var(--wt-blue);outline-offset:2px}\n.wt-turn-task .wt-step-actions button {max-width:100%;white-space:normal;overflow-wrap:anywhere;height:auto;min-height:32px}\n.wt-turn-task details>small {display:block;overflow-wrap:anywhere}\n.wt-turn-task .wt-batches {\n  display:flex;\n  flex-wrap:wrap;\n  align-items:center;\n  gap:6px;\n  margin-top:10px;\n  overflow-wrap:anywhere;\n}\n.wt-turn-task .wt-batches > div {flex:1 0 154px}\n.wt-turn-task .wt-batches :is(span,small) {color:var(--wt-secondary);font-size:13px}\n.wt-turn-task .wt-batches button {min-height:32px;max-width:100%;height:auto;white-space:normal}\n.wt-turn-task .wt-plan-heading b {min-width:0;overflow-wrap:anywhere}\n.wt-turn-task [role=alert] {overflow-wrap:anywhere}\n.wb-tasks .wt-turn-task details p {margin:4px 0 8px;white-space:pre-wrap}\n.wt-turn-task .wt-plan-heading {justify-content:space-between;margin-bottom:8px}\n.wt-turn-task [role=status]{font-size:13px;color:var(--wt-blue)}\n.wt-turn-task .wt-step {\n  width:100%; padding:9px 5px; border:0; border-radius:9px;\n  font:inherit; color:inherit; text-align:left; background:none;\n}\n.wt-turn-task .wt-step:enabled {cursor:pointer}\n.wt-turn-task .wt-step:enabled:hover {background:var(--wt-hover)}\n.wt-turn-task .wt-step span:nth-child(2){flex:1;min-width:0;overflow-wrap:anywhere}\n.wt-turn-task .wt-step small {display:block;color:var(--wt-secondary);font-size:13px;margin-top:2px}\n.wt-turn-task .wt-step span:first-child {border-radius:50%;display:grid;place-items:center;width:22px;height:22px;background:var(--wt-hover)}\n.wt-turn-task [data-done=true] {color:var(--wt-blue);font-weight:700}\n.wt-turn-task .wt-step-actions {border-top:1px solid var(--wt-rule);margin-top:8px;padding-top:12px}\n.wt-turn-task [role=alert] {color:var(--wt-error)}\n.wt-turn-task button:focus-visible {outline:2px solid var(--wt-blue)}\n.wt-sidebar .wt-records {width:100%;justify-content:flex-start;gap:9px;min-height:36px}\n.wt-modal .wt-extension {display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px solid var(--wt-rule)}\n.wt-modal .wt-extension small {flex:none}\n.wt-modal .wt-extension span {min-width:0;overflow-wrap:anywhere}\n.wt-modal .wt-extension span small {display:block;line-height:1.6;color:var(--wt-secondary)}\n.wt-modal details p {overflow-wrap:anywhere}\n\n.wt-turn-task .wt-reason { margin: 6px 4px; color: var(--wt-secondary); font-size: 13px; }\n.wt-turn-task .wt-reason summary { cursor: pointer; width: fit-content; padding: 5px 0; }\n.wt-turn-task .wt-reason p { margin: 3px 0; }\n\n.wt-chat .wt-inbox {\n  max-height: min(230px,30vh);\n  overflow:auto;\n  overflow-wrap:anywhere;\n}\n.wt-chat .wt-decision {\n  display: flex;\n  gap: 8px;\n  flex-wrap: wrap;\n  align-items: center;\n  padding: 12px;\n  margin-bottom: 8px;\n  border: 1px solid var(--wt-rule);\n  border-radius: 14px;\n  min-width:0;\n}\n.wt-chat .wt-decision b {\n  flex-basis: 100%;\n  font-size: 14px;\n}\n.wt-chat .wt-decision small {\n  flex-basis: 100%;\n}\n.wt-chat .wt-decision button {\n  max-width: 100%;\n  white-space: normal;\n  overflow-wrap: anywhere;\n}\n";document.head.append(node);return ()=>node.remove()});return plugin.apply(ctx)}}}});

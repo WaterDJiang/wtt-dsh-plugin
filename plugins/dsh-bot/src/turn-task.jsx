@@ -26,6 +26,63 @@ function Step({ done, title, detail, run }) {
   )
 }
 
+const kinds = { script: '剧本', storyboard: '分镜', video_prompt: '视频提示词', assets: '资产卡' }
+function range(items) {
+  const consecutive = items.length > 1 && items.every((n, i) => !i || items[i - 1] === n - 1)
+  return '第 ' + (consecutive ? items[0] + '–' + items.at(-1) : items.join('、')) + ' 条'
+}
+
+function NumberedProgress({ steps, visit, busy, blocked }) {
+  const grouped = Array.from(new Set(steps.map((s) => s.outputKind)))
+  return grouped.map((kind) => {
+    const list = steps.filter((s) => s.outputKind === kind)
+    const done = list.reduce((n, s) => n + (s.verified?.length || 0), 0)
+    const all = list.reduce((n, s) => n + s.items.length, 0)
+    const pending = list.find((s) => s.state !== 'done')
+    return (
+      <section key={kind} className="wt-batches" aria-label={kinds[kind]}>
+        <div>
+          <b>{kinds[kind]}</b>{' '}
+          <span>
+            已核对 {done}/{all} 条
+          </span>
+        </div>
+        {list.flatMap((s) =>
+          s.outputs.map((o) => {
+            const items = o.items?.length ? range(o.items) : '核对原稿'
+            return (
+              <Button
+                key={o.versionId}
+                variant="outline"
+                size="sm"
+                disabled={busy || !!blocked}
+                aria-label={kinds[kind] + ' · ' + items + ' · V' + o.number}
+                title={s.worker + ' · ' + s.title}
+                onClick={() => visit(o)}
+              >
+                {items} · V{o.number}
+              </Button>
+            )
+          }),
+        )}
+        {pending && !pending.canFill && (
+          <small>
+            {pending.worker} ·{' '}
+            {pending.state === 'working'
+              ? '正在创作'
+              : pending.state === 'checking'
+                ? '核验中'
+                : pending.state === 'blocked' || pending.interaction
+                  ? '需处理'
+                  : '待执行'}{' '}
+            · {range(pending.items)}
+          </small>
+        )}
+      </section>
+    )
+  })
+}
+
 export function TurnTask({ job, open, api, sessionId, reload }) {
   const [error, fail] = useState('')
   const [busy, lock] = useState(false)
@@ -215,19 +272,31 @@ export function ProjectCard({ job, open, call, reload, back }) {
   const [busy, lock] = useState(false)
   const [stop, ask] = useState(false)
   const { project, id, revision, phase } = job
+  const numbered =
+    !back &&
+    phase !== 'review' &&
+    project.steps.length >= 3 &&
+    project.steps.every((s) => kinds[s.outputKind] && s.items?.length)
   const paused = project.state === 'paused'
-  async function doAction(action, output) {
+  async function doAction(action, output, sourceJob) {
     if (busy) return
     lock(true)
     fail('')
     try {
-      const current = await call(action, { id, revision, confirmed: true })
+      const current = await call(action, {
+        id,
+        revision,
+        confirmed: true,
+        ...(sourceJob && { sourceJob }),
+        ...(action === 'project.canvas' && { canvasId: output?.id }),
+      })
       if (action === 'job') {
         if (current.blocked || !current.target) throw Error(current.blocked || '请核对目标画布')
         const found =
           output &&
           current.project.steps
             .flatMap((s) => s.outputs)
+            .concat(current.project.inputs || [])
             .find((o) => o.cardId === output.cardId && o.versionId === output.versionId)
         if (output && !found) throw Error('成果版本已变化，请刷新')
         open('wtt-creation-workbench', { ...current.target, ...found })
@@ -248,7 +317,23 @@ export function ProjectCard({ job, open, call, reload, back }) {
       <div className="wt-plan-heading">
         <b>{project.title || '小小瓦 · 创作工作台'}</b>
         <span role="status" data-state={back ? phase : undefined}>
-          {paused ? '已暂停' : phase === 'review' ? '计划预览' : labels[phase]}
+          {paused
+            ? '已暂停'
+            : phase === 'review'
+              ? project.boards
+                ? '待选画布'
+                : project.choices
+                  ? '待选原稿'
+                  : '计划预览'
+              : phase === 'generating'
+                ? project.steps.some((s) => s.state === 'blocked' || s.interaction)
+                  ? '待处理'
+                  : project.state
+                    ? '已接单'
+                    : project.sent
+                      ? '等待接单'
+                      : '已登记'
+                : labels[phase]}
         </span>
       </div>
       <small>
@@ -262,6 +347,97 @@ export function ProjectCard({ job, open, call, reload, back }) {
         </p>
       )}
       {!!job.usedSkills?.length && <small>规划已加载 · {job.usedSkills.join('、')}</small>}
+      {project.boards && !job.blocked && phase === 'review' && (
+        <div className="wt-step-actions" role="group" aria-label="选择本次交付画布">
+          {project.boards.map((b) => (
+            <Button
+              key={b.id}
+              disabled={busy}
+              size="sm"
+              onClick={() => doAction('project.canvas', b)}
+            >
+              {b.title}
+            </Button>
+          ))}
+          {!project.boards.length && (
+            <>
+              <Button size="sm" onClick={() => open('wtt-creation-workbench')}>
+                打开工作台
+              </Button>
+              <Button size="sm" disabled={busy} onClick={() => doAction('project.canvas')}>
+                刷新画布
+              </Button>
+            </>
+          )}
+        </div>
+      )}
+      {project.choices && !job.blocked && phase === 'review' && (
+        <div className="wt-step-actions" role="group" aria-label="选择剧本版本">
+          {project.choices.map((choice, i) => (
+            <Button
+              key={choice.jobId}
+              disabled={busy}
+              size="sm"
+              onClick={() => doAction('project.select', null, choice.jobId)}
+            >
+              第 {i + 1} 套 · {new Date(choice.updated).toLocaleString()} · {choice.count} 条
+              {' · V' + choice.versions.join('/V')}
+              {choice.stale ? '（有新版）' : ''}
+            </Button>
+          ))}
+        </div>
+      )}
+      {(project.inputs?.length > 0 || project.model) && !job.blocked && (
+        <details>
+          <summary>
+            {[
+              project.inputs?.length && '沿用 ' + project.inputs.length + ' 张原稿',
+              project.model && '规划模型 ' + project.model,
+            ]
+              .filter(Boolean)
+              .join(' · ')}
+          </summary>
+          {project.inputs?.map((r) => (
+            <Step
+              key={r.versionId}
+              done
+              title={'剧本 · 第 ' + r.items.join('、') + ' 条'}
+              detail={'V' + r.number}
+              run={() => doAction('job', r)}
+            />
+          ))}
+          {project.steps.map((s, i) => (
+            <React.Fragment key={i}>
+              <small>
+                第 {i + 1} 步 ·{' '}
+                {[
+                  s.worker,
+                  s.items?.length && range(s.items),
+                  s.model?.model && '指定 ' + s.model.model,
+                  s.skills?.length && '所选技能 ' + s.skills.join('、'),
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </small>
+              {numbered && !!s.skipped?.length && (
+                <small>未使用的技能 · {s.skipped.join('、')}</small>
+              )}
+              {s.executions?.map((e) => (
+                <small key={e.taskId}>
+                  {[
+                    e.models?.length &&
+                      '实际模型 ' + e.models.map((m) => m.provider + '/' + m.model).join('、'),
+                    e.loaded?.length && '已加载 ' + e.loaded.join('、'),
+                    e.returned?.length && '工具已返回 ' + e.returned.join('、'),
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </small>
+              ))}
+            </React.Fragment>
+          ))}
+        </details>
+      )}
       {!!job.quotes?.length && (
         <details>
           <summary>已核对的资料摘录</summary>
@@ -270,48 +446,96 @@ export function ProjectCard({ job, open, call, reload, back }) {
           ))}
         </details>
       )}
-      {project.steps.map((s, i) => (
-        <React.Fragment key={i}>
-          <Step
-            done={s.state === 'done'}
-            title={s.title}
-            detail={[
-              s.worker,
-              ...(s.skills || []).filter((k) => !s.skipped?.includes(k)),
-              s.interaction
-                ? '待处理'
-                : s.state === 'working'
-                  ? '执行中'
-                  : s.state === 'blocked'
-                    ? '需处理'
-                    : s.state === 'checking'
-                      ? '验收中'
-                      : s.outputs.length
-                        ? 'V' + s.outputs[0].number
-                        : '待执行',
-            ]
-              .filter(Boolean)
-              .join(' · ')}
-            run={s.outputs.length ? () => doAction('job', s.outputs[0]) : undefined}
-          />
-          {s.outputs.slice(1).map((o, n) => (
-            <Button key={o.versionId} size="sm" onClick={() => doAction('job', o)}>
-              成果 {n + 2} · V{o.number}
-            </Button>
-          ))}
-          {!!s.skipped?.length && <small>未使用的技能 · {s.skipped.join('、')}</small>}
-          {job.instructions?.[i] && (
-            <details>
-              <summary>步骤要求</summary>
-              <p>{job.instructions[i]}</p>
-            </details>
-          )}
-        </React.Fragment>
-      ))}
+      {numbered ? (
+        <NumberedProgress
+          steps={project.steps}
+          blocked={job.blocked}
+          busy={busy}
+          visit={(o) => doAction('job', o)}
+        />
+      ) : (
+        project.steps.map((s, i) => (
+          <React.Fragment key={i}>
+            <Step
+              done={s.state === 'done'}
+              title={s.title + (s.items?.length ? ' · 第 ' + s.items.join('、') + ' 条' : '')}
+              detail={[
+                s.worker,
+                s.verified?.length && '已核 ' + s.verified.length + '/' + s.items.length,
+                s.outputs[0]?.items?.length > 0 &&
+                  s.outputs.length > 1 &&
+                  '第 ' + s.outputs[0].items.join('、') + ' 条',
+                s.interaction
+                  ? '待处理'
+                  : s.state === 'working'
+                    ? '执行中'
+                    : s.state === 'blocked'
+                      ? '需处理'
+                      : s.state === 'checking'
+                        ? '验收中'
+                        : s.outputs.length
+                          ? 'V' + s.outputs[0].number
+                          : '待执行',
+              ]
+                .filter(Boolean)
+                .join(' · ')}
+              run={s.outputs.length ? () => doAction('job', s.outputs[0]) : undefined}
+            />
+            {s.outputs.slice(1).map((o, n) => (
+              <Button key={o.versionId} size="sm" onClick={() => doAction('job', o)}>
+                {o.items?.length ? '第 ' + o.items.join('、') + ' 条' : '成果 ' + (n + 2)} · V
+                {o.number}
+              </Button>
+            ))}
+            {!!s.skipped?.length && <small>未使用的技能 · {s.skipped.join('、')}</small>}
+            {job.instructions?.[i] && (
+              <details>
+                <summary>步骤要求</summary>
+                <p>{job.instructions[i]}</p>
+              </details>
+            )}
+          </React.Fragment>
+        ))
+      )}
       {(error || job.blocked || job.error) && (
         <p role="alert">{error || job.blocked || job.error}</p>
       )}
       <div className="wt-step-actions">
+        {project.canReplan && !job.blocked && (
+          <Button size="sm" disabled={busy} onClick={() => doAction('project.replan')}>
+            重新规划一次
+          </Button>
+        )}
+        {project.canResubmit && !job.blocked && (
+          <Button size="sm" disabled={busy} onClick={() => doAction('project.resubmit')}>
+            按原计划再提交
+          </Button>
+        )}
+        {project.sent && phase === 'failed' && !job.blocked && (
+          <Button size="sm" disabled={busy} onClick={() => doAction('project.check')}>
+            核对原任务
+          </Button>
+        )}
+        {phase === 'generating' &&
+          !job.blocked &&
+          project.state === 'running' &&
+          project.steps
+            .filter((s) => s.canFill)
+            .map((s) => (
+              <Button
+                key={s.stepId}
+                size="sm"
+                disabled={busy}
+                onClick={() => doAction('project.fill')}
+              >
+                仅补第 {s.missing.join('、')} 条
+              </Button>
+            ))}
+        {!project.sent && (phase === 'review' || phase === 'generating') && (
+          <Button size="sm" disabled={busy} onClick={() => doAction('cancel')}>
+            取消委托
+          </Button>
+        )}
         {project.canApprove && !job.blocked && (
           <Button size="sm" disabled={busy} onClick={() => doAction('approve')}>
             确认执行计划

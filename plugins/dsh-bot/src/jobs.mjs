@@ -3,6 +3,9 @@ import { dispatcher, operation } from './dispatch.mjs'
 import { orchestrator } from './orchestrator.mjs'
 import { deliveryIntent, projectCandidate } from './routes.mjs'
 import { policy, requestFor } from './job-policy.mjs'
+import { verifyDelivery } from './story-scope.mjs'
+import { atomic, commissions } from './commission-store.mjs'
+import { checkReceipt } from './delivery-proof.mjs'
 
 const active = new Set(['generating', 'publishing'])
 const names = {
@@ -68,8 +71,29 @@ function summary(job) {
         steps: job.project.steps || [],
         sent: !!job.project.sent,
         state: job.project.state,
+        boards: job.project.boardQuestion?.boards,
+        constraints: job.project.constraints,
         preview: job.project.preview,
-        canApprove: job.phase === 'review' && !job.project.preview,
+        choices: job.project.choices?.map((c) => ({
+          jobId: c.jobId,
+          updated: c.updated,
+          count: c.constraints.count,
+          stale: c.stale,
+          versions: c.inputs.map((r) => r.number),
+        })),
+        inputs: job.project.inputs?.map(({ ref, versionId, number, cardId, nodeId, items }) => ({
+          ref,
+          versionId,
+          number,
+          cardId,
+          nodeId,
+          items,
+        })),
+        canApprove: job.phase === 'review' && !!job.project.proposal && !job.project.preview,
+        canReplan: job.phase === 'failed' && !job.project.sent && !job.project.proposal,
+        canResubmit: job.phase === 'failed' && job.project.code === 'NOT_ACCEPTED',
+        model: job.route?.model,
+        code: job.project.code,
       },
     }),
     groupOwner: job.groupOwner,
@@ -87,6 +111,7 @@ export function jobs(ctx, db, sessions, services, settings, matchesIM) {
     'CREATE TABLE IF NOT EXISTS bot_job(id TEXT PRIMARY KEY, session TEXT NOT NULL REFERENCES bot_session(id), workspace TEXT NOT NULL, revision INTEGER NOT NULL, phase TEXT NOT NULL, updated INTEGER NOT NULL, summary TEXT NOT NULL, data TEXT NOT NULL);' +
       'CREATE INDEX IF NOT EXISTS bot_job_history ON bot_job(session,workspace,updated DESC)',
   )
+  const journal = commissions(db)
   const rules = policy(
     ctx,
     sessions,
@@ -108,6 +133,7 @@ export function jobs(ctx, db, sessions, services, settings, matchesIM) {
   const starts = new Map()
   const problems = new Map()
   const running = new Map()
+  const monitors = new Map()
   const pauses = new Map()
   function resume(id) {
     const pending = pauses.get(id)
@@ -162,25 +188,69 @@ export function jobs(ctx, db, sessions, services, settings, matchesIM) {
   }
   function save(job, initial = false) {
     const previous = job.revision
-    if (!initial) job.revision++
-    job.updated = Date.now()
-    const args = [
-      job.revision,
-      job.phase,
-      job.updated,
-      JSON.stringify(summary(job)),
-      JSON.stringify(job),
-    ]
-    const { changes } = initial
-      ? db
-          .prepare('INSERT OR IGNORE INTO bot_job VALUES(?,?,?,?,?,?,?,?)')
-          .run(job.id, job.sessionId, job.workspace, ...args)
-      : db
-          .prepare(
-            'UPDATE bot_job SET revision=?,phase=?,updated=?,summary=?,data=? WHERE id=? AND revision=?',
+    try {
+      atomic(db, () => {
+        if (!initial) job.revision++
+        job.updated = Date.now()
+        if (job.project?.boardQuestion && !job.project.questionId && job.phase === 'review') {
+          job.project.questionId = journal.inbox.open(
+            job.sessionId,
+            job.workspace,
+            job.id + '-' + job.revision,
+            'destination',
+            String(job.team.binding),
+            job.project.boardQuestion,
           )
-          .run(...args, job.id, previous)
-    if (!changes) throw Error('任务状态已变化，请刷新')
+        }
+        if (job.project?.choices && !job.project.questionId && job.phase === 'review') {
+          job.project.questionId = journal.inbox.open(
+            job.sessionId,
+            job.workspace,
+            job.id + '-' + job.revision,
+            'source',
+            String(job.team.binding),
+            { ids: job.project.choices.map((c) => c.jobId) },
+          )
+        }
+        if (job.project?.questionId && job.phase !== 'review') {
+          if (job.phase === 'cancelled')
+            db.prepare(
+              "UPDATE bot_question SET state='cancelled',data='{}' WHERE id=? AND state='open'",
+            ).run(job.project.questionId)
+          else
+            journal.inbox.consume(job.project.questionId, job.project.from || job.target?.canvasId)
+          delete job.project.questionId
+        }
+        const args = [
+          job.revision,
+          job.phase,
+          job.updated,
+          JSON.stringify(summary(job)),
+          JSON.stringify(job),
+        ]
+        const { changes } = initial
+          ? db
+              .prepare('INSERT OR IGNORE INTO bot_job VALUES(?,?,?,?,?,?,?,?)')
+              .run(job.id, job.sessionId, job.workspace, ...args)
+          : db
+              .prepare(
+                'UPDATE bot_job SET revision=?,phase=?,updated=?,summary=?,data=? WHERE id=? AND revision=?',
+              )
+              .run(...args, job.id, previous)
+        if (!changes) throw Error('任务状态已变化，请刷新')
+        journal.record(job, initial)
+        if (initial && job.groupOwner && job.turn) {
+          db.prepare(
+            `UPDATE bot_post SET data=json_set(data,'$.jobId',?,'$.notice',1)
+       WHERE session=? AND turn=(SELECT turn FROM bot_post WHERE session=? AND seq=?)
+       AND stage='answer' AND status='running'`,
+          ).run(job.id, job.sessionId, job.sessionId, job.turn)
+        }
+      })
+    } catch (e) {
+      job.revision = previous
+      throw e
+    }
     changed(job.id)
     return summary(job)
   }
@@ -198,8 +268,7 @@ export function jobs(ctx, db, sessions, services, settings, matchesIM) {
     return save(job)
   }
   function complete(job, receipt) {
-    if (!receipt || (receipt.operationId ?? receipt.validation?.operationId) !== job.id)
-      throw Error('未收到匹配的交付回执')
+    checkReceipt(job, receipt)
     job.receipt = receipt
     return mark(job, 'completed', job.kind === 'exam' ? '已存入题库' : '已写入画布')
   }
@@ -277,10 +346,20 @@ export function jobs(ctx, db, sessions, services, settings, matchesIM) {
     }
   }
   function progress(job, state) {
-    if (!state || state.id !== job.id)
-      return mark(job, 'failed', '未找到原计划', '请核对工作台任务，未自动重新派发')
+    if (['completed', 'cancelled'].includes(job.phase)) return
+    if (
+      !state ||
+      state.id !== job.id ||
+      !Array.isArray(state.steps) ||
+      !['approval', 'running', 'paused', 'stopping', 'stopped', 'done'].includes(state.state) ||
+      state.steps.some((s) => !s || !Array.isArray(s.outputs))
+    ) {
+      job.project.code = 'RECEIPT_UNKNOWN'
+      return mark(job, 'failed', '接单状态待核对', '请核对工作台任务，未自动重新派发')
+    }
     const unfinished = state.steps.find((s) => s.state !== 'done')
     const before = JSON.stringify([job.phase, job.step, job.error, job.project])
+    delete job.project.code
     Object.assign(job.project, { steps: state.steps, state: state.state, title: state.title })
     const complete =
       state.state === 'done' &&
@@ -289,6 +368,18 @@ export function jobs(ctx, db, sessions, services, settings, matchesIM) {
       state.steps.every((s) => s.outputs.length)
     if (state.state === 'done' && !complete)
       return mark(job, 'failed', '交付待核对', '工作台未返回全部成果版本')
+    if (complete) {
+      try {
+        if (job.project.protocol === 2) coordinator.guard(job)
+        verifyDelivery(
+          job,
+          state.steps,
+          job.project.protocol === 2 ? services.get('canvas', 'read') : null,
+        )
+      } catch (error) {
+        return mark(job, 'failed', '交付待核对', errorText(error))
+      }
+    }
     const stopped = state.state === 'stopped'
     job.phase = complete ? 'completed' : stopped ? 'cancelled' : 'generating'
     job.error = unfinished?.error || null
@@ -300,14 +391,62 @@ export function jobs(ctx, db, sessions, services, settings, matchesIM) {
           ? '已暂停'
           : state.state === 'stopping'
             ? '正在停止'
-            : unfinished?.interaction ||
-                unfinished?.authorized === false ||
-                ['review-waiting', 'awaiting-version', 'blocked'].includes(unfinished?.state)
-              ? '请在小小瓦的任务进度中处理'
-              : unfinished
-                ? '小小瓦 · ' + unfinished.title
-                : '核对成果版本'
+            : unfinished?.canFill
+              ? '本批部分完成，可只补缺失条目'
+              : unfinished?.interaction ||
+                  unfinished?.authorized === false ||
+                  ['review-waiting', 'awaiting-version', 'blocked'].includes(unfinished?.state)
+                ? '请在小小瓦的任务进度中处理'
+                : unfinished
+                  ? '小小瓦 · ' + unfinished.title
+                  : '核对成果版本'
     if (before !== JSON.stringify([job.phase, job.step, job.error, job.project])) save(job)
+  }
+  // 停止后不再轮询或领取步骤。用户回看时只补原计划原步骤的迟到版本。
+  function checkStopped(job) {
+    if (job.phase !== 'cancelled' || !job.project.sent || job.project.state !== 'stopped') return
+    const state = coordinator.status(job)
+    const original = job.project.steps
+    if (
+      state?.id !== job.id ||
+      !['stopped', 'done'].includes(state.state) ||
+      !Array.isArray(state.steps) ||
+      state.steps.length !== original.length
+    )
+      return
+    let added = false
+    const steps = original.map((s, i) => {
+      const row = state.steps[i]
+      if (
+        row?.stepId !== s.stepId ||
+        row?.title !== s.title ||
+        !Array.isArray(row.outputs) ||
+        (s.taskId && s.taskId !== row.taskId)
+      )
+        return s
+      const known = new Set(s.outputs.map((o) => o.versionId))
+      const extra = []
+      for (const o of row.outputs) {
+        if (
+          !o?.cardId ||
+          !o.versionId ||
+          !Number.isInteger(o.number) ||
+          o.number < 1 ||
+          known.has(o.versionId)
+        )
+          continue
+        known.add(o.versionId)
+        extra.push(o)
+      }
+      if (!extra.length) return s
+      added = true
+      return { ...s, outputs: [...s.outputs, ...extra] }
+    })
+    if (added) {
+      job.project.steps = steps
+      job.step = '已停止，收到迟到版本，未启动后续步骤'
+      save(job)
+    }
   }
   function refresh(job) {
     if (job.project?.sent && job.phase === 'generating' && !running.has(job.id)) {
@@ -370,14 +509,65 @@ export function jobs(ctx, db, sessions, services, settings, matchesIM) {
       if (receipt) complete(job, receipt)
     }
   }
-  // 插件重载没有存活的流。只核实已确认的交付，绝不自动重发模型请求。
+  // 只监听非终态的工作台委托。未知回执仅查原编号，绝不再次提交。
+  function monitor(key, delay = 1000, failures = 0) {
+    if (closed || monitors.has(key.id)) return
+    const timer = setTimeout(() => {
+      monitors.delete(key.id)
+      if (closed) return
+      let job
+      try {
+        job = read(key)
+        if (!job.project?.sent || job.phase !== 'generating' || running.has(job.id)) return
+        const before = job.revision
+        const result = coordinator.status(job)
+        if (!result) throw Error('执行端尚无匹配的回执')
+        progress(job, result)
+        if (
+          job.phase === 'generating' &&
+          result.state !== 'paused' &&
+          !result.steps.some((s) => s.interaction || s.state === 'blocked')
+        )
+          monitor(key, job.revision !== before ? 1000 : Math.min(12000, delay * 2))
+      } catch (e) {
+        if (failures < 3) return monitor(key, delay * 2, failures + 1)
+        if (job?.phase === 'generating' && job.revision === read(key).revision) {
+          job.project.code = 'RECEIPT_UNKNOWN'
+          mark(job, 'failed', '工作台进度待核对', errorText(e))
+        }
+      }
+    }, delay)
+    monitors.set(key.id, timer)
+    timer.unref?.()
+  }
+  // 不重放聊天。只有已登记且从未发出的委托或已冻结、未提交的计划能继续。
   for (const { data } of db
     .prepare("SELECT data FROM bot_job WHERE phase IN ('publishing','generating')")
     .all()) {
     const job = JSON.parse(data)
-    if (job.project?.sent) continue
+    const delivery = journal.find(job.id)
+    if (job.project?.sent) {
+      monitor(job, 250)
+      continue
+    }
+    if (job.project && ['registered', 'ready'].includes(delivery?.state)) {
+      queueMicrotask(() => {
+        if (closed || running.has(job.id)) return
+        const latest = read(job)
+        if (latest.revision !== job.revision || latest.phase !== 'generating') return
+        try {
+          coordinator.guard(latest)
+          mark(latest, 'generating', '正在恢复尚未发出的委托')
+          launch(latest)
+        } catch (e) {
+          if (read(job).revision === job.revision)
+            mark(latest, 'failed', '恢复前需要核对', errorText(e))
+        }
+      })
+      continue
+    }
     if (job.project) {
-      mark(job, 'failed', '规划中断', '请在原对话重新发起，未提交工作台')
+      mark(job, 'failed', '规划中断', '未提交工作台，重新规划会再次请求模型')
       continue
     }
     mark(
@@ -386,6 +576,17 @@ export function jobs(ctx, db, sessions, services, settings, matchesIM) {
       '等待恢复',
       job.draft ? '交付结果待核对' : '生成中断，重试将再次调用模型',
     )
+    if (delivery && job.approvedAt && job.draft)
+      queueMicrotask(() => {
+        if (closed) return
+        const latest = read(job)
+        if (latest.phase === 'interrupted')
+          try {
+            reconcile(latest)
+          } catch (e) {
+            mark(latest, 'interrupted', '交付结果待核对', errorText(e))
+          }
+      })
   }
   // 只接受宿主本轮真实输入。重入和刷新均使用同一个操作编号。
   async function dispatch(sessionId, message, signal, turn, group) {
@@ -431,23 +632,39 @@ export function jobs(ctx, db, sessions, services, settings, matchesIM) {
           throw Error('项目或授权已变化，请重新发起')
       }
       const job = await team.create(sessionId, workspace, rpc, chosen, signal)
+      job.event = rpc
       group?.check()
       if (group) job.groupOwner = group.owner
       if (chosen.project) {
-        if (!job.target) throw Error('请选择项目和画布，再发「继续」')
+        if (!job.target && !chosen.boardQuestion) throw Error('请选择项目和画布，再发「继续」')
         job.project = {
           lead: job.botName,
+          boardQuestion: chosen.boardQuestion,
+          reuse: chosen.reuse,
+          constraints: chosen.constraints,
+          repairBudget: job.route?.provider === 'local' && !chosen.preview ? 1 : 0,
           required: chosen.required,
           outputs: chosen.outputs,
           preview: chosen.preview || settings.binding(sessionId).readOnly,
         }
         job.botName = '小小瓦'
-        job.step = '小瓦已委托小小瓦规划'
+        job.step = '已登记，等待小小瓦规划'
+        if (chosen.boardQuestion) {
+          if (job.team.binding !== chosen.boardQuestion.revision)
+            throw Error('项目选择已变化，请核对')
+          job.phase = 'review'
+          job.step = chosen.boardQuestion.boards.length
+            ? '选择本次交付画布'
+            : '当前项目没有画布，请先在创作工作台创建'
+        }
       }
       signal.throwIfAborted()
       if (closed || (!group && !sessions.native(sessionId))) throw Error('原会话已关闭')
       if (Number.isSafeInteger(turn)) job.turn = turn
+      if (db.prepare('SELECT 1 FROM bot_job WHERE id=?').get(job.id))
+        return summary(find(id, sessionId, workspace))
       save(job, true)
+      if (job.project?.boardQuestion) return summary(job)
       return launch(job)
     }
     const promise = start()
@@ -486,6 +703,10 @@ export function jobs(ctx, db, sessions, services, settings, matchesIM) {
             await coordinator.plan(job, signal, (step) => mark(job, 'generating', step), checkpoint)
           await checkpoint()
           if (!current()) return
+          if (job.project.choices) {
+            mark(job, 'review', '选择要接续的剧本版本')
+            return
+          }
           if (!job.team.auto && !job.project.confirmed) {
             mark(
               job,
@@ -494,6 +715,7 @@ export function jobs(ctx, db, sessions, services, settings, matchesIM) {
             )
             return
           }
+          mark(job, 'generating', '计划已就绪，等待工作台接收')
           job.project.sent = true
           mark(job, 'generating', '正在向小小瓦提交计划')
           const state = await coordinator.submit(job, signal)
@@ -546,10 +768,32 @@ export function jobs(ctx, db, sessions, services, settings, matchesIM) {
               try {
                 const state = coordinator.status(original)
                 if (state) return progress(original, state)
-                original.project.sent = false
+                if (coordinator.unclaimed(original)) {
+                  original.project.sent = false
+                  original.project.code = 'NOT_ACCEPTED'
+                  mark(original, 'failed', '小小瓦尚未接单', errorText(e))
+                  return
+                }
               } catch {}
             }
-            mark(original, 'failed', '委托未完成', errorText(e))
+            original.project.code =
+              e.code === 'PLAN_SCOPE'
+                ? 'PLAN_SCOPE'
+                : e.code === 'INPUT_UNAVAILABLE'
+                  ? 'INPUT_UNAVAILABLE'
+                  : original.project.sent
+                    ? 'RECEIPT_UNKNOWN'
+                    : 'PLAN_FAILED'
+            mark(
+              original,
+              'failed',
+              original.project.sent
+                ? '工作台接收待核对'
+                : original.project.code === 'INPUT_UNAVAILABLE'
+                  ? '原稿待核对'
+                  : '委托未完成',
+              errorText(e),
+            )
             return
           }
           try {
@@ -566,6 +810,7 @@ export function jobs(ctx, db, sessions, services, settings, matchesIM) {
         if (running.get(job.id) === abort) {
           resume(job.id)
           running.delete(job.id)
+          if (!closed && job.project?.sent) monitor(job)
           const wake = onSettled.get(job.id)
           onSettled.delete(job.id)
           wake?.()
@@ -615,12 +860,19 @@ export function jobs(ctx, db, sessions, services, settings, matchesIM) {
           dispatch: {
             auto: job.team.auto,
             automatic: !!job.automatic,
-            steps: job.team.steps.map(({ person, step, output }) => ({
-              name: person.name,
-              origin: person.origin,
-              step,
-              output: job.phase === 'cancelled' ? undefined : output,
-            })),
+            steps: job.team.steps.map(
+              ({ person, step, output, model, loaded, review, parentStep, attempt }) => ({
+                name: person.name,
+                model,
+                loaded,
+                review,
+                parentStep,
+                attempt,
+                origin: person.origin,
+                step,
+                output: job.phase === 'cancelled' ? undefined : output,
+              }),
+            ),
           },
         }),
       goal,
@@ -700,6 +952,8 @@ export function jobs(ctx, db, sessions, services, settings, matchesIM) {
         let blocked = ''
         try {
           await rules.verifyEvidence(job, signal, false)
+          if (job.project.inputs) await coordinator.verifyInputs(job, signal)
+          checkStopped(job)
         } catch (e) {
           blocked = errorText(e)
         }
@@ -714,6 +968,7 @@ export function jobs(ctx, db, sessions, services, settings, matchesIM) {
       }
       if (
         action === 'approve' &&
+        !!job.project.proposal &&
         job.phase === 'review' &&
         data.confirmed &&
         revision === job.revision &&
@@ -725,7 +980,131 @@ export function jobs(ctx, db, sessions, services, settings, matchesIM) {
         mark(job, 'generating', '正在核对委托')
         return launch(job)
       }
+      if (action === 'project.canvas') {
+        if (
+          !data.confirmed ||
+          revision !== job.revision ||
+          running.has(id) ||
+          job.phase !== 'review' ||
+          !job.project.boardQuestion
+        )
+          throw Error('已选过画布或任务已更新')
+        coordinator.guard(job, signal)
+        const pending = journal.inbox.get(
+          sessionId,
+          workspace,
+          job.project.questionId,
+          String(job.team.binding),
+        )
+        const { projectId, boards } = pending.data
+        const provider = services.get('canvas')
+        const current = provider.canvases(projectId).map(({ id, title }) => ({ id, title }))
+        if (!boards.length) {
+          if (!current.length) throw Error('请先在此项目创建画布')
+          return atomic(db, () => {
+            journal.inbox.consume(pending.id, null, 'replaced')
+            delete job.project.questionId
+            job.project.boardQuestion.boards = current
+            return mark(job, 'review', '选择本次交付画布')
+          })
+        }
+        if (
+          !boards.some((b) => b.id === data.canvasId) ||
+          !current.some((b) => b.id === data.canvasId)
+        )
+          throw Error('画布已移除或不在原项目')
+        const live = settings.binding(sessionId)
+        if (live.canvas || live.projectId !== projectId) throw Error('项目选择已变化')
+        const canvas = { projectId, canvasId: data.canvasId }
+        // 仅锁定本次目标，避免在两笔同时待选的任务之间相互覆盖会话设置。
+        job.target = {
+          ...provider.check(canvas),
+          projectName: provider.projects().find((p) => p.id === projectId)?.name,
+        }
+        job.once = true
+        if (provider.version) job.versions.canvas = provider.version
+        job.team.auto = !job.project.preview && !live.readOnly && !live.reviewTeam
+        delete job.project.boardQuestion
+        mark(job, 'generating', '画布已选，正在核对原委托')
+        return launch(job)
+      }
+      if (action === 'project.check' || action === 'project.resubmit') {
+        if (revision !== job.revision || running.has(id) || job.phase !== 'failed')
+          throw Error('请刷新后核对接单状态')
+        if (action === 'project.check' && job.project.sent) {
+          const state = coordinator.status(job)
+          if (!state) throw Error('还没有匹配的回执，未再次投递')
+          progress(job, state)
+          monitor(job)
+          return summary(job)
+        }
+        if (
+          action !== 'project.resubmit' ||
+          !data.confirmed ||
+          job.project.code !== 'NOT_ACCEPTED' ||
+          job.project.sent ||
+          !job.project.proposal ||
+          !coordinator.unclaimed(job)
+        )
+          throw Error('不能确认原操作未被接收')
+        coordinator.guard(job, signal, true)
+        delete job.project.code
+        mark(job, 'generating', '正在核对原计划')
+        return launch(job)
+      }
+      if (action === 'project.select' || action === 'project.replan') {
+        if (
+          revision !== job.revision ||
+          running.has(id) ||
+          job.project.sent ||
+          job.project.proposal
+        )
+          throw Error('计划已更新，请刷新')
+        coordinator.guard(job, signal)
+        if (action === 'project.select') {
+          if (
+            job.phase !== 'review' ||
+            !job.project.choices?.some((s) => s.jobId === data.sourceJob)
+          )
+            throw Error('请从可用的原稿版本中选择')
+          const pending = journal.inbox.get(
+            job.sessionId,
+            job.workspace,
+            job.project.questionId,
+            String(job.team.binding),
+          )
+          if (!pending.data.ids.includes(data.sourceJob)) throw Error('原稿候选已失效')
+          job.project.from = data.sourceJob
+        } else {
+          if (job.phase !== 'failed' || !data.confirmed) throw Error('请确认重新规划')
+          delete job.project.from
+          delete job.project.choices
+          delete job.project.inputs
+          job.project.repairBudget = 0
+        }
+        delete job.project.code
+        mark(job, 'generating', '正在核对原稿和计划')
+        return launch(job)
+      }
       if (job.project.sent) {
+        if (action === 'project.fill') {
+          if (
+            revision !== job.revision ||
+            running.has(id) ||
+            job.phase !== 'generating' ||
+            !data.confirmed ||
+            !job.project.steps.some((s) => s.canFill)
+          )
+            throw Error('请核对最新的缺失条目')
+          coordinator.guard(job, signal, true)
+          await coordinator.verifyInputs(job, signal)
+          await rules.verifyEvidence(job, signal)
+          if (read(job).revision !== revision) throw Error('任务已更新')
+          const state = await coordinator.control(job, 'complete-missing')
+          progress(read(job), state)
+          monitor(job)
+          return summary(read(job))
+        }
         if (
           job.phase !== 'generating' ||
           !['pause', 'resume', 'cancel'].includes(action) ||
@@ -738,6 +1117,7 @@ export function jobs(ctx, db, sessions, services, settings, matchesIM) {
         }
         const state = await coordinator.control(job, action === 'cancel' ? 'stop' : action)
         progress(read(job), state)
+        monitor(job)
         return summary(read(job))
       }
       if (!['cancel', 'pause', 'resume'].includes(action))
@@ -868,6 +1248,8 @@ export function jobs(ctx, db, sessions, services, settings, matchesIM) {
   }
   function close() {
     closed = true
+    for (const timer of monitors.values()) clearTimeout(timer)
+    monitors.clear()
     for (const id of listeners.keys()) changed(id)
     for (const abort of running.values()) abort.abort()
     for (const id of pauses.keys()) resume(id)

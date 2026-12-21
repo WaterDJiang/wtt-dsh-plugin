@@ -8,6 +8,8 @@ import {
 import { chief, membersFor, planTurn, validateGroup } from './team-routing.mjs'
 import { respond, verifySources } from './team-model.mjs'
 import { taskKinds } from './profiles.mjs'
+import { randomUUID } from 'node:crypto'
+import { atomic, questions } from './commission-store.mjs'
 
 const info = ({
   id,
@@ -43,6 +45,13 @@ export function initRooms(db) {
 }
 export function team(ctx, db, sessions, services, settings, tasks) {
   initRooms(db)
+  const inbox = questions(db)
+  const scopeKey = (room, roster) =>
+    JSON.stringify([
+      room.revision,
+      settings.binding(room.session).revision,
+      roster.map((m) => [m.id, m.revision, m.enabled]),
+    ])
   db.exec(`
     CREATE TABLE IF NOT EXISTS bot_post(
       seq INTEGER PRIMARY KEY, session TEXT NOT NULL REFERENCES bot_room(session),
@@ -404,8 +413,18 @@ export function team(ctx, db, sessions, services, settings, tasks) {
     }
     guard(session, workspace)
     if (checks) return { hidden: items.filter((r) => r.status === 'restricted').map((r) => r.seq) }
+    const pending =
+      room.type === 'group'
+        ? inbox.list(session, workspace, scopeKey(room, roster)).map(({ id, data, kind }) => ({
+            questionId: id,
+            kind,
+            ...data.ask,
+            label: (data.resume?.goal || data.goal || data.input.text).slice(0, 96),
+          }))
+        : []
     return {
       items,
+      pending,
       serial,
       more: rows.length > 40,
       revision: room.revision,
@@ -413,7 +432,7 @@ export function team(ctx, db, sessions, services, settings, tasks) {
       first: current?.first,
     }
   }
-  function start(p, workspace, channel, target) {
+  function start(p, workspace, channel, target, explicit) {
     const { sessionId: session, turn, quote } = p
     const room = roomFor(session)
     if (typeof turn !== 'string' || !keyPattern.test(turn) || (!channel && turn.startsWith('wx-')))
@@ -442,9 +461,44 @@ export function team(ctx, db, sessions, services, settings, tasks) {
         }
       : undefined
     const held = localGroup && !plan.together && waitForConfirmation(text, room, roster)
+    const key = localGroup && scopeKey(room, roster)
+    const open = localGroup ? inbox.list(session, workspace, key) : []
+    let answer = explicit
+    if (p.choice && !answer) {
+      if (!localGroup || !p.choice.questionId) throw Error('请从本群待办中操作')
+      answer = inbox.get(session, workspace, p.choice.questionId, key)
+    }
+    if (answer && (!localGroup || answer.scope !== key))
+      throw Error('成员、权限或项目选择已变化，请重新核对')
+    if (answer?.data.input) {
+      const input = answer.data.input
+      if (
+        input.turn !== turn ||
+        input.text !== text ||
+        input.signature !== p.signature ||
+        !!input.collaborate !== !!p.collaborate
+      )
+        throw Error('请从原问题继续')
+      if (p.choice?.canvasId && !answer.data.ask.boards?.some((b) => b.id === p.choice.canvasId))
+        throw Error('画布不在本次候选中')
+    }
     let resumed
+    const previous = answer?.data.resume
+    if (previous) {
+      const original = planTurn(room, roster, previous.goal, false)
+      if (original.signature !== previous.signature) throw Error('委托成员已变化')
+      original.tagged = previous.tagged.map((id) => roster.find((m) => m.id === id && m.enabled))
+      if (original.tagged.some((m) => !m)) throw Error('委托成员已停用')
+      resumed = { goal: previous.goal, plan: original, held: previous.held }
+    } else if (answer?.data.goal) {
+      const goal = answer.data.goal + (answer.kind === 'clarify' ? '\n补充要求：' + text : '')
+      const original = planTurn(room, roster, goal, false)
+      if (original.signature !== answer.data.signature) throw Error('委托成员已变化')
+      resumed = { goal, plan: original, held: answer.kind === 'hold' }
+    }
     if (
       localGroup &&
+      !answer &&
       !held &&
       !plan.tagged.length &&
       !plan.together &&
@@ -461,8 +515,23 @@ export function team(ctx, db, sessions, services, settings, tasks) {
             "SELECT max(json_extract(summary,'$.turn')) AS seq FROM bot_job WHERE session=? AND workspace=?",
           )
           .get(session, workspace)
+        const waiting = open.filter((q) => q.kind === 'hold' || q.kind === 'clarify')
+        if (waiting.length > 1) throw Error('有多项待办，请点选要继续的委托')
         resumed = resumeWork(rows, text, room, roster, stamp.revision, lastJob.seq || 0)
+        if (resumed?.questionId) {
+          answer = waiting.find((q) => q.id === resumed.questionId)
+          if (!answer) throw Error('原委托已处理、已过期或权限发生变化')
+        }
       }
+    }
+    if (
+      localGroup &&
+      !answer &&
+      open.length === 1 &&
+      /^(?:取消|停止|先别做|不要继续|算了)[。！!]*$/.test(text)
+    ) {
+      inbox.consume(open[0].id, null, 'cancelled')
+      return { turn, work: true }
     }
     const requestText = resumed?.goal || text
     const dispatchPlan = resumed?.plan || plan
@@ -473,7 +542,29 @@ export function team(ctx, db, sessions, services, settings, tasks) {
             text: requestText,
           })
         : {}
-    if (scope.ask) return { ask: scope.ask }
+    if (scope.ask) {
+      const kind = scope.ask.names ? 'invite' : scope.ask.empty ? 'empty' : 'canvas'
+      if (answer?.kind === kind) return { ask: { ...answer.data.ask, questionId: answer.id } }
+      const data = {
+        input: { text, turn, collaborate: p.collaborate, signature: p.signature },
+        ask: scope.ask,
+        root: answer?.data.root || answer?.origin || turn,
+        ...(resumed && {
+          resume: {
+            goal: resumed.goal,
+            signature: resumed.plan.signature,
+            tagged: resumed.plan.tagged.map((b) => b.id),
+            held: resumed.held,
+          },
+        }),
+      }
+      const questionId = atomic(db, () => {
+        const id = inbox.open(session, workspace, turn, kind, key, data)
+        if (answer) inbox.consume(answer.id, id)
+        return id
+      })
+      return { ask: { ...scope.ask, questionId } }
+    }
     if ((plan.invited || scope.guest) && cited?.channel) throw Error('不能跨渠道引用消息')
     if (cited?.guard) throw Error('含专属资料的回复不能转发给其他成员')
     // 控制模型能看到的历史。私人偏好、知识来源和其他对话不得通过引用、分工、总结转发。
@@ -527,16 +618,19 @@ export function team(ctx, db, sessions, services, settings, tasks) {
         .join('。')
         .slice(0, 650)
     }
-    const first = insert.run(
-      session,
-      turn,
-      'user',
-      channel ? '我 · ' + (target?.label || '微信') : '我',
-      'user',
-      Date.now(),
-      'done',
-      JSON.stringify({ text, quote, collaborate: plan.together, channel, scope: stamp }),
-    ).lastInsertRowid
+    const first = atomic(db, () => {
+      if (answer) inbox.consume(answer.id, turn)
+      return insert.run(
+        session,
+        turn,
+        'user',
+        channel ? '我 · ' + (target?.label || '微信') : '我',
+        'user',
+        Date.now(),
+        'done',
+        JSON.stringify({ text, quote, collaborate: plan.together, channel, scope: stamp }),
+      ).lastInsertRowid
+    })
     const run = {
       first,
       turn,
@@ -624,7 +718,7 @@ export function team(ctx, db, sessions, services, settings, tasks) {
             work.members.includes(person.id)
           ) {
             work.lead = { id: person.id, revision: person.revision }
-            result.text = '@' + person.name + ' 请按用户要求接手本轮创作。'
+            result.text = '建议由 @' + person.name + ' 按用户要求接手本轮创作。'
           } else result.text = '正在匹配有权限的创作成员。'
         }
         finish.run('done', JSON.stringify({ ...result, channel }), seq)
@@ -646,6 +740,10 @@ export function team(ctx, db, sessions, services, settings, tasks) {
     }
     async function runTurn() {
       if (held) {
+        const questionId = inbox.open(session, workspace, turn, 'hold', key, {
+          goal: held.text,
+          signature: held.signature,
+        })
         insert.run(
           session,
           turn,
@@ -655,7 +753,7 @@ export function team(ctx, db, sessions, services, settings, tasks) {
           Date.now(),
           'done',
           JSON.stringify({
-            pending: { ...stamp, ...held },
+            pending: { ...stamp, ...held, questionId },
             notice: true,
             text: '等你确认。回复「确认」后继续这项委托。',
           }),
@@ -710,6 +808,9 @@ export function team(ctx, db, sessions, services, settings, tasks) {
       ) {
         await say(plan.owner, 'handoff', {
           question: requestText,
+          creators: roster
+            .filter((b) => work.members.includes(b.id) && taskKinds(b).includes('writer'))
+            .map(({ id, name }) => ({ id, name })),
           candidates: roster
             .filter((b) => work.members.includes(b.id) && taskKinds(b).includes('writer'))
             .map((b) => b.name),
@@ -729,7 +830,13 @@ export function team(ctx, db, sessions, services, settings, tasks) {
       run.partial.set(seq, { text: '正在核对分工和画布…' })
       changed(run)
       try {
-        const result = await tasks.dispatchGroup(session, turn, first, { ...work, check }, signal)
+        const result = await tasks.dispatchGroup(
+          session,
+          answer?.data.root || answer?.origin || turn,
+          first,
+          { ...work, check },
+          signal,
+        )
         if (signal.aborted) return
         if (!result) {
           finish.run(
@@ -754,6 +861,10 @@ export function team(ctx, db, sessions, services, settings, tasks) {
           note.text = result.error
           note.pending = {
             text: requestText,
+            questionId: inbox.open(session, workspace, turn, 'clarify', scopeKey(room, roster), {
+              goal: requestText,
+              signature: dispatchPlan.signature,
+            }),
             signature: dispatchPlan.signature,
             room: room.revision,
             revision: settings.binding(session).revision,
@@ -861,6 +972,44 @@ export function team(ctx, db, sessions, services, settings, tasks) {
         return history(p, workspace, signal)
       case 'team.send':
         return start(p, workspace)
+      case 'team.answer': {
+        const room = roomFor(session)
+        const roster = botList(workspace)
+        const pending = inbox.get(session, workspace, p.questionId, scopeKey(room, roster))
+        if (room.type !== 'group' || pending.kind === 'source') throw Error('请在原委托处理')
+        if (p.cancel === true) {
+          inbox.consume(pending.id, null, 'cancelled')
+          return { cancelled: true }
+        }
+        if (!p.confirmed) throw Error('请确认要继续的委托')
+        const input = pending.data.input
+        if (input) {
+          const { invite, revision } = pending.data.ask
+          if (pending.kind === 'invite' && p.invite !== invite) throw Error('请明确邀请群外成员')
+          return start(
+            { ...input, sessionId: session, choice: { invite, revision, canvasId: p.canvasId } },
+            workspace,
+            null,
+            null,
+            pending,
+          )
+        }
+        const text = pending.kind === 'hold' ? '确认' : p.text?.trim()
+        if (!text || text.length > 700 || /^(取消|停止|先别|不做|不要|算了)/u.test(text))
+          throw Error('请填写本次补充要求')
+        return start(
+          {
+            sessionId: session,
+            turn: randomUUID(),
+            text,
+            signature: planTurn(room, roster, text, false).signature,
+          },
+          workspace,
+          null,
+          null,
+          pending,
+        )
+      }
       case 'team.stop': {
         const run = live.get(session)
         if (run && run.turn === p.turn) stop(session, run, 'cancelled')

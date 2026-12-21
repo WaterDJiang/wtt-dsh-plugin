@@ -229,6 +229,8 @@ export function apply(ctx) {
   const hub = controller(ctx, db, sessions)
   ctx.provide('wttBotSessions', { owns: sessions.owns, allowsStep: hub.allowsStep })
   ctx.provide('wttBotReceiverV1', hub.receiver)
+  const { register, list, execute } = hub.operations
+  ctx.provide('wttBotOperationsV1', { register, list, execute })
   ctx.inject(['credentials'], () => {
     void hub.restore()
   })
@@ -249,7 +251,9 @@ export function apply(ctx) {
         hub.invite,
         (agent, messages, goal) => {
           try {
-            return discover(ctx, agent, messages, goal)
+            const found = discover(ctx, agent, messages, goal)
+            hub.operations.observe(agent, found)
+            return found
           } catch (e) {
             console.warn('WTT Bot 读取当前工具目录失败', e.message)
             return { text: '当前无法核实插件目录，请以实际可用工具为准。' }
@@ -287,6 +291,12 @@ export function apply(ctx) {
               'manageMemories',
               'saveMemory',
               'forgetMemory',
+              'team.answer',
+              'project.fill',
+              'project.replan',
+              'project.select',
+              'project.canvas',
+              'project.resubmit',
             ].includes(input.action) ||
               input.action?.startsWith('im.')) &&
             (!req.headers.get('content-type')?.toLowerCase().startsWith('application/json') ||

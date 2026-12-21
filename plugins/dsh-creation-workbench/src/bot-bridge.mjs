@@ -12,7 +12,7 @@ import { cardDisplayTitle, cardFormat } from './card-capabilities.mjs';
 export function destination(projects, { projectId, canvasId }) {
   if (!projectId || !canvasId) throw Error('请指定创作项目与画布');
   const service = projects.get(projectId);
-  const canvas = service.store.getCanvas(canvasId);
+  const canvas = service.store.getCanvasTitle(canvasId);
   if (!canvas) throw Error('此画布已不存在，请重新选择');
   return { service, canvas };
 }
@@ -51,11 +51,20 @@ function directory(service, id) {
   const nodes = new Map();
   for (const node of service.canvas.getBoard(id, { catalogOnly: true }).nodes) {
     const head = describeHead(node);
-    if (head)
-      nodes.set(node.id, {
-        head,
-        node: { id: node.id, position: node.position, pendingGeneration: !!node.pendingGeneration },
-      });
+    if (!head) continue;
+    // 复用已过滤回收站的目录投影。只保存版本定位信息，正文和文件哈希仍每次核对。
+    const card = node.outputCard;
+    const current = card?.versions?.find((v) => v.id === head.headVersionId);
+    const exact = current && current.id === card.versionId && current.number === card.number &&
+      current.primaryRef === node.sourceId && current.primaryRef?.startsWith('artifact:');
+    nodes.set(node.id, {
+      head,
+      node: { id: node.id, position: node.position, pendingGeneration: !!node.pendingGeneration },
+      latest: exact ? {
+        version: { id: current.id, number: current.number, primaryRef: current.primaryRef },
+        type: head.type, contentHash: node.sourceHash,
+      } : null,
+    });
   }
   const board = {
     id,
@@ -100,10 +109,11 @@ export function resolveCard(projects, ref, { latest = false } = {}) {
   const { service } = destination(projects, ref);
   const requirementId = ref.canvasId;
   const board = directory(service, requirementId);
-  const { node, head: current } = board.nodes.get(ref.nodeId) || {};
+  const { node, head: current, latest: projected } = board.nodes.get(ref.nodeId) || {};
   if (!current || current.cardId !== ref.cardId || !ref.versionId) throw Error('卡片不在目标画布，请重新选择');
   if (latest && current.headVersionId !== ref.versionId) throw Error('已有新版本，请核对后再追加');
-  const { version, type, contentHash } = descriptor(service, board, ref);
+  const { version, type, contentHash } = projected?.version.id === ref.versionId
+    ? projected : descriptor(service, board, ref);
   const sourceRef = version.primaryRef;
   if (ref.sourceRef && ref.sourceRef !== sourceRef) throw Error('卡片来源已变化');
   const file = readVersion(service, requirementId, sourceRef, ref.hash);
@@ -137,6 +147,7 @@ export function canvasProvider(projects) {
     api: 1,
     view: ['projectId', 'canvasId', 'nodeId', 'versionId', 'assistantDraft'],
     settings: { templates, editable: true },
+    checksBaseVersion: true,
     actions: {
       catalog: { access: 'read', args: ['projectId', 'canvasId'], returns: 'projects, canvases, cards' },
       prepareDeck: {

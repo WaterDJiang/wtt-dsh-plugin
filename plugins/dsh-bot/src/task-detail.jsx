@@ -300,6 +300,23 @@ export function Detail({
                   {s.origin === '工作台' ? '（工作台）' : ''}
                 </summary>
                 <div>{s.output?.replace(/^# [^\n]+\n\n/, '') || '暂无成果'}</div>
+                {s.model && (
+                  <small>
+                    {[
+                      s.model,
+                      s.loaded?.length && '已加载 ' + s.loaded.join('、'),
+                      s.attempt > 1 && '第 ' + s.attempt + ' 次',
+                      s.parentStep && '转自 ' + s.parentStep,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </small>
+                )}
+                {s.review && (
+                  <p>
+                    {s.review.by} · {s.review.reason}
+                  </p>
+                )}
               </details>
             ))}
             <div>
@@ -323,6 +340,15 @@ export function Detail({
         {job.market && (
           <small>
             本机归档 · 截至 {job.market.asOf} · {job.market.adjust === 'qfq' ? '前复权' : '不复权'}
+            {job.market.first &&
+              ' · ' +
+                job.market.market +
+                ' ' +
+                job.market.first +
+                ' 至 ' +
+                job.market.last +
+                ' · 快照 ' +
+                String(job.market.snapshotId).slice(0, 10)}
           </small>
         )}
         <ErrorText>{job.blocked || job.error}</ErrorText>
