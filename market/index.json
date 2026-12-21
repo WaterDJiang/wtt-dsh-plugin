@@ -1597,8 +1597,8 @@
         "en": "WTT Bot"
       },
       "description": {
-        "zh": "小瓦在对话和群聊中调度机器人与已授权插件，串联创作、资料检索和出题。群聊默认按明确委托派单，开启团队研讨可先讨论再执行。任务卡显示进度和交付版本。",
-        "en": "Xiaowa coordinates bots and authorized plugins in chats and groups for writing, research and quizzes. Group chats assign clear requests by default. Turn on team discussion to deliberate first, then track progress and delivered versions on the task card."
+        "zh": "小瓦在对话和群聊中调度机器人与已授权插件，串联创作、资料检索和出题。在群聊中确认把回复写入画布，或选中旧文字卡，逐次授权移除、替换和重新创作。",
+        "en": "Xiaowa coordinates bots and authorized plugins in chats and groups for writing, research and quizzes. Review group replies before saving them to the canvas, or authorize removal and replacement of specific text cards."
       },
       "author": "Wattter (WTT)",
       "homepage": "https://github.com/WaterDJiang/wtt-dsh-plugin/tree/main/plugins/dsh-bot",
@@ -1653,6 +1653,19 @@
         "sortKeys": {}
       },
       "versions": [
+        {
+          "version": "0.17.0",
+          "publishTimestamp": 1797850355,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/WaterDJiang/wtt-dsh-plugin",
+            "commit": "b61f6f24e38c33f380abfa3b208e99ead767c081",
+            "path": "plugins/dsh-bot"
+          },
+          "engines": {
+            "dsh": ">=0.3.0-rc.2"
+          }
+        },
         {
           "version": "0.16.0",
           "publishTimestamp": 1797848660,
