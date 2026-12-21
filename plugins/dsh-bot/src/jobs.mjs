@@ -239,6 +239,7 @@ export function jobs(ctx, db, sessions, services, settings, matchesIM) {
               .run(...args, job.id, previous)
         if (!changes) throw Error('任务状态已变化，请刷新')
         journal.record(job, initial)
+        if (job.phase === 'completed') services.learning?.completed(job)
         if (initial && job.groupOwner && job.turn) {
           db.prepare(
             `UPDATE bot_post SET data=json_set(data,'$.jobId',?,'$.notice',1)

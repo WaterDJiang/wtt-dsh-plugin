@@ -52,9 +52,18 @@ export function apply(ctx) {
     ctx,
     async (action, data, signal) => {
       const result = await api(action, data, signal)
+      if (
+        (action === 'learning' && data.op === 'review') ||
+        (action === 'team.memory' && data.op !== 'list')
+      )
+        window.dispatchEvent(new CustomEvent('wtt-memory-refresh', { detail: data.sessionId }))
       if (action === 'bind')
         window.dispatchEvent(new CustomEvent('wtt-space-bound', { detail: data.sessionId }))
-      if (['saveProfile', 'deleteProfile', 'restoreProfile', 'saveDefaults'].includes(action))
+      if (
+        (action === 'learning' && data.op !== 'status') ||
+        (action === 'team.memory' && data.op !== 'list') ||
+        ['saveProfile', 'deleteProfile', 'restoreProfile', 'saveDefaults'].includes(action)
+      )
         for (const refresh of refreshTeam) refresh()
       if (
         (action === 'dispatch.lookup' && result.jobId) ||

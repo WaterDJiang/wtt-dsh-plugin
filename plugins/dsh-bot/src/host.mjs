@@ -48,6 +48,15 @@ export async function identify(
     incoming[0].content.length === 1 &&
     Number.isSafeInteger(turn) &&
     memoryIntent(goal)
+  if (
+    memory?.enqueue &&
+    incoming.length === 1 &&
+    messages.length === 1 &&
+    incoming[0].content.length === 1 &&
+    Number.isSafeInteger(turn) &&
+    !/[@＠]/.test(goal)
+  )
+    memory.enqueue(agent.id, turn, goal, intent)
   if (intent) {
     await memory.capture(agent.id, turn, intent, signal)
     signal.throwIfAborted()
@@ -262,6 +271,7 @@ export function apply(ctx) {
   const db = new DatabaseSync(join(dir, 'sessions.sqlite'))
   const sessions = registry(ctx, db)
   const hub = controller(ctx, db, sessions)
+  hub.startLearning()
   ctx.inject(['tools'], (c) => c.effect(() => c.tools.register(hub.services.plugins.tool)))
   ctx.provide('wttBotSessions', { owns: sessions.owns, allowsStep: hub.allowsStep })
   ctx.provide('wttBotReceiverV1', hub.receiver)
@@ -328,6 +338,7 @@ export function apply(ctx) {
               'manageMemories',
               'saveMemory',
               'forgetMemory',
+              'learning',
               'team.memory',
               'team.pluginDecision',
               'team.answer',

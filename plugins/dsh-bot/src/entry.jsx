@@ -167,6 +167,7 @@ export function Entry({ api, activate }) {
 
 const management = [
   { id: 'manage', label: '机器人管理', icon: <Glyph name="bots" /> },
+  { id: 'learning', label: '记忆与学习', icon: <Glyph name="history" /> },
   { id: 'channels', label: '第三方连接', icon: <Link size={16} /> },
 ]
 
@@ -178,6 +179,7 @@ export function Management({
   addBot,
   notify,
   channels,
+  learning,
   capabilities,
 }) {
   const [visible, show] = useState(false)
@@ -192,6 +194,7 @@ export function Management({
   }
   async function select(key) {
     show(false)
+    if (key === 'learning') return learning()
     if (key === 'channels') return channels()
     if (key === 'create') return addBot()
     if (key === 'manage') return manage()

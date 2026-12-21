@@ -108,11 +108,16 @@ function usePosts(call, sessionId, reload, roster, last) {
       }
     }
     poll()
+    const refreshMemory = (e) => {
+      if (e.detail === sessionId) sync()
+    }
+    window.addEventListener('wtt-memory-refresh', refreshMemory)
     const focus = () => sync()
     window.addEventListener('focus', focus)
     return () => {
       abort.abort()
       clearTimeout(timer)
+      window.removeEventListener('wtt-memory-refresh', refreshMemory)
       window.removeEventListener('focus', focus)
     }
   }, [call, version, reload, sessionId, last])

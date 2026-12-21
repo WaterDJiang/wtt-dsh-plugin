@@ -141,6 +141,7 @@ function Directory({
   addBot,
   records,
   capabilities,
+  learning,
   notify,
   disabled,
   read,
@@ -281,7 +282,7 @@ function Directory({
         </div>
       )}
       <Conversations {...history} disabled={disabled} term={term} ids={data.conversations} />
-      <Management {...history} {...{ manage, channels, addBot, capabilities, notify }} />
+      <Management {...history} {...{ manage, channels, addBot, capabilities, learning, notify }} />
     </>
   )
 }
@@ -494,6 +495,10 @@ function Team({
       records={() => {
         show(null)
         open(taskPanel, { view: 'history' })
+      }}
+      learning={() => {
+        show(null)
+        open(taskPanel, { view: 'learning' })
       }}
       capabilities={async () => {
         show('capabilities')

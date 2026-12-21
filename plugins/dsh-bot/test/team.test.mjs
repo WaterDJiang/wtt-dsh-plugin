@@ -1087,3 +1087,173 @@ test('记忆写入出现断库、只读或回执丢失时不伪造完成', async
   await f.send(id, '请记住，开场用紫色')
   assert.equal((await f.done(id)).at(-1).memory.state, 'error')
 })
+
+async function learner(t) {
+  const f = await fixture(t)
+  const notes = new Map()
+  const runs = []
+  const original = f.ctx.llm.prepareCall
+  f.ctx.llm.prepareCall = async (route) => {
+    const ordinary = await original(route)
+    return {
+      ...ordinary,
+      async *stream(args) {
+        const v = JSON.parse(args.messages[0].content[0].text)
+        if (v.task !== 'wtt-learning') {
+          yield* ordinary.stream(args)
+          return
+        }
+        assert.ok(!args.tools)
+        runs.push({ ...v, route })
+        const result = v.lines.map(({ index, text }) => ({
+          index,
+          quote: text,
+          topic: '偏好',
+          confidence: 0.96,
+          relation: '新增',
+          ...f.change,
+        }))
+        if (f.during) await f.during()
+        yield { type: 'text-delta', text: JSON.stringify(result) }
+      },
+    }
+  }
+  f.ctx.wttKnowledgeV1.dialogue = async ({ groupId, botId, op, items }) => {
+    const k = groupId || botId
+    const list = notes.get(k) || []
+    if (op === 'history') return []
+    if (op === 'list' || op === 'recall') return [...list]
+    if (op === 'undo') {
+      notes.delete(k)
+      return []
+    }
+    assert.equal(op, 'add')
+    const n = { id: list.length + 1, updated: 1, body: items[0].body }
+    notes.set(k, [...list, n])
+    return [{ id: n.id, updated: 1, kind: 'added' }]
+  }
+  const learn = (id, op = 'status', p = {}) => f.api('learning', { op, confirmed: true, ...p }, id)
+  const say = async (id, text) => {
+    await f.send(id, text)
+    await f.done(id)
+  }
+  return { f, learn, say, notes, runs }
+}
+
+test('BOT-031 · 凌晨前不跑，错过后补跑，重启保持固定模型、每条原文只交给本会话', async (t) => {
+  const { f, learn, say, notes, runs } = await learner(t)
+  const id = await f.create(),
+    dm = await f.dm()
+  await learn(id, 'save', { revision: 0, on: true, model: { provider: 'local', model: 'custom' } })
+  await say(id, '我喜欢用对照表')
+  await say(dm, '我喜欢绿色封面')
+  f.restart()
+  const { slot } = await import('../src/learning.mjs')
+  const at = slot(Date.now() + 86400000)
+  assert.equal(new Date(at).getHours(), 3)
+  const tick = f.hub().services.learning.tick
+  await tick(at - 100)
+  assert.equal(runs.length, 0)
+  await tick(at + 3600000)
+  await tick(at + 3610000)
+  await tick(at + 3620000)
+  assert.equal(runs.length, 2)
+  assert.equal(runs[0].route.model, 'custom')
+  assert.deepEqual(
+    runs.map((r) => r.lines.map((l) => l.text)),
+    [['我喜欢用对照表'], ['我喜欢绿色封面']],
+  )
+  assert.equal(notes.size, 2)
+  assert.equal((await learn(id)).reports[0].events[0].body, '我喜欢用对照表')
+  assert.equal((await learn(dm)).reports[0].events[0].body, '我喜欢绿色封面')
+})
+test('BOT-031 · 低置信、已有风格冲突、证据伪造都不能新增，失败可重试', async (t) => {
+  const { f, learn, say, notes, runs } = await learner(t)
+  const id = await f.create()
+  await say(id, '请记住，我的风格是简洁')
+  await say(id, '以后固定先给结论')
+  f.change = { quote: '先给结论' }
+  await assert.rejects(learn(id, 'review'), /复盘未完成/)
+  assert.equal((await learn(id)).queued, 1)
+  f.change = { relation: '冲突', prior: 0 }
+  const conflict = await learn(id, 'review')
+  assert.equal(conflict.reports[0].events[0].event.conflicts[0].id, 1)
+  await say(id, '我喜欢看例子')
+  f.change = { confidence: 0.61 }
+  assert.equal((await learn(id, 'review')).reports[0].events[0].event.state, 'suggest')
+  assert.equal(runs[0].route.model, 'default')
+  assert.equal([...notes.values()][0].length, 1)
+})
+test('BOT-031 · 已忽略、秘密、转述和单次要求不交给复盘模型，关闭清空队列', async (t) => {
+  const { f, learn, say, runs } = await learner(t)
+  const id = await f.create()
+  await say(id, '我喜欢极简风格')
+  const old = (await f.done(id))[0].memory
+  await f.api('team.memory', { op: 'dismiss', source: old.source, confirmed: true }, id)
+  for (const s of ['这次只用蓝色', '我的密码是样例', '他说以后都写诗', '别记我刚才说的'])
+    await say(id, s)
+  await learn(id, 'review')
+  assert.equal(runs.length, 0)
+  await say(id, '以后统一交付清单')
+  assert.equal((await learn(id)).queued, 1)
+  await learn(id, 'save', { revision: 0, on: false })
+  await say(id, '以后改用表格')
+  assert.equal((await learn(id)).queued, 0)
+  await assert.rejects(learn(id, 'save', { revision: 0, on: true }), /设置已变化/)
+})
+test('BOT-031 · 复盘期间关停不写入，忙碌阻止调用，工作简报去重且不读外部交付', async (t) => {
+  const { f, learn, say, notes, runs } = await learner(t)
+  const id = await f.create(),
+    svc = f.hub().services.learning
+  await say(id, '以后固定按日期排序')
+  for (const [i, channel] of [
+    [1, false],
+    [1, false],
+    [2, true],
+  ])
+    svc.completed({
+      id: String(i),
+      sessionId: id,
+      workspace: 'a',
+      phase: 'completed',
+      kind: 'writer',
+      channel,
+    })
+  assert.equal((await learn(id)).work.length, 1)
+  f.db.prepare("INSERT INTO bot_job VALUES('busy',?, 'a', 1, 'generating', 0,'{}','{}')").run(id)
+  await assert.rejects(learn(id, 'review'), /空闲/)
+  assert.equal(runs.length, 0)
+  f.db.prepare("DELETE FROM bot_job WHERE id='busy'").run()
+  f.during = () => learn(id, 'save', { revision: 0, on: false })
+  await assert.rejects(learn(id, 'review'), /复盘未完成/)
+  assert.equal(notes.size, 0)
+  assert.equal((await learn(id)).queued, 0)
+})
+test('BOT-031 · 主对话真实收件，确认后不重复分析，任务摘要不代替本人原文', async (t) => {
+  const { f, learn, runs } = await learner(t)
+  const agent = { id: f.main, session: { header: {} } }
+  const message = {
+    source: { kind: 'user', rpcId: randomUUID() },
+    content: [{ type: 'text', text: '以后文章默认先列结论' }],
+  }
+  const send = () =>
+    identify(
+      { agent, turn: 23, step: 1, signal: new AbortController().signal, messages: [message] },
+      async () => ({ kind: 'enter', messages: [message] }),
+      () => true,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      f.hub().services.memory,
+    )
+  await send()
+  await send()
+  assert.equal((await learn(f.main)).queued, 1)
+  const saved = await learn(f.main, 'review')
+  assert.equal(saved.reports[0].events[0].body, '以后文章默认先列结论')
+  await send()
+  await learn(f.main, 'review')
+  assert.equal(runs.length, 1)
+})

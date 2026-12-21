@@ -913,6 +913,8 @@ export function team(ctx, db, sessions, services, settings, tasks) {
       }
     }
     async function runTurn() {
+      if (!channel && !quote && !explicit && !plan.invited && !scope.guest)
+        services.learning?.enqueue(session, turn, text, intent)
       if (intent) {
         await services.memory.capture(session, turn, intent, signal)
         changed(run)
@@ -1394,6 +1396,7 @@ export function team(ctx, db, sessions, services, settings, tasks) {
     close,
     invite,
     discussion,
+    busy: () => live.size > 0,
     syncTitle,
     describe,
     receive,

@@ -867,3 +867,8 @@
 .wb-tasks .wb-notes[open] > summary {
   margin-bottom: 10px;
 }
+.wb-learning,.wb-learning .wb-block,.wb-learning article { display:grid; gap:10px; min-width:0; overflow-wrap:anywhere }
+.wb-learning article { padding-block:10px; border-top:1px solid color-mix(in srgb,currentColor 14%,transparent) }
+.wb-learning .wt-memory { display:flex;align-items:center;gap:6px;flex-wrap:wrap }
+.wb-learning label { display:flex;align-items:center;gap:6px }
+.wb-learning small { line-height:1.55 }

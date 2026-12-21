@@ -1,6 +1,7 @@
 import React, { useCallback, useState, useRef, useEffect, useSyncExternalStore, useId } from 'react'
 import { SegmentedControl } from '@deepseek-ai/dsh-client-ui-primitives'
 import { Btn, ErrorText } from './task-common.jsx'
+import { LearningPanel } from './learning-panel.jsx'
 import { Manage } from './profiles-view.jsx'
 import { NewTask } from './task-form.jsx'
 import { History, Detail } from './task-detail.jsx'
@@ -9,6 +10,7 @@ const tabs = [
   { value: 'new', label: '新任务' },
   { value: 'history', label: '任务记录' },
   { value: 'manage', label: '机器人' },
+  { value: 'learning', label: '记忆' },
 ]
 export function TaskPane({
   ctx,
@@ -272,6 +274,11 @@ export function TaskPane({
           !error && <p>正在读取项目…</p>
         ) : screen.waiting ? (
           <p role="status">小瓦正在接收任务…</p>
+        ) : screen.view === 'learning' ? (
+          <LearningPanel
+            key={data.nonce}
+            {...{ ctx, useMobile, useDocumentPortal, call, perform, busy, data }}
+          />
         ) : screen.view === 'manage' ? (
           <Manage
             {...props}

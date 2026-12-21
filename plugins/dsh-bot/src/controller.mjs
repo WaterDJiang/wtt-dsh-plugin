@@ -1,3 +1,4 @@
+import { learning } from './learning.mjs'
 import { dialogueMemory } from './dialogue-memory.mjs'
 import { agentPlugins } from './agent-plugins.mjs'
 import { pluginOperations } from './plugin-operations.mjs'
@@ -29,12 +30,24 @@ export function controller(ctx, db, sessions, skillHome) {
   const places = spaces(db, services, settings, sessions)
   const tasks = jobs(ctx, db, sessions, services, settings, (job) => im.matches(job))
   const chats = team(ctx, db, sessions, services, settings, tasks)
+  const nativeBusy = new Set()
+  const learn = learning(
+    ctx,
+    db,
+    sessions,
+    settings,
+    services.memory,
+    () => chats.busy() || nativeBusy.size > 0,
+  )
+  services.learning = learn
+  services.memory.enqueue = learn.enqueue
   const channel = channels(ctx, db, sessions, services, settings, tasks, chats, places)
   const im = messaging(ctx, db, sessions, settings, chats, channel.assistant)
   async function run(p, signal) {
     const { sessionId, action } = p
     const workspace = sessions.workspace(sessionId)
     if (!workspace) throw Error('请在当前工作区的小瓦专属会话中操作')
+    if (action === 'learning') return learn.manage(p)
     if (action === 'team.memory') return services.memory.manage(p, signal)
     if (action === 'team.pluginDecision') return services.plugins.decide(sessionId, p.id, p.allow)
     if (action?.startsWith('im.')) return im.manage(p, workspace, signal)
@@ -276,7 +289,15 @@ export function controller(ctx, db, sessions, skillHome) {
     invite: chats.invite,
     receiver: channel.bridge,
     restore: im.restore,
+    startLearning() {
+      ctx.on('session/event', (session, event) => {
+        if (event?.type === 'turn/end') nativeBusy.delete(session.id)
+        if (event?.type === 'turn/start' && sessions.native(session.id)) nativeBusy.add(session.id)
+      })
+      learn.start()
+    },
     close() {
+      learn.close()
       services.plugins.close()
       im.close()
       chats.close()

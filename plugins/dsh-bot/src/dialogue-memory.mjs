@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 
-const secret =
+export const secret =
   /密码|口令|密钥|验证码|令牌|私钥|银行卡|身份证|token|password|secret|api[ _-]?key|sk-[a-z0-9]|bearer\s|-----BEGIN/i
 const request =
   /^(?:请|先|你|帮我|给我|替我|麻烦|要|务必|一定要|长期|永久|把以下内容|\s)*(?:记住(?:以下内容|这点|下来)?|记一下|记下来|保存到记忆(?:库)?|加入长期记忆|记录到记忆(?:库)?)[\s，,:：、。]*/u
@@ -138,7 +138,12 @@ export function dialogueMemory(db, services, sessions, settings) {
   async function capture(session, turn, intent, signal, created = Date.now()) {
     if (!intent) return
     const old = read(session, turn)
-    if (old && old.state !== 'pending') return old
+    if (
+      old &&
+      old.state !== 'pending' &&
+      !(intent.learned && old.state === 'suggest' && !old.learned)
+    )
+      return old
     const source = old?.source || randomUUID()
     const dest = target(session)
     const disabled =
@@ -152,15 +157,33 @@ export function dialogueMemory(db, services, sessions, settings) {
                   b.id === dest.botId && b.rights.includes('memory') && b.memory.includes('bot'),
               )
           : false
-    const base = { label: label(session), created, disabled }
+    const base = {
+      label: label(session),
+      created,
+      disabled,
+      ...(intent.learned && { learned: true }),
+    }
     const finish = (data) => record(session, turn, source, { ...base, ...data })
     if (intent.error) return finish({ state: 'error', text: intent.error })
-    finish({ state: 'pending', text: '核对保存结果中' })
+    const pending = () => finish({ state: 'pending', text: '核对保存结果中' })
+    if (!intent.learned) pending()
     try {
       const saved = await call(session, 'list', {}, signal)
+      if (intent.learned) {
+        intent.check()
+        if (read(session, turn)?.state !== old?.state) return read(session, turn)
+        if (
+          intent.prior &&
+          !saved.some((n) => n.id === intent.prior.id && n.updated === intent.prior.updated)
+        )
+          throw Error('原记忆已变化')
+        pending()
+      }
       const items = [...new Set(intent.items)]
-      const conflict = items.map((body) =>
-        saved.find((n) => field(body) && field(body) === field(n.body) && n.body !== body),
+      const conflict = items.map(
+        (body) =>
+          intent.prior ||
+          saved.find((n) => field(body) && field(body) === field(n.body) && n.body !== body),
       )
       if (
         (!intent.explicit && !items.every((b) => saved.some((n) => n.body === b))) ||
@@ -183,6 +206,7 @@ export function dialogueMemory(db, services, sessions, settings) {
       return finish(receipt(result))
     } catch (e) {
       // 写入可能已经提交，回执在传输中丢失。只查原操作，不重新写入。
+      if (intent.learned && (signal?.aborted || read(session, turn)?.state !== 'pending')) throw e
       if (!signal?.aborted) {
         try {
           const refs = await call(session, 'receipt', { source, key: source }, signal)
