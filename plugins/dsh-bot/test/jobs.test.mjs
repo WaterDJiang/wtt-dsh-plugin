@@ -1313,3 +1313,63 @@ test('A17 A22 未知状态和错误任务编号一律待核对，恢复查询只
     assert.equal(s.submitted, 1)
   }
 })
+
+test('普通对话中群主编号点名，按原消息接话一次，清旧被拦截且提供另做新版', async (t) => {
+  const { s, send, done, call } = await groupFixture(t)
+  const turn = randomUUID()
+  const text = '角色就是培训讲师和他的柴犬助理'
+  s.reply = '2. 下一节点：@创作助手 先**清除画布上的旧成果**，再做新版剧本。'
+  await send(text, { turn })
+  const posts = await done()
+  assert.deepEqual(
+    posts.map((p) => p.bot),
+    ['user', 'xiaowa', 'writer'],
+  )
+  assert.equal(posts[2].stage, 'contribute')
+  assert.equal(posts[2].newVersion, 'writer')
+  assert.equal(s.calls[1].speaker.id, 'writer')
+  assert.equal(s.calls[1].question, text)
+  assert.equal(s.calls[1].brief.name, '小瓦')
+  await send(text, { turn })
+  await done()
+  assert.equal(s.calls.length, 2)
+  s.restart()
+  assert.equal((await call('team.history')).items.at(-1).newVersion, 'writer')
+  assert.deepEqual(await call('jobs'), [])
+  assert.equal(s.submitted, 0)
+})
+test('普通群主点名可接力多人，禁止成员套娃、取消后接力和跨群调用', async (t) => {
+  const { s, send, done } = await groupFixture(t, ['xiaowa', 'writer', 'lesson'])
+  s.reply = '1. @创作助手 先写开场。\n2、@课件设计师 负责结构。\n3. @创作助手 请补充。'
+  await send('开场还不够清楚')
+  assert.deepEqual(
+    (await done()).map((p) => p.bot),
+    ['user', 'xiaowa', 'writer', 'lesson'],
+  )
+  for (const msg of ['先别做了', '取消', '请不要让其他人参与', '只让小瓦回答']) {
+    await send(msg)
+    await done()
+  }
+  assert.equal(s.calls.filter((c) => c.stage === 'contribute').length, 2)
+  s.reply = '@命题助手 请接手'
+  await send('这套题太简单了')
+  assert.match((await done()).at(-1).text, /群外/)
+  assert.equal(s.calls.filter((c) => c.stage === 'contribute').length, 2)
+  assert.equal(s.submitted, 0)
+})
+test('清除再写不能当成普通写稿。旧版历史点名仅提供选择，不重发', async (t) => {
+  const { s, send, done, call } = await groupFixture(t)
+  previousRound(s, '角色是讲师和柴犬', '2. 下一节点：@创作助手 先清除旧稿，再生成剧本。', {
+    scope: { room: 1, revision: 2 },
+  })
+  assert.equal((await call('team.history')).items.at(-1).newVersion, 'writer')
+  assert.equal(s.calls.length, 0)
+  s.reply = '@创作助手 请按新设定重新创作'
+  await send('先清除旧稿，再写10条剧本')
+  assert.equal((await done()).at(-1).newVersion, 'writer')
+  assert.equal(s.submitted, 0)
+  await send('@创作助手 保留旧版，按之前的要求重新创作10条短剧剧本，交付到画布。')
+  assert.ok((await done()).at(-1).jobId)
+  assert.equal(s.submitted, 1)
+  assert.doesNotMatch(s.planned, /清除旧稿/)
+})

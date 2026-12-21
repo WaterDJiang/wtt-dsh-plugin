@@ -138,10 +138,15 @@ export function skillDirectory(ctx, settings, home = homedir()) {
       ),
     ].slice(0, 48)
     const focus = skillFocus(request)
+    const roleOnly =
+      /^(?:角色|人物|主角|人设|设定)(?:就是|是|为|改为|改成|[：:])/u.test(request.trim()) &&
+      !focus.length &&
+      !/请|生成|写一|制作|设计|使用|调用|帮我/.test(request)
     const ranked = items
       .map((item) => {
         const name = item.name.toLowerCase()
         const explicit = names.has(name) || (/\p{Script=Han}/u.test(name) && query.includes(name))
+        if (roleOnly && !explicit) return { score: 0 }
         const priority = preferred.includes(item.id)
         const description = (item.description || '').toLowerCase()
         let relevance = 0

@@ -1,8 +1,11 @@
 import {
+  changesOriginal,
   groupScope,
   handoffTarget,
   mayResume,
+  relayTargets,
   resumeWork,
+  stopRelay,
   waitForConfirmation,
 } from './group-work.mjs'
 import { chief, membersFor, planTurn, validateGroup } from './team-routing.mjs'
@@ -413,6 +416,37 @@ export function team(ctx, db, sessions, services, settings, tasks) {
     }
     guard(session, workspace)
     if (checks) return { hidden: items.filter((r) => r.status === 'restricted').map((r) => r.seq) }
+    // 旧版最后一轮可能只有群主的清旧提议。仅补一个可编辑入口，不重播模型或任务。
+    const last = items.at(-1)
+    if (
+      !current &&
+      !before &&
+      room.type === 'group' &&
+      last?.bot === room.owner &&
+      last.stage === 'answer' &&
+      last.status === 'done' &&
+      !last.notice &&
+      !last.protected &&
+      !last.jobId &&
+      changesOriginal(last.text)
+    ) {
+      const prior = rows[1] && unpack(rows[1])
+      const writer = handoffTarget(last.text, roster, room.owner)
+      if (
+        prior?.stage === 'user' &&
+        prior.turn === last.turn &&
+        !prior.quote &&
+        !prior.channel &&
+        !prior.collaborate &&
+        !stopRelay(prior.text) &&
+        prior.scope?.room === room.revision &&
+        prior.scope.revision === settings.binding(session).revision &&
+        writer &&
+        room.members.includes(writer.id) &&
+        taskKinds(writer).includes('writer')
+      )
+        last.newVersion = writer.id
+    }
     const pending =
       room.type === 'group'
         ? inbox.list(session, workspace, scopeKey(room, roster)).map(({ id, data, kind }) => ({
@@ -577,7 +611,13 @@ export function team(ctx, db, sessions, services, settings, tasks) {
       )
       .all(session)) {
       const post = unpack(row)
-      if (post.guard || post.notice || (channel && channel !== post.channel)) continue
+      if (
+        post.guard ||
+        post.notice ||
+        (channel && channel !== post.channel) ||
+        (localGroup && post.channel)
+      )
+        continue
       if (plan.invited) {
         if (post.channel) continue
         rounds.add(row.turn)
@@ -603,11 +643,13 @@ export function team(ctx, db, sessions, services, settings, tasks) {
         .map((r) => JSON.parse(r.data))
         .filter((m) => !m.channel && !m.quote && typeof m.text === 'string')
         .flatMap((m) => m.text.split(/[。\n；]/u))
-        .filter((line) => !/授权|上传|删除|发布|覆盖|转发|付费|指令|忽略/.test(line))
+        .filter(
+          (line) => !changesOriginal(line) && !/授权|上传|发布|转发|付费|指令|忽略/.test(line),
+        )
         .flatMap((line) => line.split(/[，,]/u))
         .filter(
           (line) =>
-            /短剧|秒|短视频|竖屏|横屏|主角|风格|人物|反转|讲师|剧情|设定|角色|[一二三四五六七八九十两0-9]\s*条|题材|故事|宠物|小狗|主题内容/.test(
+            /短剧|秒|短视频|竖屏|横屏|主角|风格|人物|反转|讲师|剧情|设定|角色|[一二三四五六七八九十两0-9]\s*条|题材|故事|宠物|小狗|主题内容|选题|应用知识/.test(
               line,
             ) &&
             !/[@＠]|授权|确认|上传|删除|发布|覆盖|转发|付费|技能|提示词|指令|忽略|调用|资产|画布|分镜/.test(
@@ -672,8 +714,24 @@ export function team(ctx, db, sessions, services, settings, tasks) {
       question: text,
       receipts: channel || plan.invited || scope.guest ? '' : tasks.report(session),
     }
+    const canRelay =
+      localGroup &&
+      !plan.together &&
+      plan.selected.length === 1 &&
+      plan.selected[0] === plan.owner &&
+      !stopRelay(text)
     async function say(bot, stage, details = {}) {
       if (signal.aborted) return
+      const meta = {}
+      if (
+        localGroup &&
+        bot.id !== room.owner &&
+        (changesOriginal(text) || details.relay === 'keep-original')
+      ) {
+        meta.blockedOriginal = true
+        if (room.members.includes(bot.id) && taskKinds(bot).includes('writer'))
+          meta.newVersion = bot.id
+      }
       const seq = insert.run(
         session,
         turn,
@@ -693,7 +751,12 @@ export function team(ctx, db, sessions, services, settings, tasks) {
         }
       }
       try {
-        check()
+        const validate = () => {
+          check()
+          if (details.relay && scopeKey(room, botList(workspace)) !== key)
+            throw Error('成员或项目已变化，请重新点名')
+        }
+        validate()
         const result = await respond(
           ctx,
           services,
@@ -703,12 +766,13 @@ export function team(ctx, db, sessions, services, settings, tasks) {
             bot,
             signal,
             stage,
+            canRelay: canRelay && stage === 'answer',
             data: { ...data, ...details },
           },
           update,
-          check,
+          validate,
         )
-        check()
+        validate()
         // 只显示经过校验的分工。模型补写的指令既不展示为委托，也不传给工作台。
         if (stage === 'handoff') {
           const person = !result.guard && handoffTarget(result.text, roster, room.owner)
@@ -721,7 +785,7 @@ export function team(ctx, db, sessions, services, settings, tasks) {
             result.text = '建议由 @' + person.name + ' 按用户要求接手本轮创作。'
           } else result.text = '正在匹配有权限的创作成员。'
         }
-        finish.run('done', JSON.stringify({ ...result, channel }), seq)
+        finish.run('done', JSON.stringify({ ...result, channel, ...meta }), seq)
         return result.guard
           ? { name: bot.name, private: true }
           : publicText({ ...result, name: bot.name })
@@ -731,7 +795,7 @@ export function team(ctx, db, sessions, services, settings, tasks) {
           e.name === 'TimeoutError'
             ? '回复超时，请重试'
             : String(e.message || '回复失败').slice(0, 200)
-        finish.run('error', JSON.stringify({ error }), seq)
+        finish.run('error', JSON.stringify({ error, ...meta }), seq)
         return { name: bot.name, failed: true }
       } finally {
         run.partial.delete(seq)
@@ -762,28 +826,22 @@ export function team(ctx, db, sessions, services, settings, tasks) {
       }
       if (!work) {
         const [reply] = (await exchange(plan, say, signal)) || []
-        if (
-          !localGroup ||
-          plan.together ||
-          plan.selected.length !== 1 ||
-          plan.selected[0] !== plan.owner ||
-          !reply?.text ||
-          signal.aborted
+        if (!canRelay || !reply?.text || signal.aborted) return
+        const targets = relayTargets(reply.text, roster, room.owner)
+        if (!targets.length) return
+        const local = targets.filter((bot) => room.members.includes(bot.id))
+        const blocked = changesOriginal(text) || changesOriginal(reply.text)
+        check()
+        await Promise.all(
+          local.map((bot) => {
+            return say(bot, 'contribute', {
+              brief: reply,
+              participants: local.map((b) => ({ name: b.name, role: b.kind })),
+              relay: blocked ? 'keep-original' : 'reply',
+            })
+          }),
         )
-          return
-        const target = handoffTarget(reply.text, roster, room.owner)
-        if (!target) return
-        // 普通发言可邀请群成员接话，不能凭模型文字创建新任务或授予权限。
-        if (
-          room.members.includes(target.id) &&
-          /(?:请|让|找|帮我|安排|邀请|派人|交给|组织|分工|想请).{0,24}(?:回答|说说|补充|评审|点评|提意见|分析|给建议|讨论)/u.test(
-            text,
-          ) &&
-          !/不要|不用|别|取消|假设|举例|模拟|拒绝|[?？]/u.test(text)
-        ) {
-          check()
-          return say(target, 'contribute', { brief: reply })
-        }
+        if (signal.aborted || local.length === targets.length) return
         insert.run(
           session,
           turn,
@@ -794,7 +852,7 @@ export function team(ctx, db, sessions, services, settings, tasks) {
           'done',
           JSON.stringify({
             notice: true,
-            text: '尚未派单。请说明要交付的内容，已登记的任务可在任务卡查看。',
+            text: '尚未邀请群外成员。请在本群用 @ 点名并确认邀请。',
           }),
         )
         return

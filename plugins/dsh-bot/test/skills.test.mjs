@@ -36,6 +36,8 @@ test('本机方法按显式名称或用途查找，去重、权限过滤和文�
   )
   assert.ok(!JSON.stringify(items).includes(home))
   const use = (text) => skills.instructions('w', {}, signal, text)
+  assert.deepEqual((await use('角色就是课程评审方案的培训讲师')).used, [])
+  assert.deepEqual((await use('角色是培训讲师 $review')).used, ['review'])
   assert.match((await use('设计测试课程评审方案')).text, /独立指令/)
   assert.match((await use('请使用 $dupe')).text, /优先取宿主/)
   assert.doesNotMatch((await use('请使用 $dupe')).text, /不应选中/)

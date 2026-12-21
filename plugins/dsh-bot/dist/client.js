@@ -7213,8 +7213,9 @@ function validateGroup(group, roster) {
 }
 
 // src/group-work.mjs
+var changesOriginal = (text) => /清除|清空|清理掉|删掉|删除|移除|覆盖|替换原|清掉|抹掉/.test(text);
 function groupIntent(text, plan) {
-  if (!plan || plan.error || text.length > 2e3) return;
+  if (!plan || plan.error || text.length > 2e3 || changesOriginal(text)) return;
   let goal = withoutMentions(
     text.replace(/[@＠]小小瓦(?=[，,:：\s]|$)/gu, "\u5C0F\u5C0F\u74E6"),
     plan.tagged
@@ -7441,7 +7442,7 @@ function usePosts(call, sessionId, reload, roster, last) {
     away
   };
 }
-var Post = import_react16.default.memo(function Post2({ row, bot, quote, actions, group, canRetry }) {
+var Post = import_react16.default.memo(function Post2({ row, bot, quote, actions, group, canRetry, latest }) {
   const [copied, set] = (0, import_react16.useState)("");
   const mine = row.stage === "user";
   const busy = row.status === "running";
@@ -7504,6 +7505,10 @@ var Post = import_react16.default.memo(function Post2({ row, bot, quote, actions
           busy && /* @__PURE__ */ (0, import_jsx_runtime15.jsx)("span", { role: "status", className: "wt-typing", children: row.text ? "\u6B63\u5728\u8F93\u5165\u2026" : "\u6B63\u5728\u601D\u8003\u2026" }),
           row.needsSource && /* @__PURE__ */ (0, import_jsx_runtime15.jsx)("small", { children: "\u672C\u8F6E\u672A\u67E5\u8D44\u6599\uFF0C\u53EF\u5728\u300C\u68C0\u7D22\u8D44\u6599\u300D\u4E2D\u9009\u62E9\u539F\u6587\u3002" }),
           row.error && /* @__PURE__ */ (0, import_jsx_runtime15.jsx)("div", { role: "alert", children: row.error }),
+          (row.blockedOriginal || row.newVersion) && /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)("div", { role: "status", children: [
+            "\u6E05\u9664\u6216\u8986\u76D6\u65E7\u6210\u679C\u9700\u8981\u5355\u72EC\u786E\u8BA4\u3002\u672C\u8F6E\u672A\u6539\u52A8\u753B\u5E03\u3002",
+            latest && row.newVersion && /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(import_dsh_client_ui_primitives10.Button, { size: "sm", variant: "outline", onClick: () => actions.current.newVersion(row), children: "\u4FDD\u7559\u65E7\u7248\uFF0C\u53E6\u505A\u65B0\u7248" })
+          ] }),
           row.status === "cancelled" && /* @__PURE__ */ (0, import_jsx_runtime15.jsx)("span", { children: "\u5DF2\u505C\u6B62" }),
           /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)("div", { className: "wt-actions", children: [
             ok && /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)(import_dsh_client_ui_primitives10.Button, { size: "sm", "aria-label": "\u590D\u5236\u6D88\u606F", title: "\u590D\u5236\u6D88\u606F", onClick: copy, children: [
@@ -7522,7 +7527,7 @@ var Post = import_react16.default.memo(function Post2({ row, bot, quote, actions
                 children: /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(import_dsh_client_ui_primitives10.IconQuoteOutlineRegular, { size: 15 })
               }
             ),
-            ok && actions && !mine && !row.protected && taskLabel(bot) && bot.enabled && /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(import_dsh_client_ui_primitives10.Button, { size: "sm", onClick: () => actions.current.task(bot, row), children: taskLabel(bot) }),
+            ok && actions && !mine && !row.protected && !row.blockedOriginal && !row.newVersion && taskLabel(bot) && bot.enabled && /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(import_dsh_client_ui_primitives10.Button, { size: "sm", onClick: () => actions.current.task(bot, row), children: taskLabel(bot) }),
             canRetry && /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(import_dsh_client_ui_primitives10.Button, { size: "sm", variant: "outline", onClick: () => actions.current.retry(row), children: "\u91CD\u65B0\u63D0\u95EE" })
           ] })
         ] })
@@ -7757,6 +7762,20 @@ function Chat({
       sources: (row) => open(taskPanel, { view: "new", kind: "reader", goal: row.query }),
       tag,
       task,
+      newVersion: (row) => {
+        if (busy || active || pending) return;
+        if (text.trim() || quote) return fail("\u8BF7\u5148\u5904\u7406\u8F93\u5165\u6846\u4E2D\u7684\u8349\u7A3F\u6216\u5F15\u7528");
+        const writer = members.find((b) => b.enabled && b.id === row.newVersion);
+        if (!writer) return fail("\u6210\u5458\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u65B0\u9009\u62E9");
+        const recent = list.filter((m) => m.stage === "user" && !m.quote).slice(-3);
+        const count = recent.map((m) => m.text.match(/(\d{1,2})\s*条/u)?.[1]).reverse().find(Boolean);
+        const story = list.some(
+          (m) => m.turn === row.turn && /短剧|剧本|分镜|视频提示词/.test(m.text)
+        );
+        const goal = story ? (count ? count + "\u6761" : "") + "\u77ED\u5267\u5267\u672C\u3001\u5206\u955C\u548C\u89C6\u9891\u63D0\u793A\u8BCD" : "\u65B0\u7248\u6587\u7A3F";
+        mode(false);
+        fill("@" + writer.name + " \u4FDD\u7559\u65E7\u7248\uFF0C\u6309\u4E4B\u524D\u7684\u8981\u6C42\u91CD\u65B0\u521B\u4F5C" + goal + "\uFF0C\u53E6\u5B58\u5230\u753B\u5E03\u3002");
+      },
       retry,
       reply: (r) => {
         reply(r);
@@ -7781,6 +7800,7 @@ function Chat({
         Post,
         {
           row,
+          latest: !active && row.turn === list.at(-1).turn,
           quote: positions.get(row.quote),
           bot: data.roster.find((b) => b.id === row.bot),
           canRetry: ["error", "cancelled", "interrupted"].includes(row.status) && !active,

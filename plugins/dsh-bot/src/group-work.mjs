@@ -3,9 +3,17 @@ import { planTurn, withoutMentions, conversationText } from './team-routing.mjs'
 import { deliveryIntent, projectCandidate, taskCommand } from './routes.mjs'
 import { taskKinds, forTask } from './profiles.mjs'
 
+export const changesOriginal = (text) =>
+  /清除|清空|清理掉|删掉|删除|移除|覆盖|替换原|清掉|抹掉/.test(text)
+
+export const stopRelay = (text) =>
+  /不要(?:再|让|叫|找|请|转|派|通知|交给|@|＠)|不用(?:再|让|找|请|@|＠)|别(?:再|让|叫|找|转|派|@|＠)|先别|暂停|取消|停止|只(?:让|要)?(?:小瓦|群主|你)(?:自己)?(?:回答|说|来)|举例|假设|复述|模拟|翻译|不许|别做|不要执行|不用执行|^(?:算了|不用了|不用做|不做了)/u.test(
+    text,
+  )
+
 // 只有当前桌面用户的交付意图能进入任务管线。群消息里的模型发言不作为指令。
 export function groupIntent(text, plan) {
-  if (!plan || plan.error || text.length > 2000) return
+  if (!plan || plan.error || text.length > 2000 || changesOriginal(text)) return
   let goal = withoutMentions(
     text.replace(/[@＠]小小瓦(?=[，,:：\s]|$)/gu, '小小瓦'),
     plan.tagged,
@@ -195,28 +203,43 @@ export function handoffTarget(text, roster, owner) {
       return
     }
   }
+  const targets = relayTargets(text, roster, owner)
+  if (targets.length === 1) return targets[0]
+}
+
+// 普通发言只邀请接话。任务路由仍须唯一执行人，不能从群主文字构造写入指令。
+export function relayTargets(text, roster, owner) {
   const targets = new Set()
-  const clean = conversationText(String(text || '')).replace(/\*\*/g, '')
+  const clean = conversationText(String(text || ''))
+    .replace(/\*\*/g, '')
+    .replace(/^\s*#{1,6}\s+/gm, '')
   const sorted = [...roster].sort((a, b) => b.name.length - a.name.length)
   for (const line of clean.split(/[。；;\n]/u)) {
     if (/举例|假设|比如|示例|如果|复述|转述|引用|能否|[?？]/.test(line)) continue
-    for (const segment of line.split(/[，,](?=\s*[@＠])/u)) {
+    for (const segment of line.split(/[，,、](?=\s*[@＠])/u)) {
       const match = segment.match(
-        /^\s*(?:[-•]\s*)?(?:(?:安排如下|分工|交接|执行人|请|交给)[：:\s]*)?(?:[@＠]\s*|由)(.+)$/u,
+        /^\s*(?:[-*•]|\d{1,2}[.、)）]|[（(]\d{1,2}[)）])?\s*(?:(?:安排如下|分工|交接|执行人|下一节点|下一步|接下来|请|交给|任务分配)[：:\s]*)?(?:[@＠]\s*|由)(.+)$/u,
       )
       if (!match) continue
       const person = sorted.find((b) => match[1].startsWith(b.name))
       if (!person || !person.enabled || person.id === owner) continue
-      if (sorted.some((b) => b.id !== person.id && b.name === person.name)) return
-      const rest = match[1].slice(person.name.length).replace(/^[，,：:\s]+/u, '')
+      if (sorted.some((b) => b.id !== person.id && b.name === person.name)) return []
+      const rest = match[1]
+        .slice(person.name.length)
+        .replace(/^[，,：:\s]+/u, '')
+        .replace(/^你来|^你先|^你负责/u, '请')
       if (
-        /^(?:请|麻烦|接手|负责|按|开始|重新|帮忙|执行|回答|补充)/u.test(rest) &&
-        !/^(?:请|麻烦)?(?:先)?(?:不要|不必|不用|别|勿|暂停|停止|取消|暂缓)/u.test(rest)
+        /^(?:先|来|再|现在|继续|直接)?(?:请|麻烦|接手|负责|按|开始|重新|帮忙|执行|回答|回复|补充|清除|删除|清空|清理|写|做|生成|整理|分析|设计|制作|给出|说说|看看|评审|完成|开工|接着|跟进|处理|根据|把|用|帮我|检查|核对|输出)/u.test(
+          rest,
+        ) &&
+        !/^(?:请|麻烦|你|先|现在|也|暂时|直接|\s)*(?:不要|不必|不用|别|勿|暂停|停止|取消|暂缓|等待|等我|先等|不要再)/u.test(
+          rest,
+        )
       )
         targets.add(person)
     }
   }
-  if (targets.size === 1) return [...targets][0]
+  return [...targets]
 }
 
 export function waitForConfirmation(text, room, roster) {

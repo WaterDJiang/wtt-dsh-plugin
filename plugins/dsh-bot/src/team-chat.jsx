@@ -210,7 +210,7 @@ function usePosts(call, sessionId, reload, roster, last) {
   }
 }
 
-const Post = React.memo(function Post({ row, bot, quote, actions, group, canRetry }) {
+const Post = React.memo(function Post({ row, bot, quote, actions, group, canRetry, latest }) {
   const [copied, set] = useState('')
   const mine = row.stage === 'user'
   const busy = row.status === 'running'
@@ -280,6 +280,16 @@ const Post = React.memo(function Post({ row, bot, quote, actions, group, canRetr
         )}
         {row.needsSource && <small>本轮未查资料，可在「检索资料」中选择原文。</small>}
         {row.error && <div role="alert">{row.error}</div>}
+        {(row.blockedOriginal || row.newVersion) && (
+          <div role="status">
+            清除或覆盖旧成果需要单独确认。本轮未改动画布。
+            {latest && row.newVersion && (
+              <Button size="sm" variant="outline" onClick={() => actions.current.newVersion(row)}>
+                保留旧版，另做新版
+              </Button>
+            )}
+          </div>
+        )}
         {row.status === 'cancelled' && <span>已停止</span>}
         <div className="wt-actions">
           {ok && (
@@ -308,11 +318,18 @@ const Post = React.memo(function Post({ row, bot, quote, actions, group, canRetr
               <Quote size={15} />
             </Button>
           )}
-          {ok && actions && !mine && !row.protected && taskLabel(bot) && bot.enabled && (
-            <Button size="sm" onClick={() => actions.current.task(bot, row)}>
-              {taskLabel(bot)}
-            </Button>
-          )}
+          {ok &&
+            actions &&
+            !mine &&
+            !row.protected &&
+            !row.blockedOriginal &&
+            !row.newVersion &&
+            taskLabel(bot) &&
+            bot.enabled && (
+              <Button size="sm" onClick={() => actions.current.task(bot, row)}>
+                {taskLabel(bot)}
+              </Button>
+            )}
           {canRetry && (
             <Button size="sm" variant="outline" onClick={() => actions.current.retry(row)}>
               重新提问
@@ -569,6 +586,24 @@ export function Chat({
       sources: (row) => open(taskPanel, { view: 'new', kind: 'reader', goal: row.query }),
       tag,
       task,
+      newVersion: (row) => {
+        if (busy || active || pending) return
+        if (text.trim() || quote) return fail('请先处理输入框中的草稿或引用')
+        const writer = members.find((b) => b.enabled && b.id === row.newVersion)
+        if (!writer) return fail('成员已变化，请重新选择')
+        // 模板只预填到输入框。交付类型和数量由用户在发送前核对。
+        const recent = list.filter((m) => m.stage === 'user' && !m.quote).slice(-3)
+        const count = recent
+          .map((m) => m.text.match(/(\d{1,2})\s*条/u)?.[1])
+          .reverse()
+          .find(Boolean)
+        const story = list.some(
+          (m) => m.turn === row.turn && /短剧|剧本|分镜|视频提示词/.test(m.text),
+        )
+        const goal = story ? (count ? count + '条' : '') + '短剧剧本、分镜和视频提示词' : '新版文稿'
+        mode(false)
+        fill('@' + writer.name + ' 保留旧版，按之前的要求重新创作' + goal + '，另存到画布。')
+      },
       retry,
       reply: (r) => {
         reply(r)
@@ -593,6 +628,7 @@ export function Chat({
           <Post
             key={row.seq}
             row={row}
+            latest={!active && row.turn === list.at(-1).turn}
             quote={positions.get(row.quote)}
             bot={data.roster.find((b) => b.id === row.bot)}
             canRetry={['error', 'cancelled', 'interrupted'].includes(row.status) && !active}
