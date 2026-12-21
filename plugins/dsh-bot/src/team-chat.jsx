@@ -592,9 +592,11 @@ export function Chat({
         const writer = members.find((b) => b.enabled && b.id === row.newVersion)
         if (!writer) return fail('成员已变化，请重新选择')
         // 模板只预填到输入框。交付类型和数量由用户在发送前核对。
-        const recent = list.filter((m) => m.stage === 'user' && !m.quote).slice(-3)
+        const recent = list
+          .filter((m) => m.stage === 'user' && !m.quote && m.name === '我')
+          .slice(-4)
         const count = recent
-          .map((m) => m.text.match(/(\d{1,2})\s*条/u)?.[1])
+          .map((m) => m.text.match(/(?<!\d)([1-9]\d?|100)\s*条/u)?.[1])
           .reverse()
           .find(Boolean)
         const story = list.some(

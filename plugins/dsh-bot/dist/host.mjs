@@ -4780,7 +4780,7 @@ function relayTargets(text, roster, owner) {
       const person = sorted.find((b) => match[1].startsWith(b.name));
       if (!person || !person.enabled || person.id === owner) continue;
       if (sorted.some((b) => b.id !== person.id && b.name === person.name)) return [];
-      const rest = match[1].slice(person.name.length).replace(/^[，,：:\s]+/u, "").replace(/^你来|^你先|^你负责/u, "\u8BF7");
+      const rest = match[1].slice(person.name.length).replace(/^[，,：:\s]+/u, "").replace(/^下一步(?:[一二三两四五六七八九十\d]+件事)?[：:\s①②③④]*/u, "").replace(/^你来|^你先|^你负责/u, "\u8BF7");
       if (/^(?:先|来|再|现在|继续|直接)?(?:请|麻烦|接手|负责|按|开始|重新|帮忙|执行|回答|回复|补充|清除|删除|清空|清理|写|做|生成|整理|分析|设计|制作|给出|说说|看看|评审|完成|开工|接着|跟进|处理|根据|把|用|帮我|检查|核对|输出)/u.test(
         rest
       ) && !/^(?:请|麻烦|你|先|现在|也|暂时|直接|\s)*(?:不要|不必|不用|别|勿|暂停|停止|取消|暂缓|等待|等我|先等|不要再)/u.test(
@@ -6042,10 +6042,18 @@ function team(ctx, db, sessions, services, settings, tasks) {
     guard(session, workspace);
     if (checks) return { hidden: items.filter((r) => r.status === "restricted").map((r) => r.seq) };
     const last = items.at(-1);
-    if (!current && !before && room.type === "group" && last?.bot === room.owner && last.stage === "answer" && last.status === "done" && !last.notice && !last.protected && !last.jobId && changesOriginal(last.text)) {
-      const prior = rows[1] && unpack(rows[1]);
-      const writer = handoffTarget(last.text, roster, room.owner);
-      if (prior?.stage === "user" && prior.turn === last.turn && !prior.quote && !prior.channel && !prior.collaborate && !stopRelay(prior.text) && prior.scope?.room === room.revision && prior.scope.revision === settings.binding(session).revision && writer && room.members.includes(writer.id) && taskKinds(writer).includes("writer"))
+    if (!current && !before && room.type === "group" && last?.bot === room.owner && (last.stage === "answer" || last.stage === "summary") && last.status === "done" && !last.notice && !last.protected && !last.jobId && changesOriginal(last.text)) {
+      const origin = rows.find((row) => row.turn === last.turn && row.stage === "user");
+      const prior = origin && unpack(origin);
+      const participants = items.filter((row) => row.turn === last.turn);
+      const summary2 = last.stage === "summary";
+      const writers = summary2 ? roster.filter(
+        (bot) => bot.enabled && taskKinds(bot).includes("writer") && participants.some(
+          (row) => row.stage === "contribute" && row.bot === bot.id && row.name === bot.name && row.status === "done" && !row.protected
+        )
+      ) : [];
+      const writer = summary2 ? writers.length === 1 && writers[0] : handoffTarget(last.text, roster, room.owner);
+      if (prior?.stage === "user" && prior.turn === last.turn && !prior.quote && !prior.channel && !!prior.collaborate === summary2 && !participants.some((row) => row.jobId || row.newVersion) && !stopRelay(prior.text) && prior.scope?.room === room.revision && prior.scope.revision === settings.binding(session).revision && writer && room.members.includes(writer.id) && taskKinds(writer).includes("writer"))
         last.newVersion = writer.id;
     }
     const pending = room.type === "group" ? inbox.list(session, workspace, scopeKey(room, roster)).map(({ id, data, kind }) => ({

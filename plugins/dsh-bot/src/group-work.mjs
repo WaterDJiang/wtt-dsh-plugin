@@ -227,6 +227,7 @@ export function relayTargets(text, roster, owner) {
       const rest = match[1]
         .slice(person.name.length)
         .replace(/^[，,：:\s]+/u, '')
+        .replace(/^下一步(?:[一二三两四五六七八九十\d]+件事)?[：:\s①②③④]*/u, '')
         .replace(/^你来|^你先|^你负责/u, '请')
       if (
         /^(?:先|来|再|现在|继续|直接)?(?:请|麻烦|接手|负责|按|开始|重新|帮忙|执行|回答|回复|补充|清除|删除|清空|清理|写|做|生成|整理|分析|设计|制作|给出|说说|看看|评审|完成|开工|接着|跟进|处理|根据|把|用|帮我|检查|核对|输出)/u.test(

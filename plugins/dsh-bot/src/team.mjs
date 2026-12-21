@@ -423,21 +423,42 @@ export function team(ctx, db, sessions, services, settings, tasks) {
       !before &&
       room.type === 'group' &&
       last?.bot === room.owner &&
-      last.stage === 'answer' &&
+      (last.stage === 'answer' || last.stage === 'summary') &&
       last.status === 'done' &&
       !last.notice &&
       !last.protected &&
       !last.jobId &&
       changesOriginal(last.text)
     ) {
-      const prior = rows[1] && unpack(rows[1])
-      const writer = handoffTarget(last.text, roster, room.owner)
+      const origin = rows.find((row) => row.turn === last.turn && row.stage === 'user')
+      const prior = origin && unpack(origin)
+      const participants = items.filter((row) => row.turn === last.turn)
+      const summary = last.stage === 'summary'
+      const writers = summary
+        ? roster.filter(
+            (bot) =>
+              bot.enabled &&
+              taskKinds(bot).includes('writer') &&
+              participants.some(
+                (row) =>
+                  row.stage === 'contribute' &&
+                  row.bot === bot.id &&
+                  row.name === bot.name &&
+                  row.status === 'done' &&
+                  !row.protected,
+              ),
+          )
+        : []
+      const writer = summary
+        ? writers.length === 1 && writers[0]
+        : handoffTarget(last.text, roster, room.owner)
       if (
         prior?.stage === 'user' &&
         prior.turn === last.turn &&
         !prior.quote &&
         !prior.channel &&
-        !prior.collaborate &&
+        !!prior.collaborate === summary &&
+        !participants.some((row) => row.jobId || row.newVersion) &&
         !stopRelay(prior.text) &&
         prior.scope?.room === room.revision &&
         prior.scope.revision === settings.binding(session).revision &&

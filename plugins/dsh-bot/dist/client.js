@@ -7767,8 +7767,8 @@ function Chat({
         if (text.trim() || quote) return fail("\u8BF7\u5148\u5904\u7406\u8F93\u5165\u6846\u4E2D\u7684\u8349\u7A3F\u6216\u5F15\u7528");
         const writer = members.find((b) => b.enabled && b.id === row.newVersion);
         if (!writer) return fail("\u6210\u5458\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u65B0\u9009\u62E9");
-        const recent = list.filter((m) => m.stage === "user" && !m.quote).slice(-3);
-        const count = recent.map((m) => m.text.match(/(\d{1,2})\s*条/u)?.[1]).reverse().find(Boolean);
+        const recent = list.filter((m) => m.stage === "user" && !m.quote && m.name === "\u6211").slice(-4);
+        const count = recent.map((m) => m.text.match(/(?<!\d)([1-9]\d?|100)\s*条/u)?.[1]).reverse().find(Boolean);
         const story = list.some(
           (m) => m.turn === row.turn && /短剧|剧本|分镜|视频提示词/.test(m.text)
         );
