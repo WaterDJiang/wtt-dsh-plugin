@@ -174,6 +174,19 @@
       },
       "versions": [
         {
+          "version": "0.74.0",
+          "publishTimestamp": 1797861943,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/WaterDJiang/wtt-dsh-plugin",
+            "commit": "b508f94258ad28f8d0b61ba5d523a3eca0777b69",
+            "path": "plugins/dsh-creation-workbench"
+          },
+          "engines": {
+            "dsh": ">=0.2.1-rc.5 || >=0.2.2-rc.0"
+          }
+        },
+        {
           "version": "0.73.0",
           "publishTimestamp": 1797831309,
           "source": {
@@ -1028,6 +1041,19 @@
       },
       "versions": [
         {
+          "version": "0.6.0",
+          "publishTimestamp": 1797861943,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/WaterDJiang/wtt-dsh-plugin",
+            "commit": "b508f94258ad28f8d0b61ba5d523a3eca0777b69",
+            "path": "plugins/dsh-wanalysis"
+          },
+          "engines": {
+            "dsh": ">=0.2.1-rc.5 || >=0.2.2-rc.0 || >=0.3.0-rc.0"
+          }
+        },
+        {
           "version": "0.5.29",
           "publishTimestamp": 1797447700,
           "source": {
@@ -1394,6 +1420,19 @@
       },
       "versions": [
         {
+          "version": "0.10.0",
+          "publishTimestamp": 1797861943,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/WaterDJiang/wtt-dsh-plugin",
+            "commit": "b508f94258ad28f8d0b61ba5d523a3eca0777b69",
+            "path": "plugins/dsh-course-exam"
+          },
+          "engines": {
+            "dsh": ">=0.2.1-rc.5"
+          }
+        },
+        {
           "version": "0.9.0",
           "publishTimestamp": 1797447700,
           "source": {
@@ -1550,6 +1589,19 @@
       },
       "versions": [
         {
+          "version": "0.3.0",
+          "publishTimestamp": 1797861943,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/WaterDJiang/wtt-dsh-plugin",
+            "commit": "b508f94258ad28f8d0b61ba5d523a3eca0777b69",
+            "path": "plugins/dsh-knowledge"
+          },
+          "engines": {
+            "dsh": ">=0.3.0-rc.2"
+          }
+        },
+        {
           "version": "0.2.0",
           "publishTimestamp": 1797750025,
           "source": {
@@ -1597,8 +1649,8 @@
         "en": "WTT Bot"
       },
       "description": {
-        "zh": "小瓦在对话和群聊中调度机器人与已授权插件，串联创作、资料检索和出题。在群聊中确认把回复写入画布，或选中旧文字卡，逐次授权移除、替换和重新创作。",
-        "en": "Xiaowa coordinates bots and authorized plugins in chats and groups for writing, research and quizzes. Review group replies before saving them to the canvas, or authorize removal and replacement of specific text cards."
+        "zh": "让小瓦、机器人、群聊成员和 DSH Agent 调用已接入的创作、题库、行情和知识库功能。自动读取授权内容，逐次确认新增写入、覆盖、费用、权限变化或外发。",
+        "en": "Use workbench, quiz, market data and knowledge tools from WTT Bot and DSH agents. Confirm changes, spending and outbound actions individually."
       },
       "author": "Wattter (WTT)",
       "homepage": "https://github.com/WaterDJiang/wtt-dsh-plugin/tree/main/plugins/dsh-bot",
@@ -1653,6 +1705,19 @@
         "sortKeys": {}
       },
       "versions": [
+        {
+          "version": "0.18.0",
+          "publishTimestamp": 1797861943,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/WaterDJiang/wtt-dsh-plugin",
+            "commit": "b508f94258ad28f8d0b61ba5d523a3eca0777b69",
+            "path": "plugins/dsh-bot"
+          },
+          "engines": {
+            "dsh": ">=0.3.0-rc.2"
+          }
+        },
         {
           "version": "0.17.0",
           "publishTimestamp": 1797850355,
