@@ -114,6 +114,9 @@ export async function respond(ctx, services, task, update, check) {
   const skills = await services.skills?.instructions(workspace, bot, signal, data.question)
   const system = [
     prompt,
+    task.canvasApproval
+      ? '当前桌面群的公开文字回复可以在「画布操作」中由用户确认写入或选择旧卡。不要说系统禁止、需要下一轮或要求用户重复发送。仅有授权回执才能说明已执行。'
+      : '',
     data.discussionBeforeWork
       ? '本轮先研讨，随后系统会按用户明确要求和已有权限另行登记任务。提出具体创作建议，不要让用户重复下单，不得承诺已交付。'
       : '',
@@ -123,7 +126,7 @@ export async function respond(ctx, services, task, update, check) {
     data.relay
       ? '群主已点名你在当前群接话。直接给出你负责的内容，缺必要信息时只问一个具体问题。不要再点名其他人。当前没有新建任务，不能声称已派单或写入。' +
         (data.relay === 'keep-original'
-          ? '清除或覆盖原成果被阻止。简述新版如何调整，不要要求删除或替用户确认。'
+          ? '用户可通过回复下的「画布操作」选择具体旧卡并逐次授权。不要宣称系统禁止或要求另发指令，不能替用户确认。'
           : '')
       : steps[stage],
     skills?.text || '',

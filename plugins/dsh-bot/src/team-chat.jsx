@@ -1,3 +1,4 @@
+import { CanvasApproval } from './canvas-approval.jsx'
 import { groupIntent } from './group-work.mjs'
 import { TurnTask } from './turn-task.jsx'
 import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
@@ -280,10 +281,22 @@ const Post = React.memo(function Post({ row, bot, quote, actions, group, canRetr
         )}
         {row.needsSource && <small>本轮未查资料，可在「检索资料」中选择原文。</small>}
         {row.error && <div role="alert">{row.error}</div>}
-        {ok && row.chatOnly && !row.newVersion && <small>仅参与讨论，未创建交付任务</small>}
-        {(row.blockedOriginal || row.newVersion) && (
+        {ok && row.chatOnly && !row.canvasReceipt && !row.newVersion && (
+          <small>仅参与讨论，未创建交付任务</small>
+        )}
+        {row.canvasReceipt && (
           <div role="status">
-            清除或覆盖旧成果需要单独确认。本轮未改动画布。
+            {row.canvasReceipt.canvas} ·{' '}
+            {row.canvasReceipt.removed > 0 &&
+              '已移除 ' + row.canvasReceipt.removed + ' 张旧卡，可从工作台回收站恢复。'}
+            {row.canvasReceipt.version && '已写入「' + row.canvasReceipt.title + '」'}
+            {row.canvasReceipt.turn && '已提交新版委托，请查看后续任务。'}
+            {row.canvasReceipt.incomplete && '新版未核实，请先检查画布及任务记录。'}
+          </div>
+        )}
+        {!row.canvasReceipt && (row.blockedOriginal || row.newVersion) && (
+          <div role="status">
+            移除或替换旧卡需单独选卡确认。
             {latest && row.newVersion && (
               <Button size="sm" variant="outline" onClick={() => actions.current.newVersion(row)}>
                 保留旧版，另做新版
@@ -299,6 +312,20 @@ const Post = React.memo(function Post({ row, bot, quote, actions, group, canRetr
               {copied}
             </Button>
           )}
+          {group &&
+            latest &&
+            ok &&
+            !row.external &&
+            !row.protected &&
+            !row.notice &&
+            !row.jobId &&
+            !row.canvasReceipt &&
+            ['answer', 'contribute', 'summary'].includes(row.stage) &&
+            row.text && (
+              <Button size="sm" variant="outline" onClick={() => actions.current.canvas(row)}>
+                画布操作
+              </Button>
+            )}
           {ok && row.jobId && (
             <Button size="sm" onClick={() => actions.current.job(row.jobId)}>
               查看任务
@@ -369,6 +396,7 @@ export function Chat({
   const [error, fail] = useState('')
   const [busy, lock] = useState(false)
   const [pending, mark] = useState(null)
+  const [approval, setApproval] = useState(null)
   const [spaceRequest, requestSpace] = useState(null)
   const box = useRef(null),
     request = useRef(null),
@@ -587,6 +615,9 @@ export function Chat({
       sources: (row) => open(taskPanel, { view: 'new', kind: 'reader', goal: row.query }),
       tag,
       task,
+      canvas: (row) => {
+        if (!busy && !active && !pending) setApproval(row)
+      },
       newVersion: (row) => {
         if (busy || active || pending) return
         if (text.trim() || quote) return fail('请先处理输入框中的草稿或引用')
@@ -693,6 +724,18 @@ export function Chat({
   const shortcut = group ? '团队研讨' : taskLabel(owner)
   return (
     <section className="wt-chat" aria-label={name + (group ? '群聊' : '私聊')}>
+      {approval && (
+        <CanvasApproval
+          key={session + approval.seq}
+          row={approval}
+          call={call}
+          close={() => {
+            setApproval(null)
+            posts.sync()
+            reload()
+          }}
+        />
+      )}
       <header className="wt-top">
         <div className="wt-row">
           {trigger}

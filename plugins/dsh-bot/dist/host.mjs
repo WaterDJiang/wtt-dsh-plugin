@@ -4225,6 +4225,9 @@ async function inventory(ctx) {
   };
 }
 
+// src/canvas-approval.mjs
+import { randomUUID } from "node:crypto";
+
 // src/team-routing.mjs
 var chief = {
   id: "xiaowa",
@@ -4896,6 +4899,195 @@ function resumeWork(rows, text, room, roster, revision, lastJob) {
   }
 }
 
+// src/canvas-approval.mjs
+function canvasApprovals({ db, services, settings, current, start }) {
+  const pending = /* @__PURE__ */ new Map();
+  const expired = () => Error("\u672C\u6B21\u6388\u6743\u5DF2\u5931\u6548\uFF0C\u8BF7\u91CD\u65B0\u6838\u5BF9\u753B\u5E03");
+  const lookup = (session, workspace, seq) => {
+    const { room, roster, row, origin, scope } = current(session, workspace, seq);
+    const binding = settings.binding(session);
+    if (binding.readOnly) throw Error("\u5F53\u524D\u4E3A\u4EC5\u9884\u89C8\uFF0C\u8BF7\u5728\u4E0B\u65B9\u66F4\u6539\u672C\u6B21\u4F1A\u8BDD\u6743\u9650");
+    const api3 = services.get("canvas", "cards");
+    const projectId = binding.projectId;
+    if (!projectId) throw Error("\u8BF7\u5148\u5728\u4E0B\u65B9\u9009\u62E9\u5DE5\u4F5C\u533A\u548C\u753B\u5E03");
+    const boards = binding.canvas ? [binding.canvas] : api3.canvases(projectId);
+    if (boards.length !== 1) throw Error("\u8BF7\u5148\u5728\u4E0B\u65B9\u6307\u5B9A\u4E00\u5F20\u5DE5\u4F5C\u753B\u5E03");
+    const target = api3.check({ projectId, canvasId: binding.canvas?.canvasId || boards[0].id });
+    const project = api3.projects().find((item) => item.id === projectId);
+    if (!project || target.projectId !== projectId) throw expired();
+    const writers = roster.filter(
+      (b) => room.members.includes(b.id) && b.enabled && taskKinds(b).includes("writer") && forTask(b, "writer").rights.includes("write")
+    );
+    if (!writers.length) throw Error("\u7FA4\u5185\u6CA1\u6709\u53EF\u5199\u5165\u7684\u521B\u4F5C\u6210\u5458\uFF0C\u8BF7\u5148\u68C0\u67E5\u673A\u5668\u4EBA\u6743\u9650");
+    const cards = api3.cards(target).filter((c) => c.type === "text" && !c.cardId.startsWith("legacy:")).map((c) => ({
+      nodeId: c.nodeId,
+      cardId: c.cardId,
+      title: c.title,
+      versionId: c.headVersionId,
+      number: c.versions.find((v) => v.versionId === c.headVersionId)?.number
+    }));
+    const stamp = JSON.stringify([workspace, scope, target, project.name, row.turn, seq]);
+    return { room, roster, row, origin, target, project: project.name, writers, cards, stamp, api: api3 };
+  };
+  function validate(ticket, removed = false) {
+    if (pending.get(ticket.session) !== ticket || ticket.until < Date.now()) throw expired();
+    const now = lookup(ticket.session, ticket.workspace, ticket.seq);
+    if (now.stamp !== ticket.stamp) throw expired();
+    for (const card of ticket.selected || []) {
+      const item = now.cards.find((c) => c.nodeId === card.nodeId || c.cardId === card.cardId);
+      if (removed ? item : JSON.stringify(item) !== JSON.stringify(card))
+        throw Error(removed ? "\u5C1A\u672A\u6838\u5B9E\u65E7\u5361\u79FB\u9664\uFF0C\u8BF7\u5148\u68C0\u67E5\u753B\u5E03" : "\u65E7\u5361\u6216\u7248\u672C\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u65B0\u9009\u62E9");
+    }
+    return now;
+  }
+  function generation(ticket, now) {
+    const { room, roster, target } = now;
+    const text = "@" + ticket.writer.name + " " + ticket.goal;
+    const plan = planTurn(room, roster, text, false);
+    const input = { sessionId: ticket.session, turn: ticket.id, text, signature: plan.signature };
+    const { work } = groupScope(room, roster, plan, null, settings, services, input);
+    if (work?.kind !== "writer" || work.guest || work.lead?.id !== ticket.writer.id || work.chain?.questions != null || work.canvas && work.canvas.canvasId !== target.canvasId)
+      throw Error("\u8BF7\u5199\u660E\u5355\u72EC\u7684\u65B0\u7A3F\u8981\u6C42\uFF0C\u4F8B\u5982\u201C\u6309\u4E4B\u524D\u7684\u4E3B\u9898\u91CD\u65B0\u751F\u6210 10 \u6761\u77ED\u5267\u5267\u672C\uFF0C\u4EA4\u5230\u753B\u5E03\u201D");
+    if (work.project && !now.api.delegate) throw Error("\u8BF7\u5148\u66F4\u65B0\u5DE5\u4F5C\u53F0\u7684\u521B\u4F5C\u59D4\u6258\u80FD\u529B");
+    return input;
+  }
+  return async function run(p, workspace, signal) {
+    const session = p.sessionId;
+    const ticket = pending.get(session);
+    if (p.action === "team.canvasOpen") {
+      if (ticket?.busy && ticket.until > Date.now()) throw Error("\u4E0A\u6B21\u6388\u6743\u6B63\u5728\u6267\u884C\uFF0C\u8BF7\u7A0D\u540E\u6838\u5BF9\u753B\u5E03");
+      for (const [key3, item] of pending) if (item.until < Date.now()) pending.delete(key3);
+      const { stamp, target, project, writers, cards, origin } = lookup(session, workspace, p.seq);
+      const id = randomUUID();
+      pending.set(session, {
+        session,
+        workspace,
+        seq: p.seq,
+        id,
+        target,
+        stamp,
+        cards,
+        until: Date.now() + 3e5
+      });
+      return {
+        id,
+        target,
+        project,
+        cards,
+        writers: writers.map(({ id: id2, name: name2 }) => ({ id: id2, name: name2 })),
+        // 仅从本人当轮的明确新稿要求预填，模型回复不能成为执行指令。
+        goal: changesOriginal(origin.text) ? origin.text.match(
+          /[，,。；;\n]\s*(?:然后|之后|接着|再)\s*((?:请|帮我|按|重新|制作|生成|写|做|创作).{1,1850})$/su
+        )?.[1] || "" : ""
+      };
+    }
+    if (!ticket || ticket.workspace !== workspace || ticket.id !== p.id) throw expired();
+    if (p.action === "team.canvasCancel" && !ticket.finishing) {
+      pending.delete(session);
+      return { cancelled: true };
+    }
+    if (p.action === "team.canvasConfirm") {
+      if (ticket.busy || p.confirmed !== true) throw Error("\u9700\u8981\u672C\u4EBA\u9010\u6B21\u786E\u8BA4\uFF0C\u8BF7\u52FF\u91CD\u590D\u63D0\u4EA4");
+      const { mode, nodes } = p;
+      if (!["write", "remove", "replace", "generate"].includes(mode) || !Array.isArray(nodes) || nodes.length > 100 || new Set(nodes).size !== nodes.length || (mode === "write" ? nodes.length !== 0 : !nodes.length || p.risk !== true))
+        throw Error("\u8BF7\u9010\u9879\u9009\u62E9\u65E7\u5361\u5E76\u786E\u8BA4\u79FB\u9664\u98CE\u9669");
+      const selected = nodes.map((id) => ticket.cards.find((c) => c.nodeId === id));
+      if (selected.some((c) => !c)) throw Error("\u8BF7\u9009\u62E9\u5F53\u524D\u753B\u5E03\u5217\u51FA\u7684\u5361\u7247");
+      ticket.selected = selected;
+      const now = validate(ticket);
+      const writer = now.writers.find((b) => b.id === p.writer);
+      if (!writer) throw Error("\u8BF7\u9009\u62E9\u6709\u5199\u5165\u6743\u9650\u7684\u7FA4\u6210\u5458");
+      const goal = typeof p.goal === "string" ? p.goal.trim() : "";
+      if (mode === "generate" && (!goal || goal.length > 1900))
+        throw Error("\u8BF7\u586B\u5199 1 \u81F3 1900 \u5B57\u7684\u65B0\u7A3F\u8981\u6C42");
+      const title = typeof p.title === "string" ? p.title.trim() : "";
+      if (mode === "write" || mode === "replace") {
+        if (!title || title.length > 80 || /[\x00-\x1f]/.test(title))
+          throw Error("\u8BF7\u586B\u5199 1 \u81F3 80 \u5B57\u7684\u5361\u7247\u6807\u9898");
+        if (typeof p.markdown !== "string" || !p.markdown.trim() || p.markdown.length > 6e4)
+          throw Error("\u8BF7\u6838\u5BF9\u6B63\u6587\uFF0C\u6700\u591A 60000 \u5B57");
+      }
+      Object.assign(ticket, { writer, selected, mode, goal, title, markdown: p.markdown });
+      if (mode === "generate") generation(ticket, now);
+      ticket.busy = true;
+      return { target: now.target, selected };
+    }
+    if (!ticket.busy || ticket.finishing) throw expired();
+    if (p.action === "team.canvasCheck") {
+      try {
+        validate(ticket);
+      } catch (error) {
+        pending.delete(session);
+        throw error;
+      }
+      if (!ticket.selected.length || ticket.plan || typeof p.plan !== "string" || !p.plan)
+        throw expired();
+      ticket.plan = p.plan;
+      return { ok: true };
+    }
+    if (p.action !== "team.canvasFinish") throw expired();
+    const count = ticket.selected.length;
+    if (count && (!ticket.plan || p.removed !== ticket.plan)) throw Error("\u7F3A\u5C11\u5DE5\u4F5C\u53F0\u79FB\u9664\u56DE\u6267");
+    ticket.finishing = true;
+    let verified = false;
+    try {
+      const now = validate(ticket, true);
+      verified = true;
+      const receipt = {
+        removed: count,
+        canvas: now.target.title,
+        plan: ticket.plan,
+        writer: ticket.writer.name
+      };
+      if (ticket.mode === "generate") {
+        const result = start(generation(ticket, now), workspace);
+        if (!result.work) throw Error("\u672A\u80FD\u767B\u8BB0\u521B\u4F5C\uFF0C\u8BF7\u68C0\u67E5\u4EFB\u52A1\u8BB0\u5F55");
+        receipt.turn = result.turn;
+      } else if (ticket.mode !== "remove") {
+        const request2 = {
+          operationId: ticket.id,
+          target: now.target,
+          draft: { kind: "writer", title: ticket.title, markdown: ticket.markdown }
+        };
+        const check = () => validate(ticket, true);
+        let result;
+        try {
+          result = await now.api.publish(request2, check, signal);
+        } catch (e) {
+          result = await now.api.receipt(request2);
+          if (!result) throw e;
+        }
+        if (!result?.source?.versionId || result.validation?.operationId !== ticket.id)
+          throw Error("\u672A\u80FD\u6838\u5B9E\u65B0\u7248\u672C\uFF0C\u8BF7\u68C0\u67E5\u753B\u5E03");
+        receipt.version = result.source.versionId;
+        receipt.title = ticket.title;
+      }
+      db.prepare(
+        "UPDATE bot_post SET data=json_set(data,'$.canvasReceipt',json(?)) WHERE session=? AND seq=?"
+      ).run(JSON.stringify(receipt), session, ticket.seq);
+      return receipt;
+    } catch (error) {
+      if (count && verified) {
+        db.prepare(
+          "UPDATE bot_post SET data=json_set(data,'$.canvasReceipt',json(?)) WHERE session=? AND seq=?"
+        ).run(
+          JSON.stringify({
+            canvas: ticket.target.title,
+            removed: count,
+            plan: ticket.plan,
+            incomplete: true
+          }),
+          session,
+          ticket.seq
+        );
+      }
+      throw error;
+    } finally {
+      pending.delete(session);
+    }
+  };
+}
+
 // src/generation.mjs
 async function models(ctx) {
   const controller2 = ctx.get("modelController");
@@ -5079,7 +5271,7 @@ async function structured(ctx, route2, maxTokens, instructions, payload, beforeS
 }
 
 // src/catalog.mjs
-import { randomUUID } from "node:crypto";
+import { randomUUID as randomUUID2 } from "node:crypto";
 
 // src/work-graph.mjs
 function validateGraph(steps2) {
@@ -5280,7 +5472,7 @@ function preferences(db, services) {
       throw Error("\u5DF2\u6709\u540C\u540D\u673A\u5668\u4EBA");
     if (!p.id) {
       if (existing.length >= 50) throw Error("\u6BCF\u4E2A\u5DE5\u4F5C\u533A\u6700\u591A 50 \u4E2A\u673A\u5668\u4EBA");
-      p.id = randomUUID();
+      p.id = randomUUID2();
       p.revision = 0;
     } else if (profile(workspace, p.id, p.revision).kind !== p.kind)
       throw Error("\u4E0D\u80FD\u66F4\u6362\u5DF2\u5EFA\u673A\u5668\u4EBA\u7684\u7C7B\u578B");
@@ -5523,9 +5715,10 @@ async function respond(ctx, services, task, update, check) {
   const skills = await services.skills?.instructions(workspace, bot, signal, data.question);
   const system = [
     prompt,
+    task.canvasApproval ? "\u5F53\u524D\u684C\u9762\u7FA4\u7684\u516C\u5F00\u6587\u5B57\u56DE\u590D\u53EF\u4EE5\u5728\u300C\u753B\u5E03\u64CD\u4F5C\u300D\u4E2D\u7531\u7528\u6237\u786E\u8BA4\u5199\u5165\u6216\u9009\u62E9\u65E7\u5361\u3002\u4E0D\u8981\u8BF4\u7CFB\u7EDF\u7981\u6B62\u3001\u9700\u8981\u4E0B\u4E00\u8F6E\u6216\u8981\u6C42\u7528\u6237\u91CD\u590D\u53D1\u9001\u3002\u4EC5\u6709\u6388\u6743\u56DE\u6267\u624D\u80FD\u8BF4\u660E\u5DF2\u6267\u884C\u3002" : "",
     data.discussionBeforeWork ? "\u672C\u8F6E\u5148\u7814\u8BA8\uFF0C\u968F\u540E\u7CFB\u7EDF\u4F1A\u6309\u7528\u6237\u660E\u786E\u8981\u6C42\u548C\u5DF2\u6709\u6743\u9650\u53E6\u884C\u767B\u8BB0\u4EFB\u52A1\u3002\u63D0\u51FA\u5177\u4F53\u521B\u4F5C\u5EFA\u8BAE\uFF0C\u4E0D\u8981\u8BA9\u7528\u6237\u91CD\u590D\u4E0B\u5355\uFF0C\u4E0D\u5F97\u627F\u8BFA\u5DF2\u4EA4\u4ED8\u3002" : "",
     task.canRelay ? "\u4F60\u662F\u672C\u7FA4\u7FA4\u4E3B\u3002\u5982\u786E\u9700\u7FA4\u5185\u6210\u5458\u8865\u5145\uFF0C\u8BF7\u5355\u72EC\u4E00\u884C\u5199\u300C@\u6210\u5458\u540D \u8BF7\u2026\u300D\uFF0C\u4F7F\u7528 room.members \u4E2D\u5176\u4ED6\u6210\u5458\u7684\u5B8C\u6574\u59D3\u540D\u3002\u7CFB\u7EDF\u4F1A\u9080\u8BF7\u5BF9\u65B9\u5728\u672C\u8F6E\u63A5\u8BDD\u3002\u666E\u901A\u95F2\u804A\u65E0\u9700\u70B9\u540D\u3002\u4E0D\u8981\u627F\u8BFA\u6E05\u9664\u3001\u8986\u76D6\u6216\u81EA\u52A8\u5199\u5165\u3002" : "\u9664 handoff \u5206\u5DE5\u5916\uFF0C\u4E0D\u7528 @ \u6A21\u62DF\u4EA4\u63A5\u3002",
-    data.relay ? "\u7FA4\u4E3B\u5DF2\u70B9\u540D\u4F60\u5728\u5F53\u524D\u7FA4\u63A5\u8BDD\u3002\u76F4\u63A5\u7ED9\u51FA\u4F60\u8D1F\u8D23\u7684\u5185\u5BB9\uFF0C\u7F3A\u5FC5\u8981\u4FE1\u606F\u65F6\u53EA\u95EE\u4E00\u4E2A\u5177\u4F53\u95EE\u9898\u3002\u4E0D\u8981\u518D\u70B9\u540D\u5176\u4ED6\u4EBA\u3002\u5F53\u524D\u6CA1\u6709\u65B0\u5EFA\u4EFB\u52A1\uFF0C\u4E0D\u80FD\u58F0\u79F0\u5DF2\u6D3E\u5355\u6216\u5199\u5165\u3002" + (data.relay === "keep-original" ? "\u6E05\u9664\u6216\u8986\u76D6\u539F\u6210\u679C\u88AB\u963B\u6B62\u3002\u7B80\u8FF0\u65B0\u7248\u5982\u4F55\u8C03\u6574\uFF0C\u4E0D\u8981\u8981\u6C42\u5220\u9664\u6216\u66FF\u7528\u6237\u786E\u8BA4\u3002" : "") : steps[stage],
+    data.relay ? "\u7FA4\u4E3B\u5DF2\u70B9\u540D\u4F60\u5728\u5F53\u524D\u7FA4\u63A5\u8BDD\u3002\u76F4\u63A5\u7ED9\u51FA\u4F60\u8D1F\u8D23\u7684\u5185\u5BB9\uFF0C\u7F3A\u5FC5\u8981\u4FE1\u606F\u65F6\u53EA\u95EE\u4E00\u4E2A\u5177\u4F53\u95EE\u9898\u3002\u4E0D\u8981\u518D\u70B9\u540D\u5176\u4ED6\u4EBA\u3002\u5F53\u524D\u6CA1\u6709\u65B0\u5EFA\u4EFB\u52A1\uFF0C\u4E0D\u80FD\u58F0\u79F0\u5DF2\u6D3E\u5355\u6216\u5199\u5165\u3002" + (data.relay === "keep-original" ? "\u7528\u6237\u53EF\u901A\u8FC7\u56DE\u590D\u4E0B\u7684\u300C\u753B\u5E03\u64CD\u4F5C\u300D\u9009\u62E9\u5177\u4F53\u65E7\u5361\u5E76\u9010\u6B21\u6388\u6743\u3002\u4E0D\u8981\u5BA3\u79F0\u7CFB\u7EDF\u7981\u6B62\u6216\u8981\u6C42\u53E6\u53D1\u6307\u4EE4\uFF0C\u4E0D\u80FD\u66FF\u7528\u6237\u786E\u8BA4\u3002" : "") : steps[stage],
     skills?.text || "",
     ...needsSource ? [
       "\u6CA1\u6709\u5DF2\u9009\u62E9\u7684\u539F\u6587\u3002\u6B64\u65F6\u53EA\u53EF\u4EE5\u8BF4\u660E\u81EA\u5DF1\u7684\u80FD\u529B\u3001\u6F84\u6E05\u7528\u6237\u95EE\u9898\u6216\u89E3\u91CA\u5982\u4F55\u5728\u53F3\u4FA7\u7684\u4EFB\u52A1\u91CC\u9009\u62E9\u8D44\u6599\u3002\u4E0D\u8981\u7ED9\u51FA\u4E8B\u5B9E\u7ED3\u8BBA\uFF0C\u4E5F\u4E0D\u8981\u7F16\u9020\u4EFB\u4F55\u8D44\u6599\u548C\u5F15\u7528\u3002"
@@ -5576,10 +5769,10 @@ async function respond(ctx, services, task, update, check) {
 }
 
 // src/team.mjs
-import { randomUUID as randomUUID3 } from "node:crypto";
+import { randomUUID as randomUUID4 } from "node:crypto";
 
 // src/commission-store.mjs
-import { randomUUID as randomUUID2, createHash } from "node:crypto";
+import { randomUUID as randomUUID3, createHash } from "node:crypto";
 function atomic(db, write) {
   db.exec("SAVEPOINT bot_commission");
   try {
@@ -5601,7 +5794,7 @@ function questions(db) {
     CREATE INDEX IF NOT EXISTS bot_inbox ON bot_question(session,workspace,state,expires)`);
   const select = db.prepare("SELECT * FROM bot_question WHERE id=? AND session=? AND workspace=?");
   function open2(session, workspace, origin, kind, scope, data) {
-    const id = randomUUID2();
+    const id = randomUUID3();
     const expires = Date.now() + 36e5;
     const saved = db.prepare(
       `INSERT INTO bot_question VALUES(?,?,?,?,?,?,?,'open',NULL,?)
@@ -5917,6 +6110,7 @@ function team(ctx, db, sessions, services, settings, tasks) {
   async function visiblePost(row, roster, workspace, signal) {
     const { guard: permission, channel: internal, pending, scope, repeat, ...post } = row;
     if (post.status === "interrupted") post.error = "\u4E0A\u6B21\u56DE\u590D\u4E2D\u65AD\uFF0C\u672A\u81EA\u52A8\u91CD\u53D1";
+    if (internal) post.external = true;
     if (permission) {
       post.protected = true;
       try {
@@ -6326,9 +6520,9 @@ function team(ctx, db, sessions, services, settings, tasks) {
       const meta = {};
       if (details.relay === "reply" && /接手|执行|交付|生成|制作|开工|写入|落画布/.test(details.brief.text))
         meta.chatOnly = true;
-      if (localGroup && bot.id !== room.owner && (changesOriginal(text) || details.relay === "keep-original")) {
+      if (localGroup && (changesOriginal(text) || details.relay === "keep-original")) {
         meta.blockedOriginal = true;
-        if (room.members.includes(bot.id) && taskKinds(bot).includes("writer"))
+        if (bot.id !== room.owner && room.members.includes(bot.id) && taskKinds(bot).includes("writer"))
           meta.newVersion = bot.id;
       }
       const seq = insert.run(
@@ -6366,6 +6560,7 @@ function team(ctx, db, sessions, services, settings, tasks) {
             signal,
             stage,
             canRelay: canRelay && stage === "answer",
+            canvasApproval: localGroup && !work && !settings.binding(session).readOnly,
             data: {
               ...data,
               ...work && plan.together && { question: requestText, discussionBeforeWork: true },
@@ -6592,6 +6787,27 @@ function team(ctx, db, sessions, services, settings, tasks) {
       "SELECT DISTINCT json_extract(config,'$.session') AS session FROM bot_im WHERE workspace=?"
     ).all(workspace).map((r) => r.session);
   }
+  const canvas = canvasApprovals({
+    db,
+    services,
+    settings,
+    start,
+    current(session, workspace, seq) {
+      guard(session, workspace);
+      const room = roomFor(session);
+      const row = find(session, seq);
+      const user = db.prepare(
+        "SELECT * FROM bot_post WHERE session=? AND stage='user' ORDER BY seq DESC LIMIT 1"
+      ).get(session);
+      const origin = user && unpack(user);
+      const roster = botList(workspace);
+      if (room.type !== "group" || live.has(session) || !origin || origin.channel || origin.quote || origin.turn !== row.turn || row.channel || row.guard || row.jobId || row.notice || row.canvasReceipt || !["answer", "contribute", "summary"].includes(row.stage) || !row.text || !room.members.includes(row.bot) || !roster.some((b) => b.id === row.bot && b.enabled))
+        throw Error("\u8BF7\u4ECE\u5F53\u524D\u7FA4\u6700\u65B0\u4E00\u8F6E\u5DF2\u5B8C\u6210\u7684\u516C\u5F00\u56DE\u590D\u64CD\u4F5C");
+      if (origin.scope && (origin.scope.room !== room.revision || origin.scope.project && origin.scope.project !== settings.binding(session).projectId))
+        throw Error("\u7FA4\u6210\u5458\u6216\u5DE5\u4F5C\u9879\u76EE\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u65B0\u53D1\u8D77");
+      return { room, roster, row, origin, scope: scopeKey(room, roster) };
+    }
+  });
   async function run(p, workspace, signal) {
     const session = p.sessionId;
     switch (p.action) {
@@ -6641,6 +6857,12 @@ function team(ctx, db, sessions, services, settings, tasks) {
         if (group.title !== room.title) await rename(session, group.title);
         return roomFor(session);
       }
+      case "team.canvasOpen":
+      case "team.canvasConfirm":
+      case "team.canvasCheck":
+      case "team.canvasFinish":
+      case "team.canvasCancel":
+        return canvas(p, workspace, signal);
       case "team.history":
         return history(p, workspace, signal);
       case "team.send":
@@ -6673,7 +6895,7 @@ function team(ctx, db, sessions, services, settings, tasks) {
         return start(
           {
             sessionId: session,
-            turn: randomUUID3(),
+            turn: randomUUID4(),
             text,
             signature: planTurn(room, roster, text, false).signature
           },
@@ -6810,7 +7032,7 @@ function team(ctx, db, sessions, services, settings, tasks) {
 }
 
 // src/plugin-operations.mjs
-import { randomUUID as randomUUID4, createHash as createHash2 } from "node:crypto";
+import { randomUUID as randomUUID5, createHash as createHash2 } from "node:crypto";
 var valid2 = /^(?:@[\w.-]+\/)?[\w.-]+$/;
 var digest2 = (value) => createHash2("sha256").update(JSON.stringify(value)).digest("hex");
 var features = {
@@ -6881,7 +7103,7 @@ function pluginOperations(ctx, db, services, sessions, settings) {
   function register(api3) {
     if (!valid2.test(api3.name) || !api3.version || !Array.isArray(api3.actions) || providers2.has(api3.name) || typeof api3.allowed !== "function")
       throw Error("\u65E0\u6548\u6216\u91CD\u590D\u7684\u63D2\u4EF6\u767B\u8BB0");
-    const active2 = { api: api3, generation: randomUUID4() };
+    const active2 = { api: api3, generation: randomUUID5() };
     providers2.set(api3.name, active2);
     return () => {
       if (providers2.get(api3.name) === active2) providers2.delete(api3.name);
@@ -7039,7 +7261,7 @@ function pluginOperations(ctx, db, services, sessions, settings) {
 }
 
 // src/im.mjs
-import { randomBytes as randomBytes2, randomUUID as randomUUID5 } from "node:crypto";
+import { randomBytes as randomBytes2, randomUUID as randomUUID6 } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 
 // src/im-platforms.mjs
@@ -13051,7 +13273,7 @@ function messaging(ctx, db, sessions, settings, chats, assistant, drivers = adap
         cfg.owner = peer;
         cfg.person = person;
       }
-      cfg.version = randomUUID5();
+      cfg.version = randomUUID6();
       store.run(JSON.stringify(cfg), id);
       await link.client.send(chat, {
         text: group ? "\u5DF2\u63A5\u5165\u5F53\u524D\u7FA4\uFF0C\u4EC5\u54CD\u5E94\u914D\u5BF9\u6210\u5458\u7684 @ \u6D88\u606F\u3002" : "\u672C\u4EBA\u914D\u5BF9\u6210\u529F\uFF0C\u53EF\u4EE5\u76F4\u63A5\u53D1\u6D88\u606F\u4E86\u3002"
@@ -13153,14 +13375,14 @@ function messaging(ctx, db, sessions, settings, chats, assistant, drivers = adap
       } else if (p.action === "im.ungroup" && link) {
         link.pin = null;
         delete link.config.group;
-        link.config.version = randomUUID5();
+        link.config.version = randomUUID6();
         store.run(JSON.stringify(link.config), id);
       } else if (p.action === "im.connect" && !row || p.action === "im.route" && row) {
         const option = list(workspace).find(
           (o) => o.id === p.bot && o.kind === p.kind && o.revision === p.revision
         );
         if (!option) throw Error("\u63A5\u5F85\u5BF9\u8C61\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u65B0\u9009\u62E9");
-        const account = conf?.account || randomUUID5();
+        const account = conf?.account || randomUUID6();
         const fields = !row ? fieldsFor(id, p.fields) : null;
         if (fields) {
           try {
@@ -13178,8 +13400,8 @@ function messaging(ctx, db, sessions, settings, chats, assistant, drivers = adap
         const config = {
           ...conf,
           account,
-          version: randomUUID5(),
-          route: randomUUID5(),
+          version: randomUUID6(),
+          route: randomUUID6(),
           session,
           kind: option.kind,
           bot: option.id
@@ -16212,7 +16434,7 @@ function controller(ctx, db, sessions, skillHome) {
 }
 
 // src/host.mjs
-import { randomUUID as randomUUID6 } from "node:crypto";
+import { randomUUID as randomUUID7 } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { homedir as homedir2 } from "node:os";
 import { join as join2 } from "node:path";
@@ -16243,7 +16465,7 @@ async function identify({ agent, turn, step, signal, messages = [] }, next, owns
   const guidance = incoming.length === 1 && !started ? await support?.(agent.id, goal, signal) : "";
   const text = [identity, capabilitiesNow?.text, report(agent.id, turn), status, guidance].filter(Boolean).join("\n");
   const message = {
-    id: randomUUID6(),
+    id: randomUUID7(),
     role: "user",
     content: [{ type: "text", text }],
     source: { kind: name, form: "snapshot", sections: [{ name: "WTT Bot", text }] }
@@ -16283,7 +16505,7 @@ function registry(ctx, db) {
     const agents = ctx.get?.("agents");
     if (!agents?.create || !workspace2.attachSession)
       throw Error("\u5BBF\u4E3B\u4E0D\u652F\u6301\u72EC\u7ACB\u56E2\u961F\u4F1A\u8BDD\uFF0C\u8BF7\u5347\u7EA7 DSH");
-    const sessionId = randomUUID6(), time = Date.now();
+    const sessionId = randomUUID7(), time = Date.now();
     const seed = [
       { type: "turn/start", data: { turn: 1 } },
       {

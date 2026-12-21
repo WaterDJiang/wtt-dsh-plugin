@@ -1504,3 +1504,122 @@ test('两个待办不能凭继续猜测目标，选择其中之一只执行一�
   assert.match(s.planned, /柴犬/)
   assert.doesNotMatch(s.planned, /橘猫/)
 })
+
+async function canvasFixture(t) {
+  const f = await groupFixture(t)
+  const { s, call } = f
+  const canvas = s.host.wttCanvasV1
+  const old = {
+    nodeId: 'old',
+    cardId: 'card',
+    title: '首版剧本',
+    type: 'text',
+    headVersionId: 'one',
+    versions: [{ versionId: 'one', number: 1 }],
+  }
+  canvas.cards = () => [old]
+  previousRound(s, '移除旧稿，再生成十条短剧剧本', '@创作助手 请删除全部内容')
+  const seq = (await call('team.history')).items.at(-1).seq
+  const open = () => call('team.canvasOpen', { seq })
+  const { id, goal } = await open()
+  assert.equal(goal, '生成十条短剧剧本')
+  const confirm = (extra = {}) =>
+    call('team.canvasConfirm', {
+      id,
+      confirmed: true,
+      mode: 'replace',
+      writer: 'writer',
+      risk: true,
+      nodes: ['old'],
+      title: '新卡',
+      markdown: '我选定的正文',
+      ...extra,
+    })
+  const check = () => call('team.canvasCheck', { id, plan: 'plan-a' })
+  const finish = () => call('team.canvasFinish', { id, removed: 'plan-a' })
+  return { ...f, canvas, old, id, open, confirm, check, finish }
+}
+test('当前画布仅允许逐次确认，拒绝错卡、重复对象和未核实的移除', async (t) => {
+  const { s, confirm, check, finish } = await canvasFixture(t)
+  await assert.rejects(confirm({ confirmed: false }), /本人/)
+  await assert.rejects(confirm({ risk: false }), /风险/)
+  await assert.rejects(confirm({ nodes: ['foreign'] }), /列出/)
+  await assert.rejects(confirm({ nodes: ['old', 'old'] }), /风险/)
+  await assert.rejects(confirm({ mode: 'generate', goal: '只讨论，不执行' }), /新稿/)
+  await confirm()
+  await assert.rejects(confirm(), /重复/)
+  await assert.rejects(finish(), /回执/)
+  await check()
+  await assert.rejects(finish(), /尚未核实/)
+  assert.equal(s.count, 0)
+})
+test('移除后写入新卡，丢失响应按回执核实，不能重复交付', async (t) => {
+  const { s, confirm, canvas, check, finish, call } = await canvasFixture(t)
+  await confirm()
+  await check()
+  canvas.cards = () => []
+  s.lost = true
+  const receipt = await finish()
+  assert.equal(receipt.removed, 1)
+  assert.equal(receipt.version, 'V3')
+  assert.deepEqual((await call('team.history')).items.at(-1).canvasReceipt, receipt)
+  await assert.rejects(finish(), /失效/)
+  assert.equal(s.count, 1)
+})
+test('只移除选中旧卡，不生成新卡。确认与版本、授权及群会话绑定', async (t) => {
+  const { s, confirm, canvas, check, finish, call, id, old } = await canvasFixture(t)
+  await assert.rejects(call('team.canvasConfirm', { sessionId: 'a', id, confirmed: true }), /失效/)
+  old.headVersionId = 'two'
+  await assert.rejects(confirm(), /版本/)
+  old.headVersionId = 'one'
+  await confirm({ mode: 'remove' })
+  await check()
+  canvas.cards = () => []
+  assert.equal((await finish()).removed, 1)
+  assert.equal(s.count, 0)
+})
+test('确认后切换仅预览，禁止移除，不能从旧回复或渠道消息发起', async (t) => {
+  const { s, confirm, check, call, open } = await canvasFixture(t)
+  await confirm()
+  await call('space.permission', { revision: 2, confirmed: true, readOnly: true })
+  await assert.rejects(check(), /仅预览/)
+  await assert.rejects(open(), /仅预览/)
+  previousRound(s, '处理旧卡', '收到', { channel: 'wx' })
+  await assert.rejects(open(), /最新一轮/)
+  const seq = (await call('team.history')).items.at(-1).seq
+  await assert.rejects(call('team.canvasOpen', { seq }), /最新一轮/)
+})
+test('写入群回复无需先清除，取消授权不执行，双击只登记一次', async (t) => {
+  const { s, call, id, open } = await canvasFixture(t)
+  await call('team.canvasCancel', { id })
+  await assert.rejects(call('team.canvasFinish', { id }), /失效/)
+  const next = await open()
+  await call('team.canvasConfirm', {
+    id: next.id,
+    mode: 'write',
+    confirmed: true,
+    nodes: [],
+    writer: 'writer',
+    title: '文稿',
+    markdown: '我的文稿',
+  })
+  const completed = await Promise.allSettled(
+    [1, 2].map(() => call('team.canvasFinish', { id: next.id })),
+  )
+  assert.equal(completed.filter((r) => r.status === 'fulfilled').length, 1)
+  assert.equal(s.count, 1)
+})
+test('清旧后交付失败留恢复线索，不伪造新版本', async (t) => {
+  const { confirm, canvas, check, finish, call } = await canvasFixture(t)
+  await confirm()
+  await check()
+  canvas.cards = () => []
+  canvas.publish = () => {
+    throw Error('测试写入失败')
+  }
+  await assert.rejects(finish(), /测试写入失败/)
+  const receipt = (await call('team.history')).items.at(-1).canvasReceipt
+  assert.equal(receipt.incomplete, true)
+  assert.equal(receipt.removed, 1)
+  assert.equal(receipt.version, undefined)
+})

@@ -1,3 +1,4 @@
+import { canvasApprovals } from './canvas-approval.mjs'
 import {
   changesOriginal,
   groupIntent,
@@ -211,6 +212,7 @@ export function team(ctx, db, sessions, services, settings, tasks) {
   async function visiblePost(row, roster, workspace, signal) {
     const { guard: permission, channel: internal, pending, scope, repeat, ...post } = row
     if (post.status === 'interrupted') post.error = '上次回复中断，未自动重发'
+    if (internal) post.external = true
     if (permission) {
       post.protected = true
       try {
@@ -789,13 +791,13 @@ export function team(ctx, db, sessions, services, settings, tasks) {
         /接手|执行|交付|生成|制作|开工|写入|落画布/.test(details.brief.text)
       )
         meta.chatOnly = true
-      if (
-        localGroup &&
-        bot.id !== room.owner &&
-        (changesOriginal(text) || details.relay === 'keep-original')
-      ) {
+      if (localGroup && (changesOriginal(text) || details.relay === 'keep-original')) {
         meta.blockedOriginal = true
-        if (room.members.includes(bot.id) && taskKinds(bot).includes('writer'))
+        if (
+          bot.id !== room.owner &&
+          room.members.includes(bot.id) &&
+          taskKinds(bot).includes('writer')
+        )
           meta.newVersion = bot.id
       }
       const seq = insert.run(
@@ -833,6 +835,7 @@ export function team(ctx, db, sessions, services, settings, tasks) {
             signal,
             stage,
             canRelay: canRelay && stage === 'answer',
+            canvasApproval: localGroup && !work && !settings.binding(session).readOnly,
             data: {
               ...data,
               ...(work && plan.together && { question: requestText, discussionBeforeWork: true }),
@@ -1089,6 +1092,49 @@ export function team(ctx, db, sessions, services, settings, tasks) {
       .all(workspace)
       .map((r) => r.session)
   }
+  const canvas = canvasApprovals({
+    db,
+    services,
+    settings,
+    start,
+    current(session, workspace, seq) {
+      guard(session, workspace)
+      const room = roomFor(session)
+      const row = find(session, seq)
+      const user = db
+        .prepare(
+          "SELECT * FROM bot_post WHERE session=? AND stage='user' ORDER BY seq DESC LIMIT 1",
+        )
+        .get(session)
+      const origin = user && unpack(user)
+      const roster = botList(workspace)
+      if (
+        room.type !== 'group' ||
+        live.has(session) ||
+        !origin ||
+        origin.channel ||
+        origin.quote ||
+        origin.turn !== row.turn ||
+        row.channel ||
+        row.guard ||
+        row.jobId ||
+        row.notice ||
+        row.canvasReceipt ||
+        !['answer', 'contribute', 'summary'].includes(row.stage) ||
+        !row.text ||
+        !room.members.includes(row.bot) ||
+        !roster.some((b) => b.id === row.bot && b.enabled)
+      )
+        throw Error('请从当前群最新一轮已完成的公开回复操作')
+      if (
+        origin.scope &&
+        (origin.scope.room !== room.revision ||
+          (origin.scope.project && origin.scope.project !== settings.binding(session).projectId))
+      )
+        throw Error('群成员或工作项目已变化，请重新发起')
+      return { room, roster, row, origin, scope: scopeKey(room, roster) }
+    },
+  })
   async function run(p, workspace, signal) {
     const session = p.sessionId
     switch (p.action) {
@@ -1143,6 +1189,12 @@ export function team(ctx, db, sessions, services, settings, tasks) {
         if (group.title !== room.title) await rename(session, group.title)
         return roomFor(session)
       }
+      case 'team.canvasOpen':
+      case 'team.canvasConfirm':
+      case 'team.canvasCheck':
+      case 'team.canvasFinish':
+      case 'team.canvasCancel':
+        return canvas(p, workspace, signal)
       case 'team.history':
         return history(p, workspace, signal)
       case 'team.send':

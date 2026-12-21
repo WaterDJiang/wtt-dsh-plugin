@@ -1725,8 +1725,8 @@ __export(client_exports, {
   name: () => name
 });
 module.exports = __toCommonJS(client_exports);
-var import_react20 = __toESM(require("react"), 1);
-var import_dsh_client_ui_primitives13 = require("@deepseek-ai/dsh-client-ui-primitives");
+var import_react21 = __toESM(require("react"), 1);
+var import_dsh_client_ui_primitives14 = require("@deepseek-ai/dsh-client-ui-primitives");
 
 // src/history.mjs
 function conversations(ids, workspace, spaces, sessions) {
@@ -2614,7 +2614,7 @@ function SpacePicker({ api: api2, sessionId, open, request, clear }) {
   const patch = (part) => edit((o) => ({ ...o, ...part }));
   const fallback = projects.find((p) => p.id === state?.fallback);
   const label2 = state?.projectId ? state.name : "\u9009\u62E9\u9879\u76EE";
-  const modes3 = {
+  const modes4 = {
     list: "\u9009\u62E9\u5DE5\u4F5C\u533A",
     create: "\u65B0\u5EFA\u5DE5\u4F5C\u533A",
     manage: active?.name || "\u7BA1\u7406\u5DE5\u4F5C\u533A",
@@ -2650,7 +2650,7 @@ function SpacePicker({ api: api2, sessionId, open, request, clear }) {
       import_dsh_client_ui_primitives2.Modal,
       {
         open: true,
-        title: modes3[page],
+        title: modes4[page],
         className: "wt-modal wb-space-modal",
         closeLabel: "\u5173\u95ED",
         onClose: close,
@@ -7023,6 +7023,272 @@ function External({ platform, connected: row, data, busy, perform, visit }) {
   ] });
 }
 
+// src/canvas-approval.jsx
+var import_react16 = __toESM(require("react"), 1);
+var import_dsh_client_ui_primitives10 = require("@deepseek-ai/dsh-client-ui-primitives");
+var import_jsx_runtime15 = require("react/jsx-runtime");
+var modes3 = {
+  write: "\u628A\u56DE\u590D\u5199\u5165\u65B0\u5361",
+  remove: "\u4EC5\u79FB\u9664\u65E7\u5361",
+  replace: "\u5148\u79FB\u9664\uFF0C\u518D\u5199\u5165\u56DE\u590D",
+  generate: "\u5148\u79FB\u9664\uFF0C\u518D\u751F\u6210\u65B0\u7248"
+};
+async function recycle(projectId, action, data) {
+  const url = new URL("api/wtt-creation-workbench", document.baseURI);
+  url.searchParams.set("projectId", projectId);
+  const res = await fetch(url, {
+    method: "POST",
+    mode: "same-origin",
+    cache: "no-store",
+    redirect: "error",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ action, data })
+  });
+  const value = await res.json();
+  if (!res.ok || value.error) throw Error(value.error?.message || value.error || "\u5DE5\u4F5C\u53F0\u672A\u786E\u8BA4\u64CD\u4F5C");
+  return value;
+}
+function CanvasApproval({ row, call, close }) {
+  const [info, set] = (0, import_react16.useState)(null);
+  const [mode, choose2] = (0, import_react16.useState)("write");
+  const [title, name2] = (0, import_react16.useState)(
+    row.name + " \xB7 " + (row.text.replace(/[#*\s]+/g, " ").trim().slice(0, 26) || "\u7FA4\u804A\u6587\u7A3F")
+  );
+  const [markdown, edit] = (0, import_react16.useState)(row.text);
+  const [goal, change] = (0, import_react16.useState)("");
+  const [nodes, select] = (0, import_react16.useState)([]);
+  const [writer, assign] = (0, import_react16.useState)("");
+  const [risk, accept] = (0, import_react16.useState)(false);
+  const [busy, lock] = (0, import_react16.useState)(false);
+  const [error, fail] = (0, import_react16.useState)("");
+  const [ended, stop] = (0, import_react16.useState)(false);
+  const sending = (0, import_react16.useRef)(false);
+  const alive = (0, import_react16.useRef)(true);
+  const removing = mode !== "write";
+  const writing = mode === "write" || mode === "replace";
+  const generating = mode === "generate";
+  (0, import_react16.useEffect)(() => {
+    alive.current = true;
+    const c = new AbortController();
+    call("canvasOpen", { seq: row.seq }, c.signal).then((value) => {
+      if (c.signal.aborted) return;
+      set(value);
+      change(value.goal);
+      assign(
+        value.writers.find((w) => w.id === (row.newVersion || row.bot))?.id || value.writers[0].id
+      );
+    }).catch((e) => {
+      if (!c.signal.aborted) fail(e.message);
+    });
+    return () => {
+      alive.current = false;
+      c.abort();
+    };
+  }, [call, row.seq]);
+  function cancel() {
+    if (sending.current) return;
+    if (info) call("canvasCancel", { id: info.id }).catch(() => {
+    });
+    close();
+  }
+  async function commit() {
+    if (sending.current || ended || !info) return;
+    sending.current = true;
+    lock(true);
+    fail("");
+    let attempted = false, removed;
+    const id2 = info.id;
+    try {
+      const { target, selected } = await call("canvasConfirm", {
+        id: id2,
+        mode,
+        nodes: removing ? nodes : [],
+        writer,
+        confirmed: true,
+        risk,
+        ...writing && { title, markdown },
+        ...generating && { goal }
+      });
+      if (!alive.current) {
+        await call("canvasCancel", { id: id2 });
+        return;
+      }
+      if (removing) {
+        const plan = await recycle(target.projectId, "canvas-recycle-plan", {
+          requirementId: target.canvasId,
+          selections: selected.map(({ nodeId, versionId }) => ({ nodeId, versionId }))
+        });
+        if (!plan.id || plan.requirementId !== target.canvasId || plan.nodes?.length !== selected.length || selected.some(
+          (c, i) => plan.nodes[i].nodeId !== c.nodeId || plan.nodes[i].headVersionId !== c.versionId || plan.nodes[i].versionId !== c.versionId || plan.nodes[i].executionWarning
+        ))
+          throw Error("\u65E7\u5361\u7248\u672C\u6216\u6267\u884C\u72B6\u6001\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u65B0\u6838\u5BF9");
+        await call("canvasCheck", { id: id2, plan: plan.id });
+        if (!alive.current) {
+          await call("canvasCancel", { id: id2 });
+          return;
+        }
+        attempted = true;
+        const result = await recycle(target.projectId, "canvas-recycle-remove", {
+          planId: plan.id,
+          deleteFiles: false
+        });
+        if (result.state !== "removed" || result.id !== plan.id) throw Error("\u5DE5\u4F5C\u53F0\u672A\u8FD4\u56DE\u79FB\u9664\u56DE\u6267");
+        removed = result.id;
+      }
+      await call("canvasFinish", { id: id2, removed });
+      if (alive.current) close();
+    } catch (e) {
+      if (!alive.current) return;
+      const prefix = removed ? "\u5DF2\u79FB\u9664\u65E7\u5361\uFF0C\u53EF\u4ECE\u5DE5\u4F5C\u53F0\u56DE\u6536\u7AD9\u6062\u590D\u3002" : attempted ? "\u8BF7\u5148\u6838\u5BF9\u753B\u5E03\u548C\u56DE\u6536\u7AD9\uFF0C\u672A\u7EE7\u7EED\u751F\u6210\u3002" : "";
+      fail(prefix + e.message);
+      if (!attempted && generating && e.message.includes("\u8BF7\u5199\u660E\u5355\u72EC\u7684\u65B0\u7A3F\u8981\u6C42")) {
+        accept(false);
+        return;
+      }
+      stop(true);
+      await call("canvasCancel", { id: id2 }).catch(() => {
+      });
+    } finally {
+      sending.current = false;
+      if (alive.current) lock(false);
+    }
+  }
+  return /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(
+    import_dsh_client_ui_primitives10.Modal,
+    {
+      open: true,
+      title: "\u753B\u5E03\u64CD\u4F5C",
+      className: "wt-modal wt-approval",
+      closeLabel: "\u5173\u95ED",
+      onClose: cancel,
+      children: /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)("div", { className: "wt-form", children: [
+        !info && !error && /* @__PURE__ */ (0, import_jsx_runtime15.jsx)("span", { role: "status", children: "\u6B63\u5728\u6838\u5BF9\u5F53\u524D\u753B\u5E03\u2026" }),
+        info && /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)(import_jsx_runtime15.Fragment, { children: [
+          /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)("strong", { children: [
+            info.project,
+            " / ",
+            info.target.title
+          ] }),
+          /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)("fieldset", { disabled: busy || ended, onChange: () => accept(false), children: [
+            /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)("label", { children: [
+              "\u672C\u6B21\u64CD\u4F5C",
+              /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(
+                "select",
+                {
+                  value: mode,
+                  onChange: (e) => {
+                    choose2(e.target.value);
+                    select([]);
+                  },
+                  children: Object.entries(modes3).map(([key, label2]) => /* @__PURE__ */ (0, import_jsx_runtime15.jsx)("option", { value: key, children: label2 }, key))
+                }
+              )
+            ] }),
+            mode !== "remove" && info.writers.length > 1 && /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)("label", { children: [
+              "\u521B\u4F5C\u6210\u5458",
+              /* @__PURE__ */ (0, import_jsx_runtime15.jsx)("select", { value: writer, onChange: (e) => assign(e.target.value), children: info.writers.map((w) => /* @__PURE__ */ (0, import_jsx_runtime15.jsx)("option", { value: w.id, children: w.name }, w.id)) })
+            ] }),
+            removing && /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)("div", { children: [
+              /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)("strong", { children: [
+                "\u79FB\u9664\u6574\u5F20\u6587\u5B57\u5361 \xB7 \u5DF2\u9009 ",
+                nodes.length,
+                " \u5F20"
+              ] }),
+              !info.cards.length && /* @__PURE__ */ (0, import_jsx_runtime15.jsx)("p", { children: "\u5F53\u524D\u753B\u5E03\u6CA1\u6709\u53EF\u79FB\u9664\u7684\u6587\u5B57\u6210\u679C\u5361\u3002" }),
+              /* @__PURE__ */ (0, import_jsx_runtime15.jsx)("div", { className: "wt-old-list", children: info.cards.map((c) => /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)("label", { children: [
+                /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(
+                  "input",
+                  {
+                    type: "checkbox",
+                    checked: nodes.includes(c.nodeId),
+                    onChange: (e) => select(
+                      e.target.checked ? [...nodes, c.nodeId] : nodes.filter((id2) => id2 !== c.nodeId)
+                    )
+                  }
+                ),
+                /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)("span", { children: [
+                  c.title,
+                  " ",
+                  /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)("small", { children: [
+                    "v",
+                    c.number,
+                    " \xB7 ",
+                    c.cardId.slice(0, 8)
+                  ] })
+                ] })
+              ] }, c.nodeId)) })
+            ] }),
+            writing && /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)(import_jsx_runtime15.Fragment, { children: [
+              /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)("label", { children: [
+                "\u65B0\u5361\u6807\u9898",
+                /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(import_dsh_client_ui_primitives10.Input, { value: title, maxLength: 80, onChange: (e) => name2(e.target.value) })
+              ] }),
+              /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)("label", { children: [
+                "\u5199\u5165\u6B63\u6587",
+                /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(
+                  "textarea",
+                  {
+                    rows: 7,
+                    value: markdown,
+                    maxLength: 6e4,
+                    onChange: (e) => edit(e.target.value)
+                  }
+                )
+              ] })
+            ] }),
+            generating && /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)("label", { children: [
+              "\u4EA4\u7ED9",
+              info.writers.find((w) => w.id === writer)?.name,
+              "\u7684\u65B0\u4EFB\u52A1",
+              /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(
+                "textarea",
+                {
+                  value: goal,
+                  rows: 4,
+                  maxLength: 1900,
+                  placeholder: "\u6309\u4E4B\u524D\u7684\u4E3B\u9898\u91CD\u65B0\u751F\u6210 10 \u6761\u77ED\u5267\u5267\u672C\uFF0C\u4EA4\u5230\u753B\u5E03",
+                  onChange: (e) => change(e.target.value)
+                }
+              )
+            ] })
+          ] }),
+          removing && /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)("label", { className: "wt-risk", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(
+              "input",
+              {
+                type: "checkbox",
+                disabled: busy || ended || !nodes.length,
+                checked: risk,
+                onChange: (e) => accept(e.target.checked)
+              }
+            ),
+            /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)("span", { children: [
+              "\u6211\u786E\u8BA4\u5148\u79FB\u9664\u9009\u4E2D\u7684 ",
+              nodes.length,
+              " \u5F20\u5361\u3002\u6E90\u6587\u4EF6\u548C\u5386\u53F2\u7248\u672C\u4FDD\u7559\uFF0C",
+              mode !== "remove" && "\u65B0\u7248\u5931\u8D25\u4E0D\u4F1A\u81EA\u52A8\u64A4\u9500\uFF0C",
+              "\u53EF\u4ECE\u5DE5\u4F5C\u53F0\u56DE\u6536\u7AD9\u6062\u590D\u3002"
+            ] })
+          ] })
+        ] }),
+        error && /* @__PURE__ */ (0, import_jsx_runtime15.jsx)("div", { role: "alert", children: error }),
+        /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)("div", { className: "wt-row", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(import_dsh_client_ui_primitives10.Button, { variant: "outline", disabled: busy, onClick: cancel, children: ended || error ? "\u5173\u95ED" : "\u53D6\u6D88" }),
+          info && !ended && /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(
+            import_dsh_client_ui_primitives10.Button,
+            {
+              variant: "primary",
+              disabled: busy || writing && (!title.trim() || !markdown.trim()) || generating && !goal.trim() || removing && (!nodes.length || nodes.length > 100 || !risk),
+              onClick: commit,
+              children: busy ? "\u6B63\u5728\u6838\u5BF9\u56DE\u6267\u2026" : mode === "write" ? "\u786E\u8BA4\u5199\u5165" : "\u786E\u8BA4\u79FB\u9664 " + nodes.length + " \u5F20" + (generating ? "\u5E76\u751F\u6210" : mode === "replace" ? "\u5E76\u5199\u5165" : "")
+            }
+          )
+        ] })
+      ] })
+    }
+  );
+}
+
 // src/team-routing.mjs
 var chief = {
   id: "xiaowa",
@@ -7287,9 +7553,9 @@ function groupIntent(text, plan) {
 }
 
 // src/team-chat.jsx
-var import_react16 = __toESM(require("react"), 1);
-var import_dsh_client_ui_primitives10 = require("@deepseek-ai/dsh-client-ui-primitives");
-var import_jsx_runtime15 = require("react/jsx-runtime");
+var import_react17 = __toESM(require("react"), 1);
+var import_dsh_client_ui_primitives11 = require("@deepseek-ai/dsh-client-ui-primitives");
+var import_jsx_runtime16 = require("react/jsx-runtime");
 var labels2 = { code: { copyLabel: "\u590D\u5236\u4EE3\u7801", copiedLabel: "\u5DF2\u590D\u5236" }, footnotes: "\u6CE8\u91CA" };
 var stages = { plan: "\u5206\u5DE5", contribute: "\u534F\u4F5C", summary: "\u6C47\u603B" };
 var tasks = {
@@ -7326,20 +7592,20 @@ function taskInput(bot, text = "") {
   };
 }
 function usePosts(call, sessionId, reload, roster, last) {
-  const [list, update] = (0, import_react16.useState)(null);
-  const [questions, inbox] = (0, import_react16.useState)([]);
-  const [active, setActive] = (0, import_react16.useState)(null);
-  const [error, fail] = (0, import_react16.useState)("");
-  const [more, show] = (0, import_react16.useState)(false);
-  const loadedEarlier = (0, import_react16.useRef)(false);
-  const [version, refresh] = (0, import_react16.useState)(0);
-  const [previous, loading] = (0, import_react16.useState)(false);
-  const scroll = (0, import_react16.useRef)(null), pinned = (0, import_react16.useRef)(true), anchor = (0, import_react16.useRef)(null);
-  const [away, setAway] = (0, import_react16.useState)(false);
-  const revision = (0, import_react16.useRef)(null);
-  const request = (0, import_react16.useRef)(0);
+  const [list, update] = (0, import_react17.useState)(null);
+  const [questions, inbox] = (0, import_react17.useState)([]);
+  const [active, setActive] = (0, import_react17.useState)(null);
+  const [error, fail] = (0, import_react17.useState)("");
+  const [more, show] = (0, import_react17.useState)(false);
+  const loadedEarlier = (0, import_react17.useRef)(false);
+  const [version, refresh] = (0, import_react17.useState)(0);
+  const [previous, loading] = (0, import_react17.useState)(false);
+  const scroll = (0, import_react17.useRef)(null), pinned = (0, import_react17.useRef)(true), anchor = (0, import_react17.useRef)(null);
+  const [away, setAway] = (0, import_react17.useState)(false);
+  const revision = (0, import_react17.useRef)(null);
+  const request = (0, import_react17.useRef)(0);
   const sync = () => refresh((v) => v + 1);
-  (0, import_react16.useEffect)(() => {
+  (0, import_react17.useEffect)(() => {
     let timer, first, turn, serial;
     const abort = new AbortController();
     const ticket = ++request.current;
@@ -7382,7 +7648,7 @@ function usePosts(call, sessionId, reload, roster, last) {
   }, [call, version, reload, sessionId, last]);
   const restricted = list?.filter((r) => r.protected && r.status === "done").map((r) => r.seq).join(",");
   const profileKey = roster.map((p) => p.id + ":" + p.revision).join(",");
-  (0, import_react16.useEffect)(() => {
+  (0, import_react17.useEffect)(() => {
     if (!restricted) return;
     const ids = restricted.split(",").map(Number);
     let timer;
@@ -7423,14 +7689,14 @@ function usePosts(call, sessionId, reload, roster, last) {
     pinned.current = true;
     setAway(false);
   }
-  (0, import_react16.useLayoutEffect)(() => {
+  (0, import_react17.useLayoutEffect)(() => {
     if (!scroll.current) return;
     if (anchor.current) {
       scroll.current.scrollTop = scroll.current.scrollHeight - anchor.current.height + anchor.current.top;
       anchor.current = null;
     } else if (pinned.current) bottom();
   }, [list]);
-  (0, import_react16.useLayoutEffect)(() => {
+  (0, import_react17.useLayoutEffect)(() => {
     if (!scroll.current) return;
     const observer = new ResizeObserver(() => {
       if (pinned.current) bottom();
@@ -7470,8 +7736,8 @@ function usePosts(call, sessionId, reload, roster, last) {
     away
   };
 }
-var Post = import_react16.default.memo(function Post2({ row, bot, quote, actions, group, canRetry, latest }) {
-  const [copied, set] = (0, import_react16.useState)("");
+var Post = import_react17.default.memo(function Post2({ row, bot, quote, actions, group, canRetry, latest }) {
+  const [copied, set] = (0, import_react17.useState)("");
   const mine = row.stage === "user";
   const busy = row.status === "running";
   const ok = row.status === "done";
@@ -7488,7 +7754,7 @@ var Post = import_react16.default.memo(function Post2({ row, bot, quote, actions
     }
     setTimeout(() => set(""), 2e3);
   };
-  return /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)(
+  return /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)(
     "article",
     {
       className: "wt-post",
@@ -7496,33 +7762,33 @@ var Post = import_react16.default.memo(function Post2({ row, bot, quote, actions
       "data-status": row.status,
       "data-stage": row.stage,
       children: [
-        !mine && /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(Face, { bot: bot || { id: row.bot }, size: 30 }),
-        /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)("div", { className: "wt-copy", children: [
-          /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)("div", { className: "wt-byline", children: [
-            !mine && (group && bot?.enabled ? /* @__PURE__ */ (0, import_jsx_runtime15.jsx)("button", { title: "@" + bot.name, type: "button", onClick: () => actions.current.tag(bot), children: row.name }) : /* @__PURE__ */ (0, import_jsx_runtime15.jsx)("strong", { children: row.name })),
-            mine && row.name.startsWith("\u6211 \xB7 ") && /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)("small", { children: [
+        !mine && /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(Face, { bot: bot || { id: row.bot }, size: 30 }),
+        /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)("div", { className: "wt-copy", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)("div", { className: "wt-byline", children: [
+            !mine && (group && bot?.enabled ? /* @__PURE__ */ (0, import_jsx_runtime16.jsx)("button", { title: "@" + bot.name, type: "button", onClick: () => actions.current.tag(bot), children: row.name }) : /* @__PURE__ */ (0, import_jsx_runtime16.jsx)("strong", { children: row.name })),
+            mine && row.name.startsWith("\u6211 \xB7 ") && /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)("small", { children: [
               "\u6765\u81EA",
               row.name.slice(4)
             ] }),
-            stages[row.stage] && /* @__PURE__ */ (0, import_jsx_runtime15.jsx)("small", { children: stages[row.stage] }),
-            row.protected && /* @__PURE__ */ (0, import_jsx_runtime15.jsx)("small", { children: "\u4EC5\u4F60\u53EF\u89C1" }),
-            /* @__PURE__ */ (0, import_jsx_runtime15.jsx)("time", { dateTime: new Date(row.created).toISOString(), title: row.model, children: time })
+            stages[row.stage] && /* @__PURE__ */ (0, import_jsx_runtime16.jsx)("small", { children: stages[row.stage] }),
+            row.protected && /* @__PURE__ */ (0, import_jsx_runtime16.jsx)("small", { children: "\u4EC5\u4F60\u53EF\u89C1" }),
+            /* @__PURE__ */ (0, import_jsx_runtime16.jsx)("time", { dateTime: new Date(row.created).toISOString(), title: row.model, children: time })
           ] }),
-          !!row.skills?.length && /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)("small", { children: [
+          !!row.skills?.length && /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)("small", { children: [
             "\u5DF2\u52A0\u8F7D\u6280\u80FD \xB7 ",
             row.skills.join("\u3001")
           ] }),
-          !!row.skippedSkills?.length && /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)("small", { children: [
+          !!row.skippedSkills?.length && /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)("small", { children: [
             "\u672A\u52A0\u8F7D \xB7 ",
             row.skippedSkills.join("\u3001")
           ] }),
-          quote && /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)("blockquote", { children: [
+          quote && /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)("blockquote", { children: [
             quote.name,
             " \xB7 ",
             summary(quote.text || "\u4E0D\u53EF\u7528")
           ] }),
-          row.text && (mine ? /* @__PURE__ */ (0, import_jsx_runtime15.jsx)("div", { className: "wt-bubble", dir: "auto", children: row.text }) : /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(
-            import_dsh_client_ui_primitives10.MarkdownText,
+          row.text && (mine ? /* @__PURE__ */ (0, import_jsx_runtime16.jsx)("div", { className: "wt-bubble", dir: "auto", children: row.text }) : /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(
+            import_dsh_client_ui_primitives11.MarkdownText,
             {
               labels: labels2,
               text: row.text.replace(/!\[/g, "["),
@@ -7530,34 +7796,44 @@ var Post = import_react16.default.memo(function Post2({ row, bot, quote, actions
               omitHtml: true
             }
           )),
-          busy && /* @__PURE__ */ (0, import_jsx_runtime15.jsx)("span", { role: "status", className: "wt-typing", children: row.text ? "\u6B63\u5728\u8F93\u5165\u2026" : "\u6B63\u5728\u601D\u8003\u2026" }),
-          row.needsSource && /* @__PURE__ */ (0, import_jsx_runtime15.jsx)("small", { children: "\u672C\u8F6E\u672A\u67E5\u8D44\u6599\uFF0C\u53EF\u5728\u300C\u68C0\u7D22\u8D44\u6599\u300D\u4E2D\u9009\u62E9\u539F\u6587\u3002" }),
-          row.error && /* @__PURE__ */ (0, import_jsx_runtime15.jsx)("div", { role: "alert", children: row.error }),
-          ok && row.chatOnly && !row.newVersion && /* @__PURE__ */ (0, import_jsx_runtime15.jsx)("small", { children: "\u4EC5\u53C2\u4E0E\u8BA8\u8BBA\uFF0C\u672A\u521B\u5EFA\u4EA4\u4ED8\u4EFB\u52A1" }),
-          (row.blockedOriginal || row.newVersion) && /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)("div", { role: "status", children: [
-            "\u6E05\u9664\u6216\u8986\u76D6\u65E7\u6210\u679C\u9700\u8981\u5355\u72EC\u786E\u8BA4\u3002\u672C\u8F6E\u672A\u6539\u52A8\u753B\u5E03\u3002",
-            latest && row.newVersion && /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(import_dsh_client_ui_primitives10.Button, { size: "sm", variant: "outline", onClick: () => actions.current.newVersion(row), children: "\u4FDD\u7559\u65E7\u7248\uFF0C\u53E6\u505A\u65B0\u7248" })
+          busy && /* @__PURE__ */ (0, import_jsx_runtime16.jsx)("span", { role: "status", className: "wt-typing", children: row.text ? "\u6B63\u5728\u8F93\u5165\u2026" : "\u6B63\u5728\u601D\u8003\u2026" }),
+          row.needsSource && /* @__PURE__ */ (0, import_jsx_runtime16.jsx)("small", { children: "\u672C\u8F6E\u672A\u67E5\u8D44\u6599\uFF0C\u53EF\u5728\u300C\u68C0\u7D22\u8D44\u6599\u300D\u4E2D\u9009\u62E9\u539F\u6587\u3002" }),
+          row.error && /* @__PURE__ */ (0, import_jsx_runtime16.jsx)("div", { role: "alert", children: row.error }),
+          ok && row.chatOnly && !row.canvasReceipt && !row.newVersion && /* @__PURE__ */ (0, import_jsx_runtime16.jsx)("small", { children: "\u4EC5\u53C2\u4E0E\u8BA8\u8BBA\uFF0C\u672A\u521B\u5EFA\u4EA4\u4ED8\u4EFB\u52A1" }),
+          row.canvasReceipt && /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)("div", { role: "status", children: [
+            row.canvasReceipt.canvas,
+            " \xB7",
+            " ",
+            row.canvasReceipt.removed > 0 && "\u5DF2\u79FB\u9664 " + row.canvasReceipt.removed + " \u5F20\u65E7\u5361\uFF0C\u53EF\u4ECE\u5DE5\u4F5C\u53F0\u56DE\u6536\u7AD9\u6062\u590D\u3002",
+            row.canvasReceipt.version && "\u5DF2\u5199\u5165\u300C" + row.canvasReceipt.title + "\u300D",
+            row.canvasReceipt.turn && "\u5DF2\u63D0\u4EA4\u65B0\u7248\u59D4\u6258\uFF0C\u8BF7\u67E5\u770B\u540E\u7EED\u4EFB\u52A1\u3002",
+            row.canvasReceipt.incomplete && "\u65B0\u7248\u672A\u6838\u5B9E\uFF0C\u8BF7\u5148\u68C0\u67E5\u753B\u5E03\u53CA\u4EFB\u52A1\u8BB0\u5F55\u3002"
           ] }),
-          row.status === "cancelled" && /* @__PURE__ */ (0, import_jsx_runtime15.jsx)("span", { children: "\u5DF2\u505C\u6B62" }),
-          /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)("div", { className: "wt-actions", children: [
-            ok && /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)(import_dsh_client_ui_primitives10.Button, { size: "sm", "aria-label": "\u590D\u5236\u6D88\u606F", title: "\u590D\u5236\u6D88\u606F", onClick: copy, children: [
-              /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(import_dsh_client_ui_primitives10.IconCopyOutlineRegular, { size: 15 }),
+          !row.canvasReceipt && (row.blockedOriginal || row.newVersion) && /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)("div", { role: "status", children: [
+            "\u79FB\u9664\u6216\u66FF\u6362\u65E7\u5361\u9700\u5355\u72EC\u9009\u5361\u786E\u8BA4\u3002",
+            latest && row.newVersion && /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(import_dsh_client_ui_primitives11.Button, { size: "sm", variant: "outline", onClick: () => actions.current.newVersion(row), children: "\u4FDD\u7559\u65E7\u7248\uFF0C\u53E6\u505A\u65B0\u7248" })
+          ] }),
+          row.status === "cancelled" && /* @__PURE__ */ (0, import_jsx_runtime16.jsx)("span", { children: "\u5DF2\u505C\u6B62" }),
+          /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)("div", { className: "wt-actions", children: [
+            ok && /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)(import_dsh_client_ui_primitives11.Button, { size: "sm", "aria-label": "\u590D\u5236\u6D88\u606F", title: "\u590D\u5236\u6D88\u606F", onClick: copy, children: [
+              /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(import_dsh_client_ui_primitives11.IconCopyOutlineRegular, { size: 15 }),
               copied
             ] }),
-            ok && row.jobId && /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(import_dsh_client_ui_primitives10.Button, { size: "sm", onClick: () => actions.current.job(row.jobId), children: "\u67E5\u770B\u4EFB\u52A1" }),
-            ok && row.query && !mine && /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(import_dsh_client_ui_primitives10.Button, { size: "sm", onClick: () => actions.current.sources(row), children: "\u67E5\u770B\u6765\u6E90" }),
-            ok && actions && !row.protected && !row.notice && /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(
-              import_dsh_client_ui_primitives10.Button,
+            group && latest && ok && !row.external && !row.protected && !row.notice && !row.jobId && !row.canvasReceipt && ["answer", "contribute", "summary"].includes(row.stage) && row.text && /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(import_dsh_client_ui_primitives11.Button, { size: "sm", variant: "outline", onClick: () => actions.current.canvas(row), children: "\u753B\u5E03\u64CD\u4F5C" }),
+            ok && row.jobId && /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(import_dsh_client_ui_primitives11.Button, { size: "sm", onClick: () => actions.current.job(row.jobId), children: "\u67E5\u770B\u4EFB\u52A1" }),
+            ok && row.query && !mine && /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(import_dsh_client_ui_primitives11.Button, { size: "sm", onClick: () => actions.current.sources(row), children: "\u67E5\u770B\u6765\u6E90" }),
+            ok && actions && !row.protected && !row.notice && /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(
+              import_dsh_client_ui_primitives11.Button,
               {
                 size: "sm",
                 title: "\u5F15\u7528\u56DE\u590D",
                 "aria-label": "\u5F15\u7528\u56DE\u590D",
                 onClick: () => actions.current.reply(row),
-                children: /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(import_dsh_client_ui_primitives10.IconQuoteOutlineRegular, { size: 15 })
+                children: /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(import_dsh_client_ui_primitives11.IconQuoteOutlineRegular, { size: 15 })
               }
             ),
-            ok && actions && !mine && !row.protected && !row.blockedOriginal && !row.newVersion && taskLabel(bot) && bot.enabled && /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(import_dsh_client_ui_primitives10.Button, { size: "sm", onClick: () => actions.current.task(bot, row), children: taskLabel(bot) }),
-            canRetry && /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(import_dsh_client_ui_primitives10.Button, { size: "sm", variant: "outline", onClick: () => actions.current.retry(row), children: "\u91CD\u65B0\u63D0\u95EE" })
+            ok && actions && !mine && !row.protected && !row.blockedOriginal && !row.newVersion && taskLabel(bot) && bot.enabled && /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(import_dsh_client_ui_primitives11.Button, { size: "sm", onClick: () => actions.current.task(bot, row), children: taskLabel(bot) }),
+            canRetry && /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(import_dsh_client_ui_primitives11.Button, { size: "sm", variant: "outline", onClick: () => actions.current.retry(row), children: "\u91CD\u65B0\u63D0\u95EE" })
           ] })
         ] })
       ]
@@ -7583,16 +7859,17 @@ function Chat({
 }) {
   const session = room.session;
   const initial = drafts.get(session);
-  const [text, input] = (0, import_react16.useState)(initial?.text || "");
-  const [quote, reply] = (0, import_react16.useState)(initial?.quote || null);
-  const [together, mode] = (0, import_react16.useState)(initial?.together);
-  const [cursor, move] = (0, import_react16.useState)(-1);
-  const [index, choose2] = (0, import_react16.useState)(0);
-  const [error, fail] = (0, import_react16.useState)("");
-  const [busy, lock] = (0, import_react16.useState)(false);
-  const [pending, mark] = (0, import_react16.useState)(null);
-  const [spaceRequest, requestSpace] = (0, import_react16.useState)(null);
-  const box = (0, import_react16.useRef)(null), request = (0, import_react16.useRef)(null), alive = (0, import_react16.useRef)(true);
+  const [text, input] = (0, import_react17.useState)(initial?.text || "");
+  const [quote, reply] = (0, import_react17.useState)(initial?.quote || null);
+  const [together, mode] = (0, import_react17.useState)(initial?.together);
+  const [cursor, move] = (0, import_react17.useState)(-1);
+  const [index, choose2] = (0, import_react17.useState)(0);
+  const [error, fail] = (0, import_react17.useState)("");
+  const [busy, lock] = (0, import_react17.useState)(false);
+  const [pending, mark] = (0, import_react17.useState)(null);
+  const [approval, setApproval] = (0, import_react17.useState)(null);
+  const [spaceRequest, requestSpace] = (0, import_react17.useState)(null);
+  const box = (0, import_react17.useRef)(null), request = (0, import_react17.useRef)(null), alive = (0, import_react17.useRef)(true);
   const posts = usePosts(
     call,
     session,
@@ -7604,43 +7881,43 @@ function Chat({
   const members = group || mobile ? localMembers : data.roster;
   const { list, active } = posts;
   const name2 = group || mobile ? room.title : owner?.name || room.title;
-  const menu = (0, import_react16.useId)();
+  const menu = (0, import_react17.useId)();
   const match = !mobile && cursor >= 0 && /(?:^|[^a-zA-Z0-9._%+\-\\])[@＠]([^@＠\s，。！？、,:：]{0,36})$/u.exec(text.slice(0, cursor));
   const choices = match ? [
     ...members,
     ...group && match[1] ? data.roster.filter((b) => b.id !== chief.id && !room.members.includes(b.id)) : []
   ].filter((b) => b.enabled && b.name.toLowerCase().includes(match[1].toLowerCase())) : [];
   const selected = choices[index] || choices[0];
-  const positions = (0, import_react16.useMemo)(() => new Map(list?.map((m) => [m.seq, m])), [list]);
-  const plan = (0, import_react16.useMemo)(() => {
+  const positions = (0, import_react17.useMemo)(() => new Map(list?.map((m) => [m.seq, m])), [list]);
+  const plan = (0, import_react17.useMemo)(() => {
     try {
       return planTurn(room, data.roster, text, together);
     } catch (e) {
       return { error: e.message };
     }
   }, [text, together, room, data.roster]);
-  (0, import_react16.useLayoutEffect)(() => {
+  (0, import_react17.useLayoutEffect)(() => {
     const el = box.current;
     if (!el) return;
     el.style.height = "auto";
     el.style.height = Math.min(el.scrollHeight, 165) + "px";
   }, [text]);
-  (0, import_react16.useEffect)(() => {
+  (0, import_react17.useEffect)(() => {
     alive.current = true;
     box.current?.focus({ preventScroll: true });
     return () => {
       alive.current = false;
     };
   }, []);
-  (0, import_react16.useEffect)(() => {
+  (0, import_react17.useEffect)(() => {
     if (text || quote || together) drafts.set(session, { text, quote, together });
     else drafts.delete(session);
   }, [session, text, quote, together, drafts]);
-  (0, import_react16.useEffect)(() => {
+  (0, import_react17.useEffect)(() => {
     if (!pending || !list) return;
     if (list.some((row) => row.turn === pending.turn)) mark(null);
   }, [pending, list]);
-  (0, import_react16.useEffect)(() => {
+  (0, import_react17.useEffect)(() => {
     if (selected) document.getElementById(menu + selected.id)?.scrollIntoView({ block: "nearest" });
   }, [menu, selected]);
   function fill(value, pos = value.length, complete = true) {
@@ -7784,13 +8061,16 @@ function Chat({
       send();
     }
   }
-  const actions = (0, import_react16.useRef)(null);
-  (0, import_react16.useLayoutEffect)(() => {
+  const actions = (0, import_react17.useRef)(null);
+  (0, import_react17.useLayoutEffect)(() => {
     actions.current = {
       job: (jobId) => open(taskPanel, { view: "history", jobId }),
       sources: (row) => open(taskPanel, { view: "new", kind: "reader", goal: row.query }),
       tag,
       task,
+      canvas: (row) => {
+        if (!busy && !active && !pending) setApproval(row);
+      },
       newVersion: (row) => {
         if (busy || active || pending) return;
         if (text.trim() || quote) return fail("\u8BF7\u5148\u5904\u7406\u8F93\u5165\u6846\u4E2D\u7684\u8349\u7A3F\u6216\u5F15\u7528");
@@ -7812,10 +8092,10 @@ function Chat({
       }
     };
   });
-  const transcript = (0, import_react16.useMemo)(
+  const transcript = (0, import_react17.useMemo)(
     () => list?.map((row) => {
       const card = group && row.jobId && data.cards?.find((job) => job.id === row.jobId);
-      return card ? /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(
+      return card ? /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(
         TurnTask,
         {
           job: card,
@@ -7825,7 +8105,7 @@ function Chat({
           reload
         },
         row.seq
-      ) : /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(
+      ) : /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(
         Post,
         {
           row,
@@ -7873,18 +8153,31 @@ function Chat({
   const canSend = !!list && !busy && !pending && !!text.trim() && !plan.error && text.length <= 6e3;
   const sample = group ? members.some((b) => b.kind === "lesson") ? "\u7EC4\u7EC7\u5927\u5BB6\u8BBE\u8BA1\u4E00\u95E8 AI \u4F01\u4E1A\u57F9\u8BAD\u8BFE\u7A0B" : "\u8BF7\u5927\u5BB6\u5206\u522B\u4ECB\u7ECD\u81EA\u5DF1\u80FD\u5E2E\u6211\u5B8C\u6210\u4EC0\u4E48" : prompts[owner?.kind];
   const shortcut = group ? "\u56E2\u961F\u7814\u8BA8" : taskLabel(owner);
-  return /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)("section", { className: "wt-chat", "aria-label": name2 + (group ? "\u7FA4\u804A" : "\u79C1\u804A"), children: [
-    /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)("header", { className: "wt-top", children: [
-      /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)("div", { className: "wt-row", children: [
+  return /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)("section", { className: "wt-chat", "aria-label": name2 + (group ? "\u7FA4\u804A" : "\u79C1\u804A"), children: [
+    approval && /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(
+      CanvasApproval,
+      {
+        row: approval,
+        call,
+        close: () => {
+          setApproval(null);
+          posts.sync();
+          reload();
+        }
+      },
+      session + approval.seq
+    ),
+    /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)("header", { className: "wt-top", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)("div", { className: "wt-row", children: [
         trigger,
-        /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(Face, { bot: group ? null : owner, size: 30 }),
-        /* @__PURE__ */ (0, import_jsx_runtime15.jsx)("h2", { title: name2, children: name2 }),
-        group && /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)("small", { children: [
+        /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(Face, { bot: group ? null : owner, size: 30 }),
+        /* @__PURE__ */ (0, import_jsx_runtime16.jsx)("h2", { title: name2, children: name2 }),
+        group && /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)("small", { children: [
           members.length,
           " \u4F4D\u6210\u5458"
         ] }),
-        /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)(
-          import_dsh_client_ui_primitives10.Button,
+        /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)(
+          import_dsh_client_ui_primitives11.Button,
           {
             className: "wt-setting",
             size: "sm",
@@ -7892,30 +8185,30 @@ function Chat({
             "aria-label": mobile ? "\u7B2C\u4E09\u65B9\u8FDE\u63A5" : group ? "\u7FA4\u8BBE\u7F6E" : "\u673A\u5668\u4EBA\u8BBE\u7F6E",
             onClick: () => mobile ? channels() : group ? edit() : manage(owner?.id),
             children: [
-              /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(import_dsh_client_ui_primitives10.IconSettingsOutlineRegular, { size: 16 }),
-              /* @__PURE__ */ (0, import_jsx_runtime15.jsx)("span", { children: mobile ? "\u7B2C\u4E09\u65B9\u8FDE\u63A5" : group ? "\u7FA4\u8BBE\u7F6E" : "\u673A\u5668\u4EBA\u8BBE\u7F6E" })
+              /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(import_dsh_client_ui_primitives11.IconSettingsOutlineRegular, { size: 16 }),
+              /* @__PURE__ */ (0, import_jsx_runtime16.jsx)("span", { children: mobile ? "\u7B2C\u4E09\u65B9\u8FDE\u63A5" : group ? "\u7FA4\u8BBE\u7F6E" : "\u673A\u5668\u4EBA\u8BBE\u7F6E" })
             ]
           }
         )
       ] }),
-      group && /* @__PURE__ */ (0, import_jsx_runtime15.jsx)("div", { className: "wt-members", role: "group", "aria-label": "\u7FA4\u6210\u5458", children: members.map((bot) => /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)(
-        import_dsh_client_ui_primitives10.Button,
+      group && /* @__PURE__ */ (0, import_jsx_runtime16.jsx)("div", { className: "wt-members", role: "group", "aria-label": "\u7FA4\u6210\u5458", children: members.map((bot) => /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)(
+        import_dsh_client_ui_primitives11.Button,
         {
           size: "sm",
           disabled: !bot.enabled,
           title: "@" + bot.name,
           onClick: () => tag(bot),
           children: [
-            /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(Face, { bot, size: 20 }),
-            /* @__PURE__ */ (0, import_jsx_runtime15.jsx)("span", { children: bot.name }),
-            bot.id === room.owner && /* @__PURE__ */ (0, import_jsx_runtime15.jsx)("small", { children: "\u7FA4\u4E3B" }),
-            !bot.enabled && /* @__PURE__ */ (0, import_jsx_runtime15.jsx)("small", { children: "\u5DF2\u505C\u7528" })
+            /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(Face, { bot, size: 20 }),
+            /* @__PURE__ */ (0, import_jsx_runtime16.jsx)("span", { children: bot.name }),
+            bot.id === room.owner && /* @__PURE__ */ (0, import_jsx_runtime16.jsx)("small", { children: "\u7FA4\u4E3B" }),
+            !bot.enabled && /* @__PURE__ */ (0, import_jsx_runtime16.jsx)("small", { children: "\u5DF2\u505C\u7528" })
           ]
         },
         bot.id
       )) })
     ] }),
-    /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(
+    /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(
       "div",
       {
         className: "wt-flow",
@@ -7925,14 +8218,14 @@ function Chat({
         tabIndex: 0,
         role: "region",
         "aria-label": "\u804A\u5929\u8BB0\u5F55",
-        children: /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)("div", { className: "wt-width", children: [
-          posts.more && /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(import_dsh_client_ui_primitives10.Button, { className: "wt-older", size: "sm", disabled: posts.previous, onClick: posts.older, children: "\u52A0\u8F7D\u66F4\u65E9\u6D88\u606F" }),
-          !list && !posts.error && /* @__PURE__ */ (0, import_jsx_runtime15.jsx)("p", { role: "status", children: "\u6B63\u5728\u6253\u5F00\u5BF9\u8BDD\u2026" }),
-          list && !list.length && !pending && /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)("div", { className: "wt-empty", children: [
-            /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(Face, { bot: group ? null : owner, size: 48 }),
-            /* @__PURE__ */ (0, import_jsx_runtime15.jsx)("h3", { children: name2 }),
-            /* @__PURE__ */ (0, import_jsx_runtime15.jsx)("p", { children: group ? "\u7FA4\u4E3B" + owner?.name + "\u5148\u63A5\u8BDD\u3002\u8F93\u5165 @ \u6307\u5B9A\u6210\u5458\uFF0C\u6216\u8BA9\u56E2\u961F\u4E00\u8D77\u8BA8\u8BBA\u3002" : owner?.mission }),
-            sample && /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)(
+        children: /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)("div", { className: "wt-width", children: [
+          posts.more && /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(import_dsh_client_ui_primitives11.Button, { className: "wt-older", size: "sm", disabled: posts.previous, onClick: posts.older, children: "\u52A0\u8F7D\u66F4\u65E9\u6D88\u606F" }),
+          !list && !posts.error && /* @__PURE__ */ (0, import_jsx_runtime16.jsx)("p", { role: "status", children: "\u6B63\u5728\u6253\u5F00\u5BF9\u8BDD\u2026" }),
+          list && !list.length && !pending && /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)("div", { className: "wt-empty", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(Face, { bot: group ? null : owner, size: 48 }),
+            /* @__PURE__ */ (0, import_jsx_runtime16.jsx)("h3", { children: name2 }),
+            /* @__PURE__ */ (0, import_jsx_runtime16.jsx)("p", { children: group ? "\u7FA4\u4E3B" + owner?.name + "\u5148\u63A5\u8BDD\u3002\u8F93\u5165 @ \u6307\u5B9A\u6210\u5458\uFF0C\u6216\u8BA9\u56E2\u961F\u4E00\u8D77\u8BA8\u8BBA\u3002" : owner?.mission }),
+            sample && /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)(
               "button",
               {
                 type: "button",
@@ -7941,34 +8234,34 @@ function Chat({
                 onClick: () => fill(sample),
                 children: [
                   sample,
-                  /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(Glyph, { name: "next" })
+                  /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(Glyph, { name: "next" })
                 ]
               }
             )
           ] }),
           transcript,
-          pending && !list?.some((r) => r.turn === pending.turn) && /* @__PURE__ */ (0, import_jsx_runtime15.jsx)("div", { className: "wt-bubble wt-sending", children: pending.text })
+          pending && !list?.some((r) => r.turn === pending.turn) && /* @__PURE__ */ (0, import_jsx_runtime16.jsx)("div", { className: "wt-bubble wt-sending", children: pending.text })
         ] })
       }
     ),
-    /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)("div", { className: "wt-foot", children: [
-      posts.away && !selected && /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)(import_dsh_client_ui_primitives10.Button, { className: "wt-bottom", size: "sm", variant: "outline", onClick: posts.bottom, children: [
-        /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(import_dsh_client_ui_primitives10.IconChevronDownOutlineRegular, { size: 16 }),
+    /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)("div", { className: "wt-foot", children: [
+      posts.away && !selected && /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)(import_dsh_client_ui_primitives11.Button, { className: "wt-bottom", size: "sm", variant: "outline", onClick: posts.bottom, children: [
+        /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(import_dsh_client_ui_primitives11.IconChevronDownOutlineRegular, { size: 16 }),
         "\u56DE\u5230\u6700\u65B0"
       ] }),
-      /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)("div", { className: "wt-width", children: [
-        !!posts.questions.length && !active && /* @__PURE__ */ (0, import_jsx_runtime15.jsx)("div", { className: "wt-inbox", children: posts.questions.map((choice) => /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)(
+      /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)("div", { className: "wt-width", children: [
+        !!posts.questions.length && !active && /* @__PURE__ */ (0, import_jsx_runtime16.jsx)("div", { className: "wt-inbox", children: posts.questions.map((choice) => /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)(
           "div",
           {
             className: "wt-decision",
             role: "group",
             "aria-label": "\u786E\u8BA4\u672C\u6B21\u5206\u5DE5",
             children: [
-              /* @__PURE__ */ (0, import_jsx_runtime15.jsx)("b", { children: choice.names ? "\u9080\u8BF7\u7FA4\u5916\u6210\u5458\u53C2\u4E0E\u672C\u8F6E\uFF1F" : choice.empty ? "\u8FD9\u4E2A\u9879\u76EE\u8FD8\u6CA1\u6709\u753B\u5E03" : choice.boards ? "\u9009\u62E9\u753B\u5E03\u540E\u7EE7\u7EED" : choice.kind === "hold" ? "\u5F85\u4F60\u786E\u8BA4" : "\u8865\u5145\u540E\u7EE7\u7EED" }),
-              /* @__PURE__ */ (0, import_jsx_runtime15.jsx)("small", { children: choice.label }),
-              choice.names && /* @__PURE__ */ (0, import_jsx_runtime15.jsx)("small", { children: "\u4EC5\u5171\u4EAB\u672C\u8F6E\u4EFB\u52A1\u548C\u6240\u9700\u8D44\u6599\uFF0C\u4E0D\u52A0\u5165\u7FA4\u804A\u3002" }),
-              choice.boards ? choice.boards.map((b, i) => /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)(
-                import_dsh_client_ui_primitives10.Button,
+              /* @__PURE__ */ (0, import_jsx_runtime16.jsx)("b", { children: choice.names ? "\u9080\u8BF7\u7FA4\u5916\u6210\u5458\u53C2\u4E0E\u672C\u8F6E\uFF1F" : choice.empty ? "\u8FD9\u4E2A\u9879\u76EE\u8FD8\u6CA1\u6709\u753B\u5E03" : choice.boards ? "\u9009\u62E9\u753B\u5E03\u540E\u7EE7\u7EED" : choice.kind === "hold" ? "\u5F85\u4F60\u786E\u8BA4" : "\u8865\u5145\u540E\u7EE7\u7EED" }),
+              /* @__PURE__ */ (0, import_jsx_runtime16.jsx)("small", { children: choice.label }),
+              choice.names && /* @__PURE__ */ (0, import_jsx_runtime16.jsx)("small", { children: "\u4EC5\u5171\u4EAB\u672C\u8F6E\u4EFB\u52A1\u548C\u6240\u9700\u8D44\u6599\uFF0C\u4E0D\u52A0\u5165\u7FA4\u804A\u3002" }),
+              choice.boards ? choice.boards.map((b, i) => /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)(
+                import_dsh_client_ui_primitives11.Button,
                 {
                   size: "sm",
                   disabled: busy,
@@ -7979,11 +8272,11 @@ function Chat({
                   ]
                 },
                 b.id
-              )) : choice.empty ? /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)(import_jsx_runtime15.Fragment, { children: [
-                /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(import_dsh_client_ui_primitives10.Button, { size: "sm", onClick: () => open("wtt-creation-workbench"), children: "\u6253\u5F00\u5DE5\u4F5C\u53F0" }),
-                /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(import_dsh_client_ui_primitives10.Button, { size: "sm", disabled: busy, onClick: () => answer(choice), children: "\u5DF2\u65B0\u5EFA\uFF0C\u7EE7\u7EED" })
-              ] }) : /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(
-                import_dsh_client_ui_primitives10.Button,
+              )) : choice.empty ? /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)(import_jsx_runtime16.Fragment, { children: [
+                /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(import_dsh_client_ui_primitives11.Button, { size: "sm", onClick: () => open("wtt-creation-workbench"), children: "\u6253\u5F00\u5DE5\u4F5C\u53F0" }),
+                /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(import_dsh_client_ui_primitives11.Button, { size: "sm", disabled: busy, onClick: () => answer(choice), children: "\u5DF2\u65B0\u5EFA\uFF0C\u7EE7\u7EED" })
+              ] }) : /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(
+                import_dsh_client_ui_primitives11.Button,
                 {
                   size: "sm",
                   disabled: busy || choice.kind === "clarify" && !text.trim(),
@@ -7991,8 +8284,8 @@ function Chat({
                   children: choice.names ? "\u9080\u8BF7" + choice.names.join("\u3001") : choice.kind === "hold" ? "\u786E\u8BA4\u7EE7\u7EED" : "\u7528\u8F93\u5165\u6846\u5185\u5BB9\u8865\u5145"
                 }
               ),
-              /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(
-                import_dsh_client_ui_primitives10.Button,
+              /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(
+                import_dsh_client_ui_primitives11.Button,
                 {
                   size: "sm",
                   disabled: busy,
@@ -8004,15 +8297,15 @@ function Chat({
           },
           choice.questionId
         )) }),
-        posts.error && /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)("div", { role: "alert", children: [
+        posts.error && /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)("div", { role: "alert", children: [
           posts.error,
-          /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(import_dsh_client_ui_primitives10.Button, { size: "sm", onClick: posts.sync, children: "\u91CD\u8FDE" })
+          /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(import_dsh_client_ui_primitives11.Button, { size: "sm", onClick: posts.sync, children: "\u91CD\u8FDE" })
         ] }),
-        error && /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)("div", { role: "alert", children: [
+        error && /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)("div", { role: "alert", children: [
           error,
-          /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(import_dsh_client_ui_primitives10.Button, { size: "sm", onClick: () => fail(""), children: "\u5173\u95ED" })
+          /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(import_dsh_client_ui_primitives11.Button, { size: "sm", onClick: () => fail(""), children: "\u5173\u95ED" })
         ] }),
-        selected && /* @__PURE__ */ (0, import_jsx_runtime15.jsx)("div", { role: "listbox", id: menu, "aria-label": "\u70B9\u540D\u6210\u5458", className: "wt-menu", children: choices.map((bot) => /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)(
+        selected && /* @__PURE__ */ (0, import_jsx_runtime16.jsx)("div", { role: "listbox", id: menu, "aria-label": "\u70B9\u540D\u6210\u5458", className: "wt-menu", children: choices.map((bot) => /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)(
           "button",
           {
             type: "button",
@@ -8023,24 +8316,24 @@ function Chat({
             onMouseDown: (e) => e.preventDefault(),
             onClick: () => tag(bot),
             children: [
-              /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(Face, { bot, size: 24 }),
+              /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(Face, { bot, size: 24 }),
               bot.name,
-              group && room.owner === bot.id && /* @__PURE__ */ (0, import_jsx_runtime15.jsx)("small", { children: "\u7FA4\u4E3B" }),
-              group && !room.members.includes(bot.id) && /* @__PURE__ */ (0, import_jsx_runtime15.jsx)("small", { children: "\u7FA4\u5916 \xB7 \u9700\u9080\u8BF7" })
+              group && room.owner === bot.id && /* @__PURE__ */ (0, import_jsx_runtime16.jsx)("small", { children: "\u7FA4\u4E3B" }),
+              group && !room.members.includes(bot.id) && /* @__PURE__ */ (0, import_jsx_runtime16.jsx)("small", { children: "\u7FA4\u5916 \xB7 \u9700\u9080\u8BF7" })
             ]
           },
           bot.id
         )) }),
-        /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)("div", { className: "wt-box", children: [
-          quote && /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)("div", { className: "wt-reply", children: [
-            /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)("span", { children: [
+        /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)("div", { className: "wt-box", children: [
+          quote && /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)("div", { className: "wt-reply", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)("span", { children: [
               quote.name,
               " \xB7 ",
               summary(quote.text)
             ] }),
-            /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(import_dsh_client_ui_primitives10.Button, { size: "sm", "aria-label": "\u53D6\u6D88\u5F15\u7528", onClick: () => reply(null), children: /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(import_dsh_client_ui_primitives10.IconCloseOutlineRegular, { size: 14 }) })
+            /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(import_dsh_client_ui_primitives11.Button, { size: "sm", "aria-label": "\u53D6\u6D88\u5F15\u7528", onClick: () => reply(null), children: /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(import_dsh_client_ui_primitives11.IconCloseOutlineRegular, { size: 14 }) })
           ] }),
-          /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(
+          /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(
             "textarea",
             {
               ref: box,
@@ -8064,9 +8357,9 @@ function Chat({
               onKeyDown: keydown
             }
           ),
-          /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)("div", { className: "wt-sendrow", children: [
-            !mobile && /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(
-              import_dsh_client_ui_primitives10.Button,
+          /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)("div", { className: "wt-sendrow", children: [
+            !mobile && /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(
+              import_dsh_client_ui_primitives11.Button,
               {
                 size: "sm",
                 "aria-label": "\u70B9\u540D\u6210\u5458",
@@ -8076,8 +8369,8 @@ function Chat({
                 children: "@ \u6210\u5458"
               }
             ),
-            group ? /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)(
-              import_dsh_client_ui_primitives10.Button,
+            group ? /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)(
+              import_dsh_client_ui_primitives11.Button,
               {
                 size: "sm",
                 "aria-pressed": !!(plan.together ?? together),
@@ -8085,12 +8378,12 @@ function Chat({
                 className: "wt-round",
                 onClick: () => mode(!(plan.together ?? together)),
                 children: [
-                  /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(import_dsh_client_ui_primitives10.IconUsersOutlineRegular, { size: 16 }),
+                  /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(import_dsh_client_ui_primitives11.IconUsersOutlineRegular, { size: 16 }),
                   shortcut
                 ]
               }
-            ) : /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(
-              import_dsh_client_ui_primitives10.Button,
+            ) : /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(
+              import_dsh_client_ui_primitives11.Button,
               {
                 size: "sm",
                 disabled: !owner?.enabled,
@@ -8098,12 +8391,12 @@ function Chat({
                 children: shortcut || "\u914D\u7F6E\u80FD\u529B"
               }
             ),
-            /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)("small", { className: plan.error && !selected ? "wt-warn" : "", title: hint, children: [
+            /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)("small", { className: plan.error && !selected ? "wt-warn" : "", title: hint, children: [
               text.length > 5600 ? text.length + " / 6000 \xB7 " : "",
               hint
             ] }),
-            active ? /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(import_dsh_client_ui_primitives10.Button, { "aria-label": "\u505C\u6B62\u56DE\u590D", title: "\u505C\u6B62\u56DE\u590D", className: "wt-send", onClick: stop, children: /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(import_dsh_client_ui_primitives10.IconStopFillRegular, { size: 17 }) }) : /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(
-              import_dsh_client_ui_primitives10.Button,
+            active ? /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(import_dsh_client_ui_primitives11.Button, { "aria-label": "\u505C\u6B62\u56DE\u590D", title: "\u505C\u6B62\u56DE\u590D", className: "wt-send", onClick: stop, children: /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(import_dsh_client_ui_primitives11.IconStopFillRegular, { size: 17 }) }) : /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(
+              import_dsh_client_ui_primitives11.Button,
               {
                 variant: "primary",
                 "aria-label": "\u53D1\u9001",
@@ -8111,12 +8404,12 @@ function Chat({
                 disabled: !canSend,
                 className: "wt-send",
                 onClick: () => send(),
-                children: /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(import_dsh_client_ui_primitives10.IconSendOutlineRegular, { size: 18 })
+                children: /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(import_dsh_client_ui_primitives11.IconSendOutlineRegular, { size: 18 })
               }
             )
           ] })
         ] }),
-        /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(
+        /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(
           Tools,
           {
             sessionId: session,
@@ -8130,18 +8423,18 @@ function Chat({
     ] })
   ] });
 }
-var Invitations = import_react16.default.createContext(null);
+var Invitations = import_react17.default.createContext(null);
 function TurnAnswers({ turn: { turn } }) {
-  const scope = import_react16.default.useContext(Invitations);
+  const scope = import_react17.default.useContext(Invitations);
   const job = scope?.data.cards?.find((j) => j.turn === turn);
-  if (job) return /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(TurnTask, { ...scope, job }, job.id);
+  if (job) return /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(TurnTask, { ...scope, job }, job.id);
   if (!scope?.data.invites?.includes(turn)) return null;
-  return /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(Answers, { turn, ...scope }, scope.sessionId + ":" + turn);
+  return /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(Answers, { turn, ...scope }, scope.sessionId + ":" + turn);
 }
 function Answers({ turn, call, data }) {
-  const [rows, set] = (0, import_react16.useState)([]);
-  const [error, fail] = (0, import_react16.useState)("");
-  (0, import_react16.useEffect)(() => {
+  const [rows, set] = (0, import_react17.useState)([]);
+  const [error, fail] = (0, import_react17.useState)("");
+  (0, import_react17.useEffect)(() => {
     const request = new AbortController();
     let timer;
     async function read() {
@@ -8165,23 +8458,23 @@ function Answers({ turn, call, data }) {
       clearTimeout(timer);
     };
   }, [call, turn]);
-  return /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)("section", { "aria-label": "\u673A\u5668\u4EBA\u56DE\u590D", className: "wt-answers", children: [
-    error && /* @__PURE__ */ (0, import_jsx_runtime15.jsx)("div", { role: "alert", children: error }),
-    rows.map((row, index) => /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(Post, { row, bot: data.roster.find((b) => b.id === row.bot) }, index))
+  return /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)("section", { "aria-label": "\u673A\u5668\u4EBA\u56DE\u590D", className: "wt-answers", children: [
+    error && /* @__PURE__ */ (0, import_jsx_runtime16.jsx)("div", { role: "alert", children: error }),
+    rows.map((row, index) => /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(Post, { row, bot: data.roster.find((b) => b.id === row.bot) }, index))
   ] });
 }
 
 // src/team-view.jsx
-var import_react18 = __toESM(require("react"), 1);
-var import_dsh_client_ui_primitives12 = require("@deepseek-ai/dsh-client-ui-primitives");
+var import_react19 = __toESM(require("react"), 1);
+var import_dsh_client_ui_primitives13 = require("@deepseek-ai/dsh-client-ui-primitives");
 
 // src/conversations.jsx
-var import_react17 = __toESM(require("react"), 1);
-var import_dsh_client_ui_primitives11 = require("@deepseek-ai/dsh-client-ui-primitives");
-var import_jsx_runtime16 = require("react/jsx-runtime");
+var import_react18 = __toESM(require("react"), 1);
+var import_dsh_client_ui_primitives12 = require("@deepseek-ai/dsh-client-ui-primitives");
+var import_jsx_runtime17 = require("react/jsx-runtime");
 function useSnapshot(store) {
-  return (0, import_react17.useSyncExternalStore)(
-    (0, import_react17.useCallback)((fn) => store.subscribe(fn), [store]),
+  return (0, import_react18.useSyncExternalStore)(
+    (0, import_react18.useCallback)((fn) => store.subscribe(fn), [store]),
     () => store.getSnapshot()
   );
 }
@@ -8198,20 +8491,20 @@ function Conversations({
 }) {
   const spaces = useSnapshot(ctx.workspaces.list);
   const sessions = useSnapshot(ctx.sessions.list);
-  const all = (0, import_react17.useMemo)(
+  const all = (0, import_react18.useMemo)(
     () => conversations(ids, workspace, spaces, sessions),
     [ids, workspace, spaces, sessions]
   );
-  const [archive, toggle2] = (0, import_react17.useState)(false);
-  const [menu, more] = (0, import_react17.useState)(null);
-  const [dialog, prompt] = (0, import_react17.useState)(null);
-  const [title, edit] = (0, import_react17.useState)("");
-  const [busy, lock] = (0, import_react17.useState)(false);
-  const [error, fail] = (0, import_react17.useState)("");
-  const [limit2, show] = (0, import_react17.useState)(30);
+  const [archive, toggle2] = (0, import_react18.useState)(false);
+  const [menu, more] = (0, import_react18.useState)(null);
+  const [dialog, prompt] = (0, import_react18.useState)(null);
+  const [title, edit] = (0, import_react18.useState)("");
+  const [busy, lock] = (0, import_react18.useState)(false);
+  const [error, fail] = (0, import_react18.useState)("");
+  const [limit2, show] = (0, import_react18.useState)(30);
   const query = term.trim().toLowerCase();
-  const [hits, setHits] = (0, import_react17.useState)(null);
-  (0, import_react17.useEffect)(() => {
+  const [hits, setHits] = (0, import_react18.useState)(null);
+  (0, import_react18.useEffect)(() => {
     if (!query || !ctx.sessions.search) {
       setHits(null);
       return;
@@ -8301,11 +8594,11 @@ function Conversations({
     }
   };
   const today = /* @__PURE__ */ new Date();
-  return /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)("section", { className: "wt-history", "aria-label": "\u5386\u53F2\u5BF9\u8BDD", children: [
-    /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)("div", { className: "wt-section", children: [
-      /* @__PURE__ */ (0, import_jsx_runtime16.jsx)("h3", { children: archive ? "\u5DF2\u5F52\u6863" : "\u5386\u53F2\u5BF9\u8BDD" }),
-      /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(
-        import_dsh_client_ui_primitives11.Button,
+  return /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)("section", { className: "wt-history", "aria-label": "\u5386\u53F2\u5BF9\u8BDD", children: [
+    /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)("div", { className: "wt-section", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("h3", { children: archive ? "\u5DF2\u5F52\u6863" : "\u5386\u53F2\u5BF9\u8BDD" }),
+      /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(
+        import_dsh_client_ui_primitives12.Button,
         {
           size: "sm",
           variant: "ghost",
@@ -8318,18 +8611,18 @@ function Conversations({
         }
       )
     ] }),
-    error && !dialog && /* @__PURE__ */ (0, import_jsx_runtime16.jsx)("div", { role: "alert", children: error }),
-    /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)("div", { className: "wt-past", children: [
-      query && hits?.query === query && hits.unavailable && !rows.length && /* @__PURE__ */ (0, import_jsx_runtime16.jsx)("p", { role: "status", children: "\u6682\u65F6\u53EA\u80FD\u6309\u6807\u9898\u548C\u7F16\u53F7\u67E5\u627E\u5BF9\u8BDD" }),
-      !rows.length && /* @__PURE__ */ (0, import_jsx_runtime16.jsx)("p", { role: "status", children: query ? ctx.sessions.search && hits?.query !== query ? "\u6B63\u5728\u641C\u7D22\u2026" : "\u6CA1\u6709\u5339\u914D\u7684\u5BF9\u8BDD" : archive ? "\u6682\u65E0\u5F52\u6863" : "\u6682\u65E0\u5386\u53F2\u5BF9\u8BDD" }),
+    error && !dialog && /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("div", { role: "alert", children: error }),
+    /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)("div", { className: "wt-past", children: [
+      query && hits?.query === query && hits.unavailable && !rows.length && /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("p", { role: "status", children: "\u6682\u65F6\u53EA\u80FD\u6309\u6807\u9898\u548C\u7F16\u53F7\u67E5\u627E\u5BF9\u8BDD" }),
+      !rows.length && /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("p", { role: "status", children: query ? ctx.sessions.search && hits?.query !== query ? "\u6B63\u5728\u641C\u7D22\u2026" : "\u6CA1\u6709\u5339\u914D\u7684\u5BF9\u8BDD" : archive ? "\u6682\u65E0\u5F52\u6863" : "\u6682\u65E0\u5386\u53F2\u5BF9\u8BDD" }),
       rows.slice(0, limit2).map((row, index) => {
         const { id: id2, title: title2, pin, running } = row;
         const section = dayLabel(row, today);
         const pinned = pin != null;
-        return /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)(import_react17.default.Fragment, { children: [
-          (!index || section !== dayLabel(rows[index - 1], today)) && /* @__PURE__ */ (0, import_jsx_runtime16.jsx)("h4", { children: section }),
-          /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)("div", { className: "wt-past-row", "data-selected": id2 === sessionId, children: [
-            archive ? /* @__PURE__ */ (0, import_jsx_runtime16.jsx)("span", { title: title2, children: title2 }) : /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(
+        return /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)(import_react18.default.Fragment, { children: [
+          (!index || section !== dayLabel(rows[index - 1], today)) && /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("h4", { children: section }),
+          /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)("div", { className: "wt-past-row", "data-selected": id2 === sessionId, children: [
+            archive ? /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("span", { title: title2, children: title2 }) : /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(
               "button",
               {
                 className: "wt-past-title",
@@ -8341,15 +8634,15 @@ function Conversations({
                 children: title2
               }
             ),
-            archive ? /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(import_dsh_client_ui_primitives11.Button, { size: "sm", disabled: locked2, onClick: () => perform("restore", row), children: "\u6062\u590D" }) : /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(
-              import_dsh_client_ui_primitives11.Menu,
+            archive ? /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(import_dsh_client_ui_primitives12.Button, { size: "sm", disabled: locked2, onClick: () => perform("restore", row), children: "\u6062\u590D" }) : /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(
+              import_dsh_client_ui_primitives12.Menu,
               {
                 open: menu === id2,
                 onClose: () => more(null),
                 autoFocus: true,
                 portal: true,
-                anchor: /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(
-                  import_dsh_client_ui_primitives11.Button,
+                anchor: /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(
+                  import_dsh_client_ui_primitives12.Button,
                   {
                     size: "sm",
                     variant: "ghost",
@@ -8358,7 +8651,7 @@ function Conversations({
                     "aria-expanded": menu === id2,
                     disabled: locked2,
                     onClick: () => more(menu === id2 ? null : id2),
-                    children: /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(Glyph, { name: "dots", size: 18 })
+                    children: /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(Glyph, { name: "dots", size: 18 })
                   }
                 ),
                 items: [
@@ -8376,20 +8669,20 @@ function Conversations({
           ] })
         ] }, id2);
       }),
-      rows.length > limit2 && /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(import_dsh_client_ui_primitives11.Button, { size: "sm", onClick: () => show(limit2 + 30), children: "\u663E\u793A\u66F4\u591A" })
+      rows.length > limit2 && /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(import_dsh_client_ui_primitives12.Button, { size: "sm", onClick: () => show(limit2 + 30), children: "\u663E\u793A\u66F4\u591A" })
     ] }),
-    dialog && /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)(
-      import_dsh_client_ui_primitives11.Modal,
+    dialog && /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)(
+      import_dsh_client_ui_primitives12.Modal,
       {
         open: true,
         title: rename ? "\u91CD\u547D\u540D\u5BF9\u8BDD" : "\u4ECE\u5386\u53F2\u79FB\u9664\uFF1F",
         className: "wt-modal",
         closeLabel: "\u5173\u95ED",
         onClose: cancel,
-        footer: /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)(import_jsx_runtime16.Fragment, { children: [
-          /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(import_dsh_client_ui_primitives11.Button, { variant: "outline", disabled: busy, onClick: cancel, children: "\u53D6\u6D88" }),
-          /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(
-            import_dsh_client_ui_primitives11.Button,
+        footer: /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)(import_jsx_runtime17.Fragment, { children: [
+          /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(import_dsh_client_ui_primitives12.Button, { variant: "outline", disabled: busy, onClick: cancel, children: "\u53D6\u6D88" }),
+          /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(
+            import_dsh_client_ui_primitives12.Button,
             {
               variant: "primary",
               disabled: busy || rename && !title.trim(),
@@ -8399,8 +8692,8 @@ function Conversations({
           )
         ] }),
         children: [
-          rename ? /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(
-            import_dsh_client_ui_primitives11.Input,
+          rename ? /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(
+            import_dsh_client_ui_primitives12.Input,
             {
               "aria-label": "\u5BF9\u8BDD\u6807\u9898",
               "data-modal-autofocus": "",
@@ -8415,12 +8708,12 @@ function Conversations({
                 }
               }
             }
-          ) : /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)("div", { children: [
+          ) : /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)("div", { children: [
             "\u300C",
             dialog.row.title,
             "\u300D\u5C06\u540C\u6B65\u79FB\u5230 DSH \u5F52\u6863\uFF0C\u53EF\u4ECE\u300C\u5DF2\u5F52\u6863\u300D\u6062\u590D\u3002"
           ] }),
-          error && /* @__PURE__ */ (0, import_jsx_runtime16.jsx)("div", { role: "alert", children: error })
+          error && /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("div", { role: "alert", children: error })
         ]
       }
     )
@@ -8428,15 +8721,15 @@ function Conversations({
 }
 
 // src/team-view.jsx
-var import_jsx_runtime17 = require("react/jsx-runtime");
-var import_react19 = require("react");
+var import_jsx_runtime18 = require("react/jsx-runtime");
+var import_react20 = require("react");
 function GroupForm({ initial, roster, submit, close }) {
-  const [revision] = (0, import_react18.useState)(initial?.revision);
-  const [title, name2] = (0, import_react18.useState)(initial?.title || "");
-  const [members, set] = (0, import_react18.useState)(initial?.members || [chief.id]);
-  const [owner, lead] = (0, import_react18.useState)(initial?.owner || chief.id);
-  const [error, fail] = (0, import_react18.useState)("");
-  const [busy, lock] = (0, import_react18.useState)(false);
+  const [revision] = (0, import_react19.useState)(initial?.revision);
+  const [title, name2] = (0, import_react19.useState)(initial?.title || "");
+  const [members, set] = (0, import_react19.useState)(initial?.members || [chief.id]);
+  const [owner, lead] = (0, import_react19.useState)(initial?.owner || chief.id);
+  const [error, fail] = (0, import_react19.useState)("");
+  const [busy, lock] = (0, import_react19.useState)(false);
   const bots = roster.filter((b) => b.enabled || members.includes(b.id));
   function pick(id2) {
     const next = members.includes(id2) ? members.filter((v) => v !== id2) : [...members, id2];
@@ -8454,23 +8747,23 @@ function GroupForm({ initial, roster, submit, close }) {
       lock(false);
     }
   }
-  return /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(
-    import_dsh_client_ui_primitives12.Modal,
+  return /* @__PURE__ */ (0, import_jsx_runtime18.jsx)(
+    import_dsh_client_ui_primitives13.Modal,
     {
       open: true,
       title: initial ? "\u7FA4\u8BBE\u7F6E" : "\u65B0\u5EFA\u7FA4\u804A",
       closeLabel: "\u5173\u95ED",
       className: "wt-modal",
       onClose: () => !busy && close(),
-      footer: /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)(import_jsx_runtime17.Fragment, { children: [
-        /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(import_dsh_client_ui_primitives12.Button, { variant: "outline", disabled: busy, onClick: close, children: "\u53D6\u6D88" }),
-        /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(import_dsh_client_ui_primitives12.Button, { variant: "primary", disabled: busy, onClick: save, children: initial ? "\u4FDD\u5B58\u66F4\u6539" : "\u521B\u5EFA\u7FA4\u804A" })
+      footer: /* @__PURE__ */ (0, import_jsx_runtime18.jsxs)(import_jsx_runtime18.Fragment, { children: [
+        /* @__PURE__ */ (0, import_jsx_runtime18.jsx)(import_dsh_client_ui_primitives13.Button, { variant: "outline", disabled: busy, onClick: close, children: "\u53D6\u6D88" }),
+        /* @__PURE__ */ (0, import_jsx_runtime18.jsx)(import_dsh_client_ui_primitives13.Button, { variant: "primary", disabled: busy, onClick: save, children: initial ? "\u4FDD\u5B58\u66F4\u6539" : "\u521B\u5EFA\u7FA4\u804A" })
       ] }),
-      children: /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)("div", { className: "wt-form", children: [
-        /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)("label", { children: [
+      children: /* @__PURE__ */ (0, import_jsx_runtime18.jsxs)("div", { className: "wt-form", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime18.jsxs)("label", { children: [
           "\u7FA4\u540D",
-          /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(
-            import_dsh_client_ui_primitives12.Input,
+          /* @__PURE__ */ (0, import_jsx_runtime18.jsx)(
+            import_dsh_client_ui_primitives13.Input,
             {
               "aria-label": "\u7FA4\u540D",
               "data-modal-autofocus": "",
@@ -8482,15 +8775,15 @@ function GroupForm({ initial, roster, submit, close }) {
             }
           )
         ] }),
-        /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)("div", { className: "wt-row", children: [
-          /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)("span", { children: [
+        /* @__PURE__ */ (0, import_jsx_runtime18.jsxs)("div", { className: "wt-row", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime18.jsxs)("span", { children: [
             "\u6210\u5458 \xB7 ",
             members.length,
             " / ",
             limit
           ] }),
-          !initial && ["lesson", "exam"].every((k) => bots.some((b) => b.id === k && b.enabled)) && /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(
-            import_dsh_client_ui_primitives12.Button,
+          !initial && ["lesson", "exam"].every((k) => bots.some((b) => b.id === k && b.enabled)) && /* @__PURE__ */ (0, import_jsx_runtime18.jsx)(
+            import_dsh_client_ui_primitives13.Button,
             {
               size: "sm",
               disabled: busy,
@@ -8504,10 +8797,10 @@ function GroupForm({ initial, roster, submit, close }) {
             }
           )
         ] }),
-        /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("div", { className: "wt-picks", role: "group", "aria-label": "\u9009\u62E9\u7FA4\u6210\u5458", children: bots.map((b) => {
+        /* @__PURE__ */ (0, import_jsx_runtime18.jsx)("div", { className: "wt-picks", role: "group", "aria-label": "\u9009\u62E9\u7FA4\u6210\u5458", children: bots.map((b) => {
           const checked = members.includes(b.id);
-          return /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)("label", { children: [
-            /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(
+          return /* @__PURE__ */ (0, import_jsx_runtime18.jsxs)("label", { children: [
+            /* @__PURE__ */ (0, import_jsx_runtime18.jsx)(
               "input",
               {
                 type: "checkbox",
@@ -8516,26 +8809,26 @@ function GroupForm({ initial, roster, submit, close }) {
                 onChange: () => pick(b.id)
               }
             ),
-            /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(Face, { bot: b, size: 24 }),
-            /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("span", { children: b.name }),
-            !b.enabled && /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("small", { children: "\u5DF2\u505C\u7528" })
+            /* @__PURE__ */ (0, import_jsx_runtime18.jsx)(Face, { bot: b, size: 24 }),
+            /* @__PURE__ */ (0, import_jsx_runtime18.jsx)("span", { children: b.name }),
+            !b.enabled && /* @__PURE__ */ (0, import_jsx_runtime18.jsx)("small", { children: "\u5DF2\u505C\u7528" })
           ] }, b.id);
         }) }),
-        /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)("label", { children: [
+        /* @__PURE__ */ (0, import_jsx_runtime18.jsxs)("label", { children: [
           "\u7FA4\u4E3B",
-          /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(
+          /* @__PURE__ */ (0, import_jsx_runtime18.jsx)(
             "select",
             {
               "aria-label": "\u7FA4\u4E3B",
               value: owner,
               disabled: !members.length || busy,
               onChange: (e) => lead(e.target.value),
-              children: members.map((id2) => bots.find((b) => b.id === id2)).filter(Boolean).map((b) => /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("option", { value: b.id, disabled: !b.enabled, children: b.name }, b.id))
+              children: members.map((id2) => bots.find((b) => b.id === id2)).filter(Boolean).map((b) => /* @__PURE__ */ (0, import_jsx_runtime18.jsx)("option", { value: b.id, disabled: !b.enabled, children: b.name }, b.id))
             }
           )
         ] }),
-        /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("small", { children: "\u672A\u70B9\u540D\u65F6\u7531\u7FA4\u4E3B\u56DE\u590D\u3002\u6210\u5458\u80FD\u770B\u5230\u672C\u7FA4\u7684\u666E\u901A\u53D1\u8A00\u3002" }),
-        error && /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("div", { role: "alert", children: error })
+        /* @__PURE__ */ (0, import_jsx_runtime18.jsx)("small", { children: "\u672A\u70B9\u540D\u65F6\u7531\u7FA4\u4E3B\u56DE\u590D\u3002\u6210\u5458\u80FD\u770B\u5230\u672C\u7FA4\u7684\u666E\u901A\u53D1\u8A00\u3002" }),
+        error && /* @__PURE__ */ (0, import_jsx_runtime18.jsx)("div", { role: "alert", children: error })
       ] })
     }
   );
@@ -8558,14 +8851,14 @@ function Directory({
   channels
 }) {
   const mobiles = data.rooms.filter((r) => r.type === "dm" && r.owner === chief.id);
-  const [term, search] = (0, import_react18.useState)("");
-  const [teamOpen, expand] = (0, import_react18.useState)(true);
+  const [term, search] = (0, import_react19.useState)("");
+  const [teamOpen, expand] = (0, import_react19.useState)(true);
   const groups = data.rooms.filter((r) => r.type === "group");
   const matches = (name2) => name2.toLowerCase().includes(term.trim().toLowerCase());
   function row(bot, room, label2, active = false) {
     const last = room?.last || 0;
     const unread = room && !active && last > 0 && last > (read.get(room.session) ?? last);
-    return /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)(
+    return /* @__PURE__ */ (0, import_jsx_runtime18.jsxs)(
       "button",
       {
         type: "button",
@@ -8577,9 +8870,9 @@ function Directory({
         onClick: () => pick(bot, room),
         title: bot?.name || room.title,
         children: [
-          /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(Face, { bot }),
-          /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("span", { children: bot?.name || room.title }),
-          room?.running ? /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("small", { children: "\u56DE\u590D\u4E2D" }) : unread ? /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("small", { children: "\u65B0\u6D88\u606F" }) : label2 && /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("small", { children: label2 })
+          /* @__PURE__ */ (0, import_jsx_runtime18.jsx)(Face, { bot }),
+          /* @__PURE__ */ (0, import_jsx_runtime18.jsx)("span", { children: bot?.name || room.title }),
+          room?.running ? /* @__PURE__ */ (0, import_jsx_runtime18.jsx)("small", { children: "\u56DE\u590D\u4E2D" }) : unread ? /* @__PURE__ */ (0, import_jsx_runtime18.jsx)("small", { children: "\u65B0\u6D88\u606F" }) : label2 && /* @__PURE__ */ (0, import_jsx_runtime18.jsx)("small", { children: label2 })
         ]
       },
       bot?.id || room.session
@@ -8588,20 +8881,20 @@ function Directory({
   const visible = data.roster.slice(1).filter(
     (b) => (b.enabled || data.rooms.some((r) => r.type === "dm" && r.owner === b.id)) && matches(b.name)
   );
-  return /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)(import_jsx_runtime17.Fragment, { children: [
-    /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)("div", { className: "wt-head", children: [
-      /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)(import_dsh_client_ui_primitives12.Button, { size: "sm", className: "wt-start", onClick: fresh, disabled, children: [
-        /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(Glyph, { name: "add", size: 17 }),
+  return /* @__PURE__ */ (0, import_jsx_runtime18.jsxs)(import_jsx_runtime18.Fragment, { children: [
+    /* @__PURE__ */ (0, import_jsx_runtime18.jsxs)("div", { className: "wt-head", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime18.jsxs)(import_dsh_client_ui_primitives13.Button, { size: "sm", className: "wt-start", onClick: fresh, disabled, children: [
+        /* @__PURE__ */ (0, import_jsx_runtime18.jsx)(Glyph, { name: "add", size: 17 }),
         "\u65B0\u5EFA\u5BF9\u8BDD"
       ] }),
-      /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(import_dsh_client_ui_primitives12.Button, { size: "sm", "aria-label": "\u6536\u8D77\u56E2\u961F", title: "\u6536\u8D77\u56E2\u961F", onClick: close, children: /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(import_dsh_client_ui_primitives12.IconPanelLeftOutlineRegular, { size: 17 }) })
+      /* @__PURE__ */ (0, import_jsx_runtime18.jsx)(import_dsh_client_ui_primitives13.Button, { size: "sm", "aria-label": "\u6536\u8D77\u56E2\u961F", title: "\u6536\u8D77\u56E2\u961F", onClick: close, children: /* @__PURE__ */ (0, import_jsx_runtime18.jsx)(import_dsh_client_ui_primitives13.IconPanelLeftOutlineRegular, { size: 17 }) })
     ] }),
-    /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)(import_dsh_client_ui_primitives12.Button, { size: "sm", variant: "ghost", className: "wt-records", onClick: records, children: [
-      /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(Glyph, { name: "history" }),
+    /* @__PURE__ */ (0, import_jsx_runtime18.jsxs)(import_dsh_client_ui_primitives13.Button, { size: "sm", variant: "ghost", className: "wt-records", onClick: records, children: [
+      /* @__PURE__ */ (0, import_jsx_runtime18.jsx)(Glyph, { name: "history" }),
       "\u4EFB\u52A1\u8BB0\u5F55"
     ] }),
-    /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("div", { className: "wt-search", children: /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(
-      import_dsh_client_ui_primitives12.Input,
+    /* @__PURE__ */ (0, import_jsx_runtime18.jsx)("div", { className: "wt-search", children: /* @__PURE__ */ (0, import_jsx_runtime18.jsx)(
+      import_dsh_client_ui_primitives13.Input,
       {
         "aria-label": "\u641C\u7D22\u5BF9\u8BDD\u548C\u56E2\u961F",
         type: "search",
@@ -8616,7 +8909,7 @@ function Directory({
         }
       }
     ) }),
-    !term && /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)(
+    !term && /* @__PURE__ */ (0, import_jsx_runtime18.jsxs)(
       "button",
       {
         className: "wt-toggle-team",
@@ -8625,11 +8918,11 @@ function Directory({
         onClick: () => expand(!teamOpen),
         children: [
           "\u6211\u7684\u56E2\u961F ",
-          /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(Glyph, { name: teamOpen ? "down" : "next", size: 14 })
+          /* @__PURE__ */ (0, import_jsx_runtime18.jsx)(Glyph, { name: teamOpen ? "down" : "next", size: 14 })
         ]
       }
     ),
-    (teamOpen || term) && /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)("div", { className: "wt-directory", children: [
+    (teamOpen || term) && /* @__PURE__ */ (0, import_jsx_runtime18.jsxs)("div", { className: "wt-directory", children: [
       matches(chief.name) && row(chief, null, "\u603B\u52A9\u624B", !current),
       mobiles.filter((m) => matches(m.title)).map(
         (mobile) => row(
@@ -8643,16 +8936,16 @@ function Directory({
           current?.session === mobile.session
         )
       ),
-      (!term || groups.some((r) => matches(r.title))) && /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)("div", { className: "wt-section", children: [
-        /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("h3", { children: "\u7FA4\u804A" }),
-        !!groups.length && /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(import_dsh_client_ui_primitives12.Button, { size: "sm", "aria-label": "\u65B0\u5EFA\u7FA4\u804A", title: "\u65B0\u5EFA\u7FA4\u804A", onClick: create, children: /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(Glyph, { name: "add" }) })
+      (!term || groups.some((r) => matches(r.title))) && /* @__PURE__ */ (0, import_jsx_runtime18.jsxs)("div", { className: "wt-section", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime18.jsx)("h3", { children: "\u7FA4\u804A" }),
+        !!groups.length && /* @__PURE__ */ (0, import_jsx_runtime18.jsx)(import_dsh_client_ui_primitives13.Button, { size: "sm", "aria-label": "\u65B0\u5EFA\u7FA4\u804A", title: "\u65B0\u5EFA\u7FA4\u804A", onClick: create, children: /* @__PURE__ */ (0, import_jsx_runtime18.jsx)(Glyph, { name: "add" }) })
       ] }),
       groups.filter((r) => matches(r.title)).map((r) => row(null, r, r.members.length + " \u4F4D", current?.session === r.session)),
-      !term && !groups.length && /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)("button", { type: "button", className: "wt-create", onClick: create, children: [
-        /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(Glyph, { name: "add" }),
+      !term && !groups.length && /* @__PURE__ */ (0, import_jsx_runtime18.jsxs)("button", { type: "button", className: "wt-create", onClick: create, children: [
+        /* @__PURE__ */ (0, import_jsx_runtime18.jsx)(Glyph, { name: "add" }),
         "\u65B0\u5EFA\u7FA4\u804A"
       ] }),
-      (!term || visible.length > 0) && /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("div", { className: "wt-section", children: /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("h3", { children: "\u79C1\u804A" }) }),
+      (!term || visible.length > 0) && /* @__PURE__ */ (0, import_jsx_runtime18.jsx)("div", { className: "wt-section", children: /* @__PURE__ */ (0, import_jsx_runtime18.jsx)("h3", { children: "\u79C1\u804A" }) }),
       visible.map((b) => {
         const room = data.rooms.find((r) => r.type === "dm" && r.owner === b.id);
         return row(
@@ -8662,10 +8955,10 @@ function Directory({
           current?.type === "dm" && current.owner === b.id
         );
       }),
-      !term && !visible.length && /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("p", { children: "\u6682\u65E0\u53EF\u7528\u673A\u5668\u4EBA" })
+      !term && !visible.length && /* @__PURE__ */ (0, import_jsx_runtime18.jsx)("p", { children: "\u6682\u65E0\u53EF\u7528\u673A\u5668\u4EBA" })
     ] }),
-    /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(Conversations, { ...history, disabled, term, ids: data.conversations }),
-    /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(Management, { ...history, ...{ manage, channels, addBot, capabilities: capabilities2, notify } })
+    /* @__PURE__ */ (0, import_jsx_runtime18.jsx)(Conversations, { ...history, disabled, term, ids: data.conversations }),
+    /* @__PURE__ */ (0, import_jsx_runtime18.jsx)(Management, { ...history, ...{ manage, channels, addBot, capabilities: capabilities2, notify } })
   ] });
 }
 function Team({
@@ -8684,27 +8977,27 @@ function Team({
   directory,
   memberMenus
 }) {
-  const [data, set] = (0, import_react18.useState)(() => directory.get(sessionId) || null);
-  const [error, fail] = (0, import_react18.useState)("");
-  const [modal, show] = (0, import_react18.useState)(null);
-  const [plugins, setPlugins] = (0, import_react18.useState)(null);
-  const [busy, lock] = (0, import_react18.useState)(false);
-  const [fold, collapse] = (0, import_react18.useState)(() => {
+  const [data, set] = (0, import_react19.useState)(() => directory.get(sessionId) || null);
+  const [error, fail] = (0, import_react19.useState)("");
+  const [modal, show] = (0, import_react19.useState)(null);
+  const [plugins, setPlugins] = (0, import_react19.useState)(null);
+  const [busy, lock] = (0, import_react19.useState)(false);
+  const [fold, collapse] = (0, import_react19.useState)(() => {
     try {
       return localStorage.getItem("wtt-bot.fold") === "1";
     } catch {
       return false;
     }
   });
-  const [narrow, compact] = (0, import_react18.useState)(false);
-  const area = (0, import_react18.useRef)(null);
-  const count = (0, import_react18.useRef)(0);
-  const active = (0, import_react18.useRef)(false);
-  const call = (0, import_react18.useCallback)(
+  const [narrow, compact] = (0, import_react19.useState)(false);
+  const area = (0, import_react19.useRef)(null);
+  const count = (0, import_react19.useRef)(0);
+  const active = (0, import_react19.useRef)(false);
+  const call = (0, import_react19.useCallback)(
     (action, p, signal) => api2("team." + action, { sessionId, ...p }, signal),
     [api2, sessionId]
   );
-  const reload = (0, import_react18.useCallback)(async () => {
+  const reload = (0, import_react19.useCallback)(async () => {
     const mine = ++count.current;
     try {
       const result = await call("list");
@@ -8715,11 +9008,11 @@ function Team({
       if (active.current && mine === count.current) fail(e.message);
     }
   }, [call]);
-  (0, import_react18.useEffect)(() => {
+  (0, import_react19.useEffect)(() => {
     for (const r of data?.rooms || [])
       if (r.session === sessionId || !read.has(r.session)) read.set(r.session, r.last || 0);
   }, [data, sessionId, read]);
-  (0, import_react18.useEffect)(() => {
+  (0, import_react19.useEffect)(() => {
     active.current = true;
     rememberWorkspace(workspace, sessionId);
     if (!directory.delete(sessionId)) reload();
@@ -8731,7 +9024,7 @@ function Team({
       window.removeEventListener("focus", reload);
     };
   }, [reload, onChange, directory, sessionId, workspace]);
-  (0, import_react18.useLayoutEffect)(() => {
+  (0, import_react19.useLayoutEffect)(() => {
     const small = window.matchMedia("(max-width: 960px)");
     const measure = () => compact(small.matches || area.current.clientWidth < 770);
     measure();
@@ -8744,10 +9037,10 @@ function Team({
     };
   }, []);
   const room = data?.rooms.find((r) => r.session === sessionId);
-  (0, import_react18.useEffect)(() => {
+  (0, import_react19.useEffect)(() => {
     if (data && !room) rememberWorkspace(workspace, sessionId, true);
   }, [!!data, room, workspace, sessionId]);
-  (0, import_react18.useEffect)(() => {
+  (0, import_react19.useEffect)(() => {
     if (room) return;
     const source = ctx.sessions.binding(sessionId)?.eventSource;
     return source?.subscribe(() => {
@@ -8756,7 +9049,7 @@ function Team({
         reload();
     });
   }, [ctx, sessionId, !!room, reload]);
-  (0, import_react18.useLayoutEffect)(() => {
+  (0, import_react19.useLayoutEffect)(() => {
     if (room || !data) return;
     memberMenus.set(sessionId, data.roster);
     return () => memberMenus.delete(sessionId);
@@ -8764,12 +9057,12 @@ function Team({
   const members = room ? membersFor(room, data.roster) : [];
   const owner = members.find((b) => b.id === room?.owner);
   const group = room?.type === "group";
-  (0, import_react18.useEffect)(() => {
+  (0, import_react19.useEffect)(() => {
     if (!data?.rooms.some((r) => r.running && r.session !== sessionId)) return;
     const timer = setTimeout(reload, 1800);
     return () => clearTimeout(timer);
   }, [data, sessionId, reload]);
-  (0, import_react18.useEffect)(() => {
+  (0, import_react19.useEffect)(() => {
     if (!data?.receiver && !data?.external?.length) return;
     const abort = new AbortController();
     let timer;
@@ -8842,12 +9135,12 @@ function Team({
       show(null);
     } else await activate(result);
   }
-  (0, import_react18.useEffect)(() => {
+  (0, import_react19.useEffect)(() => {
     if (!data?.cards?.some((j) => j.busy)) return;
     const timer = setTimeout(reload, 900);
     return () => clearTimeout(timer);
   }, [data, reload]);
-  const dir = data && /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(
+  const dir = data && /* @__PURE__ */ (0, import_jsx_runtime18.jsx)(
     Directory,
     {
       history: { ctx, api: api2, sessionId, workspace, activate, dismiss: () => show(null) },
@@ -8878,26 +9171,26 @@ function Team({
     }
   );
   const sidebar = !narrow && !fold && data;
-  const trigger = /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)(
-    import_dsh_client_ui_primitives12.Button,
+  const trigger = /* @__PURE__ */ (0, import_jsx_runtime18.jsxs)(
+    import_dsh_client_ui_primitives13.Button,
     {
       size: "sm",
       "aria-label": "\u5C55\u5F00\u56E2\u961F",
       title: "\u5C55\u5F00\u56E2\u961F",
       onClick: () => narrow ? show("directory") : toggle2(false),
       children: [
-        /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(import_dsh_client_ui_primitives12.IconPanelLeftOutlineRegular, { size: 17 }),
+        /* @__PURE__ */ (0, import_jsx_runtime18.jsx)(import_dsh_client_ui_primitives13.IconPanelLeftOutlineRegular, { size: 17 }),
         "\u56E2\u961F"
       ]
     }
   );
-  return /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)("div", { ref: area, className: "wt-layout", "data-channel": room?.type || "native", children: [
-    sidebar && /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("nav", { "aria-label": "\u56E2\u961F\u4F1A\u8BDD", className: "wt-sidebar", children: dir }),
-    /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)("div", { className: "wt-main", children: [
-      error && /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)("div", { role: "alert", className: "wt-error", children: [
+  return /* @__PURE__ */ (0, import_jsx_runtime18.jsxs)("div", { ref: area, className: "wt-layout", "data-channel": room?.type || "native", children: [
+    sidebar && /* @__PURE__ */ (0, import_jsx_runtime18.jsx)("nav", { "aria-label": "\u56E2\u961F\u4F1A\u8BDD", className: "wt-sidebar", children: dir }),
+    /* @__PURE__ */ (0, import_jsx_runtime18.jsxs)("div", { className: "wt-main", children: [
+      error && /* @__PURE__ */ (0, import_jsx_runtime18.jsxs)("div", { role: "alert", className: "wt-error", children: [
         error,
-        /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(
-          import_dsh_client_ui_primitives12.Button,
+        /* @__PURE__ */ (0, import_jsx_runtime18.jsx)(
+          import_dsh_client_ui_primitives13.Button,
           {
             size: "sm",
             onClick: () => {
@@ -8908,7 +9201,7 @@ function Team({
           }
         )
       ] }),
-      !data ? /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("span", { role: "status", className: "wt-loading", children: "\u6B63\u5728\u6253\u5F00\u4F1A\u8BDD\u2026" }) : room ? /* @__PURE__ */ (0, import_react19.createElement)(
+      !data ? /* @__PURE__ */ (0, import_jsx_runtime18.jsx)("span", { role: "status", className: "wt-loading", children: "\u6B63\u5728\u6253\u5F00\u4F1A\u8BDD\u2026" }) : room ? /* @__PURE__ */ (0, import_react20.createElement)(
         Chat,
         {
           ...{
@@ -8930,30 +9223,30 @@ function Team({
           },
           key: sessionId
         }
-      ) : /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)(import_jsx_runtime17.Fragment, { children: [
-        !sidebar && data && /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("div", { className: "wt-opener", children: trigger }),
-        /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(Invitations.Provider, { value: { sessionId, data, call, open, api: api2, reload }, children })
+      ) : /* @__PURE__ */ (0, import_jsx_runtime18.jsxs)(import_jsx_runtime18.Fragment, { children: [
+        !sidebar && data && /* @__PURE__ */ (0, import_jsx_runtime18.jsx)("div", { className: "wt-opener", children: trigger }),
+        /* @__PURE__ */ (0, import_jsx_runtime18.jsx)(Invitations.Provider, { value: { sessionId, data, call, open, api: api2, reload }, children })
       ] })
     ] }),
-    modal === "directory" && /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(
-      import_dsh_client_ui_primitives12.Modal,
+    modal === "directory" && /* @__PURE__ */ (0, import_jsx_runtime18.jsx)(
+      import_dsh_client_ui_primitives13.Modal,
       {
         open: true,
         headless: true,
         title: "\u56E2\u961F\u4F1A\u8BDD",
         className: "wt-modal wt-drawer",
         onClose: () => show(null),
-        children: /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("nav", { "aria-label": "\u56E2\u961F\u4F1A\u8BDD", className: "wt-sidebar", children: dir })
+        children: /* @__PURE__ */ (0, import_jsx_runtime18.jsx)("nav", { "aria-label": "\u56E2\u961F\u4F1A\u8BDD", className: "wt-sidebar", children: dir })
       }
     ),
-    modal === "capabilities" && /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)(import_dsh_client_ui_primitives12.Modal, { open: true, title: "\u63D2\u4EF6\u72B6\u6001", className: "wt-modal", onClose: () => show(null), children: [
-      panels.filter(([key]) => ctx.slots.entries("main").some((e) => e.options.key === key)).map(([key, , title]) => /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)("div", { className: "wt-extension", children: [
-        /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)("span", { children: [
+    modal === "capabilities" && /* @__PURE__ */ (0, import_jsx_runtime18.jsxs)(import_dsh_client_ui_primitives13.Modal, { open: true, title: "\u63D2\u4EF6\u72B6\u6001", className: "wt-modal", onClose: () => show(null), children: [
+      panels.filter(([key]) => ctx.slots.entries("main").some((e) => e.options.key === key)).map(([key, , title]) => /* @__PURE__ */ (0, import_jsx_runtime18.jsxs)("div", { className: "wt-extension", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime18.jsxs)("span", { children: [
           title,
-          /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("small", { children: plugins?.plugins?.find((p) => p.id === key)?.actions.map((a) => a.label).join(" \xB7 ") })
+          /* @__PURE__ */ (0, import_jsx_runtime18.jsx)("small", { children: plugins?.plugins?.find((p) => p.id === key)?.actions.map((a) => a.label).join(" \xB7 ") })
         ] }),
-        /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(
-          import_dsh_client_ui_primitives12.Button,
+        /* @__PURE__ */ (0, import_jsx_runtime18.jsx)(
+          import_dsh_client_ui_primitives13.Button,
           {
             size: "sm",
             variant: "ghost",
@@ -8966,32 +9259,32 @@ function Team({
           }
         )
       ] }, key)),
-      !plugins ? "\u6B63\u5728\u8BFB\u53D6\u5BBF\u4E3B\u6CE8\u518C\u4FE1\u606F\u2026" : plugins.error ? /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("p", { role: "alert", children: plugins.error }) : !plugins.available ? "\u5BBF\u4E3B\u672A\u63D0\u4F9B\u63D2\u4EF6\u76EE\u5F55" : /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)(import_jsx_runtime17.Fragment, { children: [
-        (plugins.tools?.length > 0 || plugins.skills?.length > 0) && /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)("details", { children: [
-          /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)("summary", { children: [
+      !plugins ? "\u6B63\u5728\u8BFB\u53D6\u5BBF\u4E3B\u6CE8\u518C\u4FE1\u606F\u2026" : plugins.error ? /* @__PURE__ */ (0, import_jsx_runtime18.jsx)("p", { role: "alert", children: plugins.error }) : !plugins.available ? "\u5BBF\u4E3B\u672A\u63D0\u4F9B\u63D2\u4EF6\u76EE\u5F55" : /* @__PURE__ */ (0, import_jsx_runtime18.jsxs)(import_jsx_runtime18.Fragment, { children: [
+        (plugins.tools?.length > 0 || plugins.skills?.length > 0) && /* @__PURE__ */ (0, import_jsx_runtime18.jsxs)("details", { children: [
+          /* @__PURE__ */ (0, import_jsx_runtime18.jsxs)("summary", { children: [
             "\u672C\u8F6E\u53EF\u7528\u5DE5\u5177 ",
             plugins.tools.length,
             " \xB7 \u6280\u80FD ",
             plugins.skills.length
           ] }),
-          /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("p", { children: plugins.tools.join("\u3001") }),
-          /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("p", { children: plugins.skills.join("\u3001") })
+          /* @__PURE__ */ (0, import_jsx_runtime18.jsx)("p", { children: plugins.tools.join("\u3001") }),
+          /* @__PURE__ */ (0, import_jsx_runtime18.jsx)("p", { children: plugins.skills.join("\u3001") })
         ] }),
-        plugins.entries.filter((item) => !item.name.startsWith("@wtt/")).map((item, i) => /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)("div", { className: "wt-extension", children: [
-          /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)("span", { children: [
+        plugins.entries.filter((item) => !item.name.startsWith("@wtt/")).map((item, i) => /* @__PURE__ */ (0, import_jsx_runtime18.jsxs)("div", { className: "wt-extension", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime18.jsxs)("span", { children: [
             item.name,
             " ",
             item.version,
-            /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("small", { children: plugins.extensions?.filter((op) => op.name === item.name).map(
+            /* @__PURE__ */ (0, import_jsx_runtime18.jsx)("small", { children: plugins.extensions?.filter((op) => op.name === item.name).map(
               (op) => op.method + " \xB7 " + { read: "\u53EA\u8BFB", write: "\u539F\u63D2\u4EF6\u786E\u8BA4", task: "\u53EF\u67E5\u8FDB\u5EA6" }[op.mode]
             ).join(" / ") })
           ] }),
-          /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("small", { children: item.status })
+          /* @__PURE__ */ (0, import_jsx_runtime18.jsx)("small", { children: item.status })
         ] }, i))
       ] })
     ] }),
-    modal === "channels" && /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(Channels, { sessionId, close: () => show(null) }),
-    (modal === "edit" || modal === "create") && /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(
+    modal === "channels" && /* @__PURE__ */ (0, import_jsx_runtime18.jsx)(Channels, { sessionId, close: () => show(null) }),
+    (modal === "edit" || modal === "create") && /* @__PURE__ */ (0, import_jsx_runtime18.jsx)(
       GroupForm,
       {
         initial: modal === "edit" ? room : null,
@@ -9003,10 +9296,10 @@ function Team({
   ] });
 }
 function TeamFrame(props) {
-  const ref = (0, import_react18.useRef)(null);
-  const [scope, set] = (0, import_react18.useState)();
+  const ref = (0, import_react19.useRef)(null);
+  const [scope, set] = (0, import_react19.useState)();
   const { known, verify, children } = props;
-  (0, import_react18.useLayoutEffect)(() => {
+  (0, import_react19.useLayoutEffect)(() => {
     const element = ref.current.closest("[data-conversation-content]");
     if (!element || element.dataset.conversationVariant !== "main") {
       set(null);
@@ -9031,14 +9324,14 @@ function TeamFrame(props) {
       observer.disconnect();
     };
   }, [known, verify]);
-  return /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)(import_jsx_runtime17.Fragment, { children: [
-    /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("span", { hidden: true, ref }),
-    scope === void 0 ? null : scope ? /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(Team, { ...props, ...scope }, scope.sessionId) : children
+  return /* @__PURE__ */ (0, import_jsx_runtime18.jsxs)(import_jsx_runtime18.Fragment, { children: [
+    /* @__PURE__ */ (0, import_jsx_runtime18.jsx)("span", { hidden: true, ref }),
+    scope === void 0 ? null : scope ? /* @__PURE__ */ (0, import_jsx_runtime18.jsx)(Team, { ...props, ...scope }, scope.sessionId) : children
   ] });
 }
 
 // src/client.jsx
-var import_jsx_runtime18 = require("react/jsx-runtime");
+var import_jsx_runtime19 = require("react/jsx-runtime");
 var name = "wtt-bot-client";
 var inject = [
   "slots",
@@ -9064,7 +9357,7 @@ async function api(action, data, signal) {
   return value;
 }
 function Brand() {
-  return /* @__PURE__ */ (0, import_jsx_runtime18.jsx)("img", { src: wattter_agent_default, alt: "", style: { width: 18, height: 18, flex: "none" } });
+  return /* @__PURE__ */ (0, import_jsx_runtime19.jsx)("img", { src: wattter_agent_default, alt: "", style: { width: 18, height: 18, flex: "none" } });
 }
 function apply(ctx) {
   const refreshTeam = /* @__PURE__ */ new Set();
@@ -9119,14 +9412,14 @@ function apply(ctx) {
     rememberWorkspace(workspace, sessionId);
   }
   function Home() {
-    return /* @__PURE__ */ (0, import_jsx_runtime18.jsx)(Entry, { api, activate });
+    return /* @__PURE__ */ (0, import_jsx_runtime19.jsx)(Entry, { api, activate });
   }
   function Channels({ sessionId, close }) {
     const enabled = usePanels(ctx).includes("wtt-creation-workbench");
     const updated = () => {
       for (const refresh of refreshTeam) refresh();
     };
-    return /* @__PURE__ */ (0, import_jsx_runtime18.jsx)(
+    return /* @__PURE__ */ (0, import_jsx_runtime19.jsx)(
       ChannelDialog,
       {
         ...{ enabled, api, sessionId, close, updated },
@@ -9154,14 +9447,14 @@ function apply(ctx) {
     });
   }
   function Dock({ sessionId, team, spaceRequest, clearSpace }) {
-    const [request, requestSpace] = (0, import_react20.useState)(null);
-    (0, import_react20.useEffect)(() => {
+    const [request, requestSpace] = (0, import_react21.useState)(null);
+    (0, import_react21.useEffect)(() => {
       requestSpace(null);
     }, [sessionId]);
-    const [verified, setVerified] = (0, import_react20.useState)(null);
-    const [error, setError] = (0, import_react20.useState)("");
+    const [verified, setVerified] = (0, import_react21.useState)(null);
+    const [error, setError] = (0, import_react21.useState)("");
     const mine = sessionId && (known.has(sessionId) || verified === sessionId);
-    (0, import_react20.useEffect)(() => {
+    (0, import_react21.useEffect)(() => {
       setError("");
       if (!sessionId || mine) return;
       let live = true;
@@ -9187,14 +9480,14 @@ function apply(ctx) {
         setError(e.message);
       }
     }
-    (0, import_react20.useEffect)(() => {
+    (0, import_react21.useEffect)(() => {
       if (!mine || team) return;
       const source = ctx.sessions.binding(sessionId)?.eventSource;
       if (source) return watchCommands(source, open, requestSpace);
     }, [mine, sessionId, team]);
     if (!mine) return null;
-    return /* @__PURE__ */ (0, import_jsx_runtime18.jsxs)("div", { className: "wtt-bot-dock", role: "group", "aria-label": "WTT Bot", children: [
-      /* @__PURE__ */ (0, import_jsx_runtime18.jsx)(
+    return /* @__PURE__ */ (0, import_jsx_runtime19.jsxs)("div", { className: "wtt-bot-dock", role: "group", "aria-label": "WTT Bot", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime19.jsx)(
         SpacePicker,
         {
           ...{ api, sessionId, open },
@@ -9203,8 +9496,8 @@ function apply(ctx) {
         },
         sessionId
       ),
-      /* @__PURE__ */ (0, import_jsx_runtime18.jsx)("div", { className: "wb-tools", children: !team && ctx.get("conversation")?.input?.inputTriggers && /* @__PURE__ */ (0, import_jsx_runtime18.jsxs)(
-        import_dsh_client_ui_primitives13.Button,
+      /* @__PURE__ */ (0, import_jsx_runtime19.jsx)("div", { className: "wb-tools", children: !team && ctx.get("conversation")?.input?.inputTriggers && /* @__PURE__ */ (0, import_jsx_runtime19.jsxs)(
+        import_dsh_client_ui_primitives14.Button,
         {
           size: "sm",
           variant: "ghost",
@@ -9214,15 +9507,15 @@ function apply(ctx) {
           onClick: () => showMembers(sessionId),
           children: [
             "@",
-            /* @__PURE__ */ (0, import_jsx_runtime18.jsx)("span", { children: "\u6210\u5458" })
+            /* @__PURE__ */ (0, import_jsx_runtime19.jsx)("span", { children: "\u6210\u5458" })
           ]
         }
       ) }),
-      error && /* @__PURE__ */ (0, import_jsx_runtime18.jsx)("span", { role: "alert", children: error })
+      error && /* @__PURE__ */ (0, import_jsx_runtime19.jsx)("span", { role: "alert", children: error })
     ] });
   }
   function Frame({ children }) {
-    return /* @__PURE__ */ (0, import_jsx_runtime18.jsx)(
+    return /* @__PURE__ */ (0, import_jsx_runtime19.jsx)(
       TeamFrame,
       {
         ...{
@@ -9293,7 +9586,7 @@ function apply(ctx) {
       Brand
     )
   );
-  const ChatTools = import_react20.default.memo(Dock, (old, next) => old.sessionId === next.sessionId);
+  const ChatTools = import_react21.default.memo(Dock, (old, next) => old.sessionId === next.sessionId);
   ctx.slots.inject(
     "conversation.input.dock",
     () => ctx.slots.register(
@@ -9326,4 +9619,4 @@ function apply(ctx) {
  * SOFTWARE.
  */
 
-const plugin=module.exports;return {...plugin,apply(ctx){ctx.effect(()=>{const node=document.createElement('style');node.textContent="/* 仅在小瓦会话内显示入口，不改工作区、模型菜单或原插件的布局。 */\n.wtt-bot-home {\n  height: 100%;\n  padding: 24px;\n  display: grid;\n  place-items: center;\n  overflow: auto;\n  color: var(--dsw-alias-label-primary, inherit);\n}\n.wtt-bot-home > div {\n  display: flex;\n  flex-direction: column;\n  width: min(100%, 460px);\n  gap: 16px;\n  align-items: stretch;\n}\n.wtt-bot-home > span,\n.wtt-bot-home p {\n  color: var(--dsw-alias-label-secondary, inherit);\n  font-size: 14px;\n}\n.wtt-bot-home img {\n  align-self: center;\n}\n.wtt-bot-home h1 {\n  font-size: 24px;\n  line-height: 1.35;\n  font-weight: 580;\n  margin: 0 0 10px;\n  text-align: center;\n  text-wrap: balance;\n}\n.wtt-bot-home [role='alert'] {\n  color: var(--dsw-alias-state-error-primary, #bf3737);\n}\n.wb-spaces {\n  display: flex;\n  flex-direction: column;\n  gap: 4px;\n  overflow: auto;\n  max-height: min(51vh, 475px);\n  padding: 4px;\n}\n.wb-spaces button {\n  display: flex;\n  align-items: center;\n  gap: 14px;\n  width: 100%;\n  padding: 14px;\n  border: 0;\n  border-radius: 12px;\n  cursor: pointer;\n  text-align: left;\n  min-width: 0;\n  background: transparent;\n  font: inherit;\n  font-size: 15px;\n  color: inherit;\n}\n.wb-spaces button span {\n  flex: 1;\n  min-width: 0;\n  overflow-wrap: anywhere;\n}\n.wb-spaces button svg:last-child {\n  opacity: 0.5;\n}\n.wb-spaces button:hover,\n.wb-spaces button:focus-visible {\n  background: color-mix(in srgb, currentColor 6%, transparent);\n}\n.wtt-bot-dock {\n  order: 1;\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  flex-wrap: wrap;\n  padding: 4px 0 8px;\n  container: wb-dock / inline-size;\n  width: 100%;\n  min-width: 0;\n  font-size: 14px;\n  color: var(--dsw-alias-label-primary, inherit);\n}\n.wtt-bot-dock .wb-tools {\n  display: flex;\n  align-items: center;\n  gap: 3px;\n  flex-wrap: wrap;\n}\n.wtt-bot-dock .wb-tools button {\n  display: inline-flex;\n  align-items: center;\n  height: 34px;\n  gap: 6px;\n  padding-inline: 9px;\n  font-size: 14px;\n}\n.wtt-bot-dock [role='alert'] {\n  width: 100%;\n  color: var(--dsw-alias-state-error-primary, #c34540);\n  overflow-wrap: anywhere;\n}\n.wtt-bot-pane {\n  height: 100%;\n  width: 100%;\n  min-width: 0;\n  overflow: auto;\n  position: relative;\n}\n.wtt-bot-pane > p {\n  padding: 24px;\n}\n\n.wb-tasks {\n  --wb-muted: var(--dsw-alias-label-secondary, #707784);\n  --wb-ink: var(--dsw-alias-label-primary, CanvasText);\n  --wb-line: var(--dsw-alias-border-l2, #d6dbe2);\n  --wb-base: var(--dsw-alias-bg-base, Canvas);\n  --wb-surface: var(--dsw-alias-bg-layer-1, Canvas);\n  --wb-link: color-mix(\n    in srgb,\n    var(--dsw-alias-link, #3675e8) 76%,\n    var(--dsw-alias-label-primary, CanvasText)\n  );\n  --wb-danger: color-mix(in srgb, var(--dsw-alias-state-error-primary, #c34540) 62%, var(--wb-ink));\n  position: relative;\n  height: 100%;\n  overflow: auto;\n  scrollbar-gutter: stable;\n  background: var(--wb-base);\n  color: var(--wb-ink);\n  font-size: 14px;\n  line-height: 1.55;\n  overflow-wrap: anywhere;\n  container: wb-area / inline-size;\n}\n.wb-tasks :is(header, .wb-row, .wb-actions, .wb-foot) {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  flex-wrap: wrap;\n}\n.wb-tasks :is(header, .wb-row) {\n  justify-content: space-between;\n}\n.wb-tasks header,\n.wb-tasks .wb-foot {\n  position: sticky;\n  z-index: 3;\n  background: var(--wb-base);\n}\n.wb-tasks header {\n  top: 0;\n  padding: 12px 18px;\n  border-bottom: 1px solid var(--wb-line);\n}\n.wb-tasks .wb-foot {\n  bottom: 0;\n  padding: 12px 0;\n  border-top: 1px solid var(--wb-line);\n}\n.wb-tasks :is(.wb-content, .wb-block, .wb-stack, .wb-result, .wb-history, .wb-field, .wb-summary) {\n  min-width: 0;\n  display: flex;\n  flex-direction: column;\n  gap: 10px;\n  align-items: stretch;\n}\n.wb-tasks .wb-content {\n  max-width: 720px;\n  margin: 0 auto;\n  gap: 16px;\n  padding: 16px 20px;\n}\n.wb-tasks .wb-block + .wb-block {\n  padding-top: 14px;\n  border-top: 1px solid var(--wb-line);\n}\n.wb-tasks h3,\n.wb-tasks p {\n  margin: 0;\n}\n.wb-tasks h3 {\n  font-weight: 600;\n  font-size: 16px;\n  line-height: 1.5;\n}\n.wb-tasks strong {\n  font-weight: 550;\n}\n.wb-tasks small,\n.wb-tasks .wb-field > span:first-child {\n  font-size: 13px;\n  color: var(--wb-muted);\n}\n.wb-tasks :is(.wb-field, .wb-summary, .wb-history) {\n  gap: 5px;\n}\n.wb-tasks .wb-grow,\n.wb-tasks .wb-row > span:first-child {\n  flex: 1;\n  min-width: 0;\n}\n.wb-tasks select,\n.wb-tasks textarea {\n  box-sizing: border-box;\n  font: inherit;\n  min-width: 0;\n  width: 100%;\n  border: 1px solid var(--wb-line);\n  padding: 7px 10px;\n  border-radius: 9px;\n  background: var(--wb-surface);\n  color: inherit;\n  text-overflow: ellipsis;\n}\n.wb-tasks select:disabled {\n  color: var(--wb-muted);\n}\n.wb-tasks textarea {\n  resize: vertical;\n  min-height: 62px;\n}\n.wb-tasks .wb-error {\n  background: color-mix(in srgb, var(--wb-danger) 7%, var(--wb-base));\n  color: var(--wb-danger);\n  padding: 9px 12px;\n  border-radius: 9px;\n}\n.wb-tasks .wb-content > .wb-error:first-child {\n  position: sticky;\n  top: 60px;\n  z-index: 4;\n}\n.wb-tasks .wb-paper,\n.wb-tasks .wb-result {\n  background: var(--wb-surface);\n  color: inherit;\n  padding: 14px;\n  border-radius: 12px;\n  border: 1px solid var(--wb-line);\n}\n.wb-tasks .wb-result[hidden] {\n  display: none;\n}\n.wb-tasks .wb-paper {\n  white-space: pre-wrap;\n  line-height: 1.75;\n  max-height: 48vh;\n  overflow: auto;\n}\n.wb-tasks .wb-result ul {\n  padding-left: 20px;\n  list-style: disc;\n  margin: 0;\n}\n.wb-tasks blockquote {\n  margin: 0;\n  padding: 0 0 0 12px;\n  color: var(--wb-muted);\n  font-size: 13px;\n  border-left: 2px solid var(--wb-line);\n}\n.wb-tasks blockquote small {\n  display: block;\n}\n.wb-tasks .wb-link {\n  font: inherit;\n  font-size: 13px;\n  text-align: left;\n  border: 0;\n  background: none;\n  padding: 0;\n  cursor: pointer;\n  color: var(--wb-link);\n}\n.wb-tasks summary {\n  cursor: pointer;\n  color: var(--wb-muted);\n}\n.wb-tasks [data-state] {\n  font-size: 13px;\n  flex: none;\n  color: var(--wb-muted);\n}\n.wb-tasks :is([data-state='review'], [data-state='completed']) {\n  color: var(--wb-link);\n}\n.wb-tasks :is([data-state='failed'], [data-state='interrupted']) {\n  color: var(--wb-danger);\n}\n@container wb-area (min-width: 460px) {\n  .wb-tasks .wb-field:has(select),\n  .wb-tasks .wb-field:has(input[type='number']) {\n    display: grid;\n    grid-template-columns: minmax(102px, 0.48fr) minmax(0, 1fr);\n    gap: 12px;\n    align-items: center;\n  }\n}\n@container wb-area (max-width: 359px) {\n  .wb-tasks header,\n  .wb-tasks .wb-content {\n    padding-inline: 10px;\n  }\n  .wb-tasks .wb-row {\n    gap: 5px;\n  }\n  .wb-tasks .wb-result {\n    padding: 10px;\n  }\n}\n\n.wb-surface {\n  height: 100%;\n  display: flex;\n  flex-direction: column;\n}\n.wb-original {\n  position: relative;\n  min-height: 0;\n  flex: 1;\n  overflow: auto;\n}\n.wb-related {\n  display: flex;\n  align-items: center;\n  gap: 10px;\n  padding: 5px 12px;\n  font-size: 13px;\n  color: var(--dsw-alias-label-secondary, #737780);\n  border-bottom: 1px solid var(--dsw-alias-border-l2, #ddd);\n}\n.wb-related > span:first-child {\n  flex: 1;\n  min-width: 0;\n  text-overflow: ellipsis;\n  overflow: hidden;\n  white-space: nowrap;\n}\n.wb-related > span[role='alert'] {\n  color: var(--dsw-alias-state-error-primary, #c34540);\n}\n\n.wb-tasks .wb-launch,\n.wb-tasks .wb-records {\n  display: flex;\n  flex-direction: column;\n}\n.wb-tasks .wb-launch button,\n.wb-tasks button.wb-history {\n  color: inherit;\n  font: inherit;\n  cursor: pointer;\n  border: 0;\n  text-align: left;\n  background: transparent;\n  padding: 14px 10px;\n  border-radius: 10px;\n}\n.wb-tasks .wb-launch button {\n  display: flex;\n  align-items: center;\n  gap: 14px;\n}\n.wb-tasks .wb-launch button > span:nth-child(2) {\n  min-width: 0;\n  flex: 1;\n  display: grid;\n  gap: 3px;\n}\n.wb-tasks .wb-launch small {\n  white-space: nowrap;\n  overflow: hidden;\n  text-overflow: ellipsis;\n}\n.wb-tasks .wb-launch button > svg {\n  color: var(--wb-muted);\n}\n.wb-tasks .wb-icon {\n  display: grid;\n  place-items: center;\n  height: 38px;\n  width: 38px;\n  border-radius: 12px;\n  background: color-mix(in srgb, var(--wb-link) 8%, var(--wb-base));\n  color: var(--wb-link);\n}\n.wb-tasks .wb-launch strong {\n  font-size: 15px;\n}\n.wb-tasks .wb-records .wb-history + .wb-history {\n  position: relative;\n}\n.wb-tasks .wb-records .wb-history + .wb-history:before {\n  content: '';\n  position: absolute;\n  inset: 0 10px auto;\n  border-top: 1px solid var(--wb-line);\n}\n.wb-tasks :is(.wb-launch button, .wb-history):is(:hover, :focus-visible) {\n  background: color-mix(in srgb, currentColor 4%, transparent);\n}\n.wb-tasks .wb-right {\n  margin-left: auto;\n}\n.wb-tasks .wb-meta {\n  color: var(--wb-muted);\n}\n.wb-tasks [data-state] {\n  font-size: 12px;\n  font-weight: 540;\n  display: inline-flex;\n  align-items: center;\n  gap: 5px;\n}\n.wb-tasks [data-state]::before {\n  content: '';\n  display: inline-block;\n  width: 6px;\n  height: 6px;\n  border-radius: 50%;\n  background: currentColor;\n}\n.wb-tasks [data-state='completed'] {\n  color: var(--wb-muted);\n}\n.wb-tasks [data-state='review'] {\n  color: var(--wb-link);\n}\n.wb-tasks .wb-info > div {\n  padding: 8px 0 0;\n}\n.wb-tasks .wb-info summary,\n.wb-tasks .wb-result summary,\n.wb-tasks .wb-link {\n  min-height: 28px;\n  line-height: 1.6;\n}\n.wb-tasks .wb-info summary {\n  font-size: 13px;\n}\n.wb-tasks .wb-working {\n  display: flex;\n  align-items: center;\n  gap: 12px;\n}\n.wb-tasks progress {\n  accent-color: var(--wb-link);\n  height: 6px;\n  max-width: 32%;\n}\n.wb-tasks :is(input, textarea, select, button, summary) {\n  scroll-margin-block: 96px;\n}\n.wb-tasks .wb-foot {\n  gap: 10px;\n}\n.wb-tasks .wb-foot button {\n  min-height: 34px;\n}\n.wb-tasks .wb-content > .wb-block > h3,\n.wb-tasks .wb-content > .wb-block:first-child .wb-row h3 {\n  font-size: 17px;\n}\n.wb-tasks .wb-result[data-page] {\n  padding: 18px;\n  gap: 12px;\n}\n.wb-tasks .wb-result[data-page] h3 {\n  font-size: 17px;\n}\n.wb-tasks .wb-result[data-page] small:first-child {\n  font-variant-numeric: tabular-nums;\n}\n.wb-tasks\n  :is(\n    .wb-content,\n    .wb-block,\n    .wb-row,\n    .wb-actions,\n    .wb-field,\n    .wb-stack,\n    .wb-summary,\n    .wb-foot,\n    .wb-result\n  )\n  > * {\n  min-width: 0;\n  max-width: 100%;\n}\n.wb-tasks :is(.wb-history strong, .wb-link) {\n  overflow-wrap: anywhere;\n}\n.wb-tasks .wb-history strong {\n  display: -webkit-box;\n  -webkit-line-clamp: 2;\n  -webkit-box-orient: vertical;\n  overflow: hidden;\n}\n.wb-tasks .wb-link {\n  white-space: normal;\n}\n.wb-tasks .wb-row [role='switch'] {\n  flex-shrink: 0;\n}\n:is(.wb-tasks, .wtt-bot-home, .wtt-bot-dock)\n  :is(button, select, input, textarea, summary):focus-visible {\n  outline: 2px solid var(--dsw-alias-link, #3675e8);\n  outline-offset: 2px;\n}\n@container wb-area (max-width:380px) {\n  .wb-tasks .wb-result[data-page] {\n    padding: 12px;\n  }\n  .wb-tasks .wb-launch button {\n    padding-inline: 4px;\n  }\n  .wb-tasks .wb-foot small {\n    order: 3;\n    width: 100%;\n  }\n  .wb-tasks .wb-foot button {\n    min-height: 36px;\n  }\n}\n@media (prefers-reduced-motion: reduce) {\n  .wb-tasks *,\n  .wtt-bot-dock * {\n    animation-duration: 0.01ms !important;\n    transition-duration: 0.01ms !important;\n    scroll-behavior: auto !important;\n  }\n}\n\n.wb-tasks :is(input, textarea)::placeholder,\n.wb-tasks .wb-model-picker button span {\n  color: var(--wb-muted);\n  opacity: 1;\n}\n\n/* 机器人列表和个人设置沿用任务区与宿主主题。 */\n.wb-tasks {\n  --wt-base: var(--wb-base);\n  --wt-ink: var(--dsw-alias-label-primary, CanvasText);\n  --wb-soft: color-mix(in srgb, var(--wt-ink) 5%, var(--wb-base));\n  --wb-note: color-mix(in srgb, var(--wt-ink) 70%, var(--wb-base));\n}\n.wb-roster {\n  display: flex;\n  flex-direction: column;\n  min-width: 0;\n  gap: 4px;\n}\n.wb-roster > .wb-row {\n  margin-bottom: 12px;\n}\n.wb-roster h4 {\n  font: inherit;\n  font-size: 13px;\n  font-weight: 500;\n  margin: 16px 0 5px;\n  color: var(--wb-note);\n}\n.wb-person-line,\n.wb-person-open,\n.wb-identity,\n.wb-avatar,\n.wb-template-grid button {\n  display: flex;\n  align-items: center;\n  min-width: 0;\n  gap: 8px;\n}\n.wb-person-line {\n  border-radius: 12px;\n  gap: 2px;\n  padding-right: 4px;\n}\n.wb-person-open,\n.wb-avatar,\n.wb-avatars button,\n.wb-template-grid button {\n  border: 0;\n  border-radius: 10px;\n  text-align: left;\n  padding: 8px;\n  background: transparent;\n  color: inherit;\n  cursor: pointer;\n  font: inherit;\n}\n.wb-person-open {\n  flex: 1;\n  gap: 12px;\n  min-height: 60px;\n}\n.wb-person-open > span:nth-child(2) {\n  min-width: 0;\n  flex: 1;\n}\n.wb-person-open strong,\n.wb-tasks .wb-ellip {\n  display: block;\n  white-space: nowrap;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  color: inherit;\n}\n.wb-tasks .wb-ellip {\n  color: var(--wb-note);\n  margin-top: 2px;\n}\n.wb-person-line:hover,\n.wb-roster > .wb-person-open:hover,\n.wb-avatar:hover,\n.wb-avatars button:hover,\n.wb-template-grid button:hover {\n  background: var(--wb-soft);\n}\n.wb-avatar {\n  gap: 5px;\n  padding: 4px;\n  align-self: flex-end;\n}\n.wb-avatars button {\n  padding: 4px;\n}\n.wb-identity .wb-field {\n  min-width: 0;\n  flex: 1;\n}\n.wb-profile-title {\n  min-height: 32px;\n}\n.wb-profile-title button {\n  padding-inline: 5px;\n}\n.wb-profile-title h3 {\n  flex: 1;\n  text-align: center;\n}\n.wb-back {\n  display: inline-flex;\n  transform: rotate(180deg);\n}\n.wb-template-grid,\n.wb-permissions {\n  display: grid;\n  grid-template-columns: repeat(2, minmax(0, 1fr));\n  gap: 8px;\n}\n.wb-template-grid button {\n  border: 1px solid var(--wb-line);\n  padding: 9px 10px;\n  line-height: 1.35;\n  min-height: 46px;\n  gap: 8px;\n}\n.wb-template-grid button[aria-pressed='true'],\n.wb-avatars button[aria-pressed='true'] {\n  border-color: var(--wb-link);\n  background: color-mix(in srgb, var(--wb-link) 8%, var(--wb-base));\n  box-shadow: inset 0 0 0 1px var(--wb-link);\n  font-weight: 550;\n}\n.wb-mission-label {\n  font-size: 13px;\n  color: var(--wb-note);\n}\n.wb-permissions {\n  column-gap: 30px;\n  row-gap: 6px;\n}\n.wb-permissions .wb-row {\n  min-height: 34px;\n  flex-wrap: nowrap;\n}\n.wb-tasks .wb-foot [role='alert'] {\n  font-size: 13px;\n  max-width: 100%;\n  color: var(--wb-danger);\n}\n.wb-status summary {\n  padding-block: 8px;\n}\n.wb-status .wb-row {\n  padding: 4px 0;\n}\n@container wb-area (min-width:540px) {\n  .wb-template-grid {\n    grid-template-columns: repeat(3, minmax(0, 1fr));\n  }\n}\n@container wb-area (max-width:467px) {\n  .wb-permissions {\n    grid-template-columns: 1fr;\n  }\n  .wb-profile-title h3 {\n    order: -1;\n    flex-basis: 100%;\n    text-align: left;\n  }\n}\n@container wb-area (max-width:330px) {\n  .wb-template-grid button {\n    padding-inline: 6px;\n    gap: 4px;\n    font-size: 13px;\n  }\n  .wb-person-open {\n    gap: 6px;\n    padding-inline: 2px;\n  }\n}\n\n.wb-space-controls,\n.wb-space-row,\n.wb-space-actions {\n  display: flex;\n  align-items: center;\n  gap: 4px;\n  min-width: 0;\n}\n.wb-space-controls {\n  max-width: 100%;\n}\n.wb-space-controls button:first-child {\n  min-width: 0;\n  gap: 5px;\n  max-width: min(180px, 42vw);\n}\n.wb-space-controls button:first-child span {\n  text-overflow: ellipsis;\n  white-space: nowrap;\n  overflow: hidden;\n}\n.wb-space-controls button:last-child {\n  color: var(--dsw-alias-label-secondary, inherit);\n  flex: none;\n}\n.wb-space-modal .wb-spaces {\n  max-height: min(39vh, 360px);\n}\n.wb-space-modal .wb-spaces button {\n  padding: 10px;\n  gap: 10px;\n  font-size: 14px;\n}\n.wb-space-modal .wb-space-row button:first-child {\n  flex: 1;\n}\n.wb-space-modal .wb-space-row button:last-child {\n  width: auto;\n  color: var(--wt-secondary);\n  font-size: 13px;\n}\n.wb-space-modal [aria-pressed='true'] {\n  background: var(--wt-tint);\n}\n.wb-space-modal .wt-form {\n  grid-template-columns: minmax(0, 1fr);\n}\n.wb-space-modal small {\n  overflow-wrap: anywhere;\n}\n.wb-space-modal .wt-form .wb-space-check,\n.wb-space-modal fieldset label {\n  display: flex;\n  align-items: center;\n  gap: 7px;\n}\n.wb-space-modal fieldset {\n  border: 1px solid var(--wt-rule);\n  border-radius: 10px;\n  min-width: 0;\n}\n.wb-space-actions {\n  flex-wrap: wrap;\n  border-top: 1px solid var(--wt-rule);\n  padding-top: 10px;\n}\n@container wb-dock (max-width:520px) {\n  .wb-space-controls button {\n    padding-inline: 5px;\n    font-size: 13px;\n  }\n  .wtt-bot-dock .wb-tools button {\n    padding-inline: 4px;\n    font-size: 13px;\n  }\n}\n.wt-modal.wb-space-modal input::placeholder {\n  color: var(--wt-secondary);\n  opacity: 1;\n}\n\n.wb-tasks .wb-steps {\n  display: grid;\n  gap: 8px;\n  padding-block: 8px;\n  overflow-wrap: anywhere;\n}\n.wb-tasks .wb-steps summary {\n  cursor: pointer;\n}\n.wb-tasks .wb-steps details > div {\n  padding: 8px 12px;\n  white-space: pre-wrap;\n}\n\n.wb-tasks .wb-delete {\n  color: var(--wb-danger);\n}\n.wb-tasks .wb-skill-tag {\n  color: var(--wb-link);\n  background: color-mix(in srgb, var(--wb-link) 9%, transparent);\n  border: 0;\n  border-radius: 8px;\n  font-size: 13px;\n  padding: 4px 8px;\n  overflow-wrap: anywhere;\n  max-width: 100%;\n}\n.wb-tasks button.wb-skill-tag,\n.wb-tasks summary {\n  cursor: pointer;\n}\n.wb-tasks .wb-skill-picker > .wb-row {\n  margin: 10px 0;\n}\n.wb-tasks .wb-skill-picker > .wb-row > :first-child {\n  min-width: 0;\n  flex: 1 1 120px;\n}\n.wb-tasks .wb-skill-list {\n  overflow: auto;\n  max-height: min(34vh, 300px);\n}\n.wb-tasks .wb-skill-list label {\n  display: flex;\n  align-items: center;\n  gap: 9px;\n  cursor: pointer;\n  padding: 7px;\n  border-radius: 8px;\n}\n.wb-tasks .wb-skill-list label:hover {\n  background: color-mix(in srgb, currentColor 6%, transparent);\n}\n.wb-tasks .wb-skill-list input {\n  width: 16px;\n  height: 16px;\n  flex-shrink: 0;\n}\n.wb-tasks .wb-skill-list span {\n  min-width: 0;\n}\n.wb-tasks .wb-skill-list small.wb-ellip {\n  display: block;\n}\n.wb-tasks .wb-skill-picker summary,\n.wb-tasks .wb-notes summary {\n  color: var(--wb-link);\n}\n.wb-tasks .wb-notes[open] > summary {\n  margin-bottom: 10px;\n}\n\n/* 仅由处在主会话的 WTT Bot 挂载，复用宿主字号、前景色和主题。 */\n.wb-tasks .wt-turn-task,\n.wt-layout,\n.wt-modal {\n  --wt-ink: var(--dsw-alias-label-primary, CanvasText);\n  --wt-base: var(--dsw-alias-bg-base, Canvas);\n  --wt-secondary: color-mix(in srgb, var(--wt-ink) 69%, var(--wt-base));\n  --wt-rule: color-mix(in srgb, var(--wt-ink) 11%, var(--wt-base));\n  --wt-light: color-mix(in srgb, var(--wt-ink) 4%, var(--wt-base));\n  --wt-hover: color-mix(in srgb, var(--wt-ink) 7%, var(--wt-base));\n  --wt-blue: color-mix(in srgb, var(--dsw-alias-link, #366fea) 68%, var(--wt-ink));\n  --wt-tint: color-mix(in srgb, #3f7cfe 11%, var(--wt-base));\n  --wt-error: color-mix(in srgb, var(--dsw-alias-state-error-primary, #cf4435) 72%, var(--wt-ink));\n  color: var(--wt-ink);\n  font-size: 14px;\n  line-height: 1.55;\n  overflow-wrap: anywhere;\n}\n.wt-layout {\n  display: flex;\n  flex: 1;\n  min-width: 0;\n  min-height: 0;\n}\n.wt-layout :is(.wt-sidebar, .wt-main, .wt-post, .wt-foot, .wt-box, .wt-width, .wt-top),\n.wt-modal .wt-sidebar {\n  box-sizing: border-box;\n}\n.wt-layout :is(button, textarea, input, select):focus-visible,\n.wt-modal :is(button, input, select):focus-visible {\n  outline: 2px solid var(--wt-blue);\n  outline-offset: 2px;\n}\n.wt-layout :is(.wt-sidebar, .wt-chat) small,\n.wt-modal small {\n  color: var(--wt-secondary);\n  font-size: 12px;\n  font-weight: 400;\n}\n.wt-layout [role='alert'],\n.wt-modal [role='alert'] {\n  font-size: 13px;\n  color: var(--wt-error);\n  padding: 5px 0;\n}\n.wt-main > .wt-error {\n  padding: 4px 16px;\n}\n.wt-layout .wt-main {\n  flex: 1;\n  min-width: 0;\n  min-height: 0;\n  display: flex;\n  flex-direction: column;\n  position: relative;\n}\n.wt-sidebar {\n  /* 会话列的拖动手柄可能横穿侧栏。让控件在可操作层接收鼠标。 */\n  position: relative;\n  z-index: 1;\n  display: flex;\n  flex-direction: column;\n  flex: none;\n  min-height: 0;\n  width: clamp(196px, 15vw, 248px);\n  border-right: 1px solid var(--wt-rule);\n  padding: 10px 12px;\n  gap: 8px;\n}\n.wt-layout .wt-head,\n.wt-modal .wt-head,\n.wt-section,\n.wt-row,\n.wt-person,\n.wt-create,\n.wt-manage,\n.wt-members,\n.wt-byline,\n.wt-reply,\n.wt-sendrow,\n.wt-picks label,\n.wt-example,\n.wt-actions {\n  display: flex;\n  align-items: center;\n  min-width: 0;\n  gap: 9px;\n}\n.wt-head,\n.wt-section,\n.wt-form .wt-row {\n  justify-content: space-between;\n}\n.wt-head {\n  height: 36px;\n  padding-inline: 9px 1px;\n  flex: none;\n}\n.wt-head strong {\n  font-weight: 600;\n  font-size: 15px;\n}\n.wt-directory {\n  display: flex;\n  flex-direction: column;\n  min-height: 0;\n  gap: 3px;\n  overflow-y: auto;\n  overscroll-behavior: contain;\n  padding: 4px;\n  flex: 1;\n}\n.wt-section {\n  margin-top: 14px;\n  padding-inline: 8px 0;\n  height: 28px;\n  flex: none;\n}\n.wt-section h3,\n.wt-directory p {\n  font-weight: 500;\n  font-size: 13px;\n  margin: 0;\n  color: var(--wt-secondary);\n}\n.wt-person,\n.wt-create,\n.wt-manage,\n.wt-example,\n.wt-byline button,\n.wt-menu button {\n  box-sizing: border-box;\n  flex: none;\n  background: transparent;\n  color: inherit;\n  border: 0;\n  cursor: pointer;\n  border-radius: 10px;\n  font: inherit;\n  text-align: left;\n  line-height: 1.5;\n  padding: 8px 9px;\n}\n.wt-person,\n.wt-create,\n.wt-manage {\n  min-height: 44px;\n  width: 100%;\n}\n.wt-person > span:nth-child(2),\n.wt-members button > span:nth-child(2),\n.wt-top h2,\n.wt-reply > span {\n  min-width: 0;\n  white-space: nowrap;\n  text-overflow: ellipsis;\n  overflow: hidden;\n}\n.wt-person small,\n.wt-top .wt-setting {\n  margin-left: auto;\n  flex: none;\n}\n.wt-create,\n.wt-manage {\n  padding-left: 14px;\n  color: var(--wt-secondary);\n}\n.wt-create {\n  background: var(--wt-light);\n  color: var(--wt-ink);\n}\n.wt-person:hover,\n.wt-create:hover,\n.wt-manage:hover,\n.wt-example:not(:disabled):hover,\n.wt-menu button:hover {\n  background: var(--wt-hover);\n}\n.wt-person[aria-current] {\n  background: var(--wt-tint);\n  font-weight: 550;\n}\n.wt-logo,\n.wt-face {\n  flex: none;\n  object-fit: contain;\n}\n.wt-face {\n  --wt-hue: #4079db;\n  display: inline-grid;\n  place-items: center;\n  border-radius: 35%;\n  background: color-mix(in srgb, var(--wt-hue) 13%, var(--wt-base));\n  color: color-mix(in srgb, var(--wt-hue) 74%, var(--wt-ink));\n}\n.wt-face[data-kind='lesson'] {\n  --wt-hue: #825add;\n}\n.wt-face[data-kind='exam'] {\n  --wt-hue: #138c73;\n}\n.wt-face[data-kind='writer'] {\n  --wt-hue: #356fd7;\n}\n.wt-face[data-kind='analyst'] {\n  --wt-hue: #bd6c28;\n}\n.wt-face[data-kind='reader'] {\n  --wt-hue: #048798;\n}\n.wt-opener {\n  display: flex;\n  padding: 3px 14px 5px;\n}\n.wt-modal.wt-drawer {\n  width: min(310px, 95vw);\n  height: min(660px, 85vh);\n}\n.wt-drawer .wt-sidebar {\n  width: 100%;\n  height: 100%;\n  border: 0;\n}\n.wt-modal {\n  max-width: calc(100vw - 34px);\n}\n.wt-modal .wt-form {\n  display: grid;\n  gap: 14px;\n  padding: 4px 4px 6px;\n  margin: 0 -4px;\n  max-height: calc(100dvh - 185px);\n  overflow-y: auto;\n}\n.wt-form > label {\n  display: grid;\n  gap: 7px;\n}\n.wt-form select {\n  font: inherit;\n  border-radius: 10px;\n  color: inherit;\n  min-height: 35px;\n  padding-inline: 9px;\n  background: var(--wt-base);\n  border: 1px solid var(--wt-rule);\n  width: 100%;\n}\n.wt-picks {\n  overflow-y: auto;\n  max-height: min(35vh, 242px);\n  border: 1px solid var(--wt-rule);\n  padding: 5px;\n  border-radius: 12px;\n}\n.wt-picks label {\n  cursor: pointer;\n  padding: 6px 7px;\n  border-radius: 7px;\n}\n.wt-picks label:hover {\n  background: var(--wt-light);\n}\n.wt-picks input {\n  accent-color: var(--wt-blue);\n  width: 16px;\n  height: 16px;\n  flex: none;\n  margin: 0 2px;\n}\n.wt-chat {\n  display: flex;\n  flex-direction: column;\n  min-height: 0;\n  height: 100%;\n  min-width: 0;\n  container: wt-chat/inline-size;\n  background: var(--wt-base);\n}\n.wt-top {\n  padding: 7px 24px 10px;\n  border-bottom: 1px solid var(--wt-rule);\n  flex: none;\n}\n.wt-top h2 {\n  font-size: 16px;\n  font-weight: 600;\n  margin: 0;\n}\n.wt-top .wt-row > small {\n  white-space: nowrap;\n}\n.wt-members {\n  flex-wrap: wrap;\n  gap: 4px 5px;\n  margin-top: 8px;\n  max-height: 90px;\n  overflow-y: auto;\n  padding: 3px;\n}\n.wt-members button {\n  background: var(--wt-light);\n  border-radius: 30px;\n  max-width: 100%;\n}\n.wt-members button small {\n  color: var(--wt-blue) !important;\n  font-weight: 500 !important;\n}\n.wt-flow {\n  flex: 1;\n  min-height: 0;\n  overflow-y: auto;\n  scrollbar-gutter: stable;\n  overscroll-behavior: contain;\n  padding: 15px 0 6px;\n  display: flex;\n  flex-direction: column;\n}\n.wt-flow:focus-visible {\n  outline: 1px solid var(--wt-blue);\n  outline-offset: -2px;\n}\n.wt-width {\n  width: min(100% - 48px, 806px);\n  margin-inline: auto;\n}\n.wt-flow .wt-width {\n  flex: none;\n}\n.wt-flow[data-away='false'] {\n  overflow-anchor: none;\n}\n.wt-flow .wt-width:has(.wt-empty) {\n  margin-block: auto;\n}\n.wt-empty {\n  display: flex;\n  flex-direction: column;\n  align-items: center;\n  text-align: center;\n  gap: 11px;\n  padding-block: 20px;\n}\n.wt-empty h3 {\n  font-size: 22px;\n  font-weight: 580;\n  margin: 0;\n}\n.wt-empty p {\n  margin: 0;\n  color: var(--wt-secondary);\n  max-width: 440px;\n  text-wrap: balance;\n  white-space: pre-wrap;\n}\n.wt-example {\n  border: 1px solid var(--wt-rule);\n  margin-top: 10px;\n  border-radius: 18px;\n  padding-inline: 14px;\n  font-size: 13px;\n  color: var(--wt-secondary);\n}\n.wt-example svg {\n  flex: none;\n}\n.wt-example:disabled {\n  cursor: default;\n}\n.wt-post {\n  display: flex;\n  align-items: flex-start;\n  gap: 12px;\n  padding: 9px 0 12px;\n}\n.wt-post[data-from='me'] {\n  justify-content: flex-end;\n}\n.wt-post[data-from='me'] .wt-copy {\n  display: flex;\n  align-items: flex-end;\n  flex-direction: column;\n  max-width: 86%;\n}\n.wt-post .wt-copy {\n  flex: 1;\n  min-width: 0;\n}\n.wt-copy [data-markdown-variant] {\n  min-width: 0;\n  overflow-x: auto;\n  white-space: normal;\n  line-height: 1.7;\n}\n.wt-byline {\n  font-size: 14px;\n  min-height: 26px;\n  margin-bottom: 4px;\n}\n.wt-byline button,\n.wt-byline strong {\n  font-weight: 550;\n  padding: 0;\n}\n.wt-byline button:hover {\n  color: var(--wt-blue);\n}\n.wt-byline time {\n  font-size: 12px;\n  color: var(--wt-secondary);\n}\n.wt-byline small:first-of-type {\n  color: var(--wt-blue);\n  background: var(--wt-tint);\n  border-radius: 6px;\n  padding: 1px 6px;\n}\n.wt-bubble {\n  max-width: 100%;\n  background: var(--wt-tint);\n  border-radius: 15px 4px 15px 15px;\n  padding: 10px 16px;\n  white-space: pre-wrap;\n  line-height: 1.65;\n  font-size: 15px;\n}\n.wt-sending {\n  margin-left: auto;\n  width: fit-content;\n  opacity: 0.72;\n}\n.wt-typing {\n  font-size: 13px;\n  color: var(--wt-secondary);\n}\n.wt-actions {\n  gap: 1px;\n  flex-wrap: wrap;\n  margin-top: 4px;\n}\n.wt-actions button {\n  font-size: 12px;\n  color: var(--wt-secondary);\n}\n.wt-actions button:has(svg) {\n  padding-inline: 6px;\n}\n.wt-actions button:hover {\n  color: var(--wt-ink);\n}\n.wt-reply,\n.wt-copy blockquote {\n  margin: 0 0 5px;\n  padding: 4px 10px;\n  border-left: 2px solid var(--wt-blue);\n  background: var(--wt-light);\n  font-size: 13px;\n  color: var(--wt-secondary);\n  max-width: 100%;\n}\n.wt-reply {\n  justify-content: space-between;\n}\n.wt-older {\n  display: flex;\n  margin: auto;\n}\n.wt-foot {\n  flex: none;\n  position: relative;\n  padding: 6px 0 22px;\n  background: var(--wt-base);\n}\n.wt-foot .wt-bottom {\n  position: absolute;\n  bottom: 100%;\n  left: 50%;\n  transform: translateX(-50%);\n  background: var(--wt-base);\n  box-shadow: 0 3px 10px #0001;\n}\n.wt-box {\n  position: relative;\n  border: 1px solid var(--wt-rule);\n  border-radius: 20px;\n  background: var(--wt-base);\n  padding: 12px;\n  box-shadow: 0 2px 15px #00000009;\n}\n.wt-box:focus-within {\n  border-color: color-mix(in srgb, var(--wt-blue) 48%, var(--wt-rule));\n}\n.wt-box textarea {\n  display: block;\n  width: 100%;\n  box-sizing: border-box;\n  padding: 4px 5px;\n  min-height: 58px;\n  max-height: 25vh;\n  resize: none;\n  outline: none !important;\n  border: 0;\n  color: inherit;\n  background: none;\n  font: inherit;\n  line-height: 1.65;\n  font-size: 15px;\n}\n.wt-box textarea::placeholder {\n  color: var(--wt-secondary);\n}\n.wt-sendrow {\n  gap: 6px;\n  flex-wrap: wrap;\n  margin-top: 5px;\n}\n.wt-sendrow small {\n  margin-left: auto;\n  white-space: normal;\n  max-width: 65%;\n  text-align: right;\n}\n.wt-sendrow button.wt-round[aria-pressed='true'] {\n  background: var(--wt-tint);\n  color: var(--wt-blue);\n}\n.wt-sendrow .wt-warn {\n  color: var(--wt-error) !important;\n}\n.wt-sendrow .wt-send {\n  border-radius: 50%;\n  padding: 0;\n  width: 34px;\n  height: 34px;\n  flex: none;\n  margin-left: 5px;\n}\n.wt-foot > .wt-width {\n  position: relative;\n}\n.wt-menu {\n  position: absolute;\n  bottom: calc(100% + 8px);\n  left: 0;\n  z-index: 5;\n  border-radius: 14px;\n  max-height: min(36vh, 286px);\n  overflow-y: auto;\n  overscroll-behavior: contain;\n  padding: 6px;\n  box-shadow: 0 6px 26px #0002;\n  background: var(--wt-base);\n  border: 1px solid var(--wt-rule);\n  width: min(252px, 95%);\n}\n.wt-menu button {\n  display: flex;\n  align-items: center;\n  width: 100%;\n  gap: 10px;\n  min-height: 39px;\n}\n.wt-menu button[aria-selected='true'] {\n  background: var(--wt-tint);\n}\n@container wt-chat (max-width:540px) {\n  .wt-top {\n    padding: 6px 10px;\n  }\n  .wt-row {\n    gap: 6px;\n  }\n  .wt-top .wt-row > small,\n  .wt-setting span,\n  .wt-top > .wt-row > :is(.wt-face, .wt-logo) {\n    display: none;\n  }\n  .wt-width {\n    width: calc(100% - 24px);\n  }\n  .wt-sendrow {\n    gap: 2px;\n  }\n  .wt-box {\n    padding: 8px;\n  }\n  .wt-foot {\n    padding-bottom: 10px;\n  }\n  .wt-sendrow button:not(.wt-send) {\n    padding-inline: 6px;\n  }\n  .wt-post {\n    gap: 8px;\n  }\n  .wt-flow {\n    padding: 6px 0;\n  }\n  .wt-post .wt-face,\n  .wt-post .wt-logo {\n    width: 24px !important;\n    height: 24px !important;\n  }\n  .wt-members {\n    max-height: 72px;\n  }\n  .wt-sendrow small {\n    flex: 1;\n    min-width: 70px;\n  }\n}\n\n/* 仅在团队对话里收起宿主空轨迹切换行。保留原生窗口控件和右栏入口。 */\n[data-phase]:has([data-conversation-variant='main'] .wt-chat)\n  > [data-slot]\n  > header[data-window-drag] {\n  min-height: 0;\n  padding-bottom: 8px;\n}\n[data-phase]:has([data-conversation-variant='main'] .wt-chat)\n  > [data-slot]\n  > header[data-window-drag]\n  div:has(> [data-conversation-tabs]) {\n  display: none;\n}\n.wt-loading {\n  margin: auto;\n  color: var(--wt-secondary);\n}\n.wt-post:nth-last-child(n + 11) .wt-copy {\n  content-visibility: auto;\n  contain-intrinsic-block-size: auto 92px;\n}\n\n.wt-section .wt-add-bot {\n  gap: 3px;\n  font-size: 13px;\n  color: var(--wt-blue);\n  padding-inline: 5px;\n}\n.wt-face[data-kind='custom'] {\n  --wt-hue: #7155c7;\n}\n.wt-face[data-kind='initial'] {\n  --wt-hue: #bf4275;\n}\n.wt-face[data-kind='initial'] b {\n  font-weight: 600;\n  line-height: 1;\n}\n\n/* 管理与第三方连接。菜单、弹窗与状态点由 DSH 提供。 */\n.wt-manage > svg:last-child {\n  margin-left: auto;\n  transform: rotate(180deg);\n}\n.wt-manage[aria-expanded='true'] {\n  background: var(--wt-hover);\n  color: var(--wt-ink);\n}\n.wt-modal.wt-channels {\n  width: min(478px, 100%);\n  max-height: 100%;\n}\n.wt-channels .wt-form {\n  padding-bottom: 12px;\n  max-height: calc(100dvh - 190px);\n  min-width: 0;\n  grid-template-columns: minmax(0, 1fr);\n  gap: 16px;\n  overscroll-behavior: contain;\n  scrollbar-width: thin;\n}\n.wt-channels\n  :is(\n    .wt-receiver,\n    .wt-channel-title,\n    .wt-channel-commit,\n    .wt-channel-visit,\n    .wt-channel-phase,\n    .wt-pin,\n    .wt-channel-location\n  ) {\n  display: flex;\n  min-width: 0;\n  align-items: center;\n  gap: 10px;\n}\n.wt-channels .wt-channel-title {\n  padding-block: 5px 16px;\n  border-bottom: 1px solid var(--wt-rule);\n}\n.wt-channel-title strong {\n  font-size: 16px;\n  font-weight: 600;\n}\n.wt-channel-title small {\n  display: block;\n  line-height: 1.55;\n}\n.wt-channels .wt-channel-title > div {\n  flex: 1;\n}\n.wt-channel-title .wt-channel-icon {\n  flex: none;\n  height: 38px;\n  width: 38px;\n  border-radius: 12px;\n  display: grid;\n  place-items: center;\n  color: color-mix(in srgb, #12a658 68%, var(--wt-ink));\n  background: color-mix(in srgb, #16b862 12%, var(--wt-base));\n}\n.wt-channel-title .wt-channel-phase {\n  font-size: 13px;\n  gap: 6px;\n  max-width: 36%;\n}\n.wt-channels .wt-channel-pair {\n  display: grid;\n  grid-template-columns: repeat(2, minmax(0, 1fr));\n  gap: 12px;\n}\n.wt-channels .wt-receiver,\n.wt-channels .wt-channel-location {\n  flex-direction: column;\n  align-items: stretch;\n}\n.wt-channels label {\n  display: grid;\n  min-width: 0;\n  grid-template-columns: minmax(0, 1fr);\n  gap: 7px;\n  font-weight: 500;\n}\n.wt-channels select {\n  min-width: 0;\n  max-width: 100%;\n  font-weight: 400;\n  text-overflow: ellipsis;\n}\n.wt-channels .wt-channel-location {\n  background: var(--wt-light);\n  padding: 10px 13px;\n  border-radius: 10px;\n  gap: 4px;\n}\n.wt-channels .wt-channel-visit {\n  justify-content: flex-end;\n}\n.wt-channels .wt-channel-commit {\n  justify-content: space-between;\n}\n.wt-channels .wt-channel-commit button {\n  flex: none;\n}\n.wt-channels .wt-channel-commit small {\n  color: var(--wt-ink);\n}\n.wt-channels .wt-pin {\n  align-items: end;\n}\n.wt-pin label {\n  flex: 1;\n}\n.wt-channel-settings summary {\n  list-style-position: inside;\n  font-size: 13px;\n  cursor: pointer;\n  color: var(--wt-secondary);\n  padding-block: 3px;\n}\n.wt-channel-settings[open] summary {\n  margin-bottom: 10px;\n}\n.wt-channel-settings .wt-channel-path {\n  user-select: text;\n  overflow-wrap: anywhere;\n}\n.wt-channel-settings button.wt-channel-danger {\n  color: var(--wt-error);\n}\n.wt-channel-settings summary:focus-visible {\n  outline: 2px solid var(--wt-blue);\n  outline-offset: 2px;\n}\n.wt-channels .wt-qr {\n  display: grid;\n  justify-items: center;\n  gap: 8px;\n}\n.wt-channels .wt-qr img {\n  max-width: 100%;\n  width: min(210px, 44vh);\n  height: auto;\n  background: white;\n  border-radius: 12px;\n  image-rendering: pixelated;\n}\n@media (max-width: 475px) {\n  .wt-channels .wt-channel-pair {\n    grid-template-columns: minmax(0, 1fr);\n  }\n  .wt-channel-title .wt-channel-icon {\n    display: none;\n  }\n  .wt-channels .wt-channel-title {\n    gap: 6px;\n  }\n  .wt-channels .wt-channel-commit {\n    align-items: stretch;\n    flex-direction: column;\n  }\n}\n\n/* 团队和历史分别滚动，成员多时仍能直接回到以前的对话。 */\n.wt-sidebar .wt-head {\n  padding: 0;\n  gap: 5px;\n}\n.wt-sidebar .wt-start {\n  flex: 1;\n  justify-content: flex-start;\n  gap: 8px;\n  height: 34px;\n  background: var(--wt-tint);\n  color: var(--wt-ink);\n  font-weight: 550;\n}\n.wt-sidebar .wt-start:hover { background: var(--wt-hover); }\n.wt-sidebar .wt-search input::placeholder { color: var(--wt-secondary); opacity: 1; }\n.wt-search { flex: none; min-width: 0; }\n.wt-search > *, .wt-search input { width: 100%; min-width: 0; box-sizing: border-box; }\n.wt-directory {\n  flex: 0 1 auto;\n  max-height: 55%;\n  padding-block: 0 4px;\n}\n.wt-directory .wt-section { margin-top: 7px; }\n.wt-toggle-team {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  flex: none;\n  padding: 4px 9px;\n  font: inherit;\n  font-size: 13px;\n  color: var(--wt-secondary);\n  border: none;\n  border-radius: 7px;\n  background: transparent;\n  cursor: pointer;\n}\n.wt-toggle-team:hover { background: var(--wt-hover); }\n.wt-drawer .wt-directory { max-height: 44%; }\n.wt-history .wt-past-row > span:last-child { flex: none; }\n.wt-history .wt-past-row > span:last-child button { padding-inline: 7px; }\n.wt-directory .wt-person, .wt-directory .wt-create {\n  padding: 5px 7px;\n  min-height: 39px;\n}\n.wt-history {\n  display: flex;\n  flex: 1 1 160px;\n  flex-direction: column;\n  min-height: min(106px, 23%);\n  border-top: 1px solid var(--wt-rule);\n}\n.wt-history .wt-section { margin-top: 6px; }\n.wt-history .wt-section button { font-size: 12px; color: var(--wt-secondary); }\n.wt-past {\n  min-height: 0;\n  overflow-y: auto;\n  overscroll-behavior: contain;\n  scrollbar-width: thin;\n  padding: 1px 3px;\n}\n.wt-past h4, .wt-past p {\n  font-size: 12px;\n  font-weight: 400;\n  color: var(--wt-secondary);\n  margin: 7px 0 3px 6px;\n}\n.wt-past-row {\n  display: flex;\n  align-items: center;\n  min-height: 36px;\n  border-radius: 9px;\n}\n.wt-past-row:hover, .wt-past-row:focus-within { background: var(--wt-hover); }\n.wt-past-row[data-selected=true] { background: var(--wt-tint); font-weight: 550; }\n.wt-past-row > span:first-child, .wt-past-title {\n  flex: 1;\n  min-width: 0;\n  text-align: left;\n  background: none;\n  border: none;\n  color: inherit;\n  font: inherit;\n  font-size: 13px;\n  padding: 8px 5px 8px 8px;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n.wt-past-title { cursor: pointer; }\n.wt-past-row > button:last-child { flex: none; padding-inline: 6px; color: var(--wt-secondary); }\n\n.wt-channels .wt-platforms {\n  display:grid;\n  grid-template-columns:repeat(4,minmax(0,1fr));\n  padding:4px;\n  gap:3px;\n  border-radius:12px;\n  background:var(--wt-tint);\n}\n.wt-platforms button {\n  min-width:0;\n  padding-inline:3px;\n  font-size:13px;\n  gap:4px;\n}\n.wt-platforms button[aria-pressed=\"true\"] {\n  background:var(--dsw-alias-bg-base,Canvas);\n  color:var(--wt-blue);\n  box-shadow:0 1px 3px #0001;\n}\n.wt-channels .wt-im-pin {\n  background:var(--wt-tint);\n  padding:12px;\n  display:grid;\n  gap:6px;\n  border-radius:10px;\n}\n.wt-im-pin code {font-size:17px;user-select:all}\n.wt-channels a {color:var(--wt-blue)}\n@media (max-width: 430px) {\n  .wt-channels .wt-form {gap:12px}\n  .wt-channels .wt-platforms {grid-template-columns:repeat(3,minmax(0,1fr))}\n}\n\n.wt-turn-task {\n  margin: 12px 0 20px;\n  padding: 14px 16px;\n  border: 1px solid var(--wt-rule);\n  border-radius: 16px;\n  background: var(--wt-light);\n  color: var(--wt-ink);\n  max-width: 640px;\n  font-size: 14px;\n}\n.wt-turn-task :is(.wt-plan-heading,.wt-step,.wt-step-actions) {\n  display:flex;\n  flex-wrap:wrap;\n  align-items:center;\n  gap:8px;\n}\n.wb-tasks .wt-turn-task details {margin:4px 0 10px}\n.wt-turn-task summary {cursor:pointer;min-height:32px;line-height:32px;color:var(--wt-blue);overflow-wrap:anywhere}\n.wt-turn-task summary:focus-visible {outline:2px solid var(--wt-blue);outline-offset:2px}\n.wt-turn-task .wt-step-actions button {max-width:100%;white-space:normal;overflow-wrap:anywhere;height:auto;min-height:32px}\n.wt-turn-task details>small {display:block;overflow-wrap:anywhere}\n.wt-turn-task .wt-batches {\n  display:flex;\n  flex-wrap:wrap;\n  align-items:center;\n  gap:6px;\n  margin-top:10px;\n  overflow-wrap:anywhere;\n}\n.wt-turn-task .wt-batches > div {flex:1 0 154px}\n.wt-turn-task .wt-batches :is(span,small) {color:var(--wt-secondary);font-size:13px}\n.wt-turn-task .wt-batches button {min-height:32px;max-width:100%;height:auto;white-space:normal}\n.wt-turn-task .wt-plan-heading b {min-width:0;overflow-wrap:anywhere}\n.wt-turn-task [role=alert] {overflow-wrap:anywhere}\n.wb-tasks .wt-turn-task details p {margin:4px 0 8px;white-space:pre-wrap}\n.wt-turn-task .wt-plan-heading {justify-content:space-between;margin-bottom:8px}\n.wt-turn-task [role=status]{font-size:13px;color:var(--wt-blue)}\n.wt-turn-task .wt-step {\n  width:100%; padding:9px 5px; border:0; border-radius:9px;\n  font:inherit; color:inherit; text-align:left; background:none;\n}\n.wt-turn-task .wt-step:enabled {cursor:pointer}\n.wt-turn-task .wt-step:enabled:hover {background:var(--wt-hover)}\n.wt-turn-task .wt-step span:nth-child(2){flex:1;min-width:0;overflow-wrap:anywhere}\n.wt-turn-task .wt-step small {display:block;color:var(--wt-secondary);font-size:13px;margin-top:2px}\n.wt-turn-task .wt-step span:first-child {border-radius:50%;display:grid;place-items:center;width:22px;height:22px;background:var(--wt-hover)}\n.wt-turn-task [data-done=true] {color:var(--wt-blue);font-weight:700}\n.wt-turn-task .wt-step-actions {border-top:1px solid var(--wt-rule);margin-top:8px;padding-top:12px}\n.wt-turn-task [role=alert] {color:var(--wt-error)}\n.wt-turn-task button:focus-visible {outline:2px solid var(--wt-blue)}\n.wt-sidebar .wt-records {width:100%;justify-content:flex-start;gap:9px;min-height:36px}\n.wt-modal .wt-extension {display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px solid var(--wt-rule)}\n.wt-modal .wt-extension small {flex:none}\n.wt-modal .wt-extension span {min-width:0;overflow-wrap:anywhere}\n.wt-modal .wt-extension span small {display:block;line-height:1.6;color:var(--wt-secondary)}\n.wt-modal details p {overflow-wrap:anywhere}\n\n.wt-turn-task .wt-reason { margin: 6px 4px; color: var(--wt-secondary); font-size: 13px; }\n.wt-turn-task .wt-reason summary { cursor: pointer; width: fit-content; padding: 5px 0; }\n.wt-turn-task .wt-reason p { margin: 3px 0; }\n\n.wt-chat .wt-inbox {\n  max-height: min(230px,30vh);\n  overflow:auto;\n  overflow-wrap:anywhere;\n}\n.wt-chat .wt-decision {\n  display: flex;\n  gap: 8px;\n  flex-wrap: wrap;\n  align-items: center;\n  padding: 12px;\n  margin-bottom: 8px;\n  border: 1px solid var(--wt-rule);\n  border-radius: 14px;\n  min-width:0;\n}\n.wt-chat .wt-decision b {\n  flex-basis: 100%;\n  font-size: 14px;\n}\n.wt-chat .wt-decision small {\n  flex-basis: 100%;\n}\n.wt-chat .wt-decision button {\n  max-width: 100%;\n  white-space: normal;\n  overflow-wrap: anywhere;\n}\n";document.head.append(node);return ()=>node.remove()});return plugin.apply(ctx)}}}});
+const plugin=module.exports;return {...plugin,apply(ctx){ctx.effect(()=>{const node=document.createElement('style');node.textContent="/* 仅在小瓦会话内显示入口，不改工作区、模型菜单或原插件的布局。 */\n.wtt-bot-home {\n  height: 100%;\n  padding: 24px;\n  display: grid;\n  place-items: center;\n  overflow: auto;\n  color: var(--dsw-alias-label-primary, inherit);\n}\n.wtt-bot-home > div {\n  display: flex;\n  flex-direction: column;\n  width: min(100%, 460px);\n  gap: 16px;\n  align-items: stretch;\n}\n.wtt-bot-home > span,\n.wtt-bot-home p {\n  color: var(--dsw-alias-label-secondary, inherit);\n  font-size: 14px;\n}\n.wtt-bot-home img {\n  align-self: center;\n}\n.wtt-bot-home h1 {\n  font-size: 24px;\n  line-height: 1.35;\n  font-weight: 580;\n  margin: 0 0 10px;\n  text-align: center;\n  text-wrap: balance;\n}\n.wtt-bot-home [role='alert'] {\n  color: var(--dsw-alias-state-error-primary, #bf3737);\n}\n.wb-spaces {\n  display: flex;\n  flex-direction: column;\n  gap: 4px;\n  overflow: auto;\n  max-height: min(51vh, 475px);\n  padding: 4px;\n}\n.wb-spaces button {\n  display: flex;\n  align-items: center;\n  gap: 14px;\n  width: 100%;\n  padding: 14px;\n  border: 0;\n  border-radius: 12px;\n  cursor: pointer;\n  text-align: left;\n  min-width: 0;\n  background: transparent;\n  font: inherit;\n  font-size: 15px;\n  color: inherit;\n}\n.wb-spaces button span {\n  flex: 1;\n  min-width: 0;\n  overflow-wrap: anywhere;\n}\n.wb-spaces button svg:last-child {\n  opacity: 0.5;\n}\n.wb-spaces button:hover,\n.wb-spaces button:focus-visible {\n  background: color-mix(in srgb, currentColor 6%, transparent);\n}\n.wtt-bot-dock {\n  order: 1;\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  flex-wrap: wrap;\n  padding: 4px 0 8px;\n  container: wb-dock / inline-size;\n  width: 100%;\n  min-width: 0;\n  font-size: 14px;\n  color: var(--dsw-alias-label-primary, inherit);\n}\n.wtt-bot-dock .wb-tools {\n  display: flex;\n  align-items: center;\n  gap: 3px;\n  flex-wrap: wrap;\n}\n.wtt-bot-dock .wb-tools button {\n  display: inline-flex;\n  align-items: center;\n  height: 34px;\n  gap: 6px;\n  padding-inline: 9px;\n  font-size: 14px;\n}\n.wtt-bot-dock [role='alert'] {\n  width: 100%;\n  color: var(--dsw-alias-state-error-primary, #c34540);\n  overflow-wrap: anywhere;\n}\n.wtt-bot-pane {\n  height: 100%;\n  width: 100%;\n  min-width: 0;\n  overflow: auto;\n  position: relative;\n}\n.wtt-bot-pane > p {\n  padding: 24px;\n}\n\n.wb-tasks {\n  --wb-muted: var(--dsw-alias-label-secondary, #707784);\n  --wb-ink: var(--dsw-alias-label-primary, CanvasText);\n  --wb-line: var(--dsw-alias-border-l2, #d6dbe2);\n  --wb-base: var(--dsw-alias-bg-base, Canvas);\n  --wb-surface: var(--dsw-alias-bg-layer-1, Canvas);\n  --wb-link: color-mix(\n    in srgb,\n    var(--dsw-alias-link, #3675e8) 76%,\n    var(--dsw-alias-label-primary, CanvasText)\n  );\n  --wb-danger: color-mix(in srgb, var(--dsw-alias-state-error-primary, #c34540) 62%, var(--wb-ink));\n  position: relative;\n  height: 100%;\n  overflow: auto;\n  scrollbar-gutter: stable;\n  background: var(--wb-base);\n  color: var(--wb-ink);\n  font-size: 14px;\n  line-height: 1.55;\n  overflow-wrap: anywhere;\n  container: wb-area / inline-size;\n}\n.wb-tasks :is(header, .wb-row, .wb-actions, .wb-foot) {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  flex-wrap: wrap;\n}\n.wb-tasks :is(header, .wb-row) {\n  justify-content: space-between;\n}\n.wb-tasks header,\n.wb-tasks .wb-foot {\n  position: sticky;\n  z-index: 3;\n  background: var(--wb-base);\n}\n.wb-tasks header {\n  top: 0;\n  padding: 12px 18px;\n  border-bottom: 1px solid var(--wb-line);\n}\n.wb-tasks .wb-foot {\n  bottom: 0;\n  padding: 12px 0;\n  border-top: 1px solid var(--wb-line);\n}\n.wb-tasks :is(.wb-content, .wb-block, .wb-stack, .wb-result, .wb-history, .wb-field, .wb-summary) {\n  min-width: 0;\n  display: flex;\n  flex-direction: column;\n  gap: 10px;\n  align-items: stretch;\n}\n.wb-tasks .wb-content {\n  max-width: 720px;\n  margin: 0 auto;\n  gap: 16px;\n  padding: 16px 20px;\n}\n.wb-tasks .wb-block + .wb-block {\n  padding-top: 14px;\n  border-top: 1px solid var(--wb-line);\n}\n.wb-tasks h3,\n.wb-tasks p {\n  margin: 0;\n}\n.wb-tasks h3 {\n  font-weight: 600;\n  font-size: 16px;\n  line-height: 1.5;\n}\n.wb-tasks strong {\n  font-weight: 550;\n}\n.wb-tasks small,\n.wb-tasks .wb-field > span:first-child {\n  font-size: 13px;\n  color: var(--wb-muted);\n}\n.wb-tasks :is(.wb-field, .wb-summary, .wb-history) {\n  gap: 5px;\n}\n.wb-tasks .wb-grow,\n.wb-tasks .wb-row > span:first-child {\n  flex: 1;\n  min-width: 0;\n}\n.wb-tasks select,\n.wb-tasks textarea {\n  box-sizing: border-box;\n  font: inherit;\n  min-width: 0;\n  width: 100%;\n  border: 1px solid var(--wb-line);\n  padding: 7px 10px;\n  border-radius: 9px;\n  background: var(--wb-surface);\n  color: inherit;\n  text-overflow: ellipsis;\n}\n.wb-tasks select:disabled {\n  color: var(--wb-muted);\n}\n.wb-tasks textarea {\n  resize: vertical;\n  min-height: 62px;\n}\n.wb-tasks .wb-error {\n  background: color-mix(in srgb, var(--wb-danger) 7%, var(--wb-base));\n  color: var(--wb-danger);\n  padding: 9px 12px;\n  border-radius: 9px;\n}\n.wb-tasks .wb-content > .wb-error:first-child {\n  position: sticky;\n  top: 60px;\n  z-index: 4;\n}\n.wb-tasks .wb-paper,\n.wb-tasks .wb-result {\n  background: var(--wb-surface);\n  color: inherit;\n  padding: 14px;\n  border-radius: 12px;\n  border: 1px solid var(--wb-line);\n}\n.wb-tasks .wb-result[hidden] {\n  display: none;\n}\n.wb-tasks .wb-paper {\n  white-space: pre-wrap;\n  line-height: 1.75;\n  max-height: 48vh;\n  overflow: auto;\n}\n.wb-tasks .wb-result ul {\n  padding-left: 20px;\n  list-style: disc;\n  margin: 0;\n}\n.wb-tasks blockquote {\n  margin: 0;\n  padding: 0 0 0 12px;\n  color: var(--wb-muted);\n  font-size: 13px;\n  border-left: 2px solid var(--wb-line);\n}\n.wb-tasks blockquote small {\n  display: block;\n}\n.wb-tasks .wb-link {\n  font: inherit;\n  font-size: 13px;\n  text-align: left;\n  border: 0;\n  background: none;\n  padding: 0;\n  cursor: pointer;\n  color: var(--wb-link);\n}\n.wb-tasks summary {\n  cursor: pointer;\n  color: var(--wb-muted);\n}\n.wb-tasks [data-state] {\n  font-size: 13px;\n  flex: none;\n  color: var(--wb-muted);\n}\n.wb-tasks :is([data-state='review'], [data-state='completed']) {\n  color: var(--wb-link);\n}\n.wb-tasks :is([data-state='failed'], [data-state='interrupted']) {\n  color: var(--wb-danger);\n}\n@container wb-area (min-width: 460px) {\n  .wb-tasks .wb-field:has(select),\n  .wb-tasks .wb-field:has(input[type='number']) {\n    display: grid;\n    grid-template-columns: minmax(102px, 0.48fr) minmax(0, 1fr);\n    gap: 12px;\n    align-items: center;\n  }\n}\n@container wb-area (max-width: 359px) {\n  .wb-tasks header,\n  .wb-tasks .wb-content {\n    padding-inline: 10px;\n  }\n  .wb-tasks .wb-row {\n    gap: 5px;\n  }\n  .wb-tasks .wb-result {\n    padding: 10px;\n  }\n}\n\n.wb-surface {\n  height: 100%;\n  display: flex;\n  flex-direction: column;\n}\n.wb-original {\n  position: relative;\n  min-height: 0;\n  flex: 1;\n  overflow: auto;\n}\n.wb-related {\n  display: flex;\n  align-items: center;\n  gap: 10px;\n  padding: 5px 12px;\n  font-size: 13px;\n  color: var(--dsw-alias-label-secondary, #737780);\n  border-bottom: 1px solid var(--dsw-alias-border-l2, #ddd);\n}\n.wb-related > span:first-child {\n  flex: 1;\n  min-width: 0;\n  text-overflow: ellipsis;\n  overflow: hidden;\n  white-space: nowrap;\n}\n.wb-related > span[role='alert'] {\n  color: var(--dsw-alias-state-error-primary, #c34540);\n}\n\n.wb-tasks .wb-launch,\n.wb-tasks .wb-records {\n  display: flex;\n  flex-direction: column;\n}\n.wb-tasks .wb-launch button,\n.wb-tasks button.wb-history {\n  color: inherit;\n  font: inherit;\n  cursor: pointer;\n  border: 0;\n  text-align: left;\n  background: transparent;\n  padding: 14px 10px;\n  border-radius: 10px;\n}\n.wb-tasks .wb-launch button {\n  display: flex;\n  align-items: center;\n  gap: 14px;\n}\n.wb-tasks .wb-launch button > span:nth-child(2) {\n  min-width: 0;\n  flex: 1;\n  display: grid;\n  gap: 3px;\n}\n.wb-tasks .wb-launch small {\n  white-space: nowrap;\n  overflow: hidden;\n  text-overflow: ellipsis;\n}\n.wb-tasks .wb-launch button > svg {\n  color: var(--wb-muted);\n}\n.wb-tasks .wb-icon {\n  display: grid;\n  place-items: center;\n  height: 38px;\n  width: 38px;\n  border-radius: 12px;\n  background: color-mix(in srgb, var(--wb-link) 8%, var(--wb-base));\n  color: var(--wb-link);\n}\n.wb-tasks .wb-launch strong {\n  font-size: 15px;\n}\n.wb-tasks .wb-records .wb-history + .wb-history {\n  position: relative;\n}\n.wb-tasks .wb-records .wb-history + .wb-history:before {\n  content: '';\n  position: absolute;\n  inset: 0 10px auto;\n  border-top: 1px solid var(--wb-line);\n}\n.wb-tasks :is(.wb-launch button, .wb-history):is(:hover, :focus-visible) {\n  background: color-mix(in srgb, currentColor 4%, transparent);\n}\n.wb-tasks .wb-right {\n  margin-left: auto;\n}\n.wb-tasks .wb-meta {\n  color: var(--wb-muted);\n}\n.wb-tasks [data-state] {\n  font-size: 12px;\n  font-weight: 540;\n  display: inline-flex;\n  align-items: center;\n  gap: 5px;\n}\n.wb-tasks [data-state]::before {\n  content: '';\n  display: inline-block;\n  width: 6px;\n  height: 6px;\n  border-radius: 50%;\n  background: currentColor;\n}\n.wb-tasks [data-state='completed'] {\n  color: var(--wb-muted);\n}\n.wb-tasks [data-state='review'] {\n  color: var(--wb-link);\n}\n.wb-tasks .wb-info > div {\n  padding: 8px 0 0;\n}\n.wb-tasks .wb-info summary,\n.wb-tasks .wb-result summary,\n.wb-tasks .wb-link {\n  min-height: 28px;\n  line-height: 1.6;\n}\n.wb-tasks .wb-info summary {\n  font-size: 13px;\n}\n.wb-tasks .wb-working {\n  display: flex;\n  align-items: center;\n  gap: 12px;\n}\n.wb-tasks progress {\n  accent-color: var(--wb-link);\n  height: 6px;\n  max-width: 32%;\n}\n.wb-tasks :is(input, textarea, select, button, summary) {\n  scroll-margin-block: 96px;\n}\n.wb-tasks .wb-foot {\n  gap: 10px;\n}\n.wb-tasks .wb-foot button {\n  min-height: 34px;\n}\n.wb-tasks .wb-content > .wb-block > h3,\n.wb-tasks .wb-content > .wb-block:first-child .wb-row h3 {\n  font-size: 17px;\n}\n.wb-tasks .wb-result[data-page] {\n  padding: 18px;\n  gap: 12px;\n}\n.wb-tasks .wb-result[data-page] h3 {\n  font-size: 17px;\n}\n.wb-tasks .wb-result[data-page] small:first-child {\n  font-variant-numeric: tabular-nums;\n}\n.wb-tasks\n  :is(\n    .wb-content,\n    .wb-block,\n    .wb-row,\n    .wb-actions,\n    .wb-field,\n    .wb-stack,\n    .wb-summary,\n    .wb-foot,\n    .wb-result\n  )\n  > * {\n  min-width: 0;\n  max-width: 100%;\n}\n.wb-tasks :is(.wb-history strong, .wb-link) {\n  overflow-wrap: anywhere;\n}\n.wb-tasks .wb-history strong {\n  display: -webkit-box;\n  -webkit-line-clamp: 2;\n  -webkit-box-orient: vertical;\n  overflow: hidden;\n}\n.wb-tasks .wb-link {\n  white-space: normal;\n}\n.wb-tasks .wb-row [role='switch'] {\n  flex-shrink: 0;\n}\n:is(.wb-tasks, .wtt-bot-home, .wtt-bot-dock)\n  :is(button, select, input, textarea, summary):focus-visible {\n  outline: 2px solid var(--dsw-alias-link, #3675e8);\n  outline-offset: 2px;\n}\n@container wb-area (max-width:380px) {\n  .wb-tasks .wb-result[data-page] {\n    padding: 12px;\n  }\n  .wb-tasks .wb-launch button {\n    padding-inline: 4px;\n  }\n  .wb-tasks .wb-foot small {\n    order: 3;\n    width: 100%;\n  }\n  .wb-tasks .wb-foot button {\n    min-height: 36px;\n  }\n}\n@media (prefers-reduced-motion: reduce) {\n  .wb-tasks *,\n  .wtt-bot-dock * {\n    animation-duration: 0.01ms !important;\n    transition-duration: 0.01ms !important;\n    scroll-behavior: auto !important;\n  }\n}\n\n.wb-tasks :is(input, textarea)::placeholder,\n.wb-tasks .wb-model-picker button span {\n  color: var(--wb-muted);\n  opacity: 1;\n}\n\n/* 机器人列表和个人设置沿用任务区与宿主主题。 */\n.wb-tasks {\n  --wt-base: var(--wb-base);\n  --wt-ink: var(--dsw-alias-label-primary, CanvasText);\n  --wb-soft: color-mix(in srgb, var(--wt-ink) 5%, var(--wb-base));\n  --wb-note: color-mix(in srgb, var(--wt-ink) 70%, var(--wb-base));\n}\n.wb-roster {\n  display: flex;\n  flex-direction: column;\n  min-width: 0;\n  gap: 4px;\n}\n.wb-roster > .wb-row {\n  margin-bottom: 12px;\n}\n.wb-roster h4 {\n  font: inherit;\n  font-size: 13px;\n  font-weight: 500;\n  margin: 16px 0 5px;\n  color: var(--wb-note);\n}\n.wb-person-line,\n.wb-person-open,\n.wb-identity,\n.wb-avatar,\n.wb-template-grid button {\n  display: flex;\n  align-items: center;\n  min-width: 0;\n  gap: 8px;\n}\n.wb-person-line {\n  border-radius: 12px;\n  gap: 2px;\n  padding-right: 4px;\n}\n.wb-person-open,\n.wb-avatar,\n.wb-avatars button,\n.wb-template-grid button {\n  border: 0;\n  border-radius: 10px;\n  text-align: left;\n  padding: 8px;\n  background: transparent;\n  color: inherit;\n  cursor: pointer;\n  font: inherit;\n}\n.wb-person-open {\n  flex: 1;\n  gap: 12px;\n  min-height: 60px;\n}\n.wb-person-open > span:nth-child(2) {\n  min-width: 0;\n  flex: 1;\n}\n.wb-person-open strong,\n.wb-tasks .wb-ellip {\n  display: block;\n  white-space: nowrap;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  color: inherit;\n}\n.wb-tasks .wb-ellip {\n  color: var(--wb-note);\n  margin-top: 2px;\n}\n.wb-person-line:hover,\n.wb-roster > .wb-person-open:hover,\n.wb-avatar:hover,\n.wb-avatars button:hover,\n.wb-template-grid button:hover {\n  background: var(--wb-soft);\n}\n.wb-avatar {\n  gap: 5px;\n  padding: 4px;\n  align-self: flex-end;\n}\n.wb-avatars button {\n  padding: 4px;\n}\n.wb-identity .wb-field {\n  min-width: 0;\n  flex: 1;\n}\n.wb-profile-title {\n  min-height: 32px;\n}\n.wb-profile-title button {\n  padding-inline: 5px;\n}\n.wb-profile-title h3 {\n  flex: 1;\n  text-align: center;\n}\n.wb-back {\n  display: inline-flex;\n  transform: rotate(180deg);\n}\n.wb-template-grid,\n.wb-permissions {\n  display: grid;\n  grid-template-columns: repeat(2, minmax(0, 1fr));\n  gap: 8px;\n}\n.wb-template-grid button {\n  border: 1px solid var(--wb-line);\n  padding: 9px 10px;\n  line-height: 1.35;\n  min-height: 46px;\n  gap: 8px;\n}\n.wb-template-grid button[aria-pressed='true'],\n.wb-avatars button[aria-pressed='true'] {\n  border-color: var(--wb-link);\n  background: color-mix(in srgb, var(--wb-link) 8%, var(--wb-base));\n  box-shadow: inset 0 0 0 1px var(--wb-link);\n  font-weight: 550;\n}\n.wb-mission-label {\n  font-size: 13px;\n  color: var(--wb-note);\n}\n.wb-permissions {\n  column-gap: 30px;\n  row-gap: 6px;\n}\n.wb-permissions .wb-row {\n  min-height: 34px;\n  flex-wrap: nowrap;\n}\n.wb-tasks .wb-foot [role='alert'] {\n  font-size: 13px;\n  max-width: 100%;\n  color: var(--wb-danger);\n}\n.wb-status summary {\n  padding-block: 8px;\n}\n.wb-status .wb-row {\n  padding: 4px 0;\n}\n@container wb-area (min-width:540px) {\n  .wb-template-grid {\n    grid-template-columns: repeat(3, minmax(0, 1fr));\n  }\n}\n@container wb-area (max-width:467px) {\n  .wb-permissions {\n    grid-template-columns: 1fr;\n  }\n  .wb-profile-title h3 {\n    order: -1;\n    flex-basis: 100%;\n    text-align: left;\n  }\n}\n@container wb-area (max-width:330px) {\n  .wb-template-grid button {\n    padding-inline: 6px;\n    gap: 4px;\n    font-size: 13px;\n  }\n  .wb-person-open {\n    gap: 6px;\n    padding-inline: 2px;\n  }\n}\n\n.wb-space-controls,\n.wb-space-row,\n.wb-space-actions {\n  display: flex;\n  align-items: center;\n  gap: 4px;\n  min-width: 0;\n}\n.wb-space-controls {\n  max-width: 100%;\n}\n.wb-space-controls button:first-child {\n  min-width: 0;\n  gap: 5px;\n  max-width: min(180px, 42vw);\n}\n.wb-space-controls button:first-child span {\n  text-overflow: ellipsis;\n  white-space: nowrap;\n  overflow: hidden;\n}\n.wb-space-controls button:last-child {\n  color: var(--dsw-alias-label-secondary, inherit);\n  flex: none;\n}\n.wb-space-modal .wb-spaces {\n  max-height: min(39vh, 360px);\n}\n.wb-space-modal .wb-spaces button {\n  padding: 10px;\n  gap: 10px;\n  font-size: 14px;\n}\n.wb-space-modal .wb-space-row button:first-child {\n  flex: 1;\n}\n.wb-space-modal .wb-space-row button:last-child {\n  width: auto;\n  color: var(--wt-secondary);\n  font-size: 13px;\n}\n.wb-space-modal [aria-pressed='true'] {\n  background: var(--wt-tint);\n}\n.wb-space-modal .wt-form {\n  grid-template-columns: minmax(0, 1fr);\n}\n.wb-space-modal small {\n  overflow-wrap: anywhere;\n}\n.wb-space-modal .wt-form .wb-space-check,\n.wb-space-modal fieldset label {\n  display: flex;\n  align-items: center;\n  gap: 7px;\n}\n.wb-space-modal fieldset {\n  border: 1px solid var(--wt-rule);\n  border-radius: 10px;\n  min-width: 0;\n}\n.wb-space-actions {\n  flex-wrap: wrap;\n  border-top: 1px solid var(--wt-rule);\n  padding-top: 10px;\n}\n@container wb-dock (max-width:520px) {\n  .wb-space-controls button {\n    padding-inline: 5px;\n    font-size: 13px;\n  }\n  .wtt-bot-dock .wb-tools button {\n    padding-inline: 4px;\n    font-size: 13px;\n  }\n}\n.wt-modal.wb-space-modal input::placeholder {\n  color: var(--wt-secondary);\n  opacity: 1;\n}\n\n.wb-tasks .wb-steps {\n  display: grid;\n  gap: 8px;\n  padding-block: 8px;\n  overflow-wrap: anywhere;\n}\n.wb-tasks .wb-steps summary {\n  cursor: pointer;\n}\n.wb-tasks .wb-steps details > div {\n  padding: 8px 12px;\n  white-space: pre-wrap;\n}\n\n.wb-tasks .wb-delete {\n  color: var(--wb-danger);\n}\n.wb-tasks .wb-skill-tag {\n  color: var(--wb-link);\n  background: color-mix(in srgb, var(--wb-link) 9%, transparent);\n  border: 0;\n  border-radius: 8px;\n  font-size: 13px;\n  padding: 4px 8px;\n  overflow-wrap: anywhere;\n  max-width: 100%;\n}\n.wb-tasks button.wb-skill-tag,\n.wb-tasks summary {\n  cursor: pointer;\n}\n.wb-tasks .wb-skill-picker > .wb-row {\n  margin: 10px 0;\n}\n.wb-tasks .wb-skill-picker > .wb-row > :first-child {\n  min-width: 0;\n  flex: 1 1 120px;\n}\n.wb-tasks .wb-skill-list {\n  overflow: auto;\n  max-height: min(34vh, 300px);\n}\n.wb-tasks .wb-skill-list label {\n  display: flex;\n  align-items: center;\n  gap: 9px;\n  cursor: pointer;\n  padding: 7px;\n  border-radius: 8px;\n}\n.wb-tasks .wb-skill-list label:hover {\n  background: color-mix(in srgb, currentColor 6%, transparent);\n}\n.wb-tasks .wb-skill-list input {\n  width: 16px;\n  height: 16px;\n  flex-shrink: 0;\n}\n.wb-tasks .wb-skill-list span {\n  min-width: 0;\n}\n.wb-tasks .wb-skill-list small.wb-ellip {\n  display: block;\n}\n.wb-tasks .wb-skill-picker summary,\n.wb-tasks .wb-notes summary {\n  color: var(--wb-link);\n}\n.wb-tasks .wb-notes[open] > summary {\n  margin-bottom: 10px;\n}\n\n/* 仅由处在主会话的 WTT Bot 挂载，复用宿主字号、前景色和主题。 */\n.wb-tasks .wt-turn-task,\n.wt-layout,\n.wt-modal {\n  --wt-ink: var(--dsw-alias-label-primary, CanvasText);\n  --wt-base: var(--dsw-alias-bg-base, Canvas);\n  --wt-secondary: color-mix(in srgb, var(--wt-ink) 69%, var(--wt-base));\n  --wt-rule: color-mix(in srgb, var(--wt-ink) 11%, var(--wt-base));\n  --wt-light: color-mix(in srgb, var(--wt-ink) 4%, var(--wt-base));\n  --wt-hover: color-mix(in srgb, var(--wt-ink) 7%, var(--wt-base));\n  --wt-blue: color-mix(in srgb, var(--dsw-alias-link, #366fea) 68%, var(--wt-ink));\n  --wt-tint: color-mix(in srgb, #3f7cfe 11%, var(--wt-base));\n  --wt-error: color-mix(in srgb, var(--dsw-alias-state-error-primary, #cf4435) 72%, var(--wt-ink));\n  color: var(--wt-ink);\n  font-size: 14px;\n  line-height: 1.55;\n  overflow-wrap: anywhere;\n}\n.wt-layout {\n  display: flex;\n  flex: 1;\n  min-width: 0;\n  min-height: 0;\n}\n.wt-layout :is(.wt-sidebar, .wt-main, .wt-post, .wt-foot, .wt-box, .wt-width, .wt-top),\n.wt-modal .wt-sidebar {\n  box-sizing: border-box;\n}\n.wt-layout :is(button, textarea, input, select):focus-visible,\n.wt-modal :is(button, input, select):focus-visible {\n  outline: 2px solid var(--wt-blue);\n  outline-offset: 2px;\n}\n.wt-layout :is(.wt-sidebar, .wt-chat) small,\n.wt-modal small {\n  color: var(--wt-secondary);\n  font-size: 12px;\n  font-weight: 400;\n}\n.wt-layout [role='alert'],\n.wt-modal [role='alert'] {\n  font-size: 13px;\n  color: var(--wt-error);\n  padding: 5px 0;\n}\n.wt-main > .wt-error {\n  padding: 4px 16px;\n}\n.wt-layout .wt-main {\n  flex: 1;\n  min-width: 0;\n  min-height: 0;\n  display: flex;\n  flex-direction: column;\n  position: relative;\n}\n.wt-sidebar {\n  /* 会话列的拖动手柄可能横穿侧栏。让控件在可操作层接收鼠标。 */\n  position: relative;\n  z-index: 1;\n  display: flex;\n  flex-direction: column;\n  flex: none;\n  min-height: 0;\n  width: clamp(196px, 15vw, 248px);\n  border-right: 1px solid var(--wt-rule);\n  padding: 10px 12px;\n  gap: 8px;\n}\n.wt-layout .wt-head,\n.wt-modal .wt-head,\n.wt-section,\n.wt-row,\n.wt-person,\n.wt-create,\n.wt-manage,\n.wt-members,\n.wt-byline,\n.wt-reply,\n.wt-sendrow,\n.wt-picks label,\n.wt-example,\n.wt-actions {\n  display: flex;\n  align-items: center;\n  min-width: 0;\n  gap: 9px;\n}\n.wt-head,\n.wt-section,\n.wt-form .wt-row {\n  justify-content: space-between;\n}\n.wt-head {\n  height: 36px;\n  padding-inline: 9px 1px;\n  flex: none;\n}\n.wt-head strong {\n  font-weight: 600;\n  font-size: 15px;\n}\n.wt-directory {\n  display: flex;\n  flex-direction: column;\n  min-height: 0;\n  gap: 3px;\n  overflow-y: auto;\n  overscroll-behavior: contain;\n  padding: 4px;\n  flex: 1;\n}\n.wt-section {\n  margin-top: 14px;\n  padding-inline: 8px 0;\n  height: 28px;\n  flex: none;\n}\n.wt-section h3,\n.wt-directory p {\n  font-weight: 500;\n  font-size: 13px;\n  margin: 0;\n  color: var(--wt-secondary);\n}\n.wt-person,\n.wt-create,\n.wt-manage,\n.wt-example,\n.wt-byline button,\n.wt-menu button {\n  box-sizing: border-box;\n  flex: none;\n  background: transparent;\n  color: inherit;\n  border: 0;\n  cursor: pointer;\n  border-radius: 10px;\n  font: inherit;\n  text-align: left;\n  line-height: 1.5;\n  padding: 8px 9px;\n}\n.wt-person,\n.wt-create,\n.wt-manage {\n  min-height: 44px;\n  width: 100%;\n}\n.wt-person > span:nth-child(2),\n.wt-members button > span:nth-child(2),\n.wt-top h2,\n.wt-reply > span {\n  min-width: 0;\n  white-space: nowrap;\n  text-overflow: ellipsis;\n  overflow: hidden;\n}\n.wt-person small,\n.wt-top .wt-setting {\n  margin-left: auto;\n  flex: none;\n}\n.wt-create,\n.wt-manage {\n  padding-left: 14px;\n  color: var(--wt-secondary);\n}\n.wt-create {\n  background: var(--wt-light);\n  color: var(--wt-ink);\n}\n.wt-person:hover,\n.wt-create:hover,\n.wt-manage:hover,\n.wt-example:not(:disabled):hover,\n.wt-menu button:hover {\n  background: var(--wt-hover);\n}\n.wt-person[aria-current] {\n  background: var(--wt-tint);\n  font-weight: 550;\n}\n.wt-logo,\n.wt-face {\n  flex: none;\n  object-fit: contain;\n}\n.wt-face {\n  --wt-hue: #4079db;\n  display: inline-grid;\n  place-items: center;\n  border-radius: 35%;\n  background: color-mix(in srgb, var(--wt-hue) 13%, var(--wt-base));\n  color: color-mix(in srgb, var(--wt-hue) 74%, var(--wt-ink));\n}\n.wt-face[data-kind='lesson'] {\n  --wt-hue: #825add;\n}\n.wt-face[data-kind='exam'] {\n  --wt-hue: #138c73;\n}\n.wt-face[data-kind='writer'] {\n  --wt-hue: #356fd7;\n}\n.wt-face[data-kind='analyst'] {\n  --wt-hue: #bd6c28;\n}\n.wt-face[data-kind='reader'] {\n  --wt-hue: #048798;\n}\n.wt-opener {\n  display: flex;\n  padding: 3px 14px 5px;\n}\n.wt-modal.wt-drawer {\n  width: min(310px, 95vw);\n  height: min(660px, 85vh);\n}\n.wt-drawer .wt-sidebar {\n  width: 100%;\n  height: 100%;\n  border: 0;\n}\n.wt-modal {\n  max-width: calc(100vw - 34px);\n}\n.wt-modal .wt-form {\n  display: grid;\n  gap: 14px;\n  padding: 4px 4px 6px;\n  margin: 0 -4px;\n  max-height: calc(100dvh - 185px);\n  overflow-y: auto;\n}\n.wt-form > label {\n  display: grid;\n  gap: 7px;\n}\n.wt-form select {\n  font: inherit;\n  border-radius: 10px;\n  color: inherit;\n  min-height: 35px;\n  padding-inline: 9px;\n  background: var(--wt-base);\n  border: 1px solid var(--wt-rule);\n  width: 100%;\n}\n.wt-picks {\n  overflow-y: auto;\n  max-height: min(35vh, 242px);\n  border: 1px solid var(--wt-rule);\n  padding: 5px;\n  border-radius: 12px;\n}\n.wt-picks label {\n  cursor: pointer;\n  padding: 6px 7px;\n  border-radius: 7px;\n}\n.wt-picks label:hover {\n  background: var(--wt-light);\n}\n.wt-picks input {\n  accent-color: var(--wt-blue);\n  width: 16px;\n  height: 16px;\n  flex: none;\n  margin: 0 2px;\n}\n.wt-chat {\n  display: flex;\n  flex-direction: column;\n  min-height: 0;\n  height: 100%;\n  min-width: 0;\n  container: wt-chat/inline-size;\n  background: var(--wt-base);\n}\n.wt-top {\n  padding: 7px 24px 10px;\n  border-bottom: 1px solid var(--wt-rule);\n  flex: none;\n}\n.wt-top h2 {\n  font-size: 16px;\n  font-weight: 600;\n  margin: 0;\n}\n.wt-top .wt-row > small {\n  white-space: nowrap;\n}\n.wt-members {\n  flex-wrap: wrap;\n  gap: 4px 5px;\n  margin-top: 8px;\n  max-height: 90px;\n  overflow-y: auto;\n  padding: 3px;\n}\n.wt-members button {\n  background: var(--wt-light);\n  border-radius: 30px;\n  max-width: 100%;\n}\n.wt-members button small {\n  color: var(--wt-blue) !important;\n  font-weight: 500 !important;\n}\n.wt-flow {\n  flex: 1;\n  min-height: 0;\n  overflow-y: auto;\n  scrollbar-gutter: stable;\n  overscroll-behavior: contain;\n  padding: 15px 0 6px;\n  display: flex;\n  flex-direction: column;\n}\n.wt-flow:focus-visible {\n  outline: 1px solid var(--wt-blue);\n  outline-offset: -2px;\n}\n.wt-width {\n  width: min(100% - 48px, 806px);\n  margin-inline: auto;\n}\n.wt-flow .wt-width {\n  flex: none;\n}\n.wt-flow[data-away='false'] {\n  overflow-anchor: none;\n}\n.wt-flow .wt-width:has(.wt-empty) {\n  margin-block: auto;\n}\n.wt-empty {\n  display: flex;\n  flex-direction: column;\n  align-items: center;\n  text-align: center;\n  gap: 11px;\n  padding-block: 20px;\n}\n.wt-empty h3 {\n  font-size: 22px;\n  font-weight: 580;\n  margin: 0;\n}\n.wt-empty p {\n  margin: 0;\n  color: var(--wt-secondary);\n  max-width: 440px;\n  text-wrap: balance;\n  white-space: pre-wrap;\n}\n.wt-example {\n  border: 1px solid var(--wt-rule);\n  margin-top: 10px;\n  border-radius: 18px;\n  padding-inline: 14px;\n  font-size: 13px;\n  color: var(--wt-secondary);\n}\n.wt-example svg {\n  flex: none;\n}\n.wt-example:disabled {\n  cursor: default;\n}\n.wt-post {\n  display: flex;\n  align-items: flex-start;\n  gap: 12px;\n  padding: 9px 0 12px;\n}\n.wt-post[data-from='me'] {\n  justify-content: flex-end;\n}\n.wt-post[data-from='me'] .wt-copy {\n  display: flex;\n  align-items: flex-end;\n  flex-direction: column;\n  max-width: 86%;\n}\n.wt-post .wt-copy {\n  flex: 1;\n  min-width: 0;\n}\n.wt-copy [data-markdown-variant] {\n  min-width: 0;\n  overflow-x: auto;\n  white-space: normal;\n  line-height: 1.7;\n}\n.wt-byline {\n  font-size: 14px;\n  min-height: 26px;\n  margin-bottom: 4px;\n}\n.wt-byline button,\n.wt-byline strong {\n  font-weight: 550;\n  padding: 0;\n}\n.wt-byline button:hover {\n  color: var(--wt-blue);\n}\n.wt-byline time {\n  font-size: 12px;\n  color: var(--wt-secondary);\n}\n.wt-byline small:first-of-type {\n  color: var(--wt-blue);\n  background: var(--wt-tint);\n  border-radius: 6px;\n  padding: 1px 6px;\n}\n.wt-bubble {\n  max-width: 100%;\n  background: var(--wt-tint);\n  border-radius: 15px 4px 15px 15px;\n  padding: 10px 16px;\n  white-space: pre-wrap;\n  line-height: 1.65;\n  font-size: 15px;\n}\n.wt-sending {\n  margin-left: auto;\n  width: fit-content;\n  opacity: 0.72;\n}\n.wt-typing {\n  font-size: 13px;\n  color: var(--wt-secondary);\n}\n.wt-actions {\n  gap: 1px;\n  flex-wrap: wrap;\n  margin-top: 4px;\n}\n.wt-actions button {\n  font-size: 12px;\n  color: var(--wt-secondary);\n}\n.wt-actions button:has(svg) {\n  padding-inline: 6px;\n}\n.wt-actions button:hover {\n  color: var(--wt-ink);\n}\n.wt-reply,\n.wt-copy blockquote {\n  margin: 0 0 5px;\n  padding: 4px 10px;\n  border-left: 2px solid var(--wt-blue);\n  background: var(--wt-light);\n  font-size: 13px;\n  color: var(--wt-secondary);\n  max-width: 100%;\n}\n.wt-reply {\n  justify-content: space-between;\n}\n.wt-older {\n  display: flex;\n  margin: auto;\n}\n.wt-foot {\n  flex: none;\n  position: relative;\n  padding: 6px 0 22px;\n  background: var(--wt-base);\n}\n.wt-foot .wt-bottom {\n  position: absolute;\n  bottom: 100%;\n  left: 50%;\n  transform: translateX(-50%);\n  background: var(--wt-base);\n  box-shadow: 0 3px 10px #0001;\n}\n.wt-box {\n  position: relative;\n  border: 1px solid var(--wt-rule);\n  border-radius: 20px;\n  background: var(--wt-base);\n  padding: 12px;\n  box-shadow: 0 2px 15px #00000009;\n}\n.wt-box:focus-within {\n  border-color: color-mix(in srgb, var(--wt-blue) 48%, var(--wt-rule));\n}\n.wt-box textarea {\n  display: block;\n  width: 100%;\n  box-sizing: border-box;\n  padding: 4px 5px;\n  min-height: 58px;\n  max-height: 25vh;\n  resize: none;\n  outline: none !important;\n  border: 0;\n  color: inherit;\n  background: none;\n  font: inherit;\n  line-height: 1.65;\n  font-size: 15px;\n}\n.wt-box textarea::placeholder {\n  color: var(--wt-secondary);\n}\n.wt-sendrow {\n  gap: 6px;\n  flex-wrap: wrap;\n  margin-top: 5px;\n}\n.wt-sendrow small {\n  margin-left: auto;\n  white-space: normal;\n  max-width: 65%;\n  text-align: right;\n}\n.wt-sendrow button.wt-round[aria-pressed='true'] {\n  background: var(--wt-tint);\n  color: var(--wt-blue);\n}\n.wt-sendrow .wt-warn {\n  color: var(--wt-error) !important;\n}\n.wt-sendrow .wt-send {\n  border-radius: 50%;\n  padding: 0;\n  width: 34px;\n  height: 34px;\n  flex: none;\n  margin-left: 5px;\n}\n.wt-foot > .wt-width {\n  position: relative;\n}\n.wt-menu {\n  position: absolute;\n  bottom: calc(100% + 8px);\n  left: 0;\n  z-index: 5;\n  border-radius: 14px;\n  max-height: min(36vh, 286px);\n  overflow-y: auto;\n  overscroll-behavior: contain;\n  padding: 6px;\n  box-shadow: 0 6px 26px #0002;\n  background: var(--wt-base);\n  border: 1px solid var(--wt-rule);\n  width: min(252px, 95%);\n}\n.wt-menu button {\n  display: flex;\n  align-items: center;\n  width: 100%;\n  gap: 10px;\n  min-height: 39px;\n}\n.wt-menu button[aria-selected='true'] {\n  background: var(--wt-tint);\n}\n@container wt-chat (max-width:540px) {\n  .wt-top {\n    padding: 6px 10px;\n  }\n  .wt-row {\n    gap: 6px;\n  }\n  .wt-top .wt-row > small,\n  .wt-setting span,\n  .wt-top > .wt-row > :is(.wt-face, .wt-logo) {\n    display: none;\n  }\n  .wt-width {\n    width: calc(100% - 24px);\n  }\n  .wt-sendrow {\n    gap: 2px;\n  }\n  .wt-box {\n    padding: 8px;\n  }\n  .wt-foot {\n    padding-bottom: 10px;\n  }\n  .wt-sendrow button:not(.wt-send) {\n    padding-inline: 6px;\n  }\n  .wt-post {\n    gap: 8px;\n  }\n  .wt-flow {\n    padding: 6px 0;\n  }\n  .wt-post .wt-face,\n  .wt-post .wt-logo {\n    width: 24px !important;\n    height: 24px !important;\n  }\n  .wt-members {\n    max-height: 72px;\n  }\n  .wt-sendrow small {\n    flex: 1;\n    min-width: 70px;\n  }\n}\n\n/* 仅在团队对话里收起宿主空轨迹切换行。保留原生窗口控件和右栏入口。 */\n[data-phase]:has([data-conversation-variant='main'] .wt-chat)\n  > [data-slot]\n  > header[data-window-drag] {\n  min-height: 0;\n  padding-bottom: 8px;\n}\n[data-phase]:has([data-conversation-variant='main'] .wt-chat)\n  > [data-slot]\n  > header[data-window-drag]\n  div:has(> [data-conversation-tabs]) {\n  display: none;\n}\n.wt-loading {\n  margin: auto;\n  color: var(--wt-secondary);\n}\n.wt-post:nth-last-child(n + 11) .wt-copy {\n  content-visibility: auto;\n  contain-intrinsic-block-size: auto 92px;\n}\n\n.wt-section .wt-add-bot {\n  gap: 3px;\n  font-size: 13px;\n  color: var(--wt-blue);\n  padding-inline: 5px;\n}\n.wt-face[data-kind='custom'] {\n  --wt-hue: #7155c7;\n}\n.wt-face[data-kind='initial'] {\n  --wt-hue: #bf4275;\n}\n.wt-face[data-kind='initial'] b {\n  font-weight: 600;\n  line-height: 1;\n}\n\n/* 管理与第三方连接。菜单、弹窗与状态点由 DSH 提供。 */\n.wt-manage > svg:last-child {\n  margin-left: auto;\n  transform: rotate(180deg);\n}\n.wt-manage[aria-expanded='true'] {\n  background: var(--wt-hover);\n  color: var(--wt-ink);\n}\n.wt-modal.wt-channels {\n  width: min(478px, 100%);\n  max-height: 100%;\n}\n.wt-channels .wt-form {\n  padding-bottom: 12px;\n  max-height: calc(100dvh - 190px);\n  min-width: 0;\n  grid-template-columns: minmax(0, 1fr);\n  gap: 16px;\n  overscroll-behavior: contain;\n  scrollbar-width: thin;\n}\n.wt-channels\n  :is(\n    .wt-receiver,\n    .wt-channel-title,\n    .wt-channel-commit,\n    .wt-channel-visit,\n    .wt-channel-phase,\n    .wt-pin,\n    .wt-channel-location\n  ) {\n  display: flex;\n  min-width: 0;\n  align-items: center;\n  gap: 10px;\n}\n.wt-channels .wt-channel-title {\n  padding-block: 5px 16px;\n  border-bottom: 1px solid var(--wt-rule);\n}\n.wt-channel-title strong {\n  font-size: 16px;\n  font-weight: 600;\n}\n.wt-channel-title small {\n  display: block;\n  line-height: 1.55;\n}\n.wt-channels .wt-channel-title > div {\n  flex: 1;\n}\n.wt-channel-title .wt-channel-icon {\n  flex: none;\n  height: 38px;\n  width: 38px;\n  border-radius: 12px;\n  display: grid;\n  place-items: center;\n  color: color-mix(in srgb, #12a658 68%, var(--wt-ink));\n  background: color-mix(in srgb, #16b862 12%, var(--wt-base));\n}\n.wt-channel-title .wt-channel-phase {\n  font-size: 13px;\n  gap: 6px;\n  max-width: 36%;\n}\n.wt-channels .wt-channel-pair {\n  display: grid;\n  grid-template-columns: repeat(2, minmax(0, 1fr));\n  gap: 12px;\n}\n.wt-channels .wt-receiver,\n.wt-channels .wt-channel-location {\n  flex-direction: column;\n  align-items: stretch;\n}\n.wt-channels label {\n  display: grid;\n  min-width: 0;\n  grid-template-columns: minmax(0, 1fr);\n  gap: 7px;\n  font-weight: 500;\n}\n.wt-channels select {\n  min-width: 0;\n  max-width: 100%;\n  font-weight: 400;\n  text-overflow: ellipsis;\n}\n.wt-channels .wt-channel-location {\n  background: var(--wt-light);\n  padding: 10px 13px;\n  border-radius: 10px;\n  gap: 4px;\n}\n.wt-channels .wt-channel-visit {\n  justify-content: flex-end;\n}\n.wt-channels .wt-channel-commit {\n  justify-content: space-between;\n}\n.wt-channels .wt-channel-commit button {\n  flex: none;\n}\n.wt-channels .wt-channel-commit small {\n  color: var(--wt-ink);\n}\n.wt-channels .wt-pin {\n  align-items: end;\n}\n.wt-pin label {\n  flex: 1;\n}\n.wt-channel-settings summary {\n  list-style-position: inside;\n  font-size: 13px;\n  cursor: pointer;\n  color: var(--wt-secondary);\n  padding-block: 3px;\n}\n.wt-channel-settings[open] summary {\n  margin-bottom: 10px;\n}\n.wt-channel-settings .wt-channel-path {\n  user-select: text;\n  overflow-wrap: anywhere;\n}\n.wt-channel-settings button.wt-channel-danger {\n  color: var(--wt-error);\n}\n.wt-channel-settings summary:focus-visible {\n  outline: 2px solid var(--wt-blue);\n  outline-offset: 2px;\n}\n.wt-channels .wt-qr {\n  display: grid;\n  justify-items: center;\n  gap: 8px;\n}\n.wt-channels .wt-qr img {\n  max-width: 100%;\n  width: min(210px, 44vh);\n  height: auto;\n  background: white;\n  border-radius: 12px;\n  image-rendering: pixelated;\n}\n@media (max-width: 475px) {\n  .wt-channels .wt-channel-pair {\n    grid-template-columns: minmax(0, 1fr);\n  }\n  .wt-channel-title .wt-channel-icon {\n    display: none;\n  }\n  .wt-channels .wt-channel-title {\n    gap: 6px;\n  }\n  .wt-channels .wt-channel-commit {\n    align-items: stretch;\n    flex-direction: column;\n  }\n}\n\n/* 团队和历史分别滚动，成员多时仍能直接回到以前的对话。 */\n.wt-sidebar .wt-head {\n  padding: 0;\n  gap: 5px;\n}\n.wt-sidebar .wt-start {\n  flex: 1;\n  justify-content: flex-start;\n  gap: 8px;\n  height: 34px;\n  background: var(--wt-tint);\n  color: var(--wt-ink);\n  font-weight: 550;\n}\n.wt-sidebar .wt-start:hover { background: var(--wt-hover); }\n.wt-sidebar .wt-search input::placeholder { color: var(--wt-secondary); opacity: 1; }\n.wt-search { flex: none; min-width: 0; }\n.wt-search > *, .wt-search input { width: 100%; min-width: 0; box-sizing: border-box; }\n.wt-directory {\n  flex: 0 1 auto;\n  max-height: 55%;\n  padding-block: 0 4px;\n}\n.wt-directory .wt-section { margin-top: 7px; }\n.wt-toggle-team {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  flex: none;\n  padding: 4px 9px;\n  font: inherit;\n  font-size: 13px;\n  color: var(--wt-secondary);\n  border: none;\n  border-radius: 7px;\n  background: transparent;\n  cursor: pointer;\n}\n.wt-toggle-team:hover { background: var(--wt-hover); }\n.wt-drawer .wt-directory { max-height: 44%; }\n.wt-history .wt-past-row > span:last-child { flex: none; }\n.wt-history .wt-past-row > span:last-child button { padding-inline: 7px; }\n.wt-directory .wt-person, .wt-directory .wt-create {\n  padding: 5px 7px;\n  min-height: 39px;\n}\n.wt-history {\n  display: flex;\n  flex: 1 1 160px;\n  flex-direction: column;\n  min-height: min(106px, 23%);\n  border-top: 1px solid var(--wt-rule);\n}\n.wt-history .wt-section { margin-top: 6px; }\n.wt-history .wt-section button { font-size: 12px; color: var(--wt-secondary); }\n.wt-past {\n  min-height: 0;\n  overflow-y: auto;\n  overscroll-behavior: contain;\n  scrollbar-width: thin;\n  padding: 1px 3px;\n}\n.wt-past h4, .wt-past p {\n  font-size: 12px;\n  font-weight: 400;\n  color: var(--wt-secondary);\n  margin: 7px 0 3px 6px;\n}\n.wt-past-row {\n  display: flex;\n  align-items: center;\n  min-height: 36px;\n  border-radius: 9px;\n}\n.wt-past-row:hover, .wt-past-row:focus-within { background: var(--wt-hover); }\n.wt-past-row[data-selected=true] { background: var(--wt-tint); font-weight: 550; }\n.wt-past-row > span:first-child, .wt-past-title {\n  flex: 1;\n  min-width: 0;\n  text-align: left;\n  background: none;\n  border: none;\n  color: inherit;\n  font: inherit;\n  font-size: 13px;\n  padding: 8px 5px 8px 8px;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n.wt-past-title { cursor: pointer; }\n.wt-past-row > button:last-child { flex: none; padding-inline: 6px; color: var(--wt-secondary); }\n\n.wt-channels .wt-platforms {\n  display:grid;\n  grid-template-columns:repeat(4,minmax(0,1fr));\n  padding:4px;\n  gap:3px;\n  border-radius:12px;\n  background:var(--wt-tint);\n}\n.wt-platforms button {\n  min-width:0;\n  padding-inline:3px;\n  font-size:13px;\n  gap:4px;\n}\n.wt-platforms button[aria-pressed=\"true\"] {\n  background:var(--dsw-alias-bg-base,Canvas);\n  color:var(--wt-blue);\n  box-shadow:0 1px 3px #0001;\n}\n.wt-channels .wt-im-pin {\n  background:var(--wt-tint);\n  padding:12px;\n  display:grid;\n  gap:6px;\n  border-radius:10px;\n}\n.wt-im-pin code {font-size:17px;user-select:all}\n.wt-channels a {color:var(--wt-blue)}\n@media (max-width: 430px) {\n  .wt-channels .wt-form {gap:12px}\n  .wt-channels .wt-platforms {grid-template-columns:repeat(3,minmax(0,1fr))}\n}\n\n.wt-turn-task {\n  margin: 12px 0 20px;\n  padding: 14px 16px;\n  border: 1px solid var(--wt-rule);\n  border-radius: 16px;\n  background: var(--wt-light);\n  color: var(--wt-ink);\n  max-width: 640px;\n  font-size: 14px;\n}\n.wt-turn-task :is(.wt-plan-heading,.wt-step,.wt-step-actions) {\n  display:flex;\n  flex-wrap:wrap;\n  align-items:center;\n  gap:8px;\n}\n.wb-tasks .wt-turn-task details {margin:4px 0 10px}\n.wt-turn-task summary {cursor:pointer;min-height:32px;line-height:32px;color:var(--wt-blue);overflow-wrap:anywhere}\n.wt-turn-task summary:focus-visible {outline:2px solid var(--wt-blue);outline-offset:2px}\n.wt-turn-task .wt-step-actions button {max-width:100%;white-space:normal;overflow-wrap:anywhere;height:auto;min-height:32px}\n.wt-turn-task details>small {display:block;overflow-wrap:anywhere}\n.wt-turn-task .wt-batches {\n  display:flex;\n  flex-wrap:wrap;\n  align-items:center;\n  gap:6px;\n  margin-top:10px;\n  overflow-wrap:anywhere;\n}\n.wt-turn-task .wt-batches > div {flex:1 0 154px}\n.wt-turn-task .wt-batches :is(span,small) {color:var(--wt-secondary);font-size:13px}\n.wt-turn-task .wt-batches button {min-height:32px;max-width:100%;height:auto;white-space:normal}\n.wt-turn-task .wt-plan-heading b {min-width:0;overflow-wrap:anywhere}\n.wt-turn-task [role=alert] {overflow-wrap:anywhere}\n.wb-tasks .wt-turn-task details p {margin:4px 0 8px;white-space:pre-wrap}\n.wt-turn-task .wt-plan-heading {justify-content:space-between;margin-bottom:8px}\n.wt-turn-task [role=status]{font-size:13px;color:var(--wt-blue)}\n.wt-turn-task .wt-step {\n  width:100%; padding:9px 5px; border:0; border-radius:9px;\n  font:inherit; color:inherit; text-align:left; background:none;\n}\n.wt-turn-task .wt-step:enabled {cursor:pointer}\n.wt-turn-task .wt-step:enabled:hover {background:var(--wt-hover)}\n.wt-turn-task .wt-step span:nth-child(2){flex:1;min-width:0;overflow-wrap:anywhere}\n.wt-turn-task .wt-step small {display:block;color:var(--wt-secondary);font-size:13px;margin-top:2px}\n.wt-turn-task .wt-step span:first-child {border-radius:50%;display:grid;place-items:center;width:22px;height:22px;background:var(--wt-hover)}\n.wt-turn-task [data-done=true] {color:var(--wt-blue);font-weight:700}\n.wt-turn-task .wt-step-actions {border-top:1px solid var(--wt-rule);margin-top:8px;padding-top:12px}\n.wt-turn-task [role=alert] {color:var(--wt-error)}\n.wt-turn-task button:focus-visible {outline:2px solid var(--wt-blue)}\n.wt-sidebar .wt-records {width:100%;justify-content:flex-start;gap:9px;min-height:36px}\n.wt-modal .wt-extension {display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px solid var(--wt-rule)}\n.wt-modal .wt-extension small {flex:none}\n.wt-modal .wt-extension span {min-width:0;overflow-wrap:anywhere}\n.wt-modal .wt-extension span small {display:block;line-height:1.6;color:var(--wt-secondary)}\n.wt-modal details p {overflow-wrap:anywhere}\n\n.wt-turn-task .wt-reason { margin: 6px 4px; color: var(--wt-secondary); font-size: 13px; }\n.wt-turn-task .wt-reason summary { cursor: pointer; width: fit-content; padding: 5px 0; }\n.wt-turn-task .wt-reason p { margin: 3px 0; }\n\n.wt-chat .wt-inbox {\n  max-height: min(230px,30vh);\n  overflow:auto;\n  overflow-wrap:anywhere;\n}\n.wt-chat .wt-decision {\n  display: flex;\n  gap: 8px;\n  flex-wrap: wrap;\n  align-items: center;\n  padding: 12px;\n  margin-bottom: 8px;\n  border: 1px solid var(--wt-rule);\n  border-radius: 14px;\n  min-width:0;\n}\n.wt-chat .wt-decision b {\n  flex-basis: 100%;\n  font-size: 14px;\n}\n.wt-chat .wt-decision small {\n  flex-basis: 100%;\n}\n.wt-chat .wt-decision button {\n  max-width: 100%;\n  white-space: normal;\n  overflow-wrap: anywhere;\n}\n\n.wt-modal.wt-approval {width:min(540px,94vw)}\n.wt-approval fieldset {display:grid;gap:12px;min-width:0;padding:0;border:0;margin:0}\n.wt-approval fieldset>label {display:grid;gap:5px}\n.wt-approval textarea {font:inherit;resize:vertical;color:inherit;background:var(--wt-base);padding:9px;border:1px solid var(--wt-rule);border-radius:9px;min-width:0}\n.wt-approval .wt-old-list {max-height:23vh;overflow:auto;margin-top:6px}\n.wt-approval .wt-old-list label,.wt-approval .wt-form>.wt-risk {display:flex;align-items:baseline;gap:9px;padding:7px 4px;cursor:pointer}\n.wt-approval .wt-old-list label:hover {background:var(--wt-light)}\n.wt-approval .wt-risk {color:var(--wt-error)}\n.wt-approval .wt-row {justify-content:flex-end;gap:10px;flex-wrap:wrap}\n";document.head.append(node);return ()=>node.remove()});return plugin.apply(ctx)}}}});
