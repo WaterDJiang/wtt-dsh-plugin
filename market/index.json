@@ -113,8 +113,8 @@
         "en": "WTT Creation Workbench"
       },
       "description": {
-        "zh": "在画布上连接卡片，或与小小瓦对话，制作 PPT、视频和文案。可接收 WTT Bot 的创作委托，按项目角色和技能分步交付到画布。",
-        "en": "Create slides, videos and copy on the canvas or in chat with Xiaoxiaowa. Accept writing tasks from WTT Bot and use project roles and skills to deliver each step as a card."
+        "zh": "在画布上连接卡片，或与小小瓦对话，制作 PPT、视频和文案。可接收 WTT Bot 的创作委托，沿用指定版本的剧本，分批制作分镜和视频提示词。",
+        "en": "Connect cards on the canvas or chat with Xiaoxiaowa to create slides, videos and text. Accept assignments from WTT Bot and turn a selected script version into storyboards and video prompts in batches."
       },
       "author": "Wattter (WTT)",
       "homepage": "https://github.com/WaterDJiang/wtt-dsh-plugin",
@@ -173,6 +173,19 @@
         "sortKeys": {}
       },
       "versions": [
+        {
+          "version": "0.73.0",
+          "publishTimestamp": 1797831309,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/WaterDJiang/wtt-dsh-plugin",
+            "commit": "156988ababd6d8855555ccf389e8f017fbd33b03",
+            "path": "plugins/dsh-creation-workbench"
+          },
+          "engines": {
+            "dsh": ">=0.2.1-rc.5 || >=0.2.2-rc.0"
+          }
+        },
         {
           "version": "0.72.1",
           "publishTimestamp": 1797753368,
@@ -1584,8 +1597,8 @@
         "en": "WTT Bot"
       },
       "description": {
-        "zh": "小瓦在对话和群聊中调度机器人与已授权插件，串联创作、资料检索和出题。群内任务卡可查看分工和画布版本，邀请群外成员须先确认。",
-        "en": "Coordinate bots and authorized plugins in chat and groups. Track assignments and canvas versions in task cards. Inviting a guest requires confirmation."
+        "zh": "小瓦在对话和群聊中调度机器人与已授权插件，串联创作、资料检索和出题。可从同一对话的剧本版本继续做分镜和视频提示词，在任务卡查看分工、进度和回执。",
+        "en": "Xiaowa coordinates bots and authorized plugins in chats and groups for writing, research and quizzes. Continue from a script version to storyboards and video prompts, and inspect assignments, progress and receipts."
       },
       "author": "Wattter (WTT)",
       "homepage": "https://github.com/WaterDJiang/wtt-dsh-plugin/tree/main/plugins/dsh-bot",
@@ -1640,6 +1653,19 @@
         "sortKeys": {}
       },
       "versions": [
+        {
+          "version": "0.15.0",
+          "publishTimestamp": 1797831309,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/WaterDJiang/wtt-dsh-plugin",
+            "commit": "156988ababd6d8855555ccf389e8f017fbd33b03",
+            "path": "plugins/dsh-bot"
+          },
+          "engines": {
+            "dsh": ">=0.3.0-rc.2"
+          }
+        },
         {
           "version": "0.14.0",
           "publishTimestamp": 1797782725,
