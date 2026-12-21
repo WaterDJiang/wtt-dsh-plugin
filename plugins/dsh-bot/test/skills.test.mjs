@@ -70,3 +70,51 @@ test('剧本任务不加载无关优先项，显式点名仍有效', async (t) =
   assert.deepEqual(await use(goal), ['draft-scenes'])
   assert.equal((await use('$review-data ' + goal))[0], 'review-data')
 })
+
+test('按交付物选择，角色与输入材料不占用其他专业的技能槽位', async () => {
+  const items = [
+    ['class-design', '讲师授课用的课件分镜与课程脚本'],
+    ['meeting', '根据会议纪要整理文件与记录脚本'],
+    ['direction', '导演，创作分镜与镜头表'],
+    ['custom-screenwriter', '为影视编剧提供剧本创作方法'],
+    ['my-video-producer', '视频提示词与素材制作'],
+    ['short-drama', '从剧本接手，协调编剧与导演，交付短剧'],
+    ['layout', '导演的灯光预览，分镜设计辅助'],
+    ['class-pptx-builder', '制作可编辑的幻灯片'],
+    ['questions', '根据已有试题出题，支持单选与判断'],
+    ['own-script', '短剧剧本与台词设计'],
+    ['local-comments', '整理公众号文章的留言评论'],
+    ['local-writing', '撰写公众号文章与短文'],
+    ['my-legal', '合同审查'],
+  ].map(([name, description]) => ({
+    name,
+    description,
+    path: '/' + name + '/SKILL.md',
+    content: '内容 ' + name,
+    invocation: { userInvocable: true, modelInvocable: true },
+  }))
+  const registry = { list: () => items, get: (name) => items.find((i) => i.name === name) }
+  const skills = skillDirectory({ get: () => registry }, { defaults: () => ({ skills: [] }) }, null)
+  const signal = new AbortController().signal
+  const select = async (q, bot = {}) => (await skills.instructions('a', bot, signal, q)).used
+  const brief = '写十条竖屏短剧脚本，讲师和柴犬，小狗不能说话。'
+  const picks = await select(brief)
+  assert.equal(picks[0], 'custom-screenwriter')
+  assert.ok(!picks.includes('class-design'))
+  const sequel = await select('接着上次的剧本做分镜和视频提示词，不要生成视频。')
+  assert.ok(
+    sequel.includes('direction') &&
+      sequel.includes('my-video-producer') &&
+      !sequel.includes('custom-screenwriter'),
+  )
+  assert.equal((await select('帮我把大纲做成可编辑的 PPT 课件'))[0], 'class-pptx-builder')
+  assert.deepEqual(await select('根据课件出十道单选题'), ['questions'])
+  assert.deepEqual(await select('写一篇公众号文章'), ['local-writing'])
+  assert.deepEqual(await select('写一个 Python 脚本整理文件'), [])
+  assert.deepEqual(await select('根据资料做一次合同审查'), ['my-legal'])
+  const { items: catalog } = await skills.catalog('a', signal)
+  const bot = { skills: [catalog.find((i) => i.name === 'own-script').id] }
+  assert.equal((await select(brief, bot))[0], 'own-script')
+  assert.equal((await select('$class-design ' + brief, bot))[0], 'class-design')
+  assert.deepEqual(await select('审核合同 $my-legal'), ['my-legal'])
+})

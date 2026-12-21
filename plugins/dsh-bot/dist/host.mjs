@@ -15688,14 +15688,20 @@ function skillDirectory(ctx, settings, home = homedir()) {
     const query = goal.toLowerCase().slice(0, 6e3);
     if (/^(?:你好|您好|在吗|谢谢|好的|收到|hi|hello)[!！?？。 ]*$/i.test(query.trim()))
       return { text: "", used: [], skipped: [] };
+    const names2 = new Set(query.match(/[a-z0-9_]+(?:[.-][a-z0-9_]+)*/g));
+    const mentioned = new Set(items.map((i) => i.name.toLowerCase()).filter((n) => names2.has(n)));
+    const request2 = query.replace(
+      /\$?[a-z0-9_]+(?:[.-][a-z0-9_]+)*/g,
+      (token) => mentioned.has(token.replace(/^\$/, "")) ? " " : token
+    );
     const terms = [
       ...new Set(
-        Array.from(segmenter.segment(query), (s) => s.segment).filter(
+        Array.from(segmenter.segment(request2), (s) => s.segment).filter(
           (word) => word.length >= 2 && !ignore.has(word)
         )
       )
     ].slice(0, 48);
-    const names2 = new Set(query.match(/[a-z0-9_]+(?:[.-][a-z0-9_]+)*/g));
+    const focus = skillFocus(request2);
     const ranked = items.map((item) => {
       const name2 = item.name.toLowerCase();
       const explicit = names2.has(name2) || new RegExp("\\p{Script=Han}", "u").test(name2) && query.includes(name2);
@@ -15705,14 +15711,18 @@ function skillDirectory(ctx, settings, home = homedir()) {
       for (const word of terms)
         if (name2.split(/[-_]/).includes(word)) relevance += 5;
         else if (description.includes(word)) relevance += Math.min(word.length, 4);
-      if (!explicit && /剧本|分镜|短剧|短视频|视频脚本|竖屏/.test(query) && !/课件|ppt|论文|医学|文献|发布到|多平台/.test(query)) {
-        const domain = /剧本|分镜|短剧|短视频|视频脚本|影视|台词|编剧|screenwrit|storyboard|short-drama|video-script/i;
-        if (!domain.test(name2 + " " + description)) return { score: 0 };
-        relevance += 5;
+      const role = name2 + " " + description.split(/[。；;\n]/, 1)[0].slice(0, 72);
+      const named = focus.findIndex((pattern) => pattern.test(name2));
+      const match = named >= 0 ? named : focus.findIndex((pattern) => pattern.test(role));
+      if (!explicit && focus.length && match < 0) {
+        const exact = terms.some((word) => word.length >= 3 && role.includes(word));
+        if (!exact || relevance < 5) return { score: 0 };
       }
+      if (match >= 0)
+        relevance = (named >= 0 ? 400 : 100) + (focus.length - match) * 20 + Math.min(15, relevance);
       const score = (explicit ? 1e4 : 0) + (priority ? relevance ? 1e3 : 4 : 0) + relevance;
       return { ...item, score, explicit, priority };
-    }).filter((item) => item.score >= 4).sort((a, b) => b.score - a.score);
+    }).filter((item) => item.score >= 4).sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
     const sections = [], used = [], skipped = preferred.filter((id) => !items.some((s) => s.id === id)).map((id) => id.split(":").at(-1));
     let size = 0;
     for (const item of ranked) {
@@ -15742,6 +15752,34 @@ function skillDirectory(ctx, settings, home = homedir()) {
     return { text, used, skipped };
   }
   return { catalog, instructions };
+}
+function skillFocus(query) {
+  if (/(python|javascript|shell|powershell|编程|代码).{0,10}脚本|脚本.{0,8}(编程|自动化)/i.test(query))
+    return [/python|javascript|powershell|shell|编程|代码脚本/];
+  const focus = [];
+  const quiz = /出题|命题|组卷|试卷|(?:单选|多选|判断|选择|填空|问答|测试)题/.test(query);
+  const slides = /课件|幻灯片|\bpptx?\b|演示文稿/i.test(query);
+  if (quiz) focus.push(/quiz|exam|出题|命题|组卷|试题|试卷/);
+  if (/课堂练习|课程练习|设计.{0,4}练习/.test(query)) focus.push(/exercise|课堂练习|课程练习/);
+  if (slides && (!focus.length || /(?:做|制作|生成|写|输出).{0,8}(?:课件|幻灯片|ppt)/.test(query)) && !/逐字稿|讲稿|讲师手册|学员手册|课件分镜/.test(query))
+    focus.push(
+      /(?:pptx?|slides?)[-_ ]?(?:builder|maker|creator)|(?:制作|生成|编辑|设计).{0,6}(?:课件|幻灯片|ppt)|课件制作/
+    );
+  if (/视频剪辑|剪辑.{0,5}视频|剪接|剪片/.test(query)) focus.push(/video[-_ ]?edit|剪辑|剪接/);
+  if (/(?:写|创作|起草|生成).{0,10}公众号(?:文章|推文|文案)/.test(query))
+    focus.push(/(?:写|创作|生成|做成).{0,18}公众号|公众号.{0,6}(?:写作|创作)/);
+  if (/(?:想|找|推荐|策划|提炼|给).{0,8}选题/.test(query))
+    focus.push(/topic[-_ ]?finder|选题(?:策划|挖掘|推荐)|(?:提炼|发现|推荐)选题/);
+  if ((!slides || /短剧|影视|短视频/.test(query)) && !/课程分镜|课件分镜|ppt\s*分镜/.test(query)) {
+    const { labels, reuse } = storyScope(query);
+    if (!reuse && /剧本|短剧|视频脚本|编剧|竖屏.{0,6}脚本/.test(query) && !/代码动画/.test(query))
+      focus.push(/screenwrit|video[-_ ]?script|编剧|短剧剧本|剧本创作|创作剧本|视频脚本/);
+    if (labels.includes("\u5206\u955C"))
+      focus.push(/storyboard|video[-_ ]?director|导演|分镜设计|镜头表|绘制分镜/);
+    if (labels.includes("\u89C6\u9891\u63D0\u793A\u8BCD") || labels.includes("\u8D44\u4EA7\u5361"))
+      focus.push(/video[-_ ]?producer|视频提示词|制作.{0,8}分镜|资产提示词/);
+  }
+  return focus;
 }
 var segmenter = new Intl.Segmenter("zh", { granularity: "word" });
 var ignore = new Set(
