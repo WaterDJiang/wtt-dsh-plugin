@@ -1,3 +1,4 @@
+import { memoryIntent } from './dialogue-memory.mjs'
 import { projectCandidate } from './routes.mjs'
 import { discover } from './capabilities.mjs'
 import { initRooms } from './team.mjs'
@@ -27,6 +28,7 @@ export async function identify(
   invite,
   capabilities,
   support,
+  memory,
 ) {
   const result = await next()
   if (
@@ -38,7 +40,26 @@ export async function identify(
   )
     return result
   const incoming = messages.filter((m) => m.source?.kind === 'user' && m.source.rpcId)
-  const goal = incoming[0]?.content?.[0]?.text || ''
+  let goal = incoming[0]?.content?.[0]?.text || ''
+  const intent =
+    memory &&
+    incoming.length === 1 &&
+    messages.length === 1 &&
+    incoming[0].content.length === 1 &&
+    Number.isSafeInteger(turn) &&
+    memoryIntent(goal)
+  if (intent) {
+    await memory.capture(agent.id, turn, intent, signal)
+    signal.throwIfAborted()
+    if (!intent.task && (intent.explicit || intent.error) && agent.session.append) {
+      agent.session.append('user/message', incoming[0], { surfaceOp: 'append' })
+      return { ...result, messages: [] }
+    }
+    if (intent.task) {
+      goal = intent.task
+      incoming[0] = { ...incoming[0], content: [{ type: 'text', text: goal }] }
+    }
+  }
   const capabilitiesNow =
     incoming.length === 1 ? capabilities?.(agent, result.messages, goal) : null
   const started =
@@ -65,7 +86,14 @@ export async function identify(
       ? '小瓦已接收本轮多步任务。仅简短告知已接收和本轮任务卡进度，不要求逐项确认，不重复生成，不调用工具，不宣称已完成。'
       : ''
   const guidance = incoming.length === 1 && !started ? await support?.(agent.id, goal, signal) : ''
-  const text = [identity, capabilitiesNow?.text, report(agent.id, turn), status, guidance]
+  const text = [
+    identity,
+    '记忆操作由宿主回执单独显示。不得以文字声称已记住、已保存或重试保存。只处理剩余问题。',
+    capabilitiesNow?.text,
+    report(agent.id, turn),
+    status,
+    guidance,
+  ]
     .filter(Boolean)
     .join('\n')
   const message = {
@@ -77,7 +105,14 @@ export async function identify(
   // 旧版知识库不能按 Bot 限库，过滤它的通用补充。新版在召回前就跳过。
   return {
     ...result,
-    messages: [...result.messages.filter((m) => m.source?.kind !== 'wtt-knowledge'), message],
+    messages: [
+      ...result.messages
+        .filter((m) => m.source?.kind !== 'wtt-knowledge')
+        .map((m) =>
+          intent?.task && m.source?.rpcId === incoming[0].source.rpcId ? incoming[0] : m,
+        ),
+      message,
+    ],
   }
 }
 
@@ -261,6 +296,7 @@ export function apply(ctx) {
           }
         },
         hub.support,
+        hub.services.memory,
       ),
     { prepend: true },
   )
@@ -292,6 +328,7 @@ export function apply(ctx) {
               'manageMemories',
               'saveMemory',
               'forgetMemory',
+              'team.memory',
               'team.pluginDecision',
               'team.answer',
               'project.fill',
@@ -300,7 +337,8 @@ export function apply(ctx) {
               'project.canvas',
               'project.resubmit',
             ].includes(input.action) ||
-              input.action?.startsWith('im.')) &&
+              input.action?.startsWith('im.') ||
+              input.action === 'team.send') &&
             (!req.headers.get('content-type')?.toLowerCase().startsWith('application/json') ||
               ![null, 'same-origin', 'none'].includes(req.headers.get('sec-fetch-site')))
           )

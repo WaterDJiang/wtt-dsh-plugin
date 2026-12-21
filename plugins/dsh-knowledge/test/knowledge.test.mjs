@@ -549,3 +549,37 @@ test('Agent 复用真实资料库检索、撤权和机器人记忆隔离',async 
  await invoke('enabled',{lib,enabled:false})
  await assert.rejects(invoke('search',{lib,query:'指南针'}))
 })
+
+test('对话记忆提交重放、隔离、重启、旧版本保护与遗忘', async t=>{
+ const {call,restart}=await fixture(t)
+ const run=(op,data={},scope='wtt-group/a/abc')=>call('dialogue',{op,...data},scope)
+ const add={source:'turn1',key:'one',items:[{body:'喜欢孔雀蓝'},{body:'我是设计师'}]}
+ const receipt=await run('add',add)
+ assert.equal(receipt.length,2)
+ await restart()
+ assert.deepEqual(await run('add',add),receipt)
+ assert.deepEqual(await run('list',{},'wtt-bot/a/abc'),[])
+ await assert.rejects(run('add',{...add,items:[{body:'不同内容'}]}),/已处理/)
+ const edits={key:'two',source:'turn2',items:[{...receipt[0],body:'喜欢深蓝'}]}
+ await run('edit',edits)
+ await assert.rejects(run('undo',{source:'turn1',key:'undo',items:receipt.slice().reverse()}),/已变化/)
+ assert.equal((await run('list')).length,2)
+ await assert.rejects(run('edit',{...edits,key:'three'}),/已变化/)
+ const list=await run('list')
+ await run('forget',{key:'four',source:'manual',items:list})
+ await assert.rejects(run('add',add),/记录已变化/)
+ assert.equal((await run('list')).length,0)
+ assert.equal((await run('history')).length,5)
+})
+
+test('最早相关偏好跨重启召回，同轮写入后可用回执核实',async t=>{
+ const {call,restart}=await fixture(t)
+ const scope='wtt-bot/test/writer'
+ const r=(op,fields={})=>call('dialogue',{op,source:'turn',key:'write',...fields},scope)
+ const ref=await r('add',{items:[{body:'封面使用孔雀蓝'},...Array.from({length:10},(_,i)=>({body:'字号'+i}))]})
+ await restart()
+ assert.deepEqual(await r('receipt'),ref)
+ const rows=await r('recall',{query:'封面使用孔雀蓝吗'})
+ assert.equal(rows[0].body,'封面使用孔雀蓝')
+ assert.ok(rows.length<=8)
+})

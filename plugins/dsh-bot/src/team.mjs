@@ -1,3 +1,4 @@
+import { memoryIntent } from './dialogue-memory.mjs'
 import { canvasApprovals } from './canvas-approval.mjs'
 import {
   changesOriginal,
@@ -213,6 +214,8 @@ export function team(ctx, db, sessions, services, settings, tasks) {
     const { guard: permission, channel: internal, pending, scope, repeat, ...post } = row
     if (post.status === 'interrupted') post.error = '上次回复中断，未自动重发'
     if (internal) post.external = true
+    if (!internal && row.stage === 'user' && row.session)
+      post.memory = services.memory?.read(row.session, row.turn)
     if (permission) {
       post.protected = true
       try {
@@ -282,7 +285,7 @@ export function team(ctx, db, sessions, services, settings, tasks) {
       if (!visible.has(seq)) continue
       const user = type === 'user/message' && data.source.kind === 'user'
       const message = user ? data : type === 'assistant/message' ? data.message : null
-      if (message)
+      if (message && !(user && memoryIntent(message.content.map((p) => p.text || '').join(''))))
         add(
           user ? '我' : chief.name,
           message.content
@@ -521,7 +524,9 @@ export function team(ctx, db, sessions, services, settings, tasks) {
     const plan = planTurn(route, roster, text, p.collaborate, !!channel)
     if (p.signature !== plan.signature) throw Error('成员或配置已变化，请刷新后重新确认')
     const cited = quote ? find(session, quote) : null
-    const localGroup = !channel && room.type === 'group' && !quote
+    const intent = !channel && !quote && !explicit && services.memory && memoryIntent(text)
+    const memoryOnly = intent && !intent.task && (intent.explicit || intent.error)
+    const localGroup = !channel && room.type === 'group' && !quote && !memoryOnly
     const stamp = localGroup
       ? {
           room: room.revision,
@@ -628,10 +633,10 @@ export function team(ctx, db, sessions, services, settings, tasks) {
     }
     if (localGroup && !resumed && redoRequest.test(text))
       throw Error('请指定要另做新版的成果和要求，原稿会保留')
-    const requestText = resumed?.goal || text
+    const requestText = resumed?.goal || intent?.task || text
     const dispatchPlan = resumed?.plan || plan
     const scope =
-      !held && !channel && room.type === 'group'
+      !memoryOnly && !held && !channel && room.type === 'group'
         ? groupScope(room, roster, dispatchPlan, p.choice, settings, services, {
             ...p,
             text: requestText,
@@ -660,6 +665,8 @@ export function team(ctx, db, sessions, services, settings, tasks) {
       })
       return { ask: { ...scope.ask, questionId } }
     }
+    if ((plan.invited || scope.guest) && (cited?.memoryInput || cited?.memoryUsed?.length))
+      throw Error('记忆不能转发给受邀成员')
     if ((plan.invited || scope.guest) && cited?.channel) throw Error('不能跨渠道引用消息')
     if (cited?.guard) throw Error('含专属资料的回复不能转发给其他成员')
     // 控制模型能看到的历史。私人偏好、知识来源和其他对话不得通过引用、分工、总结转发。
@@ -673,6 +680,8 @@ export function team(ctx, db, sessions, services, settings, tasks) {
       .all(session)) {
       const post = unpack(row)
       if (
+        post.memoryInput ||
+        post.memoryUsed?.length ||
         post.guard ||
         post.notice ||
         (channel && channel !== post.channel) ||
@@ -704,6 +713,7 @@ export function team(ctx, db, sessions, services, settings, tasks) {
         .map((r) => JSON.parse(r.data))
         .filter(
           (m) =>
+            !m.memoryInput &&
             !m.channel &&
             !m.quote &&
             typeof m.text === 'string' &&
@@ -741,7 +751,14 @@ export function team(ctx, db, sessions, services, settings, tasks) {
         'user',
         Date.now(),
         'done',
-        JSON.stringify({ text, quote, collaborate: plan.together, channel, scope: stamp }),
+        JSON.stringify({
+          text,
+          quote,
+          ...(intent && { memoryInput: true }),
+          collaborate: plan.together,
+          channel,
+          scope: stamp,
+        }),
       ).lastInsertRowid
     })
     const run = {
@@ -782,7 +799,7 @@ export function team(ctx, db, sessions, services, settings, tasks) {
       participants: plan.selected.map((b) => ({ name: b.name, role: b.kind })),
       history: scope.guest ? [] : history,
       quoted: !scope.guest && cited ? publicText(cited) : undefined,
-      question: text,
+      question: intent?.task || text,
       receipts: channel || plan.invited || scope.guest ? '' : tasks.report(session),
     }
     const canRelay =
@@ -846,6 +863,9 @@ export function team(ctx, db, sessions, services, settings, tasks) {
                     readOnly: !!details.relay || !!plan.together,
                   }
                 : null,
+            memoryInput: !!intent,
+            sharedSession:
+              !channel && !plan.invited && !scope.guest && room.type === 'group' ? session : null,
             room: plan.invited || target?.group ? { type: 'group' } : room,
             bot,
             signal,
@@ -893,6 +913,12 @@ export function team(ctx, db, sessions, services, settings, tasks) {
       }
     }
     async function runTurn() {
+      if (intent) {
+        await services.memory.capture(session, turn, intent, signal)
+        changed(run)
+        if (memoryOnly) return
+        check()
+      }
       if (held) {
         const questionId = inbox.open(session, workspace, turn, 'hold', key, {
           goal: held.text,
@@ -1177,7 +1203,9 @@ export function team(ctx, db, sessions, services, settings, tasks) {
         return items
       }
       case 'team.list':
+        await services.memory?.recover()
         return {
+          memoryTurns: sessions.native(session) ? services.memory?.native(session) : undefined,
           cards: tasks.cards?.(session, workspace) || [],
           invites: db
             .prepare('SELECT turn FROM bot_invite WHERE session=?')

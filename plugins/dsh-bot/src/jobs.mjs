@@ -634,7 +634,10 @@ export function jobs(ctx, db, sessions, services, settings, matchesIM) {
       const job = await team.create(sessionId, workspace, rpc, chosen, signal)
       job.event = rpc
       group?.check()
-      if (group) job.groupOwner = group.owner
+      if (group) {
+        job.groupOwner = group.owner
+        job.team.guest = !!group.guest
+      }
       if (group?.discussion) job.team.discussion = group.discussion
       if (chosen.project) {
         if (!job.target && !chosen.boardQuestion) throw Error('请选择项目和画布，再发「继续」')

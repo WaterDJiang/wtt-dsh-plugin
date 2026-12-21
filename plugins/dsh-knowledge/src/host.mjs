@@ -95,6 +95,7 @@ export function service(home) {
         'relocate',
       ].includes(p.action) ||
       (p.action === 'upload' && p.replace) ||
+      (p.action === 'dialogue' && ['forget','edit','undo','apply'].includes(p.op)) ||
       (p.action === 'remember' && p.id)
     if (invalidates) epoch++
     try {

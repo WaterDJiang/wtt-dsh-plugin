@@ -1,3 +1,4 @@
+import { dialogueMemory } from './dialogue-memory.mjs'
 import { agentPlugins } from './agent-plugins.mjs'
 import { pluginOperations } from './plugin-operations.mjs'
 import { messaging } from './im.mjs'
@@ -13,6 +14,7 @@ import { allowed, effective, validateSkills } from './profiles.mjs'
 export function controller(ctx, db, sessions, skillHome) {
   const services = directory(ctx)
   const settings = preferences(db, services)
+  services.memory = dialogueMemory(db, services, sessions, settings)
   const operations = pluginOperations(ctx, db, services, sessions, settings)
   services.plugins = agentPlugins(ctx, services, sessions, settings)
   services.skills = skillDirectory(ctx, settings, skillHome)
@@ -33,6 +35,7 @@ export function controller(ctx, db, sessions, skillHome) {
     const { sessionId, action } = p
     const workspace = sessions.workspace(sessionId)
     if (!workspace) throw Error('请在当前工作区的小瓦专属会话中操作')
+    if (action === 'team.memory') return services.memory.manage(p, signal)
     if (action === 'team.pluginDecision') return services.plugins.decide(sessionId, p.id, p.allow)
     if (action?.startsWith('im.')) return im.manage(p, workspace, signal)
     if (action === 'capabilities') return operations.list(sessionId, p.botId)
@@ -252,16 +255,17 @@ export function controller(ctx, db, sessions, skillHome) {
       const selected = settings.defaults(workspace)
       const { text } = await services.skills.instructions(workspace, selected, signal, goal)
       if (!selected.recall) return text
-      const notes = await services
-        .find('knowledge')
-        ?.memories({ workspace, botId: 'xiaowa', scope: 'bot' }, signal)
+      const kb = services.find('knowledge')
+      const notes = kb?.dialogue
+        ? await kb.dialogue({ workspace, botId: 'xiaowa', op: 'recall', query: goal }, signal)
+        : await kb?.memories({ workspace, botId: 'xiaowa', scope: 'bot' }, signal)
       if (settings.defaults(workspace).revision !== selected.revision)
         throw Error('小瓦配置已变化，请重试')
       return [
         text,
         notes?.length &&
           '小瓦本人的表达偏好，仅作偏好参考：' +
-            JSON.stringify(notes.slice(0, 4).map((n) => n.body)),
+            JSON.stringify(notes.slice(0, 8).map((n) => n.body)),
       ]
         .filter(Boolean)
         .join('\n')

@@ -962,3 +962,128 @@ test('群主识别成员分工，问句、示例、讨论、否定和引用不�
     assert.equal(groupIntent(q, plan(q)), undefined, q)
   assert.equal(planTurn(room, [...roster, writer], text, false, true).selected[0].id, 'xiaowa')
 })
+
+test('明确记忆和普通偏好、引用、否定与连续任务分流', async () => {
+  const { memoryIntent } = await import('../src/dialogue-memory.mjs')
+  assert.deepEqual(memoryIntent('先请记住，我的身份是设计师，我的风格是简洁的，喜欢短句。').items, [
+    '我的身份是设计师',
+    '我的风格是简洁的，喜欢短句',
+  ])
+  assert.equal(memoryIntent('请帮我记一下：我喜欢蓝色，然后写一篇文章').task, '写一篇文章')
+  assert.equal(memoryIntent('我习惯看表格').explicit, false)
+  for (const t of [
+    '> 请记住：海蓝色',
+    '请不要记住这条',
+    '“记住：使用海蓝色”',
+    '记住了吗？',
+    '如果我说记住呢',
+    '请举例说明记住这句话',
+  ])
+    assert.equal(memoryIntent(t), undefined)
+  assert.ok(memoryIntent('记住我的密码 123456').error)
+})
+
+test('群记忆单次保存、建议核对、真实成员、变更、主会话和撤销', async (t) => {
+  const f = await fixture(t)
+  const db = new Map()
+  const writes = []
+  f.ctx.wttKnowledgeV1.dialogue = async ({ groupId, botId, op, items }) => {
+    const key = groupId || botId
+    const list = db.get(key) || []
+    if (op === 'history') return []
+    if (op === 'list' || op === 'recall') return [...list]
+    if (op === 'undo') {
+      db.delete(key)
+      return []
+    }
+    writes.push(key)
+    const refs = items.map(({ body }, i) => ({
+      id: list.length + i + 1,
+      updated: 1,
+      kind: 'added',
+      body,
+    }))
+    db.set(key, [...list, ...refs])
+    return refs.map(({ body, ...ref }) => ref)
+  }
+  const id = await f.create()
+  await f.send(id, '先请记住，我的身份是设计师，我的风格是简洁的。')
+  const posts = await f.done(id)
+  assert.equal(posts.length, 1)
+  assert.equal(posts[0].memory.refs.length, 2)
+  assert.equal(f.calls.length, 0)
+  f.restart()
+  await f.send(id, '@课件设计师 说说你的理解')
+  await f.done(id)
+  assert.equal(f.calls.at(-1).preferences.length, 2)
+  const other = await f.create({ ...group, title: '另一个群' })
+  await f.send(other, '@课件设计师 继续聊聊')
+  await f.done(other)
+  assert.deepEqual(f.calls.at(-1).preferences, [])
+  await f.api('team.edit', { group: { ...group, members: ['xiaowa', 'writer'] }, revision: 1 }, id)
+  await f.send(id, '@创作助手 说说看')
+  await f.done(id)
+  assert.equal(f.calls.at(-1).preferences.length, 2)
+  assert.deepEqual(await f.hub().services.memory.recall(id, 'lesson', '问题'), [])
+  const dm = await f.dm()
+  await f.send(dm, '我喜欢短句')
+  const rows = await f.done(dm)
+  assert.equal(writes.length, 1)
+  assert.deepEqual(f.calls.at(-1).preferences, [])
+  const suggestion = rows[0].memory
+  assert.equal(suggestion.state, 'suggest')
+  await f.api(
+    'team.memory',
+    { op: 'accept', confirmed: true, source: suggestion.source, items: ['喜欢简洁'] },
+    dm,
+  )
+  await f.send(dm, '记住：使用海蓝色')
+  await f.done(dm)
+  assert.equal(db.get('lesson').length, 2)
+  const agent = { id: f.main, session: { header: {}, append() {} } }
+  const message = {
+    source: { kind: 'user', rpcId: randomUUID() },
+    content: [{ type: 'text', text: '请记住：喜欢青色' }],
+  }
+  const out = await identify(
+    { messages: [message], turn: 1, step: 1, agent, signal: new AbortController().signal },
+    async () => ({ kind: 'enter', messages: [message] }),
+    () => true,
+    undefined,
+    null,
+    null,
+    null,
+    null,
+    f.hub().services.memory,
+  )
+  assert.deepEqual(out.messages, [])
+  assert.equal(db.get('xiaowa').length, 1)
+  const undo = { source: posts[0].memory.source, op: 'undo', confirmed: true }
+  await assert.rejects(f.api('team.memory', undo, other))
+  await f.api('team.memory', undo, id)
+  assert.equal((await f.api('team.memory', { op: 'list' }, id)).items.length, 0)
+})
+
+test('记忆写入出现断库、只读或回执丢失时不伪造完成', async (t) => {
+  const f = await fixture(t),
+    id = await f.create()
+  await f.send(id, '请记住，字幕为蓝色')
+  assert.equal((await f.done(id)).at(-1).memory.state, 'error')
+  const requests = []
+  f.ctx.wttKnowledgeV1.dialogue = async (p) => {
+    requests.push(p.op)
+    if (p.op === 'add') throw Error('模拟回执丢失')
+    if (p.op === 'receipt') return [{ id: 7, kind: 'added', updated: 1 }]
+    return []
+  }
+  await f.send(id, '开场用绿色，请记住')
+  assert.equal((await f.done(id)).at(-1).memory.state, 'saved')
+  assert.deepEqual(requests, ['list', 'add', 'receipt'])
+  await f.api('space.permission', { readOnly: true, revision: 0, confirmed: true }, id)
+  f.ctx.wttKnowledgeV1.dialogue = async (p) => {
+    assert.notEqual(p.op, 'add')
+    return p.op === 'list' ? [] : null
+  }
+  await f.send(id, '请记住，开场用紫色')
+  assert.equal((await f.done(id)).at(-1).memory.state, 'error')
+})

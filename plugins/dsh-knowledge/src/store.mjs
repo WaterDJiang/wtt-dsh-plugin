@@ -1,3 +1,4 @@
+import { dialogueNotes } from './dialogue-notes.mjs'
 import { DatabaseSync } from 'node:sqlite'
 import { randomUUID, createHash } from 'node:crypto'
 import { join, extname, basename, isAbsolute } from 'node:path'
@@ -35,6 +36,11 @@ export function openStore(home, reader = false) {
  CREATE TABLE IF NOT EXISTS passages(id INTEGER PRIMARY KEY,doc INTEGER REFERENCES docs ON DELETE CASCADE,heading TEXT,body TEXT,page INTEGER,first INTEGER,last INTEGER);
  CREATE INDEX IF NOT EXISTS byDoc ON passages(doc);
  CREATE TABLE IF NOT EXISTS notes(id INTEGER PRIMARY KEY AUTOINCREMENT,scope TEXT NOT NULL,body TEXT NOT NULL,origin TEXT DEFAULT 'panel',updated INTEGER NOT NULL,UNIQUE(scope,body));
+ CREATE TABLE IF NOT EXISTS note_events(scope TEXT NOT NULL,note INTEGER NOT NULL,updated INTEGER NOT NULL,kind TEXT NOT NULL,source TEXT NOT NULL,previous TEXT,PRIMARY KEY(scope,note,updated));
+ CREATE TABLE IF NOT EXISTS note_commits(scope TEXT NOT NULL,request TEXT NOT NULL,digest TEXT NOT NULL,receipt TEXT NOT NULL,PRIMARY KEY(scope,request));
+ CREATE TRIGGER IF NOT EXISTS erase_note_history AFTER DELETE ON notes BEGIN
+   UPDATE note_events SET previous=NULL WHERE scope=OLD.scope AND note=OLD.id;
+ END;
  CREATE TABLE IF NOT EXISTS office_text(doc INTEGER PRIMARY KEY REFERENCES docs ON DELETE CASCADE,body TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS file_queue(lib INTEGER NOT NULL,blob TEXT PRIMARY KEY);
  CREATE TABLE IF NOT EXISTS shares(lib INTEGER REFERENCES libraries ON DELETE CASCADE,target TEXT NOT NULL,PRIMARY KEY(lib,target));
@@ -605,9 +611,11 @@ export function openStore(home, reader = false) {
       notes: notes.filter((n) => noteVisible.get(n.id, ...scopes, n.body)),
     }
   }
+  const dialogue = dialogueNotes({get,all,run,tx,clean,sha,words,noteBucket})
   async function execute(p) {
     const scope = clean(p.scope, 512)
     switch (p.action) {
+      case 'dialogue': return dialogue(scope,p)
       case 'status':
         return snapshot(scope, p.noteOffset)
       case 'search':
@@ -789,7 +797,7 @@ export function openStore(home, reader = false) {
               throw Error('该记忆已存在')
             if (
               !run(
-                'UPDATE notes SET body=?,updated=? WHERE id=? AND scope=? AND body=?',
+                'UPDATE notes SET body=?,updated=max(updated+1,?) WHERE id=? AND scope=? AND body=?',
                 body,
                 Date.now(),
                 id,

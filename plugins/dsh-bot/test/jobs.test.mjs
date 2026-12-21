@@ -1623,3 +1623,47 @@ test('清旧后交付失败留恢复线索，不伪造新版本', async (t) => {
   assert.equal(receipt.removed, 1)
   assert.equal(receipt.version, undefined)
 })
+
+test('群任务的实际规划输入带上本群偏好，不读取成员专属记忆', async (t) => {
+  const { s, send, done } = await groupFixture(t)
+  const prepare = s.host.wttCanvasV1.delegate.prepare
+  s.host.wttCanvasV1.delegate.prepare = async (data, generate) => {
+    await generate('作为小小瓦规划', { task: 'memory-plan' })
+    return prepare(data)
+  }
+  const model = s.host.llm.prepareCall
+  s.host.llm.prepareCall = async (...args) => {
+    const call = await model(...args)
+    return {
+      ...call,
+      async *stream(input) {
+        const data = JSON.parse(input.messages[0].content[0].text)
+        if (data.task !== 'memory-plan') {
+          yield* call.stream(input)
+          return
+        }
+        s.calls.push(data)
+        yield {
+          type: 'text-delta',
+          text: JSON.stringify({
+            title: '剧本',
+            steps: [{ title: '剧本', instruction: '写剧本' }],
+            refs: [],
+          }),
+        }
+      },
+    }
+  }
+  s.host.wttKnowledgeV1.dialogue = async (p) => {
+    assert.ok(p.groupId)
+    assert.equal(p.botId, undefined)
+    return [{ id: 1, updated: 1, body: '群内采用暖色调' }]
+  }
+  await send('剧本由创作助手中心来重新生成，按之前的主题写。配图以后再做，竖屏。')
+  await done()
+  await sleep()
+  assert.equal(s.submitted, 1)
+  assert.deepEqual(s.calls.find((row) => row.task === 'memory-plan').preferences, [
+    '群内采用暖色调',
+  ])
+})

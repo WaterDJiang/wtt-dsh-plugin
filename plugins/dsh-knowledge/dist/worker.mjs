@@ -1,6 +1,138 @@
 // src/worker.mjs
 import { parentPort, workerData } from "node:worker_threads";
 
+// src/dialogue-notes.mjs
+function dialogueNotes({ get, all, run, tx, clean: clean2, sha: sha2, words: words2, noteBucket }) {
+  const note = (scope, id) => get("SELECT id,body,updated,origin FROM notes WHERE scope=? AND id=?", scope, id);
+  function index2(scope, id, body) {
+    run("DELETE FROM note_fts WHERE rowid=?", id);
+    run(
+      "INSERT INTO note_fts(rowid,bucket,terms) VALUES(?,?,?)",
+      id,
+      noteBucket(scope),
+      words2(body).join(" ")
+    );
+  }
+  function change(scope, source, n, body) {
+    const updated = Math.max(Date.now(), (n?.updated || 0) + 1);
+    let id = n?.id;
+    if (n && body === n.body) return { id, updated: n.updated, kind: "existing" };
+    if (body) {
+      const same = get("SELECT id,updated FROM notes WHERE scope=? AND body=?", scope, body);
+      if (same) {
+        if (n) throw Error("\u8BE5\u5185\u5BB9\u5DF2\u6709\u8BB0\u5F55\uFF0C\u672A\u8986\u76D6");
+        return { ...same, kind: "existing" };
+      }
+      if (n)
+        run("UPDATE notes SET body=?,updated=? WHERE id=? AND scope=?", body, updated, id, scope);
+      else
+        id = run(
+          "INSERT INTO notes(scope,body,origin,updated) VALUES(?,?,?,?)",
+          scope,
+          body,
+          "wtt-bot",
+          updated
+        ).lastInsertRowid;
+      index2(scope, id, body);
+    } else {
+      run("DELETE FROM notes WHERE id=? AND scope=?", id, scope);
+      run("DELETE FROM note_fts WHERE rowid=?", id);
+    }
+    const kind = !body ? "forgotten" : n ? "edited" : "added";
+    run(
+      "INSERT INTO note_events(scope,note,updated,kind,source,previous) VALUES(?,?,?,?,?,?)",
+      scope,
+      id,
+      updated,
+      kind,
+      source,
+      body ? n?.body ?? null : null
+    );
+    return { id, updated, kind };
+  }
+  function execute(scope, p) {
+    if (p.op === "list" || p.op === "recall") {
+      const items = all(
+        `SELECT n.id,n.body,n.updated,n.origin,e.source,e.kind FROM notes n
+        LEFT JOIN note_events e ON e.scope=n.scope AND e.note=n.id AND e.updated=n.updated
+        WHERE n.scope=? ORDER BY n.updated DESC,n.id DESC`,
+        scope
+      );
+      if (p.op === "list") return items;
+      const query = new Set(words2(String(p.query || "").slice(0, 1600)));
+      const score = (n) => {
+        const terms = new Set(words2(n.body));
+        const hits = [...terms].filter((t) => query.has(t)).length;
+        return hits * 8 / Math.sqrt(terms.size || 1) + (/身份|我是|风格|偏好|习惯|称呼|职业|喜欢/.test(n.body) ? 1 : 0);
+      };
+      const ranked = items.map((n) => [score(n), n]).sort((a, b) => b[0] - a[0]);
+      let budget = 3200;
+      return ranked.map(([, n]) => n).filter((n) => {
+        if (n.body.length > budget) return false;
+        budget -= n.body.length;
+        return true;
+      }).slice(0, 8);
+    }
+    if (p.op === "history")
+      return all(
+        "SELECT note AS id,updated,kind,source FROM note_events WHERE scope=? ORDER BY rowid DESC LIMIT 80",
+        scope
+      );
+    const source = clean2(p.source, 240);
+    const key = clean2(p.key, 240);
+    if (p.op === "receipt") {
+      const commit = get("SELECT receipt FROM note_commits WHERE scope=? AND request=?", scope, key);
+      if (!commit) return null;
+      const refs = JSON.parse(commit.receipt);
+      return refs.every((ref) => note(scope, ref.id)?.updated === ref.updated) ? refs : null;
+    }
+    const digest = sha2(JSON.stringify([p.op, source, p.items]));
+    const result = tx(() => {
+      const old = get(
+        "SELECT digest,receipt FROM note_commits WHERE scope=? AND request=?",
+        scope,
+        key
+      );
+      if (old) {
+        if (old.digest !== digest) throw Error("\u539F\u8BF7\u6C42\u5DF2\u5904\u7406\uFF0C\u8BF7\u5237\u65B0");
+        return JSON.parse(old.receipt);
+      }
+      if (!Array.isArray(p.items) || !p.items.length || p.items.length > 12)
+        throw Error("\u8BB0\u5FC6\u6761\u6570\u65E0\u6548");
+      const receipt = p.items.map((item) => {
+        if (p.op === "add" || p.op === "apply" && !item.id)
+          return change(scope, source, null, clean2(item.body, 1200));
+        const n = note(scope, item.id);
+        if (!n || n.updated !== item.updated) throw Error("\u8BB0\u5FC6\u5DF2\u53D8\u5316\uFF0C\u8BF7\u5237\u65B0\u540E\u6838\u5BF9");
+        if (p.op === "edit" || p.op === "apply")
+          return change(scope, source, n, clean2(item.body, 1200));
+        if (p.op === "forget") return change(scope, source, n, null);
+        if (p.op === "undo") {
+          const e = get(
+            "SELECT * FROM note_events WHERE scope=? AND note=? AND updated=?",
+            scope,
+            n.id,
+            n.updated
+          );
+          if (!e || e.source !== source || !["added", "edited"].includes(e.kind))
+            throw Error("\u6B64\u66F4\u6539\u5DF2\u65E0\u6CD5\u64A4\u9500");
+          return change(scope, source, n, e.previous);
+        }
+        throw Error("\u65E0\u6548\u8BB0\u5FC6\u64CD\u4F5C");
+      });
+      run("INSERT INTO note_commits VALUES(?,?,?,?)", scope, key, digest, JSON.stringify(receipt));
+      return receipt;
+    });
+    for (const ref of result) {
+      const current = note(scope, ref.id);
+      if (ref.kind === "forgotten" ? current : current?.updated !== ref.updated)
+        throw Error("\u8BB0\u5F55\u5DF2\u53D8\u5316\uFF0C\u672A\u91CD\u65B0\u6267\u884C");
+    }
+    return result;
+  }
+  return execute;
+}
+
 // src/store.mjs
 import { DatabaseSync } from "node:sqlite";
 import { randomUUID, createHash } from "node:crypto";
@@ -369,6 +501,11 @@ function openStore(home, reader = false) {
  CREATE TABLE IF NOT EXISTS passages(id INTEGER PRIMARY KEY,doc INTEGER REFERENCES docs ON DELETE CASCADE,heading TEXT,body TEXT,page INTEGER,first INTEGER,last INTEGER);
  CREATE INDEX IF NOT EXISTS byDoc ON passages(doc);
  CREATE TABLE IF NOT EXISTS notes(id INTEGER PRIMARY KEY AUTOINCREMENT,scope TEXT NOT NULL,body TEXT NOT NULL,origin TEXT DEFAULT 'panel',updated INTEGER NOT NULL,UNIQUE(scope,body));
+ CREATE TABLE IF NOT EXISTS note_events(scope TEXT NOT NULL,note INTEGER NOT NULL,updated INTEGER NOT NULL,kind TEXT NOT NULL,source TEXT NOT NULL,previous TEXT,PRIMARY KEY(scope,note,updated));
+ CREATE TABLE IF NOT EXISTS note_commits(scope TEXT NOT NULL,request TEXT NOT NULL,digest TEXT NOT NULL,receipt TEXT NOT NULL,PRIMARY KEY(scope,request));
+ CREATE TRIGGER IF NOT EXISTS erase_note_history AFTER DELETE ON notes BEGIN
+   UPDATE note_events SET previous=NULL WHERE scope=OLD.scope AND note=OLD.id;
+ END;
  CREATE TABLE IF NOT EXISTS office_text(doc INTEGER PRIMARY KEY REFERENCES docs ON DELETE CASCADE,body TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS file_queue(lib INTEGER NOT NULL,blob TEXT PRIMARY KEY);
  CREATE TABLE IF NOT EXISTS shares(lib INTEGER REFERENCES libraries ON DELETE CASCADE,target TEXT NOT NULL,PRIMARY KEY(lib,target));
@@ -878,9 +1015,12 @@ function openStore(home, reader = false) {
       notes: notes.filter((n) => noteVisible.get(n.id, ...scopes, n.body))
     };
   }
+  const dialogue = dialogueNotes({ get, all, run, tx, clean, sha, words, noteBucket });
   async function execute(p) {
     const scope = clean(p.scope, 512);
     switch (p.action) {
+      case "dialogue":
+        return dialogue(scope, p);
       case "status":
         return snapshot(scope, p.noteOffset);
       case "search":
@@ -1032,7 +1172,7 @@ function openStore(home, reader = false) {
             ))
               throw Error("\u8BE5\u8BB0\u5FC6\u5DF2\u5B58\u5728");
             if (!run(
-              "UPDATE notes SET body=?,updated=? WHERE id=? AND scope=? AND body=?",
+              "UPDATE notes SET body=?,updated=max(updated+1,?) WHERE id=? AND scope=? AND body=?",
               body,
               Date.now(),
               id,

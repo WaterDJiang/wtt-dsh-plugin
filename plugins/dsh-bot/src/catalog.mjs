@@ -251,6 +251,14 @@ export async function retrieve(services, workspace, profile, { query, optional =
   }
   if (profile.rights.includes('memory'))
     for (const scope of profile.memory) {
+      if (scope === 'bot' && knowledge.dialogue) {
+        const selected = await knowledge.dialogue(
+          { workspace, botId: profile.id, query, op: 'recall' },
+          signal,
+        )
+        notes.push(...selected.map(({ id, updated, body }) => ({ id, updated, body, scope })))
+        continue
+      }
       const rows = await knowledge.memories(
         { workspace, scope, botId: profile.id, query: scope === 'bot' ? undefined : query },
         signal,

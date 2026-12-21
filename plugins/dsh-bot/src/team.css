@@ -1040,3 +1040,44 @@
 .wt-approval .wt-old-list label:hover {background:var(--wt-light)}
 .wt-approval .wt-risk {color:var(--wt-error)}
 .wt-approval .wt-row {justify-content:flex-end;gap:10px;flex-wrap:wrap}
+
+.wt-memory {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  font-size: 13px;
+}
+.wt-memory[data-receipt] {
+  margin: 8px 0;
+  padding: 8px 12px;
+  border: 1px solid var(--wt-rule, currentColor);
+  border-radius: 12px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.wt-memory[data-receipt] > div {
+  flex-basis: 100%;
+}
+.wt-note,
+.wt-memory-edit {
+  display: grid;
+  gap: 8px;
+  overflow-wrap: anywhere;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--wt-rule, currentColor);
+}
+.wt-memory-edit textarea {
+  box-sizing: border-box;
+  width: 100%;
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  padding: 8px;
+  border: 1px solid currentColor;
+  border-radius: 8px;
+}
+.wt-top .wt-memory {
+  flex: none;
+}

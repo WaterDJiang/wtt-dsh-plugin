@@ -1,5 +1,11 @@
 # WTT Bot
 
+## 0.19.0 · 对话记忆
+
+配合 WTT Bot 0.19.0 和 WTT 记忆知识库 0.4.0 使用。桌面私聊说“请记住，我喜欢短句”直接存到本工作区当前机器人。群内说“先请记住，我的身份是设计师，我的风格是简洁的”保存为一份群记忆，新成员可读取旧记录，退出后失去访问。其他对话不继承群记忆。
+
+明确新增以系统回执为准。可识别的普通偏好仅提示建议。点“查看记忆”可编辑、忘记或查看变更，在原消息下撤销本次保存。关闭自动读取不会删除已有记录。请勿发送密钥。只读、外部接待和临时邀请不放宽权限。
+
 ## 0.18.0 · Agent 调用
 
 在「管理 → 插件状态」展开已启用的插件查看操作。小瓦、私聊机器人和群成员按当前会话调用，原生 Agent 和小小瓦可以用 `wtt_plugins` 查询目录。试试“查看当前画布有哪些卡片”或“把这段话另存为新卡”。只能在匹配的项目内沿用已有授权。新增写入、覆盖、移除、联网、模型费用和权限变更要单次确认。只读模式阻止变更。请以插件实际回执为准。
@@ -184,7 +190,7 @@
 
 ## 安装和更新
 
-`@wtt/dsh-bot` 0.18.0，DSH 0.3.0-rc.2 起，Node.js 24.19 起。可单独安装，无需 DS Bot。跨插件功能需要在同一个宿主启用相应插件。未安装或版本不支持的功能会提示缺少的能力。制作课件还需要工作台使用的 Python 环境可导入 `python-pptx`。
+`@wtt/dsh-bot` 0.19.0，DSH 0.3.0-rc.2 起，Node.js 24.19 起。可单独安装，无需 DS Bot。跨插件功能需要在同一个宿主启用相应插件。未安装或版本不支持的功能会提示缺少的能力。制作课件还需要工作台使用的 Python 环境可导入 `python-pptx`。
 
 退出桌面应用后执行对应命令，再打开 DSH。更新时使用同一分支。也可以在 DSH「发现」中添加 [WTT 市场索引](https://raw.githubusercontent.com/WaterDJiang/wtt-dsh-plugin/main/market/index.json)，按版本安装。
 
@@ -197,6 +203,6 @@ dsh plugin --profile desktop add 'github:WaterDJiang/wtt-dsh-plugin#bot-stable&p
 | [创作工作台](https://github.com/WaterDJiang/wtt-dsh-plugin/tree/main/plugins/dsh-creation-workbench) | 0.74.0 | workbench-stable |
 | [股票分析](https://github.com/WaterDJiang/wtt-dsh-plugin/tree/main/plugins/dsh-wanalysis) | 0.6.0 | stock-stable |
 | [题库](https://github.com/WaterDJiang/wtt-dsh-plugin/tree/main/plugins/dsh-course-exam) | 0.10.0 | exam-stable |
-| [记忆知识库](https://github.com/WaterDJiang/wtt-dsh-plugin/tree/main/plugins/dsh-knowledge) | 0.3.0 | knowledge-stable |
+| [记忆知识库](https://github.com/WaterDJiang/wtt-dsh-plugin/tree/main/plugins/dsh-knowledge) | 0.4.0 | knowledge-stable |
 
 [全部安装命令与更新说明](https://github.com/WaterDJiang/wtt-dsh-plugin#长期安装与更新)

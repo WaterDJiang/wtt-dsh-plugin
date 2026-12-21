@@ -26,7 +26,9 @@ dsh plugin --profile desktop add 'github:WaterDJiang/wtt-dsh-plugin#knowledge-st
 
 只使用一个插件时，保留该插件的安装地址即可。DSH「发现」仍从 main 上的市场索引选择版本，每个版本对应一个固定提交。
 
-## WTT Bot 0.18.0
+## WTT Bot 0.19.0
+
+桌面明确要求记住时显示保存回执。私聊按机器人隔离，群聊共享给当前成员。
 
 在「管理 → 插件状态」展开已启用的插件查看操作。小瓦、私聊机器人和群成员按当前会话调用，原生 Agent 和小小瓦可以用 `wtt_plugins` 查询目录。试试“查看当前画布有哪些卡片”或“把这段话另存为新卡”。只能在匹配的项目内沿用已有授权。新增写入、覆盖、移除、联网、模型费用和权限变更要单次确认。只读模式阻止变更。请以插件实际回执为准。
 
@@ -64,7 +66,7 @@ dsh plugin --profile desktop add 'github:WaterDJiang/wtt-dsh-plugin#knowledge-st
 
 「小瓦 → 管理 → 机器人管理」可绑定资料库、限定记忆范围、指定任务模型和锁定关键设置。[使用、权限和费用说明](plugins/dsh-bot/README.md)
 
-## WTT 记忆知识库 0.3.0
+## WTT 记忆知识库 0.4.0
 
 连接已有 Wiki、导入本地文件、添加记忆使用独立入口。切换项目、查询来源和调整共享范围时可展开对应说明。
 

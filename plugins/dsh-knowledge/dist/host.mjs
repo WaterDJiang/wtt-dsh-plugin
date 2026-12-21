@@ -1,7 +1,7 @@
 // package.json
 var package_default = {
   name: "@wtt/dsh-knowledge",
-  version: "0.3.0",
+  version: "0.4.0",
   description: "\u53EA\u8BFB\u8FDE\u63A5\u672C\u5730 Wiki\uFF0C\u5BFC\u5165 PDF\u3001Office \u548C\u6587\u672C\uFF0C\u6309\u9879\u76EE\u68C0\u7D22\u3001\u5171\u4EAB\u8D44\u6599\u5E76\u4FDD\u5B58\u5BF9\u8BDD\u8BB0\u5FC6\u3002",
   private: true,
   type: "module",
@@ -125,6 +125,12 @@ function knowledgeProvider(ctx, api) {
       const file = await api.call({ action: "preview", scope, lib, path, hash }, signal);
       if (epoch !== api.epoch || file.hash !== hash) throw Error("\u8D44\u6599\u6216\u6388\u6743\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u65B0\u68C0\u7D22");
       return file;
+    },
+    async dialogue({ workspace, botId, groupId, op, key, source, items, query }, signal) {
+      requireWorkspace(workspace);
+      if (groupId !== void 0 && (botId || !/^[a-z0-9-]{12,72}$/i.test(groupId))) throw Error("\u7FA4\u8BB0\u5FC6\u76EE\u6807\u65E0\u6548");
+      const scope = groupId ? "wtt-group/" + workspace + "/" + groupId : memoryScope(workspace, "bot", botId);
+      return api.call({ action: "dialogue", scope, op, key, source, items, query }, signal);
     },
     async memories({ workspace, scope, botId, query }, signal) {
       const target = memoryScope(workspace, scope, botId);
@@ -315,7 +321,7 @@ function service(home) {
       "enabled",
       "auto",
       "relocate"
-    ].includes(p.action) || p.action === "upload" && p.replace || p.action === "remember" && p.id;
+    ].includes(p.action) || p.action === "upload" && p.replace || p.action === "dialogue" && ["forget", "edit", "undo", "apply"].includes(p.op) || p.action === "remember" && p.id;
     if (invalidates) epoch++;
     try {
       return await writer.call(p);

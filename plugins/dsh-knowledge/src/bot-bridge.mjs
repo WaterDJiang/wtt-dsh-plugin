@@ -56,6 +56,12 @@ export function knowledgeProvider(ctx, api) {
       if (epoch !== api.epoch || file.hash !== hash) throw Error('资料或授权已变化，请重新检索')
       return file
     },
+    async dialogue({workspace,botId,groupId,op,key,source,items,query},signal) {
+      requireWorkspace(workspace)
+      if(groupId!==undefined && (botId || !/^[a-z0-9-]{12,72}$/i.test(groupId))) throw Error('群记忆目标无效')
+      const scope = groupId ? 'wtt-group/' + workspace + '/' + groupId : memoryScope(workspace,'bot',botId)
+      return api.call({action:'dialogue',scope,op,key,source,items,query},signal)
+    },
     async memories({workspace,scope,botId,query},signal) {
       const target = memoryScope(workspace,scope,botId)
       const { notes } = await api.call(query

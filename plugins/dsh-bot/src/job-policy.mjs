@@ -333,6 +333,16 @@ export function policy(ctx, sessions, services, settings, verifyTeam, matchesIM)
             job,
             signal,
           )
+    if (
+      job.team?.roomRevision != null &&
+      !job.team.guest &&
+      !job.platform &&
+      !job.channel &&
+      services.memory
+    ) {
+      const shared = await services.memory.recall(job.sessionId, profile.id, job.goal, signal)
+      if (shared.length) knowledge.notes.push(...shared)
+    }
     if (job.requireLibrary && !knowledge.evidence.length)
       throw Error('所选资料库未命中原文，未生成成果。请核对检索词和资料范围')
     if (knowledge.notes.length || knowledge.evidence.length || job.inherited.length)

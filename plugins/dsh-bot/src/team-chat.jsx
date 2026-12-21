@@ -1,3 +1,4 @@
+import { MemoryCard } from './memory-card.jsx'
 import { CanvasApproval } from './canvas-approval.jsx'
 import { groupIntent } from './group-work.mjs'
 import { TurnTask } from './turn-task.jsx'
@@ -211,7 +212,17 @@ function usePosts(call, sessionId, reload, roster, last) {
   }
 }
 
-const Post = React.memo(function Post({ row, bot, quote, actions, group, canRetry, latest }) {
+const Post = React.memo(function Post({
+  row,
+  bot,
+  call,
+  refresh,
+  quote,
+  actions,
+  group,
+  canRetry,
+  latest,
+}) {
   const [copied, set] = useState('')
   const mine = row.stage === 'user'
   const busy = row.status === 'running'
@@ -274,6 +285,18 @@ const Post = React.memo(function Post({ row, bot, quote, actions, group, canRetr
               omitHtml
             />
           ))}
+        {call && row.memory && (
+          <MemoryCard
+            key={row.memory.source}
+            event={row.memory}
+            group={group}
+            call={call}
+            refresh={refresh}
+          />
+        )}
+        {call && row.memoryUsed?.some((n) => n.scope === (group ? 'group' : 'bot')) && ok && (
+          <MemoryCard used={row.memoryUsed} group={group} call={call} />
+        )}
         {row.approval && busy && (
           <section aria-label="确认插件操作">
             <pre
@@ -691,6 +714,8 @@ export function Chat({
           <Post
             key={row.seq}
             row={row}
+            call={call}
+            refresh={posts.sync}
             latest={!active && row.turn === list.at(-1).turn}
             quote={positions.get(row.quote)}
             bot={data.roster.find((b) => b.id === row.bot)}
@@ -771,6 +796,7 @@ export function Chat({
           <Face bot={group ? null : owner} size={30} />
           <h2 title={name}>{name}</h2>
           {group && <small>{members.length} 位成员</small>}
+          {!mobile && <MemoryCard call={call} group={group} refresh={posts.sync} />}
           <Button
             className="wt-setting"
             size="sm"
@@ -1061,6 +1087,18 @@ export const Invitations = React.createContext(null)
 export function TurnAnswers({ turn: { turn } }) {
   const scope = React.useContext(Invitations)
   const job = scope?.data.cards?.find((j) => j.turn === turn)
+  const event = scope?.data.memoryTurns?.[turn]
+  if (event)
+    return (
+      <>
+        <MemoryCard key={event.source} call={scope.call} event={event} refresh={scope.reload} />
+        {job ? (
+          <TurnTask key={job.id} {...scope} job={job} />
+        ) : scope.data.invites?.includes(turn) ? (
+          <Answers turn={turn} {...scope} />
+        ) : null}
+      </>
+    )
   if (job) return <TurnTask key={job.id} {...scope} job={job} />
   if (!scope?.data.invites?.includes(turn)) return null
   return <Answers key={scope.sessionId + ':' + turn} turn={turn} {...scope} />
