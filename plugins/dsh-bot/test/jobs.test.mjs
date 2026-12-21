@@ -1667,3 +1667,36 @@ test('群任务的实际规划输入带上本群偏好，不读取成员专属�
     '群内采用暖色调',
   ])
 })
+
+test('超范围的旧任务修正后停在预览，重启后仍要确认，不能重复接单', async (t) => {
+  const s = await fixture(t)
+  fakePlanner(s)
+  const api = s.host.wttCanvasV1.delegate
+  const prepare = api.prepare
+  api.prepare = async () => {
+    throw Object.assign(Error('第 2 步要求了未委托的重写、媒体或外部操作'), { code: 'PLAN_SCOPE' })
+  }
+  const job = await s.until(await s.send('帮我写柴犬短剧剧本', undefined, 'user', 'a', 1), 'failed')
+  assert.equal(job.project.code, 'PLAN_SCOPE')
+  assert.equal(job.auto, true)
+  api.prepare = prepare
+  const retry = (supplement) =>
+    s.api('project.replan', { id: job.id, revision: job.revision, confirmed: true, supplement })
+  await assert.rejects(retry('a'.repeat(501)), /500/)
+  await retry('仅文字')
+  await assert.rejects(retry('重复'), /已更新/)
+  const preview = await s.until(job)
+  assert.equal(preview.project.canApprove, true)
+  assert.equal(preview.supplement, '仅文字')
+  assert.equal(preview.auto, false)
+  assert.equal(preview.goal, job.goal)
+  assert.equal(s.submitted, 0)
+  s.restart()
+  const found = await s.until(job)
+  assert.equal(s.submitted, 0)
+  await s.approve(found)
+  await sleep()
+  assert.equal(s.submitted, 1)
+  await assert.rejects(retry('旧卡重试'))
+  assert.equal(s.submitted, 1)
+})

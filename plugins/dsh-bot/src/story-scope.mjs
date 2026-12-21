@@ -76,17 +76,35 @@ export function validateScope(raw, required, typed = false) {
     if (!allowed.has(kind))
       throw planError(label + '超出本轮交付范围，要求独立产出' + required.join('、'))
     if (!typed && seen.has(kind)) throw planError(label + '重复产出，旧接口无法核对分批范围')
+    // 否定指令和对上游产物的引用不能抹掉同一句中实际要求的其他动作。
     const content = directiveText(String(step.title || '') + '，' + String(step.instruction || ''))
+      .replace(
+        /(?:^|[，,。；;！!\s])不(?:重写|改写|重做)(?:原|旧)?(?:剧本|脚本)(?=[，,。；;！!\s]|$)/gu,
+        '，',
+      )
+      .replace(
+        /(?:^|[，,。；;！!\s])不(?:生成|制作)(?:视频|图片|配音|成片)(?=[，,。；;！!\s]|$)/gu,
+        '，',
+      )
+      .replace(
+        /(?:将|把|依据|根据|基于)(?:本轮|上一步)?重新(?:创作|生成|撰写)的(?:短剧)?(?:剧本|脚本)(?=拆成|拆分|制作分镜|编写分镜|写分镜)/gu,
+        '上游原稿',
+      )
     if (
-      (/(?:重写|重做|改写|改编|重新(?:生成|撰写|创作)|新写|另写|加写|补写|再写|多写|并写|同时写)[^。；，\n]{0,12}(剧本|脚本)/u.test(
+      /(?:重写|重做|改写|改编|重新(?:生成|撰写|创作)|新写|另写|加写|补写|再写|多写|并写|同时写)[^。；，\n]{0,12}(剧本|脚本)/u.test(
         content,
       ) &&
-        kind !== 'script') ||
-      /(?:另|并|附|顺便|额外|再)?(?:制作|生成|撰写|写|输出|设计|产出|画)(?:一[份张个条])?(?:封面|海报|图片|成片|插图|配音|资产图|视频(?![^，。；\n]{0,8}提示词))|对外发布|替用户确认|付费生成/u.test(
+      kind !== 'script'
+    )
+      throw planError(label + '又安排了重写剧本。修正时让这一步只引用上游剧本。')
+    if (/对外发布|替用户确认|付费生成/u.test(content))
+      throw planError(label + '包含对外发布、代为确认或付费生成。请移除这些额外操作。')
+    if (
+      /(?:另|并|附|顺便|额外|再)?(?:制作|生成|撰写|写|输出|设计|产出|画)(?:一[份张个条])?(?:封面|海报|图片|成片|插图|配音|资产图|视频(?![^，。；\n]{0,8}提示词))/u.test(
         content,
       )
     )
-      throw planError(label + '要求了未委托的重写、媒体或外部操作')
+      throw planError(label + '要求制作实际素材。请只写文字或提示词。')
     seen.add(kind)
   }
   const missing = required.filter((label) => !seen.has(kinds[label]))

@@ -193,7 +193,10 @@ export function orchestrator(ctx, db, settings, services, rules, team) {
     if (live.revision !== job.team.binding) throw Error('项目或授权已变化，请核对后重新发起')
     if (
       submit &&
-      (live.readOnly || job.project.preview || (live.reviewTeam && !job.project.confirmed))
+      (live.readOnly ||
+        job.project.preview ||
+        ((live.reviewTeam || job.project.correction || job.project.repaired) &&
+          !job.project.confirmed))
     )
       throw Error('当前只允许预览，未派发工作台任务')
   }
@@ -241,6 +244,8 @@ export function orchestrator(ctx, db, settings, services, rules, team) {
             job.groupOwner && job.project.required.length
               ? '只交付 required 中明确要求的成果，不增加其他种类。背景不算新增交付物。'
               : '',
+            repair &&
+              '根据 repair 修正上次未通过的计划。supplement 只补充写法和细节，不增加权限、操作或交付类型。剧本只在剧本步骤创作，后续步骤只引用上游文字。仅产出文字，不在步骤中安排制作素材、发布或改动旧卡。',
             scope.guidance,
           ]
             .filter(Boolean)
@@ -249,6 +254,9 @@ export function orchestrator(ctx, db, settings, services, rules, team) {
             ...payload,
             ...(job.team.discussion && { discussion: job.team.discussion }),
             ...(repair && { repair }),
+            ...(job.project.correction?.supplement && {
+              supplement: job.project.correction.supplement,
+            }),
             preferences: scope.preferences,
             outputs: job.project.outputs,
             mission: scope.mission,
@@ -266,7 +274,7 @@ export function orchestrator(ctx, db, settings, services, rules, team) {
       })
     let proposal
     try {
-      proposal = await prepare()
+      proposal = await prepare(job.project.correction?.reason)
     } catch (error) {
       if (
         error.code !== 'PLAN_SCOPE' ||

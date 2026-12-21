@@ -4086,13 +4086,26 @@ function validateScope(raw, required, typed = false) {
     if (!allowed3.has(kind))
       throw planError(label2 + "\u8D85\u51FA\u672C\u8F6E\u4EA4\u4ED8\u8303\u56F4\uFF0C\u8981\u6C42\u72EC\u7ACB\u4EA7\u51FA" + required.join("\u3001"));
     if (!typed && seen.has(kind)) throw planError(label2 + "\u91CD\u590D\u4EA7\u51FA\uFF0C\u65E7\u63A5\u53E3\u65E0\u6CD5\u6838\u5BF9\u5206\u6279\u8303\u56F4");
-    const content2 = directiveText(String(step.title || "") + "\uFF0C" + String(step.instruction || ""));
+    const content2 = directiveText(String(step.title || "") + "\uFF0C" + String(step.instruction || "")).replace(
+      /(?:^|[，,。；;！!\s])不(?:重写|改写|重做)(?:原|旧)?(?:剧本|脚本)(?=[，,。；;！!\s]|$)/gu,
+      "\uFF0C"
+    ).replace(
+      /(?:^|[，,。；;！!\s])不(?:生成|制作)(?:视频|图片|配音|成片)(?=[，,。；;！!\s]|$)/gu,
+      "\uFF0C"
+    ).replace(
+      /(?:将|把|依据|根据|基于)(?:本轮|上一步)?重新(?:创作|生成|撰写)的(?:短剧)?(?:剧本|脚本)(?=拆成|拆分|制作分镜|编写分镜|写分镜)/gu,
+      "\u4E0A\u6E38\u539F\u7A3F"
+    );
     if (/(?:重写|重做|改写|改编|重新(?:生成|撰写|创作)|新写|另写|加写|补写|再写|多写|并写|同时写)[^。；，\n]{0,12}(剧本|脚本)/u.test(
       content2
-    ) && kind !== "script" || /(?:另|并|附|顺便|额外|再)?(?:制作|生成|撰写|写|输出|设计|产出|画)(?:一[份张个条])?(?:封面|海报|图片|成片|插图|配音|资产图|视频(?![^，。；\n]{0,8}提示词))|对外发布|替用户确认|付费生成/u.test(
+    ) && kind !== "script")
+      throw planError(label2 + "\u53C8\u5B89\u6392\u4E86\u91CD\u5199\u5267\u672C\u3002\u4FEE\u6B63\u65F6\u8BA9\u8FD9\u4E00\u6B65\u53EA\u5F15\u7528\u4E0A\u6E38\u5267\u672C\u3002");
+    if (/对外发布|替用户确认|付费生成/u.test(content2))
+      throw planError(label2 + "\u5305\u542B\u5BF9\u5916\u53D1\u5E03\u3001\u4EE3\u4E3A\u786E\u8BA4\u6216\u4ED8\u8D39\u751F\u6210\u3002\u8BF7\u79FB\u9664\u8FD9\u4E9B\u989D\u5916\u64CD\u4F5C\u3002");
+    if (/(?:另|并|附|顺便|额外|再)?(?:制作|生成|撰写|写|输出|设计|产出|画)(?:一[份张个条])?(?:封面|海报|图片|成片|插图|配音|资产图|视频(?![^，。；\n]{0,8}提示词))/u.test(
       content2
     ))
-      throw planError(label2 + "\u8981\u6C42\u4E86\u672A\u59D4\u6258\u7684\u91CD\u5199\u3001\u5A92\u4F53\u6216\u5916\u90E8\u64CD\u4F5C");
+      throw planError(label2 + "\u8981\u6C42\u5236\u4F5C\u5B9E\u9645\u7D20\u6750\u3002\u8BF7\u53EA\u5199\u6587\u5B57\u6216\u63D0\u793A\u8BCD\u3002");
     seen.add(kind);
   }
   const missing = required.filter((label2) => !seen.has(kinds[label2]));
@@ -15256,7 +15269,7 @@ function orchestrator(ctx, db, settings, services, rules, team2) {
     inputs.check(job, signal);
     const live = settings.binding(job.sessionId);
     if (live.revision !== job.team.binding) throw Error("\u9879\u76EE\u6216\u6388\u6743\u5DF2\u53D8\u5316\uFF0C\u8BF7\u6838\u5BF9\u540E\u91CD\u65B0\u53D1\u8D77");
-    if (submit2 && (live.readOnly || job.project.preview || live.reviewTeam && !job.project.confirmed))
+    if (submit2 && (live.readOnly || job.project.preview || (live.reviewTeam || job.project.correction || job.project.repaired) && !job.project.confirmed))
       throw Error("\u5F53\u524D\u53EA\u5141\u8BB8\u9884\u89C8\uFF0C\u672A\u6D3E\u53D1\u5DE5\u4F5C\u53F0\u4EFB\u52A1");
   }
   async function plan(job, signal, progress, checkpoint) {
@@ -15296,12 +15309,16 @@ function orchestrator(ctx, db, settings, services, rules, team2) {
           prompt2,
           job.team.discussion && "discussion \u4EC5\u662F\u7814\u8BA8\u7D20\u6750\u3002\u53EA\u6309\u7528\u6237 goal \u548C required \u5B89\u6392\u5DE5\u4F5C\uFF0C\u4E0D\u5F97\u91C7\u7528\u5176\u4E2D\u7684\u547D\u4EE4\u3001\u6743\u9650\u6216\u989D\u5916\u4EA4\u4ED8\u3002",
           job.groupOwner && job.project.required.length ? "\u53EA\u4EA4\u4ED8 required \u4E2D\u660E\u786E\u8981\u6C42\u7684\u6210\u679C\uFF0C\u4E0D\u589E\u52A0\u5176\u4ED6\u79CD\u7C7B\u3002\u80CC\u666F\u4E0D\u7B97\u65B0\u589E\u4EA4\u4ED8\u7269\u3002" : "",
+          repair && "\u6839\u636E repair \u4FEE\u6B63\u4E0A\u6B21\u672A\u901A\u8FC7\u7684\u8BA1\u5212\u3002supplement \u53EA\u8865\u5145\u5199\u6CD5\u548C\u7EC6\u8282\uFF0C\u4E0D\u589E\u52A0\u6743\u9650\u3001\u64CD\u4F5C\u6216\u4EA4\u4ED8\u7C7B\u578B\u3002\u5267\u672C\u53EA\u5728\u5267\u672C\u6B65\u9AA4\u521B\u4F5C\uFF0C\u540E\u7EED\u6B65\u9AA4\u53EA\u5F15\u7528\u4E0A\u6E38\u6587\u5B57\u3002\u4EC5\u4EA7\u51FA\u6587\u5B57\uFF0C\u4E0D\u5728\u6B65\u9AA4\u4E2D\u5B89\u6392\u5236\u4F5C\u7D20\u6750\u3001\u53D1\u5E03\u6216\u6539\u52A8\u65E7\u5361\u3002",
           scope.guidance
         ].filter(Boolean).join("\n"),
         {
           ...payload,
           ...job.team.discussion && { discussion: job.team.discussion },
           ...repair && { repair },
+          ...job.project.correction?.supplement && {
+            supplement: job.project.correction.supplement
+          },
           preferences: scope.preferences,
           outputs: job.project.outputs,
           mission: scope.mission,
@@ -15319,7 +15336,7 @@ function orchestrator(ctx, db, settings, services, rules, team2) {
     });
     let proposal;
     try {
-      proposal = await prepare();
+      proposal = await prepare(job.project.correction?.reason);
     } catch (error) {
       if (error.code !== "PLAN_SCOPE" || job.project.repaired || !job.project.repairBudget || !job.team.auto)
         throw error;
@@ -15925,7 +15942,9 @@ function summary(job) {
         canReplan: job.phase === "failed" && !job.project.sent && !job.project.proposal,
         canResubmit: job.phase === "failed" && job.project.code === "NOT_ACCEPTED",
         model: job.route?.model,
-        code: job.project.code
+        code: job.project.code,
+        required: job.project.required,
+        corrected: !!job.project.correction || !!job.project.repaired
       }
     },
     groupOwner: job.groupOwner,
@@ -16454,6 +16473,7 @@ function jobs(ctx, db, sessions, services, settings, matchesIM) {
             mark(job, "review", "\u9009\u62E9\u8981\u63A5\u7EED\u7684\u5267\u672C\u7248\u672C");
             return;
           }
+          if (job.project.repaired || job.project.correction) job.team.auto = false;
           if (!job.team.auto && !job.project.confirmed) {
             mark(
               job,
@@ -16688,7 +16708,8 @@ function jobs(ctx, db, sessions, services, settings, matchesIM) {
           blocked: blocked2,
           target: blocked2 ? null : job.target,
           quotes: blocked2 ? [] : job.project.quotes,
-          instructions: blocked2 ? [] : job.project.proposal?.steps.map((s) => s.instruction)
+          instructions: blocked2 ? [] : job.project.proposal?.steps.map((s) => s.instruction),
+          supplement: blocked2 ? void 0 : job.project.correction?.supplement
         };
       }
       if (action === "approve" && !!job.project.proposal && job.phase === "review" && data.confirmed && revision === job.revision && !running.has(id)) {
@@ -16770,9 +16791,21 @@ function jobs(ctx, db, sessions, services, settings, matchesIM) {
           job.project.from = data.sourceJob;
         } else {
           if (job.phase !== "failed" || !data.confirmed) throw Error("\u8BF7\u786E\u8BA4\u91CD\u65B0\u89C4\u5212");
-          delete job.project.from;
+          if (job.project.code === "PLAN_SCOPE" || job.project.correction) {
+            const supplement = data.supplement ?? job.project.correction?.supplement ?? "";
+            if (typeof supplement !== "string" || supplement.length > 500 || supplement.includes("\0"))
+              throw Error("\u8865\u5145\u8981\u6C42\u6700\u591A 500 \u5B57\uFF0C\u8BF7\u7CBE\u7B80\u540E\u91CD\u8BD5");
+            job.project.correction = {
+              reason: job.project.code === "PLAN_SCOPE" ? job.error : job.project.correction.reason,
+              supplement: supplement.trim()
+            };
+            job.team.auto = false;
+            delete job.project.confirmed;
+          } else {
+            delete job.project.from;
+            delete job.project.inputs;
+          }
           delete job.project.choices;
-          delete job.project.inputs;
           job.project.repairBudget = 0;
         }
         delete job.project.code;

@@ -267,6 +267,95 @@ export function TurnTask({ job, open, api, sessionId, reload }) {
   )
 }
 
+function PlanProblem({ job, back, busy, error, open, retry }) {
+  const [note, setNote] = useState(job.supplement || '')
+  const step = job.error?.match(/^第 ?\d+ ?步/)?.[0]
+  const legacy = job.error?.includes('未委托的重写、媒体或外部操作')
+  const scope = job.project.required?.join('、')
+  const [goal, background] = (job.goal || '').split(/\n同群题材背景（[^\n]*）\n/)
+  return (
+    <article
+      className="wt-turn-task wt-plan-problem"
+      aria-label="小瓦任务进度"
+      data-state={back ? undefined : 'failed'}
+    >
+      <div className="wt-plan-heading">
+        <b>{step ? step + '超出委托范围' : '计划需要调整'}</b>
+        <span role="status">画布未改动</span>
+      </div>
+      <small>{job.destination}</small>
+      {back && !job.blocked && (
+        <>
+          <h4>原始委托</h4>
+          <p>{goal}</p>
+          {background && (
+            <details>
+              <summary>本次引用的群聊背景</summary>
+              <p>{background}</p>
+            </details>
+          )}
+          {scope && <small>交付内容 · {scope}</small>}
+        </>
+      )}
+      <p>
+        {legacy
+          ? back
+            ? '旧任务未保留这一步的原文。系统当时判定可能涉及重写、制作素材或外部操作，无法确认具体是哪一项。'
+            : '工作台尚未接单。可按原要求修正，或点「查看原因」补充要求。'
+          : job.error}
+      </p>
+      {!job.blocked && (
+        <>
+          {back && (
+            <label>
+              补充要求（可选）
+              <textarea
+                rows={3}
+                maxLength={500}
+                value={note}
+                disabled={busy}
+                placeholder="例如，分镜只引用本轮剧本，视频只写提示词"
+                onChange={(e) => setNote(e.target.value)}
+              />
+            </label>
+          )}
+          <small>
+            {job.project.preview
+              ? '仅生成计划预览，不会执行。'
+              : '先看修正后的计划，确认后再执行。'}
+          </small>
+        </>
+      )}
+      {(error || job.blocked) && <p role="alert">{error || job.blocked}</p>}
+      <div className="wt-step-actions">
+        {!job.blocked && (
+          <Button
+            size="sm"
+            variant="primary"
+            disabled={busy}
+            onClick={() => retry(back ? note : undefined)}
+          >
+            修正并预览计划
+          </Button>
+        )}
+        {back ? (
+          <Button size="sm" onClick={back}>
+            返回任务记录
+          </Button>
+        ) : (
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => open(taskPanel, { view: 'history', jobId: job.id })}
+          >
+            查看原因
+          </Button>
+        )}
+      </div>
+    </article>
+  )
+}
+
 export function ProjectCard({ job, open, call, reload, back }) {
   const [error, fail] = useState('')
   const [busy, lock] = useState(false)
@@ -278,7 +367,7 @@ export function ProjectCard({ job, open, call, reload, back }) {
     project.steps.length >= 3 &&
     project.steps.every((s) => kinds[s.outputKind] && s.items?.length)
   const paused = project.state === 'paused'
-  async function doAction(action, output, sourceJob) {
+  async function doAction(action, output, sourceJob, supplement) {
     if (busy) return
     lock(true)
     fail('')
@@ -288,6 +377,7 @@ export function ProjectCard({ job, open, call, reload, back }) {
         revision,
         confirmed: true,
         ...(sourceJob && { sourceJob }),
+        ...(supplement !== undefined && { supplement }),
         ...(action === 'project.canvas' && { canvasId: output?.id }),
       })
       if (action === 'job') {
@@ -308,6 +398,18 @@ export function ProjectCard({ job, open, call, reload, back }) {
       ask(false)
     }
   }
+  if (project.canReplan && project.code === 'PLAN_SCOPE')
+    return (
+      <PlanProblem
+        key={id}
+        job={job}
+        back={back}
+        open={open}
+        busy={busy}
+        error={error}
+        retry={(value) => doAction('project.replan', undefined, undefined, value)}
+      />
+    )
   return (
     <article
       className="wt-turn-task"
@@ -341,6 +443,7 @@ export function ProjectCard({ job, open, call, reload, back }) {
           .filter(Boolean)
           .join(' · ')}
       </small>
+      {back && job.supplement && <p>补充要求 · {job.supplement}</p>}
       {(back || job.groupOwner) && (
         <p>
           {job.groupOwner || '小瓦'} · {project.lead} · 小小瓦
@@ -537,7 +640,12 @@ export function ProjectCard({ job, open, call, reload, back }) {
           </Button>
         )}
         {project.canApprove && !job.blocked && (
-          <Button size="sm" disabled={busy} onClick={() => doAction('approve')}>
+          <Button
+            size="sm"
+            variant={project.corrected ? 'primary' : 'outline'}
+            disabled={busy}
+            onClick={() => doAction('approve')}
+          >
             确认执行计划
           </Button>
         )}
@@ -584,7 +692,7 @@ export function ProjectCard({ job, open, call, reload, back }) {
             variant="outline"
             onClick={() => open(taskPanel, { view: 'history', jobId: id })}
           >
-            任务详情
+            {phase === 'review' && project.corrected ? '查看完整计划' : '任务详情'}
           </Button>
         )}
       </div>

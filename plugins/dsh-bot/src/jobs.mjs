@@ -94,6 +94,8 @@ function summary(job) {
         canResubmit: job.phase === 'failed' && job.project.code === 'NOT_ACCEPTED',
         model: job.route?.model,
         code: job.project.code,
+        required: job.project.required,
+        corrected: !!job.project.correction || !!job.project.repaired,
       },
     }),
     groupOwner: job.groupOwner,
@@ -716,6 +718,7 @@ export function jobs(ctx, db, sessions, services, settings, matchesIM) {
             mark(job, 'review', '选择要接续的剧本版本')
             return
           }
+          if (job.project.repaired || job.project.correction) job.team.auto = false
           if (!job.team.auto && !job.project.confirmed) {
             mark(
               job,
@@ -973,6 +976,7 @@ export function jobs(ctx, db, sessions, services, settings, matchesIM) {
           target: blocked ? null : job.target,
           quotes: blocked ? [] : job.project.quotes,
           instructions: blocked ? [] : job.project.proposal?.steps.map((s) => s.instruction),
+          supplement: blocked ? undefined : job.project.correction?.supplement,
         }
       }
       if (
@@ -1086,9 +1090,26 @@ export function jobs(ctx, db, sessions, services, settings, matchesIM) {
           job.project.from = data.sourceJob
         } else {
           if (job.phase !== 'failed' || !data.confirmed) throw Error('请确认重新规划')
-          delete job.project.from
+          if (job.project.code === 'PLAN_SCOPE' || job.project.correction) {
+            const supplement = data.supplement ?? job.project.correction?.supplement ?? ''
+            if (
+              typeof supplement !== 'string' ||
+              supplement.length > 500 ||
+              supplement.includes('\0')
+            )
+              throw Error('补充要求最多 500 字，请精简后重试')
+            job.project.correction = {
+              reason: job.project.code === 'PLAN_SCOPE' ? job.error : job.project.correction.reason,
+              supplement: supplement.trim(),
+            }
+            // 原任务可能使用自动执行。修正后须在同一任务的新版本上单独确认。
+            job.team.auto = false
+            delete job.project.confirmed
+          } else {
+            delete job.project.from
+            delete job.project.inputs
+          }
           delete job.project.choices
-          delete job.project.inputs
           job.project.repairBudget = 0
         }
         delete job.project.code

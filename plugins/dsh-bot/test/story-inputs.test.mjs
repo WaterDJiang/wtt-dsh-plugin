@@ -223,3 +223,30 @@ test('A11 A13 小瓦核对实际槽位、原卡编号和文件回读，不能只
   )
   assert.deepEqual(storyScope('按照要求写剧本和分镜').labels, ['剧本', '分镜'])
 })
+
+test('修正计划区分上游引用、否定约束和本步新增动作', () => {
+  const verify = (instruction) =>
+    validateScope(
+      { steps: [{ title: '分镜', outputKind: 'storyboard', instruction }] },
+      ['分镜'],
+      true,
+    )
+  for (const text of [
+    '将重新创作的短剧剧本拆成分镜',
+    '不重写剧本，只拆分镜',
+    '不生成视频，仅给出提示词',
+  ])
+    verify(text)
+  for (const text of [
+    '不重写剧本，另外生成图片',
+    '重写剧本',
+    '先生成视频',
+    '对外发布',
+    '付费生成',
+    '将重新创作的短剧剧本拆成分镜，再写一个剧本',
+  ])
+    assert.throws(
+      () => verify(text),
+      (e) => e.code === 'PLAN_SCOPE' && e.message.startsWith('第 1 步'),
+    )
+})

@@ -26,6 +26,10 @@ dsh plugin --profile desktop add 'github:WaterDJiang/wtt-dsh-plugin#knowledge-st
 
 只使用一个插件时，保留该插件的安装地址即可。DSH「发现」仍从 main 上的市场索引选择版本，每个版本对应一个固定提交。
 
+## WTT Bot 0.22.0
+
+计划超出委托范围时，点「查看原因」在右侧核对原委托、补充要求，或直接点「修正并预览计划」。核对步骤后再点「确认执行计划」。仅预览任务保持只读。
+
 ## WTT Bot 0.21.0 与 WTT 记忆知识库 0.5.0
 
 优化任务面板加载、团队列表、学习报告与记忆召回。安装地址继续使用 bot-stable 和 knowledge-stable 各自的插件目录。

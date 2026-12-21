@@ -1081,3 +1081,22 @@
 .wt-top .wt-memory {
   flex: none;
 }
+
+.wt-turn-task.wt-plan-problem .wt-plan-heading {align-items:baseline}
+.wt-turn-task.wt-plan-problem [role=status] {color:var(--wt-secondary)}
+.wt-turn-task.wt-plan-problem h4 {margin:16px 0 4px;font-size:inherit}
+.wt-turn-task.wt-plan-problem p {margin:10px 0;white-space:pre-wrap}
+.wt-turn-task.wt-plan-problem label {display:block;margin:16px 0 10px}
+.wt-turn-task.wt-plan-problem textarea {
+  display:block;width:100%;box-sizing:border-box;resize:vertical;min-height:78px;
+  margin-top:6px;padding:9px 11px;color:inherit;background:var(--wt-base);
+  font:inherit;border:1px solid var(--wt-secondary);border-radius:9px;
+}
+.wt-turn-task.wt-plan-problem textarea:focus-visible {outline:2px solid var(--wt-blue)}
+.wt-turn-task.wt-plan-problem .wt-step-actions {margin-top:14px}
+
+.wb-tasks .wb-content article.wt-turn-task {
+  box-sizing:border-box;width:100%;max-width:100%;min-width:0;
+}
+.wb-tasks .wb-content article.wt-turn-task > small {display:block;margin-block:6px}
+.wb-tasks .wb-content article.wt-turn-task .wt-step-actions {justify-content:flex-start}
