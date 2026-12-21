@@ -2,6 +2,7 @@ import { memoryIntent } from './dialogue-memory.mjs'
 import { projectCandidate } from './routes.mjs'
 import { discover } from './capabilities.mjs'
 import { initRooms } from './team.mjs'
+import { dialogueStyle } from './team-model.mjs'
 import { controller } from './controller.mjs'
 import { randomUUID } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
@@ -97,6 +98,7 @@ export async function identify(
   const guidance = incoming.length === 1 && !started ? await support?.(agent.id, goal, signal) : ''
   const text = [
     identity,
+    dialogueStyle,
     '记忆操作由宿主回执单独显示。不得以文字声称已记住、已保存或重试保存。只处理剩余问题。',
     capabilitiesNow?.text,
     report(agent.id, turn),

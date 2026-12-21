@@ -8205,7 +8205,8 @@ var Post = import_react19.default.memo(function Post2({
   actions,
   group,
   canRetry,
-  latest
+  latest,
+  openJob = actions?.current?.job
 }) {
   const [copied, set] = (0, import_react19.useState)("");
   const mine = row.stage === "user";
@@ -8323,6 +8324,8 @@ var Post = import_react19.default.memo(function Post2({
               copied
             ] }),
             group && latest && ok && !row.external && !row.protected && !row.notice && !row.jobId && !row.canvasReceipt && ["answer", "contribute", "summary"].includes(row.stage) && row.text && /* @__PURE__ */ (0, import_jsx_runtime18.jsx)(import_dsh_client_ui_primitives12.Button, { size: "sm", variant: "outline", onClick: () => actions.current.canvas(row), children: "\u753B\u5E03\u64CD\u4F5C" }),
+            ok && row.taskRef && openJob && /* @__PURE__ */ (0, import_jsx_runtime18.jsx)(import_dsh_client_ui_primitives12.Button, { size: "sm", onClick: () => openJob(row.taskRef), children: "\u67E5\u770B\u5BF9\u5E94\u4EFB\u52A1" }),
+            ok && row.relatedTask && openJob && /* @__PURE__ */ (0, import_jsx_runtime18.jsx)(import_dsh_client_ui_primitives12.Button, { size: "sm", variant: "outline", onClick: () => openJob(row.relatedTask), children: "\u67E5\u770B\u5355\u72EC\u5199\u5165\u7684\u5361\u7247" }),
             ok && row.jobId && /* @__PURE__ */ (0, import_jsx_runtime18.jsx)(import_dsh_client_ui_primitives12.Button, { size: "sm", onClick: () => actions.current.job(row.jobId), children: "\u67E5\u770B\u4EFB\u52A1" }),
             ok && row.query && !mine && /* @__PURE__ */ (0, import_jsx_runtime18.jsx)(import_dsh_client_ui_primitives12.Button, { size: "sm", onClick: () => actions.current.sources(row), children: "\u67E5\u770B\u6765\u6E90" }),
             ok && actions && !row.protected && !row.notice && /* @__PURE__ */ (0, import_jsx_runtime18.jsx)(
@@ -8944,7 +8947,7 @@ function TurnAnswers({ turn: { turn } }) {
   if (!scope?.data.invites?.includes(turn)) return null;
   return /* @__PURE__ */ (0, import_jsx_runtime18.jsx)(Answers, { turn, ...scope }, scope.sessionId + ":" + turn);
 }
-function Answers({ turn, call, data }) {
+function Answers({ turn, call, data, open }) {
   const [rows, set] = (0, import_react19.useState)([]);
   const [error, fail] = (0, import_react19.useState)("");
   (0, import_react19.useEffect)(() => {
@@ -8973,7 +8976,15 @@ function Answers({ turn, call, data }) {
   }, [call, turn]);
   return /* @__PURE__ */ (0, import_jsx_runtime18.jsxs)("section", { "aria-label": "\u673A\u5668\u4EBA\u56DE\u590D", className: "wt-answers", children: [
     error && /* @__PURE__ */ (0, import_jsx_runtime18.jsx)("div", { role: "alert", children: error }),
-    rows.map((row, index) => /* @__PURE__ */ (0, import_jsx_runtime18.jsx)(Post, { row, bot: data.roster.find((b) => b.id === row.bot) }, index))
+    rows.map((row, index) => /* @__PURE__ */ (0, import_jsx_runtime18.jsx)(
+      Post,
+      {
+        openJob: open && ((jobId) => open(taskPanel, { view: "history", jobId })),
+        row,
+        bot: data.roster.find((b) => b.id === row.bot)
+      },
+      index
+    ))
   ] });
 }
 

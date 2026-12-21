@@ -1700,3 +1700,41 @@ test('超范围的旧任务修正后停在预览，重启后仍要确认，不�
   await assert.rejects(retry('旧卡重试'))
   assert.equal(s.submitted, 1)
 })
+
+test('唯一待办跨轮明确确认只消费一次，先取消或变更要求不猜测', async (t) => {
+  for (const change of ['进度如何', '取消', '改成其他题材']) {
+    const { s, send, done, call } = await groupFixture(t)
+    await send('等我确认后再写一条小猫短剧剧本')
+    await done()
+    await send(change)
+    await done()
+    s.restart()
+    const resume = () => send('确认执行刚才的委托')
+    if (change === '进度如何') {
+      await resume()
+      assert.ok((await done()).at(-1).jobId)
+      assert.equal(s.submitted, 1)
+      await assert.rejects(resume(), /待办/)
+    } else {
+      await assert.rejects(resume(), /待办/)
+      assert.equal((await call('jobs')).length, 0)
+    }
+  }
+})
+
+test('接力无新内容允许静默，普通追问无回执不认领交付', async (t) => {
+  const { s, send, done } = await groupFixture(t)
+  s.reply = '@创作助手 请补充'
+  let calls = 0
+  s.onPrepare = () => {
+    if (++calls === 2) s.reply = '[PASS]'
+  }
+  await send('还有需要补充的吗？')
+  const rows = await done()
+  assert.equal(calls, 2)
+  assert.equal(rows.length, 2)
+  s.reply = '已完成任务，已经写入画布。'
+  await send('这个任务到底怎么样了？')
+  assert.match((await done()).at(-1).text, /没有可核实/)
+  assert.equal(s.submitted, 0)
+})

@@ -227,6 +227,7 @@ const Post = React.memo(function Post({
   group,
   canRetry,
   latest,
+  openJob = actions?.current?.job,
 }) {
   const [copied, set] = useState('')
   const mine = row.stage === 'user'
@@ -379,6 +380,16 @@ const Post = React.memo(function Post({
                 画布操作
               </Button>
             )}
+          {ok && row.taskRef && openJob && (
+            <Button size="sm" onClick={() => openJob(row.taskRef)}>
+              查看对应任务
+            </Button>
+          )}
+          {ok && row.relatedTask && openJob && (
+            <Button size="sm" variant="outline" onClick={() => openJob(row.relatedTask)}>
+              查看单独写入的卡片
+            </Button>
+          )}
           {ok && row.jobId && (
             <Button size="sm" onClick={() => actions.current.job(row.jobId)}>
               查看任务
@@ -1109,7 +1120,7 @@ export function TurnAnswers({ turn: { turn } }) {
   return <Answers key={scope.sessionId + ':' + turn} turn={turn} {...scope} />
 }
 
-function Answers({ turn, call, data }) {
+function Answers({ turn, call, data, open }) {
   const [rows, set] = useState([])
   const [error, fail] = useState('')
   useEffect(() => {
@@ -1140,7 +1151,12 @@ function Answers({ turn, call, data }) {
     <section aria-label="机器人回复" className="wt-answers">
       {error && <div role="alert">{error}</div>}
       {rows.map((row, index) => (
-        <Post key={index} row={row} bot={data.roster.find((b) => b.id === row.bot)} />
+        <Post
+          key={index}
+          openJob={open && ((jobId) => open(taskPanel, { view: 'history', jobId }))}
+          row={row}
+          bot={data.roster.find((b) => b.id === row.bot)}
+        />
       ))}
     </section>
   )

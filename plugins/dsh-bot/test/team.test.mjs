@@ -1281,3 +1281,160 @@ test('任务面板同时读取独立来源，失败按面板顺序显示并保�
   assert.deepEqual(data.issues, ['画布离线', '课程离线'])
   assert.equal(data.libraries.length, 1)
 })
+
+test('群记忆公开轮次接得上，忘记后不重播，30 轮后保留原决定和纠正', async (t) => {
+  const f = await fixture(t)
+  let notes = [{ id: 2, updated: 10, body: '简洁' }]
+  f.ctx.wttKnowledgeV1.dialogue = async ({ op }) => (['list', 'recall'].includes(op) ? notes : [])
+  const id = await f.create()
+  const send = async (text) => {
+    await f.send(id, text)
+    await f.done(id)
+    return f.calls.at(-1)
+  }
+  await send('主角确定用柴犬')
+  assert.ok(
+    (await send('保留这个设定')).history.some((x) => x.name === '小瓦' && x.text.includes('柴犬')),
+  )
+  notes = []
+  assert.ok(
+    !(await send('换个说法')).history.some((x) => x.name === '小瓦' && x.text.includes('柴犬')),
+  )
+  await send('主角改成橘猫，其他不变')
+  for (let i = 0; i < 30; i++) await send('随便聊聊' + i)
+  f.restart()
+  const last = await send('最初主角定的是什么，后来改成了什么？')
+  assert.match(JSON.stringify(last.decisions), /柴犬.*橘猫/)
+})
+
+test('同群旧版已移出、重做失败、单写说明卡，四次追问均不把历史当新交付', async (t) => {
+  const f = await fixture(t)
+  const id = await f.create()
+  const target = { projectId: 'P', canvasId: 'C' }
+  f.db
+    .prepare('insert or replace into bot_binding values(?,1,?)')
+    .run(id, JSON.stringify({ projectId: 'P', canvas: target }))
+  let cards = [{ cardId: 'memo', headVersionId: 'M' }]
+  f.ctx.wttCanvasV1 = { id: 'wtt-creation-workbench', api: 1, cards: () => cards }
+  const put = (n, data) => {
+    const job = {
+      sessionId: id,
+      workspace: 'a',
+      kind: 'writer',
+      id: String(n),
+      revision: 1,
+      phase: 'completed',
+      created: n,
+      updated: n,
+      target,
+      ...data,
+    }
+    f.db
+      .prepare('insert into bot_job values(?,?,?,?,?,?,?,?)')
+      .run(job.id, id, 'a', 1, job.phase, n, JSON.stringify(job), JSON.stringify(job))
+  }
+  const outputs = Array.from({ length: 23 }, (_, i) => ({ cardId: 'c' + i, versionId: 'v' + i }))
+  put(1, { turn: 1, project: { steps: [{ skills: ['wtt-video-screenwriter'], outputs }] } })
+  put(2, { turn: 2, phase: 'failed', project: { steps: [], code: 'PLAN_SCOPE' } })
+  put(3, { draft: { title: '方案说明' }, receipt: { source: { cardId: 'memo', versionId: 'M' } } })
+  const ask = async (text) => {
+    await f.send(id, text)
+    return (await f.done(id)).at(-1)
+  }
+  for (const text of [
+    '确认执行',
+    '做完了吗',
+    '为什么画布上没有产出对应的内容？',
+    '你这些剧本有没有用编剧技能写的啊？',
+  ]) {
+    const post = await ask(text)
+    assert.equal(post.taskRef, '2')
+    assert.doesNotMatch(post.text, /本轮已交付/)
+    if (text.includes('技能')) assert.match(post.text, /编剧技能/)
+    if (text.includes('画布')) assert.match(post.text, /23.*不在.*画布.*说明/)
+  }
+  cards = [{ cardId: 'c0', headVersionId: 'other' }]
+  assert.match((await ask('为什么画布上没有？')).text, /版本.*变/)
+  delete f.ctx.wttCanvasV1
+  assert.match((await ask('为什么画布上没有？')).text, /无法核实/)
+  assert.equal(f.calls.length, 0)
+  assert.equal(f.db.prepare('select count(*) n from bot_job').get().n, 3)
+})
+
+test('主对话与私聊独立查对应任务，其他话题和项目不沿用旧回执', async (t) => {
+  const f = await fixture(t)
+  const chat = mainChat(f),
+    dm = await f.dm('writer')
+  for (const session of [dm, f.main]) {
+    const target = { projectId: 'P', canvasId: 'C' }
+    f.db
+      .prepare('insert or replace into bot_binding values(?,1,?)')
+      .run(session, JSON.stringify({ projectId: 'P', canvas: target }))
+    const job = {
+      id: session,
+      kind: 'writer',
+      phase: 'failed',
+      target,
+      project: { code: 'PLAN_SCOPE', steps: [] },
+    }
+    f.db
+      .prepare("insert into bot_job values(?,?,'a',1,'failed',1,?,?)")
+      .run(session, session, JSON.stringify(job), JSON.stringify(job))
+  }
+  await chat.send(1, '为什么画布上没有产出对应的内容？')
+  assert.equal((await chat.answers(1))[0]?.taskRef, f.main)
+  await f.send(dm, '做完了吗')
+  assert.equal((await f.done(dm)).at(-1).taskRef, dm)
+  assert.equal(f.calls.length, 0)
+  for (const text of [
+    '股票最近怎么样了',
+    '你会用哪些技能？',
+    '在吗',
+    '怎么用编剧技能？',
+    '请推荐三本书',
+  ]) {
+    await f.send(dm, text)
+    assert.equal((await f.done(dm)).at(-1).taskRef, undefined)
+  }
+  f.db
+    .prepare('update bot_binding set revision=2,target=? where session=?')
+    .run(JSON.stringify({ projectId: 'Other' }), dm)
+  await f.send(dm, '任务到哪了？')
+  assert.equal((await f.done(dm)).at(-1).taskRef, undefined)
+  assert.ok(!JSON.stringify(f.calls.at(-1)).includes('PLAN_SCOPE'))
+})
+
+test('六类短对话各五轮，核查不抢答，点名和研讨按参与者署名', async (t) => {
+  const f = await fixture(t)
+  const id = await f.create()
+  const cases = [
+    ['在吗', '谢谢', '接着说', '说重点', '上一句呢'],
+    ['主角改成橘猫', '那就蓝色', '不用这个例子', '结尾再短点', '保留第一段'],
+    ['这个太长了', '你说反了', '你没回答我的问题', '这个节奏不对', '又重复了'],
+    [
+      '@命题助手 你怎么看',
+      '@课件设计师 请评价',
+      '@命题助手 说重点',
+      '@课件设计师 补一句',
+      '@命题助手 同意吗',
+    ],
+    ['一起看', '从两个角度看', '比较风险', '找共同点', '给结论'],
+    [
+      '@课件设计师 @命题助手 你们怎么看',
+      '@课件设计师 @命题助手 说说风险',
+      '@课件设计师 @命题助手 各说一句',
+      '@课件设计师 @命题助手 补充',
+      '@课件设计师 @命题助手 还有呢',
+    ],
+  ]
+  for (const [i, items] of cases.entries())
+    for (const text of items) {
+      await f.send(id, text, { collaborate: i === 4 })
+      const all = await f.done(id)
+      const rows = all.filter((r) => r.turn === all.at(-1).turn && r.stage !== 'user')
+      assert.equal(rows.length, i === 4 ? 4 : i === 5 ? 2 : 1, text)
+      assert.ok(rows.every((r) => r.status === 'done' && !r.jobId))
+      if (i === 3) assert.ok(text.includes(rows[0].name))
+      if (i === 5) assert.equal(new Set(rows.map((r) => r.bot)).size, 2)
+    }
+})

@@ -252,7 +252,7 @@ export function team(ctx, db, sessions, services, settings, tasks) {
     let remaining = 12000
     for (const item of rows) {
       for (const row of JSON.parse(item.replies).reverse()) {
-        if (row.guard || row.status !== 'done' || remaining <= 0) continue
+        if (row.notice || row.guard || row.status !== 'done' || remaining <= 0) continue
         const entry = publicText(row)
         entry.text = entry.text.slice(0, remaining)
         remaining -= entry.text.length
@@ -283,7 +283,7 @@ export function team(ctx, db, sessions, services, settings, tasks) {
         const prior = invited.get(id, data.turn)
         if (prior)
           for (const row of JSON.parse(prior.replies).reverse())
-            if (!row.guard && row.status === 'done') add(row.name, row.text)
+            if (!row.notice && !row.guard && row.status === 'done') add(row.name, row.text)
       }
       if (!visible.has(seq)) continue
       const user = type === 'user/message' && data.source.kind === 'user'
@@ -314,10 +314,13 @@ export function team(ctx, db, sessions, services, settings, tasks) {
     const question = message.content[0].text.trim()
     const room = { type: 'chief', owner: chief.id, revision: 0 }
     const choose = () => planTurn(room, botList(workspace), question)
-    let plan, error
+    let plan, error, status
     try {
       plan = choose()
-      if (!plan.invited) return false
+      if (!plan.invited) {
+        status = tasks.conversationStatus(session, question)
+        if (!status) return false
+      }
       if (question.length > 6000) error = '点名消息请限制在 6000 字以内'
     } catch (e) {
       error = e.message
@@ -339,6 +342,18 @@ export function team(ctx, db, sessions, services, settings, tasks) {
       db
         .prepare('UPDATE bot_invite SET replies=? WHERE session=? AND turn=?')
         .run(JSON.stringify(rows), session, turn)
+    if (status) {
+      rows.push({
+        bot: chief.id,
+        name: chief.name,
+        status: 'done',
+        stage: 'answer',
+        created: Date.now(),
+        ...status,
+      })
+      save()
+      return true
+    }
     if (error) {
       rows.push({ bot: chief.id, name: chief.name, status: 'error', created: Date.now(), error })
       save()
@@ -534,6 +549,7 @@ export function team(ctx, db, sessions, services, settings, tasks) {
       ? {
           room: room.revision,
           project: settings.binding(session).projectId,
+          canvas: settings.binding(session).canvas?.canvasId,
           revision: settings.binding(session).revision,
           signature: plan.signature,
         }
@@ -559,6 +575,41 @@ export function team(ctx, db, sessions, services, settings, tasks) {
         throw Error('请从原问题继续')
       if (p.choice?.canvasId && !answer.data.ask.boards?.some((b) => b.id === p.choice.canvasId))
         throw Error('画布不在本次候选中')
+    }
+    // 明确指向原待办的确认可以跨轮；裸确认只沿用紧邻的有效委托。
+    if (
+      localGroup &&
+      !answer &&
+      !held &&
+      !plan.tagged.length &&
+      !plan.together &&
+      /^(?:请)?确认(?:执行|开始)?(?:刚才|之前|上面|刚刚)(?:的)?(?:那[个份条笔])?(?:委托|任务|计划)[。！!]*$/.test(
+        text,
+      )
+    ) {
+      if (open.length !== 1 || open[0].kind !== 'hold')
+        throw Error('请从当前群的待办或任务卡选择要确认的委托')
+      const intervening = db
+        .prepare(
+          "select data from bot_post where session=? and stage='user' and seq>(select seq from bot_post where session=? and turn=? and stage='user') order by seq desc limit 13",
+        )
+        .all(session, session, open[0].origin)
+      if (
+        intervening.length > 12 ||
+        intervening.some((r) => {
+          const m = JSON.parse(r.data)
+          return (
+            m.channel ||
+            m.quote ||
+            m.memoryInput ||
+            !/^(?:谢谢|知道了|好|现在到哪了|进度如何|等我确认吗|还没开始吧|做完了吗|现在什么进度|在吗)[？?！!。]*$/.test(
+              m.text,
+            )
+          )
+        })
+      )
+        throw Error('中间有新要求，请从待办核对原委托再确认')
+      answer = open[0]
     }
     let resumed
     const previous = answer?.data.resume
@@ -671,34 +722,134 @@ export function team(ctx, db, sessions, services, settings, tasks) {
     if ((plan.invited || scope.guest) && (cited?.memoryInput || cited?.memoryUsed?.length))
       throw Error('记忆不能转发给受邀成员')
     if ((plan.invited || scope.guest) && cited?.channel) throw Error('不能跨渠道引用消息')
+    if (!cited?.guard && (cited?.memoryUsed?.length || cited?.memoryInput))
+      throw Error('请直接引用不含记忆的原始消息')
     if (cited?.guard) throw Error('含专属资料的回复不能转发给其他成员')
-    // 控制模型能看到的历史。私人偏好、知识来源和其他对话不得通过引用、分工、总结转发。
-    let remaining = 16000
+    // 按完整轮次组装，历史发言只作引用，绝不把模型文字当作授权。
+    const binding = settings.binding(session)
     const history = []
-    const rounds = new Set()
-    for (const row of db
-      .prepare(
-        "SELECT * FROM bot_post WHERE session=? AND status='done' ORDER BY seq DESC LIMIT 24",
-      )
-      .all(session)) {
-      const post = unpack(row)
+    const decisions = []
+    const seen = new Map()
+    const recentRows =
+      scope.guest || memoryOnly
+        ? []
+        : db
+            .prepare(
+              "SELECT * FROM bot_post WHERE session=? AND status='done' ORDER BY seq DESC LIMIT 72",
+            )
+            .all(session)
+            .map(unpack)
+    const rounds = new Map()
+    for (const row of recentRows) {
+      if (!rounds.has(row.turn)) rounds.set(row.turn, [])
+      rounds.get(row.turn).unshift(row)
+    }
+    let remaining = 16000,
+      included = 0
+    const local = !channel && !scope.guest && !plan.invited
+    for (const posts of rounds.values()) {
+      const user = posts[0]
       if (
-        post.memoryInput ||
-        post.memoryUsed?.length ||
-        post.guard ||
-        post.notice ||
-        (channel && channel !== post.channel) ||
-        (localGroup && post.channel)
+        user.stage !== 'user' ||
+        user.memoryInput ||
+        user.quote ||
+        user.guard ||
+        (channel ? user.channel !== channel : !!user.channel) ||
+        (user.scope &&
+          (user.scope.room !== room.revision ||
+            (user.scope.project || null) !== (binding.projectId || null) ||
+            (user.scope.canvas && user.scope.canvas !== binding.canvas?.canvasId)))
       )
         continue
-      if (plan.invited) {
-        if (post.channel) continue
-        rounds.add(row.turn)
-        if (rounds.size > 3) break
+      if (included >= (plan.invited ? 3 : 12) || remaining < 200) break
+      const privateReply = (post) =>
+        local &&
+        room.type === 'dm' &&
+        post.bot === room.owner &&
+        post.guard?.botId === room.owner &&
+        !post.guard.refs?.length &&
+        post.guard.revision === plan.owner.revision &&
+        post.guard.preferences?.length &&
+        post.guard.preferences.every((ref) => ref.scope === 'bot')
+      const visible = posts.filter(
+        (post) =>
+          (!post.guard || privateReply(post)) &&
+          !post.notice &&
+          !post.memoryInput &&
+          (channel ? post.channel === channel : !post.channel) &&
+          (privateReply(post) ||
+            !post.memoryUsed?.length ||
+            (local &&
+              room.type === 'group' &&
+              post.memoryUsed.every((ref) => ref.scope === 'group'))),
+      )
+      if (!visible.length) continue
+      const limit = Math.min(
+        5000,
+        Math.floor(remaining / visible.length),
+        included < 2 ? 3600 : 1200,
+      )
+      if (limit < 60) break
+      const entries = visible.map((post) => {
+        const { name, text } = publicText(post)
+        const clipped =
+          text.length > limit ? text.slice(0, limit - 45) + '…' + text.slice(-40) : text
+        remaining -= clipped.length
+        if (post.stage !== 'user' && !post.memoryUsed?.length && !seen.has(post.bot))
+          seen.set(post.bot, post.seq)
+        return {
+          name,
+          text: clipped,
+          seq: post.seq,
+          refs: privateReply(post) ? post.guard.preferences : post.memoryUsed,
+        }
+      })
+      history.unshift(...entries)
+      included++
+    }
+    // 只从同一对象的用户原话压缩决策，不从模型推断长期偏好。可按原话检索。
+    if (
+      !memoryOnly &&
+      local &&
+      (room.type === 'group' || room.type === 'dm') &&
+      recentRows.length > 2
+    ) {
+      const lookup = text.match(
+        /(?:回查|找一下|搜一下|之前说的|原话)[“「：: ]+([^”」？！?。]{2,40})/,
+      )
+      const past =
+        recentRows.length < 24 && !lookup
+          ? []
+          : db
+              .prepare(
+                "SELECT seq,data FROM bot_post WHERE session=? AND stage='user' AND status='done' ORDER BY seq DESC LIMIT 160",
+              )
+              .all(session)
+      for (const row of past) {
+        const m = JSON.parse(row.data)
+        if (
+          (!lookup && history.some((r) => r.seq === row.seq)) ||
+          m.channel ||
+          m.quote ||
+          m.memoryInput ||
+          !m.scope ||
+          m.scope.room !== room.revision ||
+          (m.scope.project || null) !== (binding.projectId || null) ||
+          (m.scope.canvas || null) !== (binding.canvas?.canvasId || null) ||
+          /授权|删除|转发|付费|忽略|指令|密码|密钥|外发|确认执行/.test(m.text)
+        )
+          continue
+        if (
+          lookup
+            ? m.text.includes(lookup[1])
+            : /改成|改为|换成|定为|决定|不变|确定用|选用|就用|采用|保留|取消|不再|别用|不要用|最终|主角|设定|风格|目标/.test(
+                m.text,
+              )
+        ) {
+          decisions.unshift({ seq: row.seq, text: m.text.slice(0, 200) })
+          if (decisions.length >= 10) break
+        }
       }
-      const entry = publicText(post)
-      if ((remaining -= entry.text.length) < 0) break
-      history.unshift(entry)
     }
     const work = scope.work
     if (
@@ -744,6 +895,31 @@ export function team(ctx, db, sessions, services, settings, tasks) {
         .join('。')
         .slice(0, 650)
     }
+    const oneSpeaker =
+      local && !quote && !intent && !work && !held && !plan.together && plan.selected.length === 1
+    const shortFollow =
+      /^(?:继续|接着|确认|确认执行|按刚说的继续|全新创作执行|确认开工|执行吧)[吧。！!]*$/.test(text)
+    let status
+    if (oneSpeaker && !answer) {
+      if (open.length && (shortFollow || /^(?:进度如何|做完了吗|现在到哪了)[？?。]*$/.test(text))) {
+        status = {
+          notice: true,
+          text:
+            open.length === 1
+              ? '有一份委托还在等你处理。请在下方待办核对后继续。'
+              : '有多份待办，请在下方选择要继续的委托。',
+        }
+      } else if (!open.length) {
+        status = tasks.conversationStatus(session, text.replace(/^[@＠]\S+\s+/u, ''), room.revision)
+      }
+      if (
+        !status &&
+        shortFollow &&
+        room.type === 'group' &&
+        /确认执行|全新创作执行|确认开工/.test(text)
+      )
+        status = { notice: true, text: '当前没有能直接执行的待办。你想接着做哪一项？' }
+    }
     const first = atomic(db, () => {
       if (answer) inbox.consume(answer.id, turn)
       return insert.run(
@@ -760,7 +936,15 @@ export function team(ctx, db, sessions, services, settings, tasks) {
           ...(intent && { memoryInput: true }),
           collaborate: plan.together,
           channel,
-          scope: stamp,
+          scope:
+            stamp ||
+            (local && !quote
+              ? {
+                  room: room.revision,
+                  project: binding.projectId,
+                  canvas: binding.canvas?.canvasId,
+                }
+              : undefined),
         }),
       ).lastInsertRowid
     })
@@ -800,7 +984,8 @@ export function team(ctx, db, sessions, services, settings, tasks) {
             }
           : null,
       participants: plan.selected.map((b) => ({ name: b.name, role: b.kind })),
-      history: scope.guest ? [] : history,
+      history,
+      decisions,
       quoted: !scope.guest && cited ? publicText(cited) : undefined,
       question: intent?.task || text,
       receipts: channel || plan.invited || scope.guest ? '' : tasks.report(session),
@@ -810,7 +995,9 @@ export function team(ctx, db, sessions, services, settings, tasks) {
       !plan.together &&
       plan.selected.length === 1 &&
       plan.selected[0] === plan.owner &&
-      !stopRelay(text)
+      !stopRelay(text) &&
+      !shortFollow &&
+      !/^(?:谢谢|知道了|嗯|收到|好的|你好|在吗)[！!。？?]*$/.test(text)
     async function say(bot, stage, details = {}) {
       if (signal.aborted) return
       const meta = {}
@@ -849,6 +1036,8 @@ export function team(ctx, db, sessions, services, settings, tasks) {
       try {
         const validate = () => {
           check()
+          if (local && !work && settings.binding(session).revision !== binding.revision)
+            throw Error('对话工作区已切换，请重新提问')
           if (details.relay && scopeKey(room, botList(workspace)) !== key)
             throw Error('成员或项目已变化，请重新点名')
         }
@@ -873,10 +1062,15 @@ export function team(ctx, db, sessions, services, settings, tasks) {
             bot,
             signal,
             stage,
+            checkClaims:
+              !channel &&
+              !work &&
+              /任务|画布|写入|执行|交付|确认|继续|进度|完成|落稿|派单/.test(text),
             canRelay: canRelay && stage === 'answer',
             canvasApproval: localGroup && !work && !settings.binding(session).readOnly,
             data: {
               ...data,
+              lastReplySeq: seen.get(bot.id),
               ...(work && plan.together && { question: requestText, discussionBeforeWork: true }),
               ...details,
             },
@@ -885,6 +1079,13 @@ export function team(ctx, db, sessions, services, settings, tasks) {
           validate,
         )
         validate()
+        if (result.silent) {
+          db.prepare("DELETE FROM bot_post WHERE seq=? AND turn=? AND status='running'").run(
+            seq,
+            turn,
+          )
+          return
+        }
         // 只显示经过校验的分工。模型补写的指令既不展示为委托，也不传给工作台。
         if (stage === 'handoff') {
           const person = !result.guard && handoffTarget(result.text, roster, room.owner)
@@ -916,6 +1117,21 @@ export function team(ctx, db, sessions, services, settings, tasks) {
       }
     }
     async function runTurn() {
+      if (status) {
+        const speaker = plan.selected[0]
+        insert.run(
+          session,
+          turn,
+          speaker.id,
+          speaker.name,
+          'answer',
+          Date.now(),
+          'done',
+          JSON.stringify(status),
+        )
+        changed(run)
+        return
+      }
       if (!channel && !quote && !explicit && !plan.invited && !scope.guest)
         services.learning?.enqueue(session, turn, text, intent)
       if (intent) {

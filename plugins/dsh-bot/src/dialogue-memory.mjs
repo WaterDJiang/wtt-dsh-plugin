@@ -297,6 +297,13 @@ export function dialogueMemory(db, services, sessions, settings) {
     if (roomFor(session)?.revision !== room.revision) throw Error('群成员已变化')
     return result.map(({ id, body, updated }) => ({ id, body, updated, scope: 'group' }))
   }
+  async function validateGroupHistory(session, botId, signal) {
+    const room = roomFor(session)
+    if (room?.type !== 'group' || !JSON.parse(room.members).includes(botId)) return []
+    const refs = await call(session, 'list', {}, signal)
+    if (roomFor(session)?.revision !== room.revision) throw Error('群成员已变化')
+    return refs.map(({ id, updated }) => ({ id, updated }))
+  }
   async function recover() {
     const rows = db
       .prepare("SELECT * FROM bot_memory_turn WHERE json_extract(data,'$.state')='pending'")
@@ -315,5 +322,5 @@ export function dialogueMemory(db, services, sessions, settings) {
       }
     }
   }
-  return { capture, read, native, manage, recall, target, recover }
+  return { capture, read, native, manage, recall, validateGroupHistory, target, recover }
 }
