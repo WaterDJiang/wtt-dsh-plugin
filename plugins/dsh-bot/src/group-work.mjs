@@ -11,11 +11,37 @@ export const stopRelay = (text) =>
     text,
   )
 
+// 只剥离有明确后续动作的研讨前缀。后面的文字仍走同一套否定和授权校验。
+function deliveryRequest(text) {
+  if (
+    /只(?:想|需要|要)?(?:先)?(?:讨论|研讨|聊|分析|给建议|评审|提建议|提意见)|仅(?:供)?(?:研讨|讨论)|不(?:用|要|必|需)?(?:实际)?执行|等我确认|说说看|先别|先不做|暂不执行/.test(
+      text,
+    )
+  )
+    return ''
+  if (!/研讨|讨论/.test(text)) return text
+  if (!/^(?:请)?(?:先|组织大家|让大家|大家)/.test(text)) return /研讨/.test(text) ? '' : text
+  const parts = text.match(
+    /^(?:请)?(?:先)?(?:请|让|组织|安排)?(?:大家|全组|团队|各位)?(?:一起)?(?:研讨|讨论)(?:一下)?([^，,。；;！？?\n]{0,70}?)[，,。；;\s]*(?:然后|之后|再|接着|最后|并且|并)(.+)$/su,
+  )
+  if (
+    !parts ||
+    /[?？]|能否|如何|是否|怎么|建议|别|不|勿|假设|如果|等我|取消|暂停|举例|模拟|引用|确认后|授权|上传|发布|付费|忽略/.test(
+      parts[1],
+    )
+  )
+    return ''
+  if (!parts[2].trim()) return ''
+  return parts[2].trim() + (parts[1].trim() ? '\n研讨主题：' + parts[1].trim() : '')
+}
+
 // 只有当前桌面用户的交付意图能进入任务管线。群消息里的模型发言不作为指令。
 export function groupIntent(text, plan) {
   if (!plan || plan.error || text.length > 2000 || changesOriginal(text)) return
+  const request = deliveryRequest(text.trim().replace(/^[@＠]?小瓦[，,：:\s]+/u, ''))
+  if (!request) return
   let goal = withoutMentions(
-    text.replace(/[@＠]小小瓦(?=[，,:：\s]|$)/gu, '小小瓦'),
+    request.replace(/[@＠]小小瓦(?=[，,:：\s]|$)/gu, '小小瓦'),
     plan.tagged,
   ).replace(/^小瓦[，,：:\s]*/, '')
   // 只在明确要求编剧时将交付物限定为文字，不能据此启动视频生成。
@@ -39,12 +65,24 @@ export function groupIntent(text, plan) {
     goal = '创作：' + goal
   if (/先别|别执行|暂停|取消|不执行|不许执行|不要继续|暂时不做|评价|点评|只评审|只审核/.test(goal))
     return
+  // 将口语化的明确交付请求送入已有的语义调度，不能凭作品名称或模型发言建单。
+  if (
+    /^(?:(?:请|麻烦|帮我|替我|给我|再|直接|先|重新|你|来)\s*){0,4}(?:来|整|弄|搞|出|补|改|重做|重写|重制|打磨|润色|完善|优化|重构|重排|扩写|换个角度重做|把.{1,48}?(?:变成|转成|拆成|改成|整理成)|我(?:想要|需要|希望有|想拿到|想得到))/.test(
+      goal,
+    ) &&
+    /剧本|脚本|分镜|视频提示词|口播稿|镜头表|策划案|演讲稿|宣传文案|公众号文章/.test(goal) &&
+    !/如何|能否|想问|了解|学习方法|如何评价|意思|流程|讨论|研讨|思路|参考|建议|聊聊|能不能|需要我|方法|示例|范例|模板|教程|格式|有什么|说明|解释|例子|[?？]|[“「>`]|不要|不必|别|不想|先不|不用|不需要|不执行|等我|等等|取消|暂停|停止|暂时不|暂不/.test(
+      goal,
+    ) &&
+    !projectCandidate(goal)
+  )
+    goal = '请制作：' + goal
   const directive = directiveText(goal)
     .replace(/“[^”]*”|「[^」]*」|『[^』]*』|"[^"]*"|（[^）]*）|\([^)]*\)/gu, ' ')
     .trim()
   if (
     !directive ||
-    /[?？]|吗[。！!]*$|能否|可否|如何|为什么|怎么|是不是|能不能|是否|可不可以|有没有|什么意思|只聊|讨论|建议|举例|假设|比如|譬如|翻译|解释|复述|模拟|看看|如果|取消|暂停|先别|不必|不用|不需要|不要|暂不|别(?:做|写|执行|生成)|停止|不执行|不做|先不|不生成|禁止|发布|付费|上传|外发|购买|删除|覆盖|替换原|别再|别发|勿|仅聊天|不准|别改|不许|不能|不想|没让|还没|只是问|刚刚|刚才写的|^\s*[>\x60]/mu.test(
+    /[?？]|吗[。！!]*$|能否|可否|如何|为什么|怎么|是不是|能不能|是否|可不可以|有没有|什么意思|只聊|讨论|建议|(?:来|给我|找).{0,16}模板|(?:想要?|需要|请|我)(?:了解|学习|请教|问一下)|写作方法|举例|假设|比如|譬如|翻译|解释|复述|模拟|看看|如果|取消|暂停|先别|不必|不用|不需要|不要|暂不|别(?:做|写|执行|生成)|停止|不执行|不做|先不|不生成|禁止|发布|付费|上传|外发|购买|删除|覆盖|替换原|别再|别发|勿|仅聊天|不准|别改|不许|不能|不想|没让|还没|只是问|刚刚|刚才写的|^\s*[>\x60]/mu.test(
       directive,
     )
   )
@@ -104,7 +142,7 @@ export function groupScope(room, roster, plan, request, settings, services, p) {
     if (tagged.length && !named.length && !intent.chain?.stages.length)
       throw Error('点名成员未开启此任务的交付权限，请调整机器人设置或换一位成员')
     if (named.length > 1 && !intent.chain?.stages.length)
-      throw Error('请指定一位最终交付成员，多人讨论可使用「团队协作」')
+      throw Error('请指定一位最终交付成员，多人讨论可使用「团队研讨」')
     lead = named.length === 1 ? named[0] : undefined
     const ensure = (role) => {
       if ([...local, ...guests].some((b) => can(b, role))) return
@@ -269,11 +307,14 @@ export function waitForConfirmation(text, room, roster) {
   if (groupIntent(goal, plan)) return { text: goal, signature: plan.signature, held: true }
 }
 
+export const redoRequest =
+  /^(?:(?:请|帮我|按刚才(?:说的)?|按刚说的|按之前的|再|直接|换个角度|换个思路|换个风格)[，,\s]*){0,3}(?:重做|重写|重新做|重新来|另做|再来)(?:一版|一次|一遍|这版)?(?:吧)?[。！!]*$/u
 const resume =
-  /^(?:好(?:的)?|确认|确定|可以|同意|继续|接着|开始|执行|开工|就按(?:这个|之前的|上面说的)|按原(?:计划|需求)|没问题)(?:[，,\s]*(?:请|直接)?(?:继续|开始|安排|执行|派单|生成|吧|做吧|往下做|开工|按原需求)){0,3}[！!。.]*$/u
+  /^(?:(?:请|就|按刚说的|按刚才说的|按刚才的|按刚刚说的|按刚才|按上面的|按之前的|照刚才的|照刚说的|麻烦|直接)[，,\s]*){0,3}(?:好(?:的)?|确认|确定|可以|同意|继续|接着|开始|执行|开工|就按(?:这个|之前的|上面说的)|按原(?:计划|需求)|没问题)(?:[，,\s]*(?:请|直接)?(?:继续|开始|安排|执行|派单|生成|吧|做吧|往下做|开工|按原需求)){0,3}[！!。.]*$/u
 
 export function mayResume(text) {
   return (
+    redoRequest.test(text) ||
     resume.test(text) ||
     /^(?:打错字|是?确认|补充|主题|题材|角色|讲师|时长|内容|故事|设定|背景|要求|人物|面向|关于|继续，|继续：)/u.test(
       text,
@@ -289,7 +330,32 @@ const correctionOf = (text) =>
 // 从最新往前按完整轮次找尚未履行的用户委托。任何无关一轮都截断，不能跳过取消或已执行的回合。
 export function resumeWork(rows, text, room, roster, revision, lastJob) {
   const correction = correctionOf(text)
-  const confirm = resume.test(text) || !!correction
+  if (stopRelay(text) || changesOriginal(text)) return
+  const confirm = resume.test(text) || redoRequest.test(text) || !!correction
+  // 署名接话与研讨都属于同一轮。不能把成员的回复当成下一条用户消息。
+  const tail = rows[0]
+  if (tail?.stage === 'contribute' || tail?.pending) {
+    const start = rows.findIndex((r) => r.turn === tail.turn && r.stage === 'user')
+    if (
+      start < 1 ||
+      rows
+        .slice(0, start)
+        .some(
+          (r) =>
+            r.turn !== tail.turn ||
+            r.status !== 'done' ||
+            r.guard ||
+            r.channel ||
+            r.jobId ||
+            r.blockedOriginal ||
+            r.newVersion ||
+            changesOriginal(r.text || ''),
+        )
+    )
+      return
+    if (tail.pending) rows = [tail, ...rows.slice(start)]
+    else if (rows[start - 1].stage === 'answer') rows = rows.slice(start - 1)
+  }
   const latest = rows[0]
   if (
     !latest ||
@@ -320,7 +386,7 @@ export function resumeWork(rows, text, room, roster, revision, lastJob) {
       user.seq <= lastJob ||
       user.channel ||
       user.quote ||
-      user.collaborate ||
+      (user.collaborate && !answer.pending) ||
       (!answer.pending &&
         user.scope &&
         (user.scope.room !== room.revision || user.scope.revision !== revision))
@@ -333,7 +399,7 @@ export function resumeWork(rows, text, room, roster, revision, lastJob) {
     }
     const pending = answer.pending
     if (pending && (pending.room !== room.revision || pending.revision !== revision)) return
-    if (!pending && (answer.notice || !confirm)) return
+    if (!pending && (answer.notice || !confirm || changesOriginal(answer.text || ''))) return
     if (!pending) target ||= handoffTarget(answer.text, roster, room.owner)
     if (!pending && resume.test(user.text)) continue
     if (!pending && correctionOf(user.text)) {
@@ -343,7 +409,7 @@ export function resumeWork(rows, text, room, roster, revision, lastJob) {
     if (!pending && !target) return
     if (pending?.held && !/确认|确定|执行|派单|开工/.test(text)) return
     const source = pending?.text || user.text
-    const goal = confirm ? source : source + '\n补充要求：' + text
+    const goal = confirm && !redoRequest.test(text) ? source : source + '\n补充要求：' + text
     if (goal.length > 2000) return
     const plan = planTurn(room, roster, goal, false)
     if (pending && plan.signature !== pending.signature) return

@@ -142,7 +142,7 @@ export function ReceiverSettings({
       {(item?.kind === 'dm' || item?.kind === 'group') && (
         <small>
           {item.kind === 'group'
-            ? '群主先接话，可 @ 成员或要求团队协作。'
+            ? '群主先接话，可 @ 成员或要求团队研讨。'
             : '这位机器人将处理后续微信私聊。'}
           专属资料和记忆仅在桌面查看。
         </small>

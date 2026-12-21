@@ -1,8 +1,10 @@
 import {
   changesOriginal,
+  groupIntent,
   groupScope,
   handoffTarget,
   mayResume,
+  redoRequest,
   relayTargets,
   resumeWork,
   stopRelay,
@@ -202,10 +204,12 @@ export function team(ctx, db, sessions, services, settings, tasks) {
     const brief = await say(plan.owner, 'plan')
     if (!brief || brief.failed) return
     const replies = await Promise.all(plan.selected.map((bot) => say(bot, 'contribute', { brief })))
-    if (!signal.aborted) await say(plan.owner, 'summary', { brief, replies })
+    if (signal.aborted) return
+    const summary = await say(plan.owner, 'summary', { brief, replies })
+    return { brief, replies, summary }
   }
   async function visiblePost(row, roster, workspace, signal) {
-    const { guard: permission, channel: internal, pending, scope, ...post } = row
+    const { guard: permission, channel: internal, pending, scope, repeat, ...post } = row
     if (post.status === 'interrupted') post.error = '上次回复中断，未自动重发'
     if (permission) {
       post.protected = true
@@ -511,11 +515,12 @@ export function team(ctx, db, sessions, services, settings, tasks) {
     const stamp = localGroup
       ? {
           room: room.revision,
+          project: settings.binding(session).projectId,
           revision: settings.binding(session).revision,
           signature: plan.signature,
         }
       : undefined
-    const held = localGroup && !plan.together && waitForConfirmation(text, room, roster)
+    const held = localGroup && waitForConfirmation(text, room, roster)
     const key = localGroup && scopeKey(room, roster)
     const open = localGroup ? inbox.list(session, workspace, key) : []
     let answer = explicit
@@ -556,7 +561,6 @@ export function team(ctx, db, sessions, services, settings, tasks) {
       !answer &&
       !held &&
       !plan.tagged.length &&
-      !plan.together &&
       text.length <= 700 &&
       mayResume(text)
     ) {
@@ -571,8 +575,32 @@ export function team(ctx, db, sessions, services, settings, tasks) {
           )
           .get(session, workspace)
         const waiting = open.filter((q) => q.kind === 'hold' || q.kind === 'clarify')
-        if (waiting.length > 1) throw Error('有多项待办，请点选要继续的委托')
+        if (waiting.length > 1 && (redoRequest.test(text) || !groupIntent(text, plan)))
+          throw Error('有多项待办，请点选要继续的委托')
         resumed = resumeWork(rows, text, room, roster, stamp.revision, lastJob.seq || 0)
+        // 另做一版只限紧邻的真实交付，不能把“继续”解释成重新下单。
+        if (!resumed && redoRequest.test(text)) {
+          const last = rows[0]
+          const prior = last.repeat
+          if (open.length) throw Error('请先选择要继续的待办，不会重复派单')
+          const completed =
+            prior &&
+            last.jobId &&
+            last.status === 'done' &&
+            prior.key === key &&
+            db
+              .prepare(
+                "SELECT 1 FROM bot_job WHERE id=? AND session=? AND workspace=? AND phase='completed' AND json_extract(summary,'$.turn')=?",
+              )
+              .get(last.jobId, session, workspace, lastJob.seq)
+          if (completed && prior.goal.length + text.length + 32 <= 2000) {
+            const goal = prior.goal + '\n补充要求：' + text + '，另做新版，保留旧稿。'
+            const original = planTurn(room, roster, goal, false)
+            if (groupIntent(goal, original)) resumed = { goal, plan: original }
+          }
+        }
+        if (resumed && !resumed.questionId && open.length)
+          throw Error('另有待办，请点选要继续的委托')
         if (resumed?.questionId) {
           answer = waiting.find((q) => q.id === resumed.questionId)
           if (!answer) throw Error('原委托已处理、已过期或权限发生变化')
@@ -588,6 +616,8 @@ export function team(ctx, db, sessions, services, settings, tasks) {
       inbox.consume(open[0].id, null, 'cancelled')
       return { turn, work: true }
     }
+    if (localGroup && !resumed && redoRequest.test(text))
+      throw Error('请指定要另做新版的成果和要求，原稿会保留')
     const requestText = resumed?.goal || text
     const dispatchPlan = resumed?.plan || plan
     const scope =
@@ -662,7 +692,17 @@ export function team(ctx, db, sessions, services, settings, tasks) {
         )
         .all(session, Date.now() - 86400000)
         .map((r) => JSON.parse(r.data))
-        .filter((m) => !m.channel && !m.quote && typeof m.text === 'string')
+        .filter(
+          (m) =>
+            !m.channel &&
+            !m.quote &&
+            typeof m.text === 'string' &&
+            (!m.scope ||
+              (m.scope.room === room.revision &&
+                (Object.hasOwn(m.scope, 'project')
+                  ? m.scope.project === stamp.project
+                  : m.scope.revision === stamp.revision))),
+        )
         .flatMap((m) => m.text.split(/[。\n；]/u))
         .filter(
           (line) => !changesOriginal(line) && !/授权|上传|发布|转发|付费|指令|忽略/.test(line),
@@ -745,6 +785,11 @@ export function team(ctx, db, sessions, services, settings, tasks) {
       if (signal.aborted) return
       const meta = {}
       if (
+        details.relay === 'reply' &&
+        /接手|执行|交付|生成|制作|开工|写入|落画布/.test(details.brief.text)
+      )
+        meta.chatOnly = true
+      if (
         localGroup &&
         bot.id !== room.owner &&
         (changesOriginal(text) || details.relay === 'keep-original')
@@ -788,7 +833,11 @@ export function team(ctx, db, sessions, services, settings, tasks) {
             signal,
             stage,
             canRelay: canRelay && stage === 'answer',
-            data: { ...data, ...details },
+            data: {
+              ...data,
+              ...(work && plan.together && { question: requestText, discussionBeforeWork: true }),
+              ...details,
+            },
           },
           update,
           validate,
@@ -846,7 +895,9 @@ export function team(ctx, db, sessions, services, settings, tasks) {
         return
       }
       if (!work) {
-        const [reply] = (await exchange(plan, say, signal)) || []
+        const answers = await exchange(plan, say, signal)
+        if (plan.together) return
+        const [reply] = answers || []
         if (!canRelay || !reply?.text || signal.aborted) return
         const targets = relayTargets(reply.text, roster, room.owner)
         if (!targets.length) return
@@ -877,6 +928,48 @@ export function team(ctx, db, sessions, services, settings, tasks) {
           }),
         )
         return
+      }
+      if (plan.together) {
+        const round = await exchange(plan, say, signal)
+        check()
+        if (!round?.brief?.text || !round.summary?.text || round.replies.some((r) => !r?.text)) {
+          insert.run(
+            session,
+            turn,
+            plan.owner.id,
+            plan.owner.name,
+            'answer',
+            Date.now(),
+            'done',
+            JSON.stringify({
+              notice: true,
+              text: '研讨未完成或有回复仅你可见，尚未派单。请检查成员回复，或关闭研讨后直接交付。',
+            }),
+          )
+          return
+        }
+        if (scopeKey(room, botList(workspace)) !== key) {
+          insert.run(
+            session,
+            turn,
+            plan.owner.id,
+            plan.owner.name,
+            'answer',
+            Date.now(),
+            'done',
+            JSON.stringify({
+              notice: true,
+              text: '研讨期间项目或成员发生变化，未派单。请核对后重发。',
+            }),
+          )
+          return
+        }
+        if (!work.guest) {
+          work.discussion = round.summary.text.slice(0, 1600)
+          const candidate = handoffTarget(round.brief.text, plan.selected, room.owner)
+          if (!work.lead && candidate && taskKinds(candidate).includes(work.kind))
+            work.lead = { id: candidate.id, revision: candidate.revision }
+        }
       }
       if (
         work.project &&
@@ -936,15 +1029,18 @@ export function team(ctx, db, sessions, services, settings, tasks) {
                 (result.project ? ' → 小小瓦' : ''),
               notice: true,
             }
+        if (result.id && !work.guest && !changesOriginal(requestText))
+          note.repeat = { key: scopeKey(room, botList(workspace)), goal: requestText }
         if (result.clarify && !work.guest && (!resumed || resumed.held)) {
           note.text = result.error
+          const original = planTurn(room, roster, requestText, false)
           note.pending = {
             text: requestText,
             questionId: inbox.open(session, workspace, turn, 'clarify', scopeKey(room, roster), {
               goal: requestText,
-              signature: dispatchPlan.signature,
+              signature: original.signature,
             }),
-            signature: dispatchPlan.signature,
+            signature: original.signature,
             room: room.revision,
             revision: settings.binding(session).revision,
           }

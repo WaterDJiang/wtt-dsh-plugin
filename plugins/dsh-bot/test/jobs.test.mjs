@@ -756,7 +756,7 @@ async function groupFixture(t, members = ['xiaowa', 'writer']) {
   const send = (text, extra = {}) =>
     call('team.send', {
       text,
-      signature: planTurn(group, roster, text).signature,
+      signature: planTurn(group, roster, text, extra.collaborate).signature,
       turn: randomUUID(),
       ...extra,
     })
@@ -1372,4 +1372,135 @@ test('清除再写不能当成普通写稿。旧版历史点名仅提供选择�
   assert.ok((await done()).at(-1).jobId)
   assert.equal(s.submitted, 1)
   assert.doesNotMatch(s.planned, /清除旧稿/)
+})
+
+test('普通群口语委托无需开关，实际派给创作助手；研讨后再派单，重发不重复', async (t) => {
+  for (const collaborate of [undefined, true]) {
+    const { s, call, send, done } = await groupFixture(t)
+    const turn = randomUUID()
+    const goal = '给我来一版园丁和橘猫的竖屏短剧剧本'
+    s.reply = '@创作助手 请接手，额外做一组资产卡'
+    await send(goal, { collaborate, turn })
+    const h = await done()
+    assert.deepEqual(
+      h.map((r) => r.stage),
+      collaborate ? ['user', 'plan', 'contribute', 'summary', 'answer'] : ['user', 'answer'],
+    )
+    assert.ok(h.at(-1).jobId, JSON.stringify(h.at(-1)))
+    assert.equal(s.calls.at(-1).task, 'wtt-orchestrate')
+    assert.match(s.planned, /园丁和橘猫/)
+    assert.doesNotMatch(s.planned, /资产卡/)
+    await send(goal, { collaborate, turn })
+    assert.equal((await call('jobs')).length, 1)
+    assert.equal(s.submitted, 1)
+  }
+})
+test('研讨成功后交付，只有讨论或研讨失败时不写入', async (t) => {
+  const { s, call, send, done } = await groupFixture(t)
+  await send('只研讨怎么写橘猫剧本', { collaborate: true })
+  assert.equal((await done()).at(-1).stage, 'summary')
+  assert.equal(s.submitted, 0)
+  await send('先研讨，再写橘猫短剧剧本')
+  const h = await done()
+  assert.deepEqual(
+    h.slice(-4).map((r) => r.stage),
+    ['plan', 'contribute', 'summary', 'answer'],
+  )
+  assert.ok(h.at(-1).jobId)
+  s.onPrepare = () => {
+    throw Error('成员离线')
+  }
+  await send('请写柴犬短剧剧本', { collaborate: true })
+  assert.match((await done()).at(-1).text, /研讨未完成.*尚未派单/)
+  assert.equal((await call('jobs')).length, 1)
+})
+test('按刚说的继续只接未履约委托，允许群主后有署名接话，成员原文不作授权', async (t) => {
+  const { s, send, done } = await groupFixture(t)
+  previousRound(s, '写园丁和橘猫的短剧剧本', '@创作助手 请接手')
+  s.db
+    .prepare(
+      "INSERT INTO bot_post(session,turn,bot,name,stage,created,status,data) SELECT session,turn,'writer','创作助手','contribute',?,'done',? FROM bot_post ORDER BY seq DESC LIMIT 1",
+    )
+    .run(Date.now(), JSON.stringify({ text: '再加一份提示词' }))
+  await send('按刚说的继续')
+  assert.ok((await done()).at(-1).jobId)
+  assert.equal(s.submitted, 1)
+  assert.doesNotMatch(s.planned, /提示词/)
+  await send('按刚说的继续')
+  await done()
+  assert.equal(s.submitted, 1)
+})
+test('只有同项目紧邻已完成任务可以明确重做，按版本另做一次', async (t) => {
+  for (const changed of [false, true]) {
+    const { s, call, send, done } = await groupFixture(t)
+    await send('写一条园丁和橘猫的短剧剧本')
+    const id = (await done()).at(-1).jobId
+    await sleep()
+    s.live.state = 'done'
+    s.live.steps = [
+      { title: '剧本', state: 'done', outputs: [{ cardId: 'x', versionId: 'a', number: 1 }] },
+    ]
+    assert.equal((await call('job', { id })).phase, 'completed')
+    if (changed) {
+      await call('bind', {
+        selection: { revision: (await call('context')).binding.revision, canvas: null },
+      })
+      await assert.rejects(send('换个角度重做'), /指定/)
+      assert.equal(s.submitted, 1)
+    } else {
+      await send('换个角度重做')
+      const h = await done()
+      assert.ok(h.at(-1).jobId && h.at(-1).jobId !== id)
+      assert.equal(s.submitted, 2)
+      assert.match(s.planned, /园丁和橘猫[\s\S]*换个角度重做/)
+    }
+  }
+})
+
+test('研讨中停止后，即使迟到回复也没有任务或写入', async (t) => {
+  const { s, send, call, done } = await groupFixture(t)
+  s.wait = Promise.withResolvers()
+  const turn = randomUUID()
+  await send('写一份园丁的短剧剧本', { collaborate: true, turn })
+  await sleep()
+  await call('team.stop', { turn })
+  s.wait.resolve()
+  await done()
+  await sleep()
+  assert.equal(s.submitted, 0)
+  assert.deepEqual(await call('jobs'), [])
+})
+
+test('研讨后需要补充角色时，直接回复可继续原任务，不重复研讨', async (t) => {
+  const { s, send, call, done } = await groupFixture(t)
+  s.routing = 'clarify'
+  await send('帮我写剧本', { collaborate: true })
+  assert.equal((await done()).at(-1).text, '补充主题')
+  s.routing = 'delegate'
+  await send('角色是园丁和一只橘猫')
+  assert.ok((await done()).at(-1).jobId)
+  assert.match(s.planned, /园丁/)
+  assert.equal(s.submitted, 1)
+  assert.equal(s.calls.filter((c) => c.stage === 'summary').length, 1)
+  assert.equal((await call('team.history')).pending.length, 0)
+})
+
+test('两个待办不能凭继续猜测目标，选择其中之一只执行一次', async (t) => {
+  const { s, send, done, call } = await groupFixture(t)
+  for (const animal of ['橘猫', '柴犬']) {
+    await send('等我确认后再写一条' + animal + '短剧剧本')
+    await done()
+  }
+  const { pending } = await call('team.history')
+  assert.equal(pending.length, 2)
+  await assert.rejects(send('按刚说的继续'), /多项待办/)
+  assert.equal(s.submitted, 0)
+  await call('team.answer', {
+    questionId: pending.find((p) => p.label.includes('柴犬')).questionId,
+    confirmed: true,
+  })
+  await done()
+  assert.equal(s.submitted, 1)
+  assert.match(s.planned, /柴犬/)
+  assert.doesNotMatch(s.planned, /橘猫/)
 })

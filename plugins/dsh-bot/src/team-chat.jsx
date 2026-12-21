@@ -280,6 +280,7 @@ const Post = React.memo(function Post({ row, bot, quote, actions, group, canRetr
         )}
         {row.needsSource && <small>本轮未查资料，可在「检索资料」中选择原文。</small>}
         {row.error && <div role="alert">{row.error}</div>}
+        {ok && row.chatOnly && !row.newVersion && <small>仅参与讨论，未创建交付任务</small>}
         {(row.blockedOriginal || row.newVersion) && (
           <div role="status">
             清除或覆盖旧成果需要单独确认。本轮未改动画布。
@@ -673,7 +674,9 @@ export function Chat({
     ? '↑ ↓ 选择 · Enter 点名'
     : plan.error ||
       (intent
-        ? (plan.tagged?.[0]?.name || owner?.name) + ' · 安排任务'
+        ? plan.together
+          ? '先研讨，再安排任务'
+          : (plan.tagged?.[0]?.name || owner?.name) + ' · 安排任务'
         : plan.together
           ? owner?.name + '主持 · ' + plan.calls + ' 次模型调用'
           : plan.calls > 1
@@ -687,7 +690,7 @@ export function Chat({
       ? '组织大家设计一门 AI 企业培训课程'
       : '请大家分别介绍自己能帮我完成什么'
     : prompts[owner?.kind]
-  const shortcut = group ? '团队协作' : taskLabel(owner)
+  const shortcut = group ? '团队研讨' : taskLabel(owner)
   return (
     <section className="wt-chat" aria-label={name + (group ? '群聊' : '私聊')}>
       <header className="wt-top">
@@ -930,6 +933,7 @@ export function Chat({
                 <Button
                   size="sm"
                   aria-pressed={!!(plan.together ?? together)}
+                  title="本轮先分工、研讨和汇总。有明确交付要求才执行，平时可直接派单"
                   className="wt-round"
                   onClick={() => mode(!(plan.together ?? together))}
                 >

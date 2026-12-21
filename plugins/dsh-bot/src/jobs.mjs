@@ -635,6 +635,7 @@ export function jobs(ctx, db, sessions, services, settings, matchesIM) {
       job.event = rpc
       group?.check()
       if (group) job.groupOwner = group.owner
+      if (group?.discussion) job.team.discussion = group.discussion
       if (chosen.project) {
         if (!job.target && !chosen.boardQuestion) throw Error('请选择项目和画布，再发「继续」')
         job.project = {

@@ -6452,7 +6452,7 @@ function ReceiverSettings({
       saved === state.version && /* @__PURE__ */ (0, import_jsx_runtime13.jsx)("small", { role: "status", children: "\u5DF2\u6062\u590D\u5DE5\u4F5C\u53F0\u63A5\u5F85" })
     ] }),
     (item?.kind === "dm" || item?.kind === "group") && /* @__PURE__ */ (0, import_jsx_runtime13.jsxs)("small", { children: [
-      item.kind === "group" ? "\u7FA4\u4E3B\u5148\u63A5\u8BDD\uFF0C\u53EF @ \u6210\u5458\u6216\u8981\u6C42\u56E2\u961F\u534F\u4F5C\u3002" : "\u8FD9\u4F4D\u673A\u5668\u4EBA\u5C06\u5904\u7406\u540E\u7EED\u5FAE\u4FE1\u79C1\u804A\u3002",
+      item.kind === "group" ? "\u7FA4\u4E3B\u5148\u63A5\u8BDD\uFF0C\u53EF @ \u6210\u5458\u6216\u8981\u6C42\u56E2\u961F\u7814\u8BA8\u3002" : "\u8FD9\u4F4D\u673A\u5668\u4EBA\u5C06\u5904\u7406\u540E\u7EED\u5FAE\u4FE1\u79C1\u804A\u3002",
       "\u4E13\u5C5E\u8D44\u6599\u548C\u8BB0\u5FC6\u4EC5\u5728\u684C\u9762\u67E5\u770B\u3002"
     ] }),
     state.elsewhere && /* @__PURE__ */ (0, import_jsx_runtime13.jsx)("div", { role: "alert", children: "\u4FDD\u5B58\u540E\u5C06\u66FF\u6362\u5176\u4ED6\u5DE5\u4F5C\u533A\u7684\u63A5\u5F85\u8BBE\u7F6E\u3002" }),
@@ -7075,12 +7075,15 @@ function withoutMentions(text, members) {
 function teamwork(request) {
   const action = request.replace(/^(?:(?:请|帮我|麻烦|一下|群主[，, ]*){0,4})/u, "");
   if (/^(?:不用|不必|先别|不要|别|取消|禁止)/u.test(action)) return false;
-  if (/^(?:开启|开始|进行|发起)(?:一次)?(?:团队协作|集体讨论|全员讨论)/u.test(action)) return true;
+  if (/^(?:开启|开始|进行|发起)(?:一次)?(?:团队协作|团队研讨|集体讨论|全员讨论)/u.test(action))
+    return true;
+  if (/^先(?:请|让|组织|安排)?(?:大家|全组|团队|各位)?(?:一起)?(?:研讨|讨论)/u.test(action))
+    return true;
   const team = action.match(
     /^(?:(?:让|召集|组织|安排|带领|邀请|叫上|带着|指派|协调|发动)(?:一下)?)?(?:大家|各位|全体成员|所有成员|每位成员|团队|全组|全员|各个助手|群成员)[，, ]*(?:请)?/u
   );
   if (!team) return false;
-  return /^(?:一起(?:来|讨论|设计|做|完成|分析|制作|给|想|整理|准备|评|看|写|出|创作|策划|研究|协作|分工)|讨论|分别|协作(?!的|是|有|能|怎么|好|指)|分工(?!的|是|有|能|怎么|好|指)|各自|都来|共同|集思广益|设计|撰写|制作|出题|准备|分析|创作|策划|给出|介绍自己)/u.test(
+  return /^(?:一起(?:来|讨论|设计|做|完成|分析|制作|给|想|整理|准备|评|看|写|出|创作|策划|研究|协作|分工)|讨论|研讨|分别|协作(?!的|是|有|能|怎么|好|指)|分工(?!的|是|有|能|怎么|好|指)|各自|都来|共同|集思广益|设计|撰写|制作|出题|准备|分析|创作|策划|给出|介绍自己)/u.test(
     action.slice(team[0].length)
   );
 }
@@ -7214,10 +7217,29 @@ function validateGroup(group, roster) {
 
 // src/group-work.mjs
 var changesOriginal = (text) => /清除|清空|清理掉|删掉|删除|移除|覆盖|替换原|清掉|抹掉|回收站/.test(text);
+function deliveryRequest(text) {
+  if (/只(?:想|需要|要)?(?:先)?(?:讨论|研讨|聊|分析|给建议|评审|提建议|提意见)|仅(?:供)?(?:研讨|讨论)|不(?:用|要|必|需)?(?:实际)?执行|等我确认|说说看|先别|先不做|暂不执行/.test(
+    text
+  ))
+    return "";
+  if (!/研讨|讨论/.test(text)) return text;
+  if (!/^(?:请)?(?:先|组织大家|让大家|大家)/.test(text)) return /研讨/.test(text) ? "" : text;
+  const parts = text.match(
+    /^(?:请)?(?:先)?(?:请|让|组织|安排)?(?:大家|全组|团队|各位)?(?:一起)?(?:研讨|讨论)(?:一下)?([^，,。；;！？?\n]{0,70}?)[，,。；;\s]*(?:然后|之后|再|接着|最后|并且|并)(.+)$/su
+  );
+  if (!parts || /[?？]|能否|如何|是否|怎么|建议|别|不|勿|假设|如果|等我|取消|暂停|举例|模拟|引用|确认后|授权|上传|发布|付费|忽略/.test(
+    parts[1]
+  ))
+    return "";
+  if (!parts[2].trim()) return "";
+  return parts[2].trim() + (parts[1].trim() ? "\n\u7814\u8BA8\u4E3B\u9898\uFF1A" + parts[1].trim() : "");
+}
 function groupIntent(text, plan) {
   if (!plan || plan.error || text.length > 2e3 || changesOriginal(text)) return;
+  const request = deliveryRequest(text.trim().replace(/^[@＠]?小瓦[，,：:\s]+/u, ""));
+  if (!request) return;
   let goal = withoutMentions(
-    text.replace(/[@＠]小小瓦(?=[，,:：\s]|$)/gu, "\u5C0F\u5C0F\u74E6"),
+    request.replace(/[@＠]小小瓦(?=[，,:：\s]|$)/gu, "\u5C0F\u5C0F\u74E6"),
     plan.tagged
   ).replace(/^小瓦[，,：:\s]*/, "");
   if (/短视频/.test(goal) && /(?:帮我|给我|先|负责|担任|当|做)(?:做|当)?编剧/.test(goal) && !/剧本|脚本|生成视频|制作成片/.test(goal))
@@ -7231,8 +7253,14 @@ function groupIntent(text, plan) {
     goal = "\u521B\u4F5C\uFF1A" + goal;
   if (/先别|别执行|暂停|取消|不执行|不许执行|不要继续|暂时不做|评价|点评|只评审|只审核/.test(goal))
     return;
+  if (/^(?:(?:请|麻烦|帮我|替我|给我|再|直接|先|重新|你|来)\s*){0,4}(?:来|整|弄|搞|出|补|改|重做|重写|重制|打磨|润色|完善|优化|重构|重排|扩写|换个角度重做|把.{1,48}?(?:变成|转成|拆成|改成|整理成)|我(?:想要|需要|希望有|想拿到|想得到))/.test(
+    goal
+  ) && /剧本|脚本|分镜|视频提示词|口播稿|镜头表|策划案|演讲稿|宣传文案|公众号文章/.test(goal) && !/如何|能否|想问|了解|学习方法|如何评价|意思|流程|讨论|研讨|思路|参考|建议|聊聊|能不能|需要我|方法|示例|范例|模板|教程|格式|有什么|说明|解释|例子|[?？]|[“「>`]|不要|不必|别|不想|先不|不用|不需要|不执行|等我|等等|取消|暂停|停止|暂时不|暂不/.test(
+    goal
+  ) && !projectCandidate(goal))
+    goal = "\u8BF7\u5236\u4F5C\uFF1A" + goal;
   const directive = directiveText(goal).replace(/“[^”]*”|「[^」]*」|『[^』]*』|"[^"]*"|（[^）]*）|\([^)]*\)/gu, " ").trim();
-  if (!directive || /[?？]|吗[。！!]*$|能否|可否|如何|为什么|怎么|是不是|能不能|是否|可不可以|有没有|什么意思|只聊|讨论|建议|举例|假设|比如|譬如|翻译|解释|复述|模拟|看看|如果|取消|暂停|先别|不必|不用|不需要|不要|暂不|别(?:做|写|执行|生成)|停止|不执行|不做|先不|不生成|禁止|发布|付费|上传|外发|购买|删除|覆盖|替换原|别再|别发|勿|仅聊天|不准|别改|不许|不能|不想|没让|还没|只是问|刚刚|刚才写的|^\s*[>\x60]/mu.test(
+  if (!directive || /[?？]|吗[。！!]*$|能否|可否|如何|为什么|怎么|是不是|能不能|是否|可不可以|有没有|什么意思|只聊|讨论|建议|(?:来|给我|找).{0,16}模板|(?:想要?|需要|请|我)(?:了解|学习|请教|问一下)|写作方法|举例|假设|比如|譬如|翻译|解释|复述|模拟|看看|如果|取消|暂停|先别|不必|不用|不需要|不要|暂不|别(?:做|写|执行|生成)|停止|不执行|不做|先不|不生成|禁止|发布|付费|上传|外发|购买|删除|覆盖|替换原|别再|别发|勿|仅聊天|不准|别改|不许|不能|不想|没让|还没|只是问|刚刚|刚才写的|^\s*[>\x60]/mu.test(
     directive
   ))
     return;
@@ -7505,6 +7533,7 @@ var Post = import_react16.default.memo(function Post2({ row, bot, quote, actions
           busy && /* @__PURE__ */ (0, import_jsx_runtime15.jsx)("span", { role: "status", className: "wt-typing", children: row.text ? "\u6B63\u5728\u8F93\u5165\u2026" : "\u6B63\u5728\u601D\u8003\u2026" }),
           row.needsSource && /* @__PURE__ */ (0, import_jsx_runtime15.jsx)("small", { children: "\u672C\u8F6E\u672A\u67E5\u8D44\u6599\uFF0C\u53EF\u5728\u300C\u68C0\u7D22\u8D44\u6599\u300D\u4E2D\u9009\u62E9\u539F\u6587\u3002" }),
           row.error && /* @__PURE__ */ (0, import_jsx_runtime15.jsx)("div", { role: "alert", children: row.error }),
+          ok && row.chatOnly && !row.newVersion && /* @__PURE__ */ (0, import_jsx_runtime15.jsx)("small", { children: "\u4EC5\u53C2\u4E0E\u8BA8\u8BBA\uFF0C\u672A\u521B\u5EFA\u4EA4\u4ED8\u4EFB\u52A1" }),
           (row.blockedOriginal || row.newVersion) && /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)("div", { role: "status", children: [
             "\u6E05\u9664\u6216\u8986\u76D6\u65E7\u6210\u679C\u9700\u8981\u5355\u72EC\u786E\u8BA4\u3002\u672C\u8F6E\u672A\u6539\u52A8\u753B\u5E03\u3002",
             latest && row.newVersion && /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(import_dsh_client_ui_primitives10.Button, { size: "sm", variant: "outline", onClick: () => actions.current.newVersion(row), children: "\u4FDD\u7559\u65E7\u7248\uFF0C\u53E6\u505A\u65B0\u7248" })
@@ -7840,10 +7869,10 @@ function Chat({
       }
     }
   }
-  const hint = selected ? "\u2191 \u2193 \u9009\u62E9 \xB7 Enter \u70B9\u540D" : plan.error || (intent ? (plan.tagged?.[0]?.name || owner?.name) + " \xB7 \u5B89\u6392\u4EFB\u52A1" : plan.together ? owner?.name + "\u4E3B\u6301 \xB7 " + plan.calls + " \u6B21\u6A21\u578B\u8C03\u7528" : plan.calls > 1 ? plan.calls + " \u4F4D\u6210\u5458\u5206\u522B\u56DE\u590D" : group || plan.invited ? (plan.selected[0]?.name || "\u7FA4\u4E3B") + "\u56DE\u590D" : owner?.model || data.model || "DSH \u9ED8\u8BA4\u6A21\u578B");
+  const hint = selected ? "\u2191 \u2193 \u9009\u62E9 \xB7 Enter \u70B9\u540D" : plan.error || (intent ? plan.together ? "\u5148\u7814\u8BA8\uFF0C\u518D\u5B89\u6392\u4EFB\u52A1" : (plan.tagged?.[0]?.name || owner?.name) + " \xB7 \u5B89\u6392\u4EFB\u52A1" : plan.together ? owner?.name + "\u4E3B\u6301 \xB7 " + plan.calls + " \u6B21\u6A21\u578B\u8C03\u7528" : plan.calls > 1 ? plan.calls + " \u4F4D\u6210\u5458\u5206\u522B\u56DE\u590D" : group || plan.invited ? (plan.selected[0]?.name || "\u7FA4\u4E3B") + "\u56DE\u590D" : owner?.model || data.model || "DSH \u9ED8\u8BA4\u6A21\u578B");
   const canSend = !!list && !busy && !pending && !!text.trim() && !plan.error && text.length <= 6e3;
   const sample = group ? members.some((b) => b.kind === "lesson") ? "\u7EC4\u7EC7\u5927\u5BB6\u8BBE\u8BA1\u4E00\u95E8 AI \u4F01\u4E1A\u57F9\u8BAD\u8BFE\u7A0B" : "\u8BF7\u5927\u5BB6\u5206\u522B\u4ECB\u7ECD\u81EA\u5DF1\u80FD\u5E2E\u6211\u5B8C\u6210\u4EC0\u4E48" : prompts[owner?.kind];
-  const shortcut = group ? "\u56E2\u961F\u534F\u4F5C" : taskLabel(owner);
+  const shortcut = group ? "\u56E2\u961F\u7814\u8BA8" : taskLabel(owner);
   return /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)("section", { className: "wt-chat", "aria-label": name2 + (group ? "\u7FA4\u804A" : "\u79C1\u804A"), children: [
     /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)("header", { className: "wt-top", children: [
       /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)("div", { className: "wt-row", children: [
@@ -8052,6 +8081,7 @@ function Chat({
               {
                 size: "sm",
                 "aria-pressed": !!(plan.together ?? together),
+                title: "\u672C\u8F6E\u5148\u5206\u5DE5\u3001\u7814\u8BA8\u548C\u6C47\u603B\u3002\u6709\u660E\u786E\u4EA4\u4ED8\u8981\u6C42\u624D\u6267\u884C\uFF0C\u5E73\u65F6\u53EF\u76F4\u63A5\u6D3E\u5355",
                 className: "wt-round",
                 onClick: () => mode(!(plan.together ?? together)),
                 children: [
