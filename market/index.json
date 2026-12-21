@@ -1662,8 +1662,8 @@
         "en": "WTT Bot"
       },
       "description": {
-        "zh": "小瓦调度机器人和插件。私聊按机器人保存偏好，群聊成员共享本群记忆，支持查看和撤销。",
-        "en": "Coordinate agents and plugins. Keep private preferences per bot and share group memories with current members. Review or undo saves."
+        "zh": "小瓦调度机器人和插件。支持按群或机器人记忆、夜间复盘、核对和撤销学习结果。",
+        "en": "Coordinate bots and plugins. Review nightly learning, check preferences by bot or group and undo saves."
       },
       "author": "Wattter (WTT)",
       "homepage": "https://github.com/WaterDJiang/wtt-dsh-plugin/tree/main/plugins/dsh-bot",
@@ -1718,6 +1718,19 @@
         "sortKeys": {}
       },
       "versions": [
+        {
+          "version": "0.20.0",
+          "publishTimestamp": 1797868405,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/WaterDJiang/wtt-dsh-plugin",
+            "commit": "e19514ec102c28a1113dd0d50ef865598f3c7cad",
+            "path": "plugins/dsh-bot"
+          },
+          "engines": {
+            "dsh": ">=0.3.0-rc.2"
+          }
+        },
         {
           "version": "0.19.0",
           "publishTimestamp": 1797866137,
