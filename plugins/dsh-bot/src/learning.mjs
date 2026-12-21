@@ -80,7 +80,9 @@ export function learning(ctx, db, sessions, settings, memory, busy) {
  CREATE INDEX IF NOT EXISTS learn_due ON bot_learn_queue(created);
  CREATE TABLE IF NOT EXISTS bot_learn_log(session TEXT, created INTEGER, report TEXT);
  CREATE INDEX IF NOT EXISTS learn_log ON bot_learn_log(session,created);
- CREATE TABLE IF NOT EXISTS bot_learn_work(id TEXT PRIMARY KEY,session TEXT,created INTEGER,kind TEXT);`)
+ CREATE TABLE IF NOT EXISTS bot_learn_work(id TEXT PRIMARY KEY,session TEXT,created INTEGER,kind TEXT);
+ CREATE INDEX IF NOT EXISTS learn_recent ON bot_learn_work(session,created DESC);
+ CREATE INDEX IF NOT EXISTS learn_session_due ON bot_learn_queue(session,created);`)
   const config = (w) =>
     JSON.parse(
       db.prepare('SELECT config FROM bot_learn_settings WHERE workspace=?').get(w)?.config ||

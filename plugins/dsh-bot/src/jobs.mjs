@@ -109,7 +109,11 @@ function summary(job) {
 export function jobs(ctx, db, sessions, services, settings, matchesIM) {
   db.exec(
     'CREATE TABLE IF NOT EXISTS bot_job(id TEXT PRIMARY KEY, session TEXT NOT NULL REFERENCES bot_session(id), workspace TEXT NOT NULL, revision INTEGER NOT NULL, phase TEXT NOT NULL, updated INTEGER NOT NULL, summary TEXT NOT NULL, data TEXT NOT NULL);' +
-      'CREATE INDEX IF NOT EXISTS bot_job_history ON bot_job(session,workspace,updated DESC)',
+      `CREATE INDEX IF NOT EXISTS bot_job_history ON bot_job(session,workspace,updated DESC);
+      CREATE INDEX IF NOT EXISTS bot_job_cards ON bot_job(session,workspace) WHERE json_type(summary,'$.turn')='integer';
+      CREATE INDEX IF NOT EXISTS bot_job_turn ON bot_job(session,workspace,json_extract(summary,'$.turn'));
+      CREATE INDEX IF NOT EXISTS bot_job_busy ON bot_job(phase) WHERE phase IN ('generating','publishing');
+      CREATE INDEX IF NOT EXISTS bot_job_recover ON bot_job(session,workspace) WHERE phase IN ('interrupted','failed');`,
   )
   const journal = commissions(db)
   const rules = policy(

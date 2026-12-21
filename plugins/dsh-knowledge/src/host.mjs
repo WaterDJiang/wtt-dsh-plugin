@@ -53,7 +53,7 @@ function channel(home, reader) {
     close: () => thread.terminate(),
   }
 }
-const reads = new Set(['search', 'list', 'watch', 'status'])
+const reads = new Set(['search', 'list', 'watch', 'status', 'catalog'])
 export function service(home) {
   mkdirSync(home, { recursive: true, mode: 0o700 })
   home = realpathSync(home)

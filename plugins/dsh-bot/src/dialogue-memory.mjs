@@ -82,7 +82,8 @@ export function memoryIntent(text) {
 
 export function dialogueMemory(db, services, sessions, settings) {
   db.exec(`CREATE TABLE IF NOT EXISTS bot_memory_group(session TEXT PRIMARY KEY, uid TEXT NOT NULL UNIQUE);
-  CREATE TABLE IF NOT EXISTS bot_memory_turn(session TEXT, turn TEXT, source TEXT UNIQUE, data TEXT, PRIMARY KEY(session,turn));`)
+  CREATE TABLE IF NOT EXISTS bot_memory_turn(session TEXT, turn TEXT, source TEXT UNIQUE, data TEXT, PRIMARY KEY(session,turn));
+  CREATE INDEX IF NOT EXISTS bot_memory_recent ON bot_memory_turn(session);`)
   db.exec(
     "CREATE INDEX IF NOT EXISTS pending_memories ON bot_memory_turn(session) WHERE json_extract(data,'$.state')='pending'",
   )
@@ -168,7 +169,12 @@ export function dialogueMemory(db, services, sessions, settings) {
     const pending = () => finish({ state: 'pending', text: '核对保存结果中' })
     if (!intent.learned) pending()
     try {
-      const saved = await call(session, 'list', {}, signal)
+      const items = [...new Set(intent.items)]
+      // The storage transaction already de-duplicates explicit, unclassified notes.
+      const saved =
+        intent.learned || !intent.explicit || items.some(field)
+          ? await call(session, 'list', {}, signal)
+          : []
       if (intent.learned) {
         intent.check()
         if (read(session, turn)?.state !== old?.state) return read(session, turn)
@@ -179,12 +185,10 @@ export function dialogueMemory(db, services, sessions, settings) {
           throw Error('原记忆已变化')
         pending()
       }
-      const items = [...new Set(intent.items)]
-      const conflict = items.map(
-        (body) =>
-          intent.prior ||
-          saved.find((n) => field(body) && field(body) === field(n.body) && n.body !== body),
-      )
+      const conflict = items.map((body) => {
+        const key = field(body)
+        return intent.prior || (key && saved.find((n) => key === field(n.body) && n.body !== body))
+      })
       if (
         (!intent.explicit && !items.every((b) => saved.some((n) => n.body === b))) ||
         conflict.some(Boolean)

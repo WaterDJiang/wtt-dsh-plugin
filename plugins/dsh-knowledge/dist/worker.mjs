@@ -50,29 +50,88 @@ function dialogueNotes({ get, all, run, tx, clean: clean2, sha: sha2, words: wor
     );
     return { id, updated, kind };
   }
-  function execute(scope, p) {
-    if (p.op === "list" || p.op === "recall") {
-      const items = all(
-        `SELECT n.id,n.body,n.updated,n.origin,e.source,e.kind FROM notes n
-        LEFT JOIN note_events e ON e.scope=n.scope AND e.note=n.id AND e.updated=n.updated
-        WHERE n.scope=? ORDER BY n.updated DESC,n.id DESC`,
-        scope
-      );
-      if (p.op === "list") return items;
-      const query = new Set(words2(String(p.query || "").slice(0, 1600)));
-      const score = (n) => {
-        const terms = new Set(words2(n.body));
-        const hits = [...terms].filter((t) => query.has(t)).length;
-        return hits * 8 / Math.sqrt(terms.size || 1) + (/身份|我是|风格|偏好|习惯|称呼|职业|喜欢/.test(n.body) ? 1 : 0);
-      };
-      const ranked = items.map((n) => [score(n), n]).sort((a, b) => b[0] - a[0]);
-      let budget = 3200;
-      return ranked.map(([, n]) => n).filter((n) => {
-        if (n.body.length > budget) return false;
-        budget -= n.body.length;
-        return true;
-      }).slice(0, 8);
+  const list = (scope) => all(
+    `SELECT n.id,n.body,n.updated,n.origin,e.source,e.kind FROM notes n
+      LEFT JOIN note_events e ON e.scope=n.scope AND e.note=n.id AND e.updated=n.updated
+      WHERE n.scope=? ORDER BY n.updated DESC,n.id DESC`,
+    scope
+  );
+  const snapshots = /* @__PURE__ */ new Map();
+  let version;
+  function snapshot(scope, queryTerms) {
+    const { local, external } = get(
+      "SELECT total_changes() AS local, data_version AS external FROM pragma_data_version"
+    );
+    if (local !== version?.local || external !== version?.external) {
+      snapshots.clear();
+      version = { local, external };
     }
+    if (snapshots.has(scope)) return snapshots.get(scope);
+    const rows = list(scope);
+    const terms = /* @__PURE__ */ new Map();
+    const bonus = new Uint8Array(rows.length);
+    const sizes = new Float64Array(rows.length);
+    const cacheable = rows.length <= 1e4 && rows.reduce((sum, row) => sum + row.body.length, 0) <= 4e5;
+    let short = true;
+    for (const [i, row] of rows.entries()) {
+      if (row.body.length > 400) short = false;
+      bonus[i] = /身份|我是|风格|偏好|习惯|称呼|职业|喜欢/.test(row.body);
+      const tokens2 = new Set(words2(row.body));
+      sizes[i] = Math.sqrt(tokens2.size || 1);
+      for (const token of tokens2) {
+        if (!cacheable && !queryTerms.has(token)) continue;
+        let ids = terms.get(token);
+        if (!ids) terms.set(token, ids = []);
+        ids.push(i);
+      }
+    }
+    const entry = { rows, terms, bonus, sizes, short, recent: /* @__PURE__ */ new Map() };
+    if (cacheable && terms.size <= 5e4) {
+      if (snapshots.size >= 4) snapshots.delete(snapshots.keys().next().value);
+      snapshots.set(scope, entry);
+    }
+    return entry;
+  }
+  function recall(scope, query) {
+    const queryTerms = new Set(words2(query));
+    const { rows, terms, bonus, sizes, short, recent } = snapshot(scope, queryTerms);
+    const tokens2 = [...queryTerms].filter((t) => terms.has(t));
+    const key = JSON.stringify(tokens2);
+    let result = recent.get(key);
+    if (!result) {
+      const hits = new Uint16Array(rows.length);
+      for (const token of tokens2) for (const i of terms.get(token)) hits[i]++;
+      const scores = new Float64Array(rows.length);
+      const order = [];
+      for (let i = 0; i < rows.length; i++) {
+        scores[i] = hits[i] * 8 / sizes[i] + bonus[i];
+        if (!short) order.push(i);
+        else {
+          let pos = order.length;
+          while (pos && scores[order[pos - 1]] < scores[i]) pos--;
+          if (pos < 8) {
+            order.splice(pos, 0, i);
+            if (order.length > 8) order.pop();
+          }
+        }
+      }
+      if (!short) order.sort((a, b) => scores[b] - scores[a]);
+      let budget = 3200;
+      result = [];
+      for (const i of order) {
+        if (rows[i].body.length > budget) continue;
+        budget -= rows[i].body.length;
+        result.push(rows[i]);
+        if (result.length === 8) break;
+      }
+      if (recent.size >= 32) recent.delete(recent.keys().next().value);
+      recent.set(key, result);
+    }
+    return result.map((row) => Object.assign(/* @__PURE__ */ Object.create(null), row));
+  }
+  function execute(scope, p) {
+    if (p.op === "list") return list(scope);
+    if (p.op === "recall") return recall(scope, String(p.query || "").slice(0, 1600));
     if (p.op === "history")
       return all(
         "SELECT note AS id,updated,kind,source FROM note_events WHERE scope=? ORDER BY rowid DESC LIMIT 80",
@@ -123,6 +182,7 @@ function dialogueNotes({ get, all, run, tx, clean: clean2, sha: sha2, words: wor
       run("INSERT INTO note_commits VALUES(?,?,?,?)", scope, key, digest, JSON.stringify(receipt));
       return receipt;
     });
+    snapshots.clear();
     for (const ref of result) {
       const current = note(scope, ref.id);
       if (ref.kind === "forgotten" ? current : current?.updated !== ref.updated)
@@ -511,6 +571,7 @@ function openStore(home, reader = false) {
  CREATE TABLE IF NOT EXISTS shares(lib INTEGER REFERENCES libraries ON DELETE CASCADE,target TEXT NOT NULL,PRIMARY KEY(lib,target));
  CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY,value INTEGER);
  INSERT OR IGNORE INTO settings VALUES('auto',0);
+ CREATE INDEX IF NOT EXISTS note_event_scope ON note_events(scope);
  CREATE INDEX IF NOT EXISTS note_order ON notes(scope,updated DESC,id DESC);
  CREATE INDEX IF NOT EXISTS shared_to ON shares(target,lib);
  `);
@@ -842,7 +903,7 @@ function openStore(home, reader = false) {
       return false;
     }
   }
-  async function snapshot(scope, offset) {
+  async function snapshot(scope, offset, catalog = false) {
     const rows = all(
       "SELECT l.*,(SELECT count(*) FROM docs d WHERE d.lib=l.id) count FROM libraries l WHERE scope=? OR (enabled=1 AND EXISTS(SELECT 1 FROM shares s WHERE s.lib=l.id AND s.target=?)) ORDER BY id DESC",
       scope,
@@ -852,6 +913,11 @@ function openStore(home, reader = false) {
     for (const l of rows) {
       const shared = l.scope !== scope;
       const offline = !await current(l);
+      if (catalog) {
+        const { id, name, count, enabled } = l;
+        libraries.push({ id, name, count, enabled, scope: l.scope, shared, offline });
+        continue;
+      }
       const recipients = shared ? [] : all(
         "SELECT target FROM shares WHERE lib=? ORDER BY target",
         l.id
@@ -865,6 +931,7 @@ function openStore(home, reader = false) {
         summary: shared ? {} : JSON.parse(l.summary)
       });
     }
+    if (catalog) return { libraries };
     const noteCount = get("SELECT count(*) n FROM notes WHERE scope=?", scope).n;
     const noteOffset = Math.max(
       0,
@@ -1021,6 +1088,8 @@ function openStore(home, reader = false) {
     switch (p.action) {
       case "dialogue":
         return dialogue(scope, p);
+      case "catalog":
+        return snapshot(scope, 0, true);
       case "status":
         return snapshot(scope, p.noteOffset);
       case "search":

@@ -49,35 +49,97 @@ export function dialogueNotes({ get, all, run, tx, clean, sha, words, noteBucket
     )
     return { id, updated, kind }
   }
-  function execute(scope, p) {
-    if (p.op === 'list' || p.op === 'recall') {
-      const items = all(
-        `SELECT n.id,n.body,n.updated,n.origin,e.source,e.kind FROM notes n
-        LEFT JOIN note_events e ON e.scope=n.scope AND e.note=n.id AND e.updated=n.updated
-        WHERE n.scope=? ORDER BY n.updated DESC,n.id DESC`,
-        scope,
-      )
-      if (p.op === 'list') return items
-      const query = new Set(words(String(p.query || '').slice(0, 1600)))
-      const score = (n) => {
-        const terms = new Set(words(n.body))
-        const hits = [...terms].filter((t) => query.has(t)).length
-        return (
-          (hits * 8) / Math.sqrt(terms.size || 1) +
-          (/身份|我是|风格|偏好|习惯|称呼|职业|喜欢/.test(n.body) ? 1 : 0)
-        )
-      }
-      const ranked = items.map((n) => [score(n), n]).sort((a, b) => b[0] - a[0])
-      let budget = 3200
-      return ranked
-        .map(([, n]) => n)
-        .filter((n) => {
-          if (n.body.length > budget) return false
-          budget -= n.body.length
-          return true
-        })
-        .slice(0, 8)
+  const list = (scope) =>
+    all(
+      `SELECT n.id,n.body,n.updated,n.origin,e.source,e.kind FROM notes n
+      LEFT JOIN note_events e ON e.scope=n.scope AND e.note=n.id AND e.updated=n.updated
+      WHERE n.scope=? ORDER BY n.updated DESC,n.id DESC`,
+      scope,
+    )
+
+  // Scoped to this store. External commits and this connection's own writes both
+  // invalidate the snapshot, including panel edits that bypass dialogue().
+  const snapshots = new Map()
+  let version
+  function snapshot(scope, queryTerms) {
+    const { local, external } = get(
+      'SELECT total_changes() AS local, data_version AS external FROM pragma_data_version',
+    )
+    if (local !== version?.local || external !== version?.external) {
+      snapshots.clear()
+      version = { local, external }
     }
+    if (snapshots.has(scope)) return snapshots.get(scope)
+    const rows = list(scope)
+    const terms = new Map()
+    const bonus = new Uint8Array(rows.length)
+    const sizes = new Float64Array(rows.length)
+    // Large scopes still rank every row. Build postings only for this query.
+    const cacheable = rows.length <= 10000 &&
+      rows.reduce((sum, row) => sum + row.body.length, 0) <= 400000
+    let short = true
+    for (const [i, row] of rows.entries()) {
+      if (row.body.length > 400) short = false
+      bonus[i] = /身份|我是|风格|偏好|习惯|称呼|职业|喜欢/.test(row.body)
+      const tokens = new Set(words(row.body))
+      sizes[i] = Math.sqrt(tokens.size || 1)
+      for (const token of tokens) {
+        if (!cacheable && !queryTerms.has(token)) continue
+        let ids = terms.get(token)
+        if (!ids) terms.set(token, (ids = []))
+        ids.push(i)
+      }
+    }
+    const entry = { rows, terms, bonus, sizes, short, recent: new Map() }
+    if (cacheable && terms.size <= 50000) {
+      if (snapshots.size >= 4) snapshots.delete(snapshots.keys().next().value)
+      snapshots.set(scope, entry)
+    }
+    return entry
+  }
+
+  function recall(scope, query) {
+    const queryTerms = new Set(words(query))
+    const { rows, terms, bonus, sizes, short, recent } = snapshot(scope, queryTerms)
+    // Match on tokens, not the raw prompt. Do not retain prompt text.
+    const tokens = [...queryTerms].filter((t) => terms.has(t))
+    const key = JSON.stringify(tokens)
+    let result = recent.get(key)
+    if (!result) {
+      const hits = new Uint16Array(rows.length)
+      for (const token of tokens) for (const i of terms.get(token)) hits[i]++
+      const scores = new Float64Array(rows.length)
+      const order = []
+      for (let i = 0; i < rows.length; i++) {
+        scores[i] = (hits[i] * 8) / sizes[i] + bonus[i]
+        if (!short) order.push(i)
+        else {
+          // Eight short items always fit. Insert after ties to preserve date/id order.
+          let pos = order.length
+          while (pos && scores[order[pos - 1]] < scores[i]) pos--
+          if (pos < 8) {
+            order.splice(pos, 0, i)
+            if (order.length > 8) order.pop()
+          }
+        }
+      }
+      if (!short) order.sort((a, b) => scores[b] - scores[a])
+      let budget = 3200
+      result = []
+      for (const i of order) {
+        if (rows[i].body.length > budget) continue
+        budget -= rows[i].body.length
+        result.push(rows[i])
+        if (result.length === 8) break
+      }
+      if (recent.size >= 32) recent.delete(recent.keys().next().value)
+      recent.set(key, result)
+    }
+    return result.map((row) => Object.assign(Object.create(null), row))
+  }
+  function execute(scope, p) {
+    if (p.op === 'list') return list(scope)
+    if (p.op === 'recall') return recall(scope, String(p.query || '').slice(0, 1600))
     if (p.op === 'history')
       return all(
         'SELECT note AS id,updated,kind,source FROM note_events WHERE scope=? ORDER BY rowid DESC LIMIT 80',
@@ -128,6 +190,7 @@ export function dialogueNotes({ get, all, run, tx, clean, sha, words, noteBucket
       run('INSERT INTO note_commits VALUES(?,?,?,?)', scope, key, digest, JSON.stringify(receipt))
       return receipt
     })
+    snapshots.clear()
     for (const ref of result) {
       const current = note(scope, ref.id)
       if (ref.kind === 'forgotten' ? current : current?.updated !== ref.updated)

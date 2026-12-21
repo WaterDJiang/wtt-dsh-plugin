@@ -120,11 +120,12 @@ export function skillDirectory(ctx, settings, home = homedir()) {
     }
   }
   async function instructions(workspace, bot, signal, goal = '') {
-    const preferred = bot?.skills ?? settings.defaults(workspace).skills
-    const { items } = await catalog(workspace, signal)
+    signal?.throwIfAborted()
     const query = goal.toLowerCase().slice(0, 6000)
     if (/^(?:你好|您好|在吗|谢谢|好的|收到|hi|hello)[!！?？。 ]*$/i.test(query.trim()))
       return { text: '', used: [], skipped: [] }
+    const preferred = bot?.skills ?? settings.defaults(workspace).skills
+    const { items } = await catalog(workspace, signal)
     const names = new Set(query.match(/[a-z0-9_]+(?:[.-][a-z0-9_]+)*/g))
     const mentioned = new Set(items.map((i) => i.name.toLowerCase()).filter((n) => names.has(n)))
     const request = query.replace(/\$?[a-z0-9_]+(?:[.-][a-z0-9_]+)*/g, (token) =>
@@ -150,8 +151,9 @@ export function skillDirectory(ctx, settings, home = homedir()) {
         const priority = preferred.includes(item.id)
         const description = (item.description || '').toLowerCase()
         let relevance = 0
+        const parts = name.split(/[-_]/)
         for (const word of terms)
-          if (name.split(/[-_]/).includes(word)) relevance += 5
+          if (parts.includes(word)) relevance += 5
           else if (description.includes(word)) relevance += Math.min(word.length, 4)
         // 交付物匹配优先于背景词。只检查名称和开头的职责，避免命中说明末尾的交接对象。
         const role = name + ' ' + description.split(/[。；;\n]/, 1)[0].slice(0, 72)

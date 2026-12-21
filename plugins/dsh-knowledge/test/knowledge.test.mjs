@@ -583,3 +583,30 @@ test('最早相关偏好跨重启召回，同轮写入后可用回执核实',asy
  assert.equal(rows[0].body,'封面使用孔雀蓝')
  assert.ok(rows.length<=8)
 })
+
+test('召回按范围隔离，独立连接修改、删除和本连接写入后废弃旧结果', async (t) => {
+  const { home, call } = await fixture(t)
+  const { openStore } = await import('../src/store.mjs')
+  const other = openStore(home)
+  t.after(() => other.close())
+  const read = (scope = 'one') => call('dialogue', { op: 'recall', query: '讲义' }, scope)
+  const [ref] = await call('dialogue', {
+    op: 'add', key: 'first', source: 'turn', items: [{ body: '讲义蓝色' }],
+  })
+  assert.equal((await read())[0].body, '讲义蓝色')
+  assert.deepEqual(await read('two'), [])
+  const [edited] = await other.execute({
+    action: 'dialogue', scope: 'one', op: 'edit', key: 'second', source: 'turn',
+    items: [{ ...ref, body: '讲义绿色' }],
+  })
+  assert.equal((await read())[0].body, '讲义绿色')
+  await other.execute({
+    action: 'dialogue', scope: 'one', op: 'forget', key: 'third', source: 'turn', items: [edited],
+  })
+  assert.deepEqual(await read(), [])
+  await call('dialogue', {
+    op: 'add', key: 'fourth', source: 'turn', items: [{ body: '讲义红色' }],
+  })
+  assert.equal((await read())[0].body, '讲义红色')
+  assert.deepEqual(await call('catalog'), { libraries: [] })
+})

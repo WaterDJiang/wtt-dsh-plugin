@@ -1078,7 +1078,7 @@ test('记忆写入出现断库、只读或回执丢失时不伪造完成', async
   }
   await f.send(id, '开场用绿色，请记住')
   assert.equal((await f.done(id)).at(-1).memory.state, 'saved')
-  assert.deepEqual(requests, ['list', 'add', 'receipt'])
+  assert.deepEqual(requests, ['add', 'receipt'])
   await f.api('space.permission', { readOnly: true, revision: 0, confirmed: true }, id)
   f.ctx.wttKnowledgeV1.dialogue = async (p) => {
     assert.notEqual(p.op, 'add')
@@ -1256,4 +1256,28 @@ test('BOT-031 · 主对话真实收件，确认后不重复分析，任务摘要
   await send()
   await learn(f.main, 'review')
   assert.equal(runs.length, 1)
+})
+
+test('任务面板同时读取独立来源，失败按面板顺序显示并保留成功结果', async (t) => {
+  const f = await fixture(t)
+  let reject
+  const waiting = new Promise((_, fail) => (reject = fail))
+  let examStarted = false
+  f.ctx.wttCanvasV1 = { api: 1, id: 'wtt-creation-workbench', projects: () => waiting }
+  f.ctx.wttExamV1 = {
+    api: 1,
+    id: 'wtt-course-exam',
+    async projects() {
+      examStarted = true
+      throw Error('课程离线')
+    },
+  }
+  const pending = f.api('context')
+  await tick()
+  const simultaneous = examStarted
+  reject(Error('画布离线'))
+  const data = await pending
+  assert.equal(simultaneous, true)
+  assert.deepEqual(data.issues, ['画布离线', '课程离线'])
+  assert.equal(data.libraries.length, 1)
 })

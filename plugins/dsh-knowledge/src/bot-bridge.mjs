@@ -14,7 +14,7 @@ export function knowledgeProvider(ctx, api) {
   }
   async function libraries(workspace, signal) {
     requireWorkspace(workspace)
-    const [local, global] = await Promise.all([workspace, '*'].map(scope => api.call({ action:'status', scope }, signal)))
+    const [local, global] = await Promise.all([workspace, '*'].map(scope => api.call({ action:'catalog', scope }, signal)))
     signal?.throwIfAborted()
     const rows = new Map()
     for (const row of [...local.libraries, ...global.libraries]) {

@@ -26,6 +26,10 @@ dsh plugin --profile desktop add 'github:WaterDJiang/wtt-dsh-plugin#knowledge-st
 
 只使用一个插件时，保留该插件的安装地址即可。DSH「发现」仍从 main 上的市场索引选择版本，每个版本对应一个固定提交。
 
+## WTT Bot 0.21.0 与 WTT 记忆知识库 0.5.0
+
+优化任务面板加载、团队列表、学习报告与记忆召回。安装地址继续使用 bot-stable 和 knowledge-stable 各自的插件目录。
+
 ## WTT Bot 0.20.0
 
 管理 → 记忆与学习。桌面按会话复盘新消息，默认凌晨 03:00 空闲时使用主模型，会产生模型用量。可指定模型、关闭、核对和撤销。

@@ -122,17 +122,17 @@ export function controller(ctx, db, sessions, skillHome) {
       }
       case 'context': {
         const issues = []
-        async function optional(key, read) {
+        async function optional(index, key, read) {
           const service = services.find(key)
           if (!service) return []
           try {
             return await read(service)
           } catch (e) {
-            issues.push(e.message)
+            issues[index] = e.message
             return []
           }
         }
-        return {
+        const context = {
           workspace,
           defaultModel: ctx.get('agentDefaultModel')?.currentSelection(),
           profiles: settings.profiles(workspace),
@@ -142,11 +142,15 @@ export function controller(ctx, db, sessions, skillHome) {
             .map(({ id, name, revision }) => ({ id, name, revision })),
           capabilities: services.catalog(),
           binding: settings.binding(sessionId),
-          projects: await optional('canvas', (s) => s.projects()),
-          courses: await optional('exam', (s) => s.projects()),
-          libraries: await optional('knowledge', (s) => s.libraries(workspace, signal)),
-          issues,
         }
+        const [projects, courses, libraries] = await Promise.all([
+          optional(0, 'canvas', (s) => s.projects()),
+          optional(1, 'exam', (s) => s.projects()),
+          optional(2, 'knowledge', (s) => s.libraries(workspace, signal)),
+        ])
+        signal?.throwIfAborted()
+        if (sessions.workspace(sessionId) !== workspace) throw Error('会话已移出工作区')
+        return { ...context, projects, courses, libraries, issues: issues.flat() }
       }
       case 'canvases':
         return services.get('canvas').canvases(p.projectId)

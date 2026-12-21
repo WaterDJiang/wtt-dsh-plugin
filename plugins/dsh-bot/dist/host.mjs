@@ -3839,7 +3839,8 @@ function memoryIntent(text) {
 }
 function dialogueMemory(db, services, sessions, settings) {
   db.exec(`CREATE TABLE IF NOT EXISTS bot_memory_group(session TEXT PRIMARY KEY, uid TEXT NOT NULL UNIQUE);
-  CREATE TABLE IF NOT EXISTS bot_memory_turn(session TEXT, turn TEXT, source TEXT UNIQUE, data TEXT, PRIMARY KEY(session,turn));`);
+  CREATE TABLE IF NOT EXISTS bot_memory_turn(session TEXT, turn TEXT, source TEXT UNIQUE, data TEXT, PRIMARY KEY(session,turn));
+  CREATE INDEX IF NOT EXISTS bot_memory_recent ON bot_memory_turn(session);`);
   db.exec(
     "CREATE INDEX IF NOT EXISTS pending_memories ON bot_memory_turn(session) WHERE json_extract(data,'$.state')='pending'"
   );
@@ -3907,7 +3908,8 @@ function dialogueMemory(db, services, sessions, settings) {
     const pending = () => finish({ state: "pending", text: "\u6838\u5BF9\u4FDD\u5B58\u7ED3\u679C\u4E2D" });
     if (!intent.learned) pending();
     try {
-      const saved = await call2(session, "list", {}, signal);
+      const items = [...new Set(intent.items)];
+      const saved = intent.learned || !intent.explicit || items.some(field) ? await call2(session, "list", {}, signal) : [];
       if (intent.learned) {
         intent.check();
         if (read(session, turn)?.state !== old?.state) return read(session, turn);
@@ -3915,10 +3917,10 @@ function dialogueMemory(db, services, sessions, settings) {
           throw Error("\u539F\u8BB0\u5FC6\u5DF2\u53D8\u5316");
         pending();
       }
-      const items = [...new Set(intent.items)];
-      const conflict = items.map(
-        (body) => intent.prior || saved.find((n) => field(body) && field(body) === field(n.body) && n.body !== body)
-      );
+      const conflict = items.map((body) => {
+        const key3 = field(body);
+        return intent.prior || key3 && saved.find((n) => key3 === field(n.body) && n.body !== body);
+      });
       if (!intent.explicit && !items.every((b) => saved.some((n) => n.body === b)) || conflict.some(Boolean)) {
         return finish({
           state: "suggest",
@@ -6296,6 +6298,7 @@ function team(ctx, db, sessions, services, settings, tasks) {
     );
     CREATE INDEX IF NOT EXISTS bot_post_room ON bot_post(session,seq);
     CREATE UNIQUE INDEX IF NOT EXISTS bot_post_user ON bot_post(session,turn) WHERE stage='user';
+    CREATE INDEX IF NOT EXISTS bot_post_running ON bot_post(session,turn) WHERE status='running';
     UPDATE bot_post SET status='interrupted' WHERE status='running';
   `);
   const live = /* @__PURE__ */ new Map();
@@ -6334,11 +6337,13 @@ function team(ctx, db, sessions, services, settings, tasks) {
   function guard(session, workspace) {
     if (closed || sessions.workspace(session) !== workspace) throw Error("\u4F1A\u8BDD\u5DF2\u5F52\u6863\u6216\u79FB\u51FA\u5DE5\u4F5C\u533A");
   }
-  function rooms(workspace) {
+  function rooms(workspace, attached = sessions.attached?.(workspace)) {
     return db.prepare(
       `SELECT r.*,(SELECT max(seq) FROM bot_post p WHERE p.session=r.session) AS last
       FROM bot_room r JOIN bot_session s ON s.id=r.session WHERE s.workspace=? ORDER BY last DESC,r.rowid DESC`
-    ).all(workspace).filter((r) => sessions.workspace(r.session) === workspace).map((r) => ({ ...r, members: JSON.parse(r.members), running: live.has(r.session) }));
+    ).all(workspace).filter(
+      (r) => attached ? attached.has(r.session) : sessions.workspace(r.session) === workspace
+    ).map((r) => ({ ...r, members: JSON.parse(r.members), running: live.has(r.session) }));
   }
   function checkTitle(all, group, except) {
     if (all.some((r) => r.session !== except && r.type === "group" && r.title === group.title))
@@ -7450,7 +7455,9 @@ function learning(ctx, db, sessions, settings, memory, busy) {
  CREATE INDEX IF NOT EXISTS learn_due ON bot_learn_queue(created);
  CREATE TABLE IF NOT EXISTS bot_learn_log(session TEXT, created INTEGER, report TEXT);
  CREATE INDEX IF NOT EXISTS learn_log ON bot_learn_log(session,created);
- CREATE TABLE IF NOT EXISTS bot_learn_work(id TEXT PRIMARY KEY,session TEXT,created INTEGER,kind TEXT);`);
+ CREATE TABLE IF NOT EXISTS bot_learn_work(id TEXT PRIMARY KEY,session TEXT,created INTEGER,kind TEXT);
+ CREATE INDEX IF NOT EXISTS learn_recent ON bot_learn_work(session,created DESC);
+ CREATE INDEX IF NOT EXISTS learn_session_due ON bot_learn_queue(session,created);`);
   const config = (w) => JSON.parse(
     db.prepare("SELECT config FROM bot_learn_settings WHERE workspace=?").get(w)?.config || '{"on":true,"model":null,"revision":0}'
   );
@@ -15932,7 +15939,11 @@ function summary(job) {
 }
 function jobs(ctx, db, sessions, services, settings, matchesIM) {
   db.exec(
-    "CREATE TABLE IF NOT EXISTS bot_job(id TEXT PRIMARY KEY, session TEXT NOT NULL REFERENCES bot_session(id), workspace TEXT NOT NULL, revision INTEGER NOT NULL, phase TEXT NOT NULL, updated INTEGER NOT NULL, summary TEXT NOT NULL, data TEXT NOT NULL);CREATE INDEX IF NOT EXISTS bot_job_history ON bot_job(session,workspace,updated DESC)"
+    `CREATE TABLE IF NOT EXISTS bot_job(id TEXT PRIMARY KEY, session TEXT NOT NULL REFERENCES bot_session(id), workspace TEXT NOT NULL, revision INTEGER NOT NULL, phase TEXT NOT NULL, updated INTEGER NOT NULL, summary TEXT NOT NULL, data TEXT NOT NULL);CREATE INDEX IF NOT EXISTS bot_job_history ON bot_job(session,workspace,updated DESC);
+      CREATE INDEX IF NOT EXISTS bot_job_cards ON bot_job(session,workspace) WHERE json_type(summary,'$.turn')='integer';
+      CREATE INDEX IF NOT EXISTS bot_job_turn ON bot_job(session,workspace,json_extract(summary,'$.turn'));
+      CREATE INDEX IF NOT EXISTS bot_job_busy ON bot_job(phase) WHERE phase IN ('generating','publishing');
+      CREATE INDEX IF NOT EXISTS bot_job_recover ON bot_job(session,workspace) WHERE phase IN ('interrupted','failed');`
   );
   const journal = commissions(db);
   const rules = policy(
@@ -17038,11 +17049,12 @@ function skillDirectory(ctx, settings, home = homedir()) {
     }
   }
   async function instructions(workspace, bot, signal, goal = "") {
-    const preferred = bot?.skills ?? settings.defaults(workspace).skills;
-    const { items } = await catalog(workspace, signal);
+    signal?.throwIfAborted();
     const query = goal.toLowerCase().slice(0, 6e3);
     if (/^(?:你好|您好|在吗|谢谢|好的|收到|hi|hello)[!！?？。 ]*$/i.test(query.trim()))
       return { text: "", used: [], skipped: [] };
+    const preferred = bot?.skills ?? settings.defaults(workspace).skills;
+    const { items } = await catalog(workspace, signal);
     const names2 = new Set(query.match(/[a-z0-9_]+(?:[.-][a-z0-9_]+)*/g));
     const mentioned = new Set(items.map((i) => i.name.toLowerCase()).filter((n) => names2.has(n)));
     const request3 = query.replace(
@@ -17065,8 +17077,9 @@ function skillDirectory(ctx, settings, home = homedir()) {
       const priority = preferred.includes(item.id);
       const description = (item.description || "").toLowerCase();
       let relevance = 0;
+      const parts = name2.split(/[-_]/);
       for (const word of terms)
-        if (name2.split(/[-_]/).includes(word)) relevance += 5;
+        if (parts.includes(word)) relevance += 5;
         else if (description.includes(word)) relevance += Math.min(word.length, 4);
       const role = name2 + " " + description.split(/[。；;\n]/, 1)[0].slice(0, 72);
       const named = focus.findIndex((pattern) => pattern.test(name2));
@@ -17254,29 +17267,33 @@ function controller(ctx, db, sessions, skillHome) {
       }
       case "context": {
         const issues = [];
-        async function optional(key3, read) {
+        async function optional(index, key3, read) {
           const service = services.find(key3);
           if (!service) return [];
           try {
             return await read(service);
           } catch (e) {
-            issues.push(e.message);
+            issues[index] = e.message;
             return [];
           }
         }
-        return {
+        const context = {
           workspace,
           defaultModel: ctx.get("agentDefaultModel")?.currentSelection(),
           profiles: settings.profiles(workspace),
           defaults: settings.defaults(workspace),
           deleted: settings.profiles(workspace, true).map(({ id, name: name2, revision }) => ({ id, name: name2, revision })),
           capabilities: services.catalog(),
-          binding: settings.binding(sessionId),
-          projects: await optional("canvas", (s) => s.projects()),
-          courses: await optional("exam", (s) => s.projects()),
-          libraries: await optional("knowledge", (s) => s.libraries(workspace, signal)),
-          issues
+          binding: settings.binding(sessionId)
         };
+        const [projects, courses, libraries] = await Promise.all([
+          optional(0, "canvas", (s) => s.projects()),
+          optional(1, "exam", (s) => s.projects()),
+          optional(2, "knowledge", (s) => s.libraries(workspace, signal))
+        ]);
+        signal?.throwIfAborted();
+        if (sessions.workspace(sessionId) !== workspace) throw Error("\u4F1A\u8BDD\u5DF2\u79FB\u51FA\u5DE5\u4F5C\u533A");
+        return { ...context, projects, courses, libraries, issues: issues.flat() };
       }
       case "canvases":
         return services.get("canvas").canvases(p.projectId);
@@ -17551,6 +17568,11 @@ function registry(ctx, db) {
   return {
     owns,
     native,
+    attached(key3) {
+      const ids = new Set(workspaces.get(key3)?.sessionIds);
+      for (const id of workspaces.archivedSessionIds) ids.delete(id);
+      return ids;
+    },
     conversationIds(key3) {
       const attached = new Set(workspaces.get(key3)?.sessionIds);
       return history.all(key3).map((row) => row.id).filter((id) => attached.has(id));

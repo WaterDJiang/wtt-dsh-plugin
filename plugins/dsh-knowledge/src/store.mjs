@@ -46,6 +46,7 @@ export function openStore(home, reader = false) {
  CREATE TABLE IF NOT EXISTS shares(lib INTEGER REFERENCES libraries ON DELETE CASCADE,target TEXT NOT NULL,PRIMARY KEY(lib,target));
  CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY,value INTEGER);
  INSERT OR IGNORE INTO settings VALUES('auto',0);
+ CREATE INDEX IF NOT EXISTS note_event_scope ON note_events(scope);
  CREATE INDEX IF NOT EXISTS note_order ON notes(scope,updated DESC,id DESC);
  CREATE INDEX IF NOT EXISTS shared_to ON shares(target,lib);
  `)
@@ -399,7 +400,7 @@ export function openStore(home, reader = false) {
       return false
     }
   }
-  async function snapshot(scope, offset) {
+  async function snapshot(scope, offset, catalog = false) {
     const rows = all(
       'SELECT l.*,(SELECT count(*) FROM docs d WHERE d.lib=l.id) count FROM libraries l WHERE scope=? OR (enabled=1 AND EXISTS(SELECT 1 FROM shares s WHERE s.lib=l.id AND s.target=?)) ORDER BY id DESC',
       scope,
@@ -409,6 +410,11 @@ export function openStore(home, reader = false) {
     for (const l of rows) {
       const shared = l.scope !== scope
       const offline = !(await current(l))
+      if (catalog) {
+        const { id, name, count, enabled } = l
+        libraries.push({ id, name, count, enabled, scope: l.scope, shared, offline })
+        continue
+      }
       const recipients = shared
         ? []
         : all(
@@ -424,6 +430,7 @@ export function openStore(home, reader = false) {
         summary: shared ? {} : JSON.parse(l.summary),
       })
     }
+    if (catalog) return { libraries }
     const noteCount = get('SELECT count(*) n FROM notes WHERE scope=?', scope).n
     const noteOffset = Math.max(
       0,
@@ -616,6 +623,7 @@ export function openStore(home, reader = false) {
     const scope = clean(p.scope, 512)
     switch (p.action) {
       case 'dialogue': return dialogue(scope,p)
+      case 'catalog': return snapshot(scope, 0, true)
       case 'status':
         return snapshot(scope, p.noteOffset)
       case 'search':

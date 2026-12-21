@@ -120,3 +120,14 @@ test('按交付物选择，角色与输入材料不占用其他专业的技能�
   assert.equal((await select('$class-design ' + brief, bot))[0], 'class-design')
   assert.deepEqual(await select('审核合同 $my-legal'), ['my-legal'])
 })
+
+test('纯问候无需加载技能目录，取消仍生效', async () => {
+  let calls = 0
+  const service = skillDirectory({ get: () => ({ list: () => (calls++, []) }) }, {}, null)
+  const abort = new AbortController()
+  const run = () => service.instructions('a', { skills: [] }, abort.signal, '你好！')
+  assert.deepEqual((await run()).used, [])
+  assert.equal(calls, 0)
+  abort.abort()
+  await assert.rejects(run(), { name: 'AbortError' })
+})

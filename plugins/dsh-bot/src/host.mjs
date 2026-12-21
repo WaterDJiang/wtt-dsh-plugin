@@ -204,6 +204,11 @@ export function registry(ctx, db) {
   return {
     owns,
     native,
+    attached(key) {
+      const ids = new Set(workspaces.get(key)?.sessionIds)
+      for (const id of workspaces.archivedSessionIds) ids.delete(id)
+      return ids
+    },
     conversationIds(key) {
       const attached = new Set(workspaces.get(key)?.sessionIds)
       return history

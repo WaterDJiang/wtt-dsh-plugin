@@ -67,6 +67,7 @@ export function team(ctx, db, sessions, services, settings, tasks) {
     );
     CREATE INDEX IF NOT EXISTS bot_post_room ON bot_post(session,seq);
     CREATE UNIQUE INDEX IF NOT EXISTS bot_post_user ON bot_post(session,turn) WHERE stage='user';
+    CREATE INDEX IF NOT EXISTS bot_post_running ON bot_post(session,turn) WHERE status='running';
     UPDATE bot_post SET status='interrupted' WHERE status='running';
   `)
   const live = new Map()
@@ -105,14 +106,16 @@ export function team(ctx, db, sessions, services, settings, tasks) {
   function guard(session, workspace) {
     if (closed || sessions.workspace(session) !== workspace) throw Error('会话已归档或移出工作区')
   }
-  function rooms(workspace) {
+  function rooms(workspace, attached = sessions.attached?.(workspace)) {
     return db
       .prepare(
         `SELECT r.*,(SELECT max(seq) FROM bot_post p WHERE p.session=r.session) AS last
       FROM bot_room r JOIN bot_session s ON s.id=r.session WHERE s.workspace=? ORDER BY last DESC,r.rowid DESC`,
       )
       .all(workspace)
-      .filter((r) => sessions.workspace(r.session) === workspace)
+      .filter((r) =>
+        attached ? attached.has(r.session) : sessions.workspace(r.session) === workspace,
+      )
       .map((r) => ({ ...r, members: JSON.parse(r.members), running: live.has(r.session) }))
   }
   function checkTitle(all, group, except) {
