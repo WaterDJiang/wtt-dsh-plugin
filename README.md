@@ -26,7 +26,7 @@ dsh plugin --profile desktop add 'github:WaterDJiang/wtt-dsh-plugin#knowledge-st
 
 只使用一个插件时，保留该插件的安装地址即可。DSH「发现」仍从 main 上的市场索引选择版本，每个版本对应一个固定提交。
 
-## WTT Bot 0.15.3
+## WTT Bot 0.15.4
 
 群主点名请成员接手时，成员会在原群署名回复，无需开启「团队协作」。清除旧稿涉及单独确认，可选择保留旧版另做新版。
 

@@ -4,7 +4,7 @@ import { deliveryIntent, projectCandidate, taskCommand } from './routes.mjs'
 import { taskKinds, forTask } from './profiles.mjs'
 
 export const changesOriginal = (text) =>
-  /清除|清空|清理掉|删掉|删除|移除|覆盖|替换原|清掉|抹掉/.test(text)
+  /清除|清空|清理掉|删掉|删除|移除|覆盖|替换原|清掉|抹掉|回收站/.test(text)
 
 export const stopRelay = (text) =>
   /不要(?:再|让|叫|找|请|转|派|通知|交给|@|＠)|不用(?:再|让|找|请|@|＠)|别(?:再|让|叫|找|转|派|@|＠)|先别|暂停|取消|停止|只(?:让|要)?(?:小瓦|群主|你)(?:自己)?(?:回答|说|来)|举例|假设|复述|模拟|翻译|不许|别做|不要执行|不用执行|^(?:算了|不用了|不用做|不做了)/u.test(
@@ -217,9 +217,21 @@ export function relayTargets(text, roster, owner) {
   for (const line of clean.split(/[。；;\n]/u)) {
     if (/举例|假设|比如|示例|如果|复述|转述|引用|能否|[?？]/.test(line)) continue
     for (const segment of line.split(/[，,、](?=\s*[@＠])/u)) {
-      const match = segment.match(
-        /^\s*(?:[-*•]|\d{1,2}[.、)）]|[（(]\d{1,2}[)）])?\s*(?:(?:安排如下|分工|交接|执行人|下一节点|下一步|接下来|请|交给|任务分配)[：:\s]*)?(?:[@＠]\s*|由)(.+)$/u,
+      const assignment = segment.match(
+        /(?:需(?:要)?由|改由|交由|再由|仍由|请|交给|安排|委托给|转给|分派给|指派给|麻烦|邀请|让|由)\s*[@＠]\s*(.+)$/u,
       )
+      if (
+        assignment &&
+        /不|别|勿|拒绝|禁止|无|避免|暂停|停止|取消|暂缓|曾经|已经|之前|提到|说过/.test(
+          segment.slice(0, assignment.index),
+        )
+      )
+        continue
+      const match =
+        assignment ||
+        segment.match(
+          /^\s*(?:[-*•]|\d{1,2}[.、)）]|[（(]\d{1,2}[)）])?\s*(?:(?:安排如下|分工|交接|执行人|下一节点|下一步|接下来|请|交给|任务分配)[：:\s]*)?(?:[@＠]\s*|由)(.+)$/u,
+        )
       if (!match) continue
       const person = sorted.find((b) => match[1].startsWith(b.name))
       if (!person || !person.enabled || person.id === owner) continue
@@ -230,12 +242,19 @@ export function relayTargets(text, roster, owner) {
         .replace(/^下一步(?:[一二三两四五六七八九十\d]+件事)?[：:\s①②③④]*/u, '')
         .replace(/^你来|^你先|^你负责/u, '请')
       if (
-        /^(?:先|来|再|现在|继续|直接)?(?:请|麻烦|接手|负责|按|开始|重新|帮忙|执行|回答|回复|补充|清除|删除|清空|清理|写|做|生成|整理|分析|设计|制作|给出|说说|看看|评审|完成|开工|接着|跟进|处理|根据|把|用|帮我|检查|核对|输出)/u.test(
-          rest,
-        ) &&
-        !/^(?:请|麻烦|你|先|现在|也|暂时|直接|\s)*(?:不要|不必|不用|别|勿|暂停|停止|取消|暂缓|等待|等我|先等|不要再)/u.test(
+        /^(?:请|麻烦|你|先|现在|也|暂时|直接|\s)*(?:不|别|勿|暂停|停止|取消|暂缓|等待|等我|先等|无需)/u.test(
           rest,
         )
+      )
+        continue
+      const action =
+        /^(?:先|来|再|现在|继续|直接)?(?:请|麻烦|接手|负责|按|开始|重新|帮忙|执行|回答|回复|补充|清除|删除|清空|清理|写|做|生成|整理|分析|设计|制作|给出|说说|看看|评审|完成|开工|接着|跟进|处理|根据|把|用|帮我|检查|核对|输出)/u
+      if (
+        action.test(rest) ||
+        (!rest && /[@＠]/u.test(segment)) ||
+        (assignment &&
+          /^(?:在|于|将|从|等到|本轮|下一轮|继续|对|进行|协助|跟进|提供|处理)/u.test(rest) &&
+          !/无需|不用|不必|不要|暂停|取消/.test(rest))
       )
         targets.add(person)
     }
