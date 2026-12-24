@@ -2,7 +2,12 @@ import { directiveText } from './story-scope.mjs'
 import { planTurn, withoutMentions, conversationText } from './team-routing.mjs'
 import { deliveryIntent, projectCandidate, taskCommand } from './routes.mjs'
 import { taskKinds, forTask } from './profiles.mjs'
-import { delegatedConsultation, delegationDirective, withoutRoutineChecks } from './delegation.mjs'
+import {
+  delegatedConsultation,
+  delegationDirective,
+  withoutRoutineChecks,
+  previewRequested,
+} from './delegation.mjs'
 
 export const changesOriginal = (text) =>
   /清除|清空|清理掉|删掉|删除|移除|覆盖|替换原|清掉|抹掉|回收站/.test(text)
@@ -74,6 +79,75 @@ function groupRequest(text, plan) {
   return withoutRoutineChecks(request)
 }
 
+// 数量来自用户。用途“适合发布”只在短视频文字方案中消歧，不能当作发布指令。
+export function videoBatch(goal) {
+  const request = goal
+    .normalize('NFKC')
+    .replace(/(?:适合|适于|可供)(?:在[^，。\s]{1,10})?发布的/gu, '适合展示的')
+  if (
+    !/短视频/u.test(request) ||
+    !/^(?:(?:请你?|你|直接|麻烦|帮我|为我|给我|我想|我要|我需要|再|重新)[\s,：:]*){0,6}(?:做|制作|创作|策划|设计|生成|准备|出|写|编写|来)/u.test(
+      request,
+    ) ||
+    /[@＠]|只要|只需|只写|只做|仅做|只出|先写|先做|先出|先给|样稿|样片|选题|编剧|剪辑|渲染|成片|实拍|配音|生图|素材|参考|范例|示例|教程|教学|方案评审|[「“>`]|权限|授权|收费|投放|不要|禁止|先不|别做|别写|等我|等确认|请选择|等你|调用|程序|执行代码|引用|知识库|附件|文件|开通/u.test(
+      request,
+    ) ||
+    delegatedConsultation(request)
+  )
+    return
+  // 明确只指定某类成果时保持原工作台路径。
+  if (
+    /剧本|脚本|分镜|提示词/.test(request) &&
+    !(/剧本|脚本/.test(request) && /分镜/.test(request) && /视频提示词/.test(request))
+  )
+    return
+  const numbers = [...request.matchAll(/([0-9零一二两三四五六七八九十百]+)\s*条/gu)]
+  if (
+    numbers.length !== 1 ||
+    /[0-9一二两三四五六七八九十]\s*[-~–至到、]\s*[0-9一二两三四五六七八九十]+\s*条/u.test(request)
+  )
+    return
+  const n = numbers[0][1].replace('两', '二')
+  const digits = '零一二三四五六七八九'
+  const m = /^([一二三四五六七八九]?)十([一二三四五六七八九]?)$/u.exec(n)
+  const count = m
+    ? (digits.indexOf(m[1]) || 1) * 10 + digits.indexOf(m[2])
+    : /^\d+$/.test(n)
+      ? Number(n)
+      : n.length === 1
+        ? digits.indexOf(n)
+        : 0
+  if (!Number.isSafeInteger(count) || count <= 0) return
+  // 画布是独立写入目标。只有明确、无条件的末句保存指令能触发新建。
+  const wait =
+    /确认|审核|审批|批准|审阅|同意|看过|过目|挑选|选完|先让我|先给我看|选定|挑完|我选|我挑|等到|待我|再决定/.test(
+      request,
+    )
+  const save =
+    !wait &&
+    !/不|无须|无需|别|勿|禁止|仅|只|否|暂缓|算了|等|如果|除非|再说|条件|[“”「」"‘’]/.test(
+      request,
+    ) &&
+    /(?:^|[,。;!\n])\s*(?:请|并且?|直接|再|然后)?(?:把(?:结果|成果|文稿|文字稿|新版))?(?:保存|写入|存到|另存|放到|交付到|存入|放入|落到|落|上)(?:到|至|在)?(?:当前|工作台|创作工作台|我的|这个|该)?画布(?:里|上|中)?[。!.\s]*$/u.test(
+      request,
+    )
+  return {
+    kind: 'writer',
+    stages: [],
+    preview: previewRequested(goal) || wait,
+    goal:
+      goal +
+      '\n本次交付 ' +
+      count +
+      ' 条完整文字方案，每条包含脚本、分镜和视频提示词。保留原稿。仅完成文字，不渲染、不发布。',
+    delegation: {
+      type: 'text',
+      videoCount: count,
+      chatOnly: !save,
+    },
+  }
+}
+
 // 只有当前桌面用户的交付意图能进入任务管线。群消息里的模型发言不作为指令。
 export function groupIntent(text, plan, delegate) {
   if (!plan || plan.error || text.length > 2000 || changesOriginal(text)) return
@@ -82,6 +156,8 @@ export function groupIntent(text, plan, delegate) {
     ? groupRequest(raw, plan)
     : withoutMentions(raw, plan.tagged).replace(/^小瓦[，,：:\s]*/, '')
   let goal = deliveryRequest(request, delegate)
+  const batch = goal && delegate && videoBatch(goal)
+  if (batch) return { goal: batch.goal, kind: batch.kind, chain: batch, project: false }
   if (!goal || (delegate && delegatedConsultation(directiveText(goal)))) return
   // 只在明确要求编剧时将交付物限定为文字，不能据此启动视频生成。
   if (
@@ -178,8 +254,22 @@ const can = (bot, kind) =>
   forTask(bot, kind).rights.includes(kind === 'exam' ? 'publish' : 'write')
 
 // 每次确认都重新读取成员和绑定。临时邀请不修改群名单，授权限本轮。
-export function groupScope(room, roster, plan, request, settings, services, p, delegate) {
-  const intent = !p.quote && groupIntent(p.text, plan, delegate)
+export function groupScope(
+  room,
+  roster,
+  plan,
+  request,
+  settings,
+  services,
+  p,
+  delegate,
+  recovered,
+) {
+  const intent =
+    !p.quote &&
+    (recovered
+      ? { goal: recovered.goal, kind: 'writer', chain: recovered, project: false }
+      : groupIntent(p.text, plan, delegate))
   const guests = plan.tagged.filter((b) => !room.members.includes(b.id))
   const local = roster.filter((b) => room.members.includes(b.id))
   let lead
@@ -223,12 +313,16 @@ export function groupScope(room, roster, plan, request, settings, services, p, d
   const textOnly =
     !!intent?.chain?.delegation ||
     !!(delegate && !guests.length && intent?.kind === 'writer' && intent.chain?.stages.length)
-  if (textOnly && guests.length && intent.chain.delegation.previous)
+  if (textOnly && guests.length && (intent.chain.delegation.previous || recovered))
     throw Error('原稿的群内创作成员无法接续，不会向群外转交原稿')
   const binding = intent && settings.binding(room.session)
   const needCanvas = !(
     textOnly &&
-    (guests.length || intent.chain.preview || intent.chain.needsTopic || binding.readOnly)
+    (guests.length ||
+      intent.chain.delegation?.chatOnly ||
+      intent.chain.preview ||
+      intent.chain.needsTopic ||
+      binding.readOnly)
   )
   if (guests.length && request?.invite !== signature) {
     const choice = { invite: signature, names: guests.map((b) => b.name) }

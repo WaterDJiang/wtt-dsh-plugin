@@ -7,6 +7,8 @@ import {
   reviseText,
   mayDelegate,
 } from './delegation.mjs'
+import { recentChatDraft } from './chat-draft.mjs'
+import { chief } from './team-routing.mjs'
 import { routeFor } from './generation.mjs'
 import { dispatcher, operation } from './dispatch.mjs'
 import { orchestrator } from './orchestrator.mjs'
@@ -109,7 +111,7 @@ function summary(job) {
     }),
     ...(job.delegation && {
       delegated: job.delegation.type,
-      amended: !!job.delegation.previous,
+      amended: !!(job.delegation.previous || job.delegation.chatSeq),
       outputTitle: job.draft?.title,
       clarification: !!job.clarification,
       memoryIssue: job.memoryIssue,
@@ -657,6 +659,13 @@ export function jobs(ctx, db, sessions, services, settings, matchesIM) {
       const old = row && JSON.parse(row.data)
       if (
         old?.delegation &&
+        // 群里只能修订当前话题的交付。普通对话、另一批聊天稿或新委托之后不能取旧任务。
+        (roomRevision == null ||
+          (old.turn &&
+            old.turn ===
+              db
+                .prepare("SELECT max(seq) AS seq FROM bot_post WHERE session=? AND stage='user'")
+                .get(session).seq)) &&
         old.draft?.markdown &&
         ['review', 'completed'].includes(old.phase) &&
         old.team.binding === live.revision &&
@@ -725,6 +734,39 @@ export function jobs(ctx, db, sessions, services, settings, matchesIM) {
       throw Error('委托或项目已变化，未继续执行')
     if (d.requiresBackground && !d.background)
       throw Error('本次没有保留文件内容，请重新 @ 原文件并发送要求')
+    if (d.chatSeq) {
+      // 任务只保存消息编号，每次生成和重试都重新核对原始轮次，不能把旧稿混进可执行目标。
+      const room = db.prepare('SELECT * FROM bot_room WHERE session=?').get(job.sessionId)
+      if (
+        !room ||
+        !job.team.supervisor ||
+        job.team.guest ||
+        job.team.roomRevision !== room.revision
+      )
+        throw Error('原群或成员已变化，未读取旧稿')
+      room.members = JSON.parse(room.members)
+      const rows = db
+        .prepare(
+          'SELECT * FROM bot_post WHERE session=? AND seq<? AND created>? ORDER BY seq DESC LIMIT 24',
+        )
+        .all(job.sessionId, job.turn, Date.now() - 86400000)
+        .map(({ data, ...row }) => ({ ...row, ...JSON.parse(data) }))
+      const draft = recentChatDraft(
+        rows,
+        room,
+        [chief, ...settings.profiles(job.workspace)],
+        {
+          room: room.revision,
+          revision: live.revision,
+          project: live.projectId,
+          canvas: live.canvas?.canvasId,
+        },
+        d.chatSeq,
+      )
+      if (!draft?.markdown || (draft.writerId && draft.writerId !== job.botId))
+        throw Error('本群旧稿或执行成员已变化，请重新指定原稿')
+      Object.defineProperty(d, 'chatDraft', { value: draft.markdown, configurable: true })
+    }
     if (!d.previous) return
     const prior = find(d.previous.id, job.sessionId, job.workspace)
     await rules.verifyEvidence(prior, signal)
@@ -853,8 +895,7 @@ export function jobs(ctx, db, sessions, services, settings, matchesIM) {
           throw Error('项目或授权已变化，请重新发起')
       }
       const job = await team.create(sessionId, workspace, rpc, chosen, signal)
-      if (job.team.supervisor && job.delegation && group.request)
-        job.team.request = group.request()
+      if (job.team.supervisor && job.delegation && group.request) job.team.request = group.request()
       if (
         delegated &&
         (chosen.delegation || chosen.project) &&

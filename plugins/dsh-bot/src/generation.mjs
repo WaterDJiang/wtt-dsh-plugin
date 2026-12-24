@@ -262,8 +262,15 @@ export async function structured(ctx, route, maxTokens, instructions, payload, b
   let result
   try {
     if (payload.task === 'wtt-owner-review') {
-      const line = out.trim().match(/^(accept|revise|ask)[ \t]*\r?\n([^\r\n]{1,600})$/u)
-      if (line) return { action: line[1], reason: line[2] }
+      // 群主有时把结论和理由放在一行，只接受唯一、完整的结论。
+      if (/^(accept|revise|ask)$/.test(out.trim())) {
+        throw Object.assign(Error('验收缺少理由'), { verdict: out.trim() })
+      }
+      const line = out
+        .trim()
+        .match(/^(accept|revise|ask)(?:[ \t]*\r?\n[ \t]*|[ \t]+|[：:][ \t]*)([^\r\n]{1,600})$/u)
+      if (line && line[2].trim() && !/\b(?:accept|revise|ask)\b/iu.test(line[2]))
+        return { action: line[1], reason: line[2].trim() }
     }
     // 长文独立于元数据，避免正文中的引号、换行和代码使 JSON 失效。
     if (
@@ -287,7 +294,8 @@ export async function structured(ctx, route, maxTokens, instructions, payload, b
         .replace(/^\x60{3}(?:json)?\s*/i, '')
         .replace(/\s*\x60{3}$/, ''),
     )
-  } catch {
+  } catch (error) {
+    if (error.verdict) throw error
     throw Error('模型未返回完整的结构化内容，请检查模型和要求后重试')
   }
   return result

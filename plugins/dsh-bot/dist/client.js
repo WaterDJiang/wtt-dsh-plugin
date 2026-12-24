@@ -8639,11 +8639,51 @@ function groupRequest(text, plan) {
     );
   return withoutRoutineChecks(request);
 }
+function videoBatch(goal) {
+  const request = goal.normalize("NFKC").replace(/(?:适合|适于|可供)(?:在[^，。\s]{1,10})?发布的/gu, "\u9002\u5408\u5C55\u793A\u7684");
+  if (!/短视频/u.test(request) || !/^(?:(?:请你?|你|直接|麻烦|帮我|为我|给我|我想|我要|我需要|再|重新)[\s,：:]*){0,6}(?:做|制作|创作|策划|设计|生成|准备|出|写|编写|来)/u.test(
+    request
+  ) || /[@＠]|只要|只需|只写|只做|仅做|只出|先写|先做|先出|先给|样稿|样片|选题|编剧|剪辑|渲染|成片|实拍|配音|生图|素材|参考|范例|示例|教程|教学|方案评审|[「“>`]|权限|授权|收费|投放|不要|禁止|先不|别做|别写|等我|等确认|请选择|等你|调用|程序|执行代码|引用|知识库|附件|文件|开通/u.test(
+    request
+  ) || delegatedConsultation(request))
+    return;
+  if (/剧本|脚本|分镜|提示词/.test(request) && !(/剧本|脚本/.test(request) && /分镜/.test(request) && /视频提示词/.test(request)))
+    return;
+  const numbers = [...request.matchAll(/([0-9零一二两三四五六七八九十百]+)\s*条/gu)];
+  if (numbers.length !== 1 || /[0-9一二两三四五六七八九十]\s*[-~–至到、]\s*[0-9一二两三四五六七八九十]+\s*条/u.test(request))
+    return;
+  const n = numbers[0][1].replace("\u4E24", "\u4E8C");
+  const digits = "\u96F6\u4E00\u4E8C\u4E09\u56DB\u4E94\u516D\u4E03\u516B\u4E5D";
+  const m = /^([一二三四五六七八九]?)十([一二三四五六七八九]?)$/u.exec(n);
+  const count = m ? (digits.indexOf(m[1]) || 1) * 10 + digits.indexOf(m[2]) : /^\d+$/.test(n) ? Number(n) : n.length === 1 ? digits.indexOf(n) : 0;
+  if (!Number.isSafeInteger(count) || count <= 0) return;
+  const wait = /确认|审核|审批|批准|审阅|同意|看过|过目|挑选|选完|先让我|先给我看|选定|挑完|我选|我挑|等到|待我|再决定/.test(
+    request
+  );
+  const save = !wait && !/不|无须|无需|别|勿|禁止|仅|只|否|暂缓|算了|等|如果|除非|再说|条件|[“”「」"‘’]/.test(
+    request
+  ) && /(?:^|[,。;!\n])\s*(?:请|并且?|直接|再|然后)?(?:把(?:结果|成果|文稿|文字稿|新版))?(?:保存|写入|存到|另存|放到|交付到|存入|放入|落到|落|上)(?:到|至|在)?(?:当前|工作台|创作工作台|我的|这个|该)?画布(?:里|上|中)?[。!.\s]*$/u.test(
+    request
+  );
+  return {
+    kind: "writer",
+    stages: [],
+    preview: previewRequested(goal) || wait,
+    goal: goal + "\n\u672C\u6B21\u4EA4\u4ED8 " + count + " \u6761\u5B8C\u6574\u6587\u5B57\u65B9\u6848\uFF0C\u6BCF\u6761\u5305\u542B\u811A\u672C\u3001\u5206\u955C\u548C\u89C6\u9891\u63D0\u793A\u8BCD\u3002\u4FDD\u7559\u539F\u7A3F\u3002\u4EC5\u5B8C\u6210\u6587\u5B57\uFF0C\u4E0D\u6E32\u67D3\u3001\u4E0D\u53D1\u5E03\u3002",
+    delegation: {
+      type: "text",
+      videoCount: count,
+      chatOnly: !save
+    }
+  };
+}
 function groupIntent(text, plan, delegate) {
   if (!plan || plan.error || text.length > 2e3 || changesOriginal(text)) return;
   const raw = text.trim().replace(/[@＠]小小瓦(?=[，,:：\s]|$)/gu, "\u5C0F\u5C0F\u74E6");
   const request = delegate ? groupRequest(raw, plan) : withoutMentions(raw, plan.tagged).replace(/^小瓦[，,：:\s]*/, "");
   let goal = deliveryRequest(request, delegate);
+  const batch = goal && delegate && videoBatch(goal);
+  if (batch) return { goal: batch.goal, kind: batch.kind, chain: batch, project: false };
   if (!goal || delegate && delegatedConsultation(directiveText(goal))) return;
   if (/短视频/.test(goal) && /(?:帮我|给我|先|负责|担任|当|做)(?:做|当)?编剧/.test(goal) && !/剧本|脚本|生成视频|制作成片/.test(goal))
     goal += "\n\u53EA\u4EA4\u4ED8\u6587\u5B57\u5267\u672C\u3002";
@@ -9469,10 +9509,19 @@ function Chat({
             role: "group",
             "aria-label": "\u786E\u8BA4\u672C\u6B21\u5206\u5DE5",
             children: [
-              /* @__PURE__ */ (0, import_jsx_runtime19.jsx)("b", { children: choice.names ? "\u9080\u8BF7\u7FA4\u5916\u6210\u5458\u53C2\u4E0E\u672C\u8F6E\uFF1F" : choice.empty ? "\u8FD9\u4E2A\u9879\u76EE\u8FD8\u6CA1\u6709\u753B\u5E03" : choice.boards ? "\u9009\u62E9\u753B\u5E03\u540E\u7EE7\u7EED" : choice.kind === "hold" ? "\u5F85\u4F60\u786E\u8BA4" : "\u8865\u5145\u540E\u7EE7\u7EED" }),
+              /* @__PURE__ */ (0, import_jsx_runtime19.jsx)("b", { children: choice.drafts ? "\u9009\u62E9\u8981\u91CD\u505A\u7684\u539F\u7A3F" : choice.names ? "\u9080\u8BF7\u7FA4\u5916\u6210\u5458\u53C2\u4E0E\u672C\u8F6E\uFF1F" : choice.empty ? "\u8FD9\u4E2A\u9879\u76EE\u8FD8\u6CA1\u6709\u753B\u5E03" : choice.boards ? "\u9009\u62E9\u753B\u5E03\u540E\u7EE7\u7EED" : choice.kind === "hold" ? "\u5F85\u4F60\u786E\u8BA4" : "\u8865\u5145\u540E\u7EE7\u7EED" }),
               /* @__PURE__ */ (0, import_jsx_runtime19.jsx)("small", { children: choice.label }),
               choice.names && /* @__PURE__ */ (0, import_jsx_runtime19.jsx)("small", { children: "\u4EC5\u5171\u4EAB\u672C\u8F6E\u4EFB\u52A1\u548C\u6240\u9700\u8D44\u6599\uFF0C\u4E0D\u52A0\u5165\u7FA4\u804A\u3002" }),
-              choice.boards ? choice.boards.map((b, i) => /* @__PURE__ */ (0, import_jsx_runtime19.jsxs)(
+              choice.drafts ? choice.drafts.map((d) => /* @__PURE__ */ (0, import_jsx_runtime19.jsx)(
+                import_dsh_client_ui_primitives13.Button,
+                {
+                  size: "sm",
+                  disabled: busy,
+                  onClick: () => answer(choice, { draftSeq: d.seq }),
+                  children: d.title
+                },
+                d.seq
+              )) : choice.boards ? choice.boards.map((b, i) => /* @__PURE__ */ (0, import_jsx_runtime19.jsxs)(
                 import_dsh_client_ui_primitives13.Button,
                 {
                   size: "sm",

@@ -193,6 +193,13 @@ export async function respond(ctx, services, task, update, check) {
           : '')
       : steps[stage],
     skills?.text || '',
+    task.sharedSession &&
+    !task.memoryInput &&
+    !data.quoted &&
+    !data.discussionBeforeWork &&
+    ['answer', 'contribute', 'summary'].includes(stage)
+      ? '本地群聊中，普通创作取舍由群主决定。用户已委托时，一次给出职责内的完整内容。按用户指定的总数逐条完成，群主自行筛选和排序，不让用户挑编号或再发指令。历史回复里的推荐、提问和示例不能缩小用户要求。技能支持自动模式时自行处理常规选择。只讨论时不执行，人工审批、资料权限、费用、外发和覆盖删除仍须本人授权。适合发布只描述用途，不授权生成媒体或发布。'
+      : '',
     ...(needsSource
       ? [
           '没有已选择的原文。此时只可以说明自己的能力、澄清用户问题或解释如何在右侧的任务里选择资料。不要给出事实结论，也不要编造任何资料和引用。',

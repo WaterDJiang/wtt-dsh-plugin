@@ -128,7 +128,7 @@ export function policy(ctx, sessions, services, settings, verifyTeam, matchesIM)
     const options = effective(profile, data.options)
     const binding = settings.binding(sessionId)
     if (binding.revision !== bindingRevision) throw Error('选择已发生变化，请刷新')
-    let target = binding.canvas
+    let target = data.chatOnly === true && kind === 'writer' ? null : binding.canvas
     if (data.once) {
       if (parent || data.revise || data.useSource || kind === 'exam')
         throw Error('请选择原稿所在工作区')

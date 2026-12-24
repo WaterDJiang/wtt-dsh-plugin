@@ -251,6 +251,8 @@ export function reviseText(previous, text) {
     lead: { id: previous.botId, revision: previous.botRevision },
     delegation: {
       type: previous.delegation.type,
+      ...(previous.delegation.videoCount && { videoCount: previous.delegation.videoCount }),
+      ...(previous.delegation.chatOnly && { chatOnly: true }),
       original: base,
       feedback: text.trim(),
       previous: { id: previous.id, title: previous.draft.title },

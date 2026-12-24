@@ -1,5 +1,6 @@
 import { memoryIntent } from './dialogue-memory.mjs'
-import { delegatedText, topicReply } from './delegation.mjs'
+import { recentChatDraft } from './chat-draft.mjs'
+import { delegatedText, topicReply, previewRequested } from './delegation.mjs'
 import { deliveryIntent, projectCandidate } from './routes.mjs'
 import { canvasApprovals } from './canvas-approval.mjs'
 import {
@@ -13,6 +14,7 @@ import {
   resumeWork,
   stopRelay,
   waitForConfirmation,
+  videoBatch,
 } from './group-work.mjs'
 import { chief, membersFor, planTurn, validateGroup, withoutMentions } from './team-routing.mjs'
 import { respond, verifySources } from './team-model.mjs'
@@ -660,6 +662,63 @@ export function team(ctx, db, sessions, services, settings, tasks) {
       delegated && !open.length && !answer && !plan.tagged.length && redoRequest.test(text)
         ? tasks.delegatedIntent(session, text, room.revision)
         : undefined
+    // 有卡时只修订紧邻的有效任务。无卡成稿在同群、同绑定中重建文字委托。
+    let recovered
+    if (
+      delegated &&
+      !held &&
+      !redo &&
+      !plan.tagged.length &&
+      redoRequest.test(text) &&
+      (!open.length || answer?.kind === 'draft')
+    ) {
+      const rows = db
+        .prepare('SELECT * FROM bot_post WHERE session=? AND created>? ORDER BY seq DESC LIMIT 24')
+        .all(session, Date.now() - 86400000)
+        .map(unpack)
+      const selected = answer?.kind === 'draft' ? p.choice?.draftSeq : undefined
+      if (
+        answer &&
+        (answer.data.last !== rows[0]?.seq ||
+          !answer.data.ask.drafts.some((d) => d.seq === selected))
+      )
+        throw Error('候选稿件或对话已变化，请取消待办后重新指定原稿')
+      const draft = recentChatDraft(rows, room, roster, stamp, selected)
+      if (draft?.ambiguous) {
+        const ask = { drafts: draft.choices }
+        const questionId = inbox.open(session, workspace, turn, 'draft', key, {
+          input: { text, turn, collaborate: p.collaborate, signature: p.signature },
+          ask,
+          last: rows[0].seq,
+        })
+        return { ask: { ...ask, questionId } }
+      }
+      if (answer && !draft) throw Error('稿件已变化，请取消待办后重新指定原稿')
+      if (draft) {
+        const writer = draft.writerId && roster.find((b) => b.id === draft.writerId)
+        const batch = videoBatch(draft.goal)
+        const ordinary = delegatedText(draft.goal)
+        const goal =
+          (batch?.goal || draft.goal) +
+          '\n本轮要求：' +
+          text +
+          ' 沿用原要求和反馈，整批重做，原稿保留。'
+        recovered = {
+          kind: 'writer',
+          stages: [],
+          goal,
+          preview: previewRequested(draft.goal),
+          ...(writer && { lead: { id: writer.id, revision: writer.revision } }),
+          delegation: {
+            type: ordinary?.delegation?.type === 'outline' ? 'outline' : 'text',
+            ...batch?.delegation,
+            chatOnly: true,
+            chatSeq: draft.seq,
+            feedback: text,
+          },
+        }
+      }
+    }
     const previous = answer?.data.resume
     if (previous) {
       const original = planTurn(room, roster, previous.goal, false)
@@ -678,6 +737,7 @@ export function team(ctx, db, sessions, services, settings, tasks) {
       !answer &&
       !held &&
       !redo &&
+      !recovered &&
       !topic &&
       !plan.tagged.length &&
       text.length <= 700 &&
@@ -735,8 +795,10 @@ export function team(ctx, db, sessions, services, settings, tasks) {
       inbox.consume(open[0].id, null, 'cancelled')
       return { turn, work: true }
     }
-    if (localGroup && !resumed && !redo && redoRequest.test(text))
-      throw Error('请指定要另做新版的成果和要求，原稿会保留')
+    if (localGroup && !resumed && !recovered && !redo && redoRequest.test(text))
+      throw Error(
+        '没找到可直接重做的原稿。请指定内容，例如「重做上一批 10 条短视频脚本」，原稿会保留。',
+      )
     const requestText = resumed?.goal || intent?.task || text
     const dispatchPlan = resumed?.plan || plan
     const scope =
@@ -783,6 +845,7 @@ export function team(ctx, db, sessions, services, settings, tasks) {
                   return { ...job, goal: job.goal + '\n课程主题：' + subject, needsTopic: false }
                 }
               : undefined,
+            recovered,
           )
         : {}
     if (scope.ask) {
@@ -1652,7 +1715,11 @@ export function team(ctx, db, sessions, services, settings, tasks) {
           const { invite, revision } = pending.data.ask
           if (pending.kind === 'invite' && p.invite !== invite) throw Error('请明确邀请群外成员')
           return start(
-            { ...input, sessionId: session, choice: { invite, revision, canvasId: p.canvasId } },
+            {
+              ...input,
+              sessionId: session,
+              choice: { invite, revision, canvasId: p.canvasId, draftSeq: p.draftSeq },
+            },
             workspace,
             null,
             null,

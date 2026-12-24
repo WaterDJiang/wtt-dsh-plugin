@@ -936,19 +936,32 @@ export function Chat({
                   aria-label="确认本次分工"
                 >
                   <b>
-                    {choice.names
-                      ? '邀请群外成员参与本轮？'
-                      : choice.empty
-                        ? '这个项目还没有画布'
-                        : choice.boards
-                          ? '选择画布后继续'
-                          : choice.kind === 'hold'
-                            ? '待你确认'
-                            : '补充后继续'}
+                    {choice.drafts
+                      ? '选择要重做的原稿'
+                      : choice.names
+                        ? '邀请群外成员参与本轮？'
+                        : choice.empty
+                          ? '这个项目还没有画布'
+                          : choice.boards
+                            ? '选择画布后继续'
+                            : choice.kind === 'hold'
+                              ? '待你确认'
+                              : '补充后继续'}
                   </b>
                   <small>{choice.label}</small>
                   {choice.names && <small>仅共享本轮任务和所需资料，不加入群聊。</small>}
-                  {choice.boards ? (
+                  {choice.drafts ? (
+                    choice.drafts.map((d) => (
+                      <Button
+                        key={d.seq}
+                        size="sm"
+                        disabled={busy}
+                        onClick={() => answer(choice, { draftSeq: d.seq })}
+                      >
+                        {d.title}
+                      </Button>
+                    ))
+                  ) : choice.boards ? (
                     choice.boards.map((b, i) => (
                       <Button
                         key={b.id}
