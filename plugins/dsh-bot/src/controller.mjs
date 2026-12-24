@@ -52,19 +52,26 @@ export function controller(ctx, db, sessions, skillHome) {
     if (action === 'team.pluginDecision') return services.plugins.decide(sessionId, p.id, p.allow)
     if (action?.startsWith('im.')) return im.manage(p, workspace, signal)
     if (action === 'capabilities') return operations.list(sessionId, p.botId)
-    if (action === 'space.list') {
-      if (p.initialize) await places.initialize(workspace, sessionId, signal)
-      return places.list(workspace, sessionId)
-    }
-    if (action === 'space.select') return places.select(workspace, sessionId, p, signal)
-    if (action === 'space.permission') {
-      if (typeof p.readOnly !== 'boolean' || p.confirmed !== true)
-        throw Error('请先确认本次权限选择')
-      await settings.bind(sessionId, { revision: p.revision }, signal, {
-        readOnly: p.readOnly,
-        reviewTeam: p.reviewTeam === true,
-      })
-      return places.list(workspace, sessionId)
+    if (['space.list', 'space.select', 'space.permission'].includes(action)) {
+      const canDelegate = chats.canDelegate(sessionId)
+      if (action === 'space.list' && p.initialize)
+        await places.initialize(workspace, sessionId, signal)
+      if (action === 'space.permission') {
+        if (typeof p.readOnly !== 'boolean' || p.confirmed !== true)
+          throw Error('请先确认本次权限选择')
+        if (p.delegated === true && (!canDelegate || p.readOnly || p.reviewTeam))
+          throw Error('全权委托仅限小瓦主对话和群聊，请单独选择此交付方式')
+        await settings.bind(sessionId, { revision: p.revision }, signal, {
+          readOnly: p.readOnly,
+          reviewTeam: p.reviewTeam === true,
+          delegated: p.delegated === true,
+        })
+      }
+      const state =
+        action === 'space.select'
+          ? await places.select(workspace, sessionId, p, signal)
+          : places.list(workspace, sessionId)
+      return { ...state, canDelegate }
     }
     if (action === 'channel.info' || action === 'channel.save')
       return channel.manage(p, workspace, signal)

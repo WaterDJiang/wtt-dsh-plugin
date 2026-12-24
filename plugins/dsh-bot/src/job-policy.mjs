@@ -87,6 +87,17 @@ export function policy(ctx, sessions, services, settings, verifyTeam, matchesIM)
           throw Error('微信接待或工作位置已变化，请在「管理 → 第三方连接」核对后另建任务')
       }
       const live = settings.binding(sessionId)
+      if (
+        job.delegation &&
+        (!job.draft || job.automatic || job.channel || job.platform) &&
+        (live.delegated !== true ||
+          live.readOnly ||
+          live.reviewTeam ||
+          live.revision !== job.team?.binding ||
+          job.platform ||
+          job.channel)
+      )
+        throw Error('全权委托或工作区已变化，请核对后重新发起')
       if (job.automatic && job.phase === 'publishing' && live.revision !== job.team.binding)
         throw Error('自动交付前工作区权限发生变化，请核对')
       if (job.phase === 'publishing' && live.readOnly) throw Error('当前对话仅允许预览')
@@ -333,7 +344,31 @@ export function policy(ctx, sessions, services, settings, verifyTeam, matchesIM)
             job,
             signal,
           )
-    if (
+    if (job.delegation && services.memory?.preferences) {
+      // 当前对话的偏好只交给最终执笔人，不随成员分工跨模型传递。群内不再重复召回。
+      if (
+        job.assignment?.final &&
+        !job.team?.guest &&
+        !job.platform &&
+        !job.channel &&
+        profile.rights.includes('memory') &&
+        (!profile.model ||
+          same(ctx.get('agentDefaultModel')?.currentSelection(), route, ['provider', 'model']))
+      ) {
+        const shared = await services.memory.preferences(
+          job.sessionId,
+          job.goal,
+          signal,
+          profile.id,
+        )
+        const known = new Set(knowledge.notes.map((note) => note.body))
+        for (const row of shared)
+          if (!known.has(row.body)) {
+            known.add(row.body)
+            knowledge.notes.push(row)
+          }
+      }
+    } else if (
       job.team?.roomRevision != null &&
       !job.team.guest &&
       !job.platform &&
@@ -355,6 +390,11 @@ export function policy(ctx, sessions, services, settings, verifyTeam, matchesIM)
     }
     const beforeSend = async () => {
       await verifyEvidence(job, signal, true, knowledge.epoch)
+      if (
+        job.delegation &&
+        !same(await routeFor(ctx, profile), route, ['provider', 'model', 'reasoningEffort'])
+      )
+        throw Error('委托的模型已更改，未继续发送')
       if (job.source && currentHead(job) !== job.seenHead) throw Error('原稿已有新版本，需重新核对')
       progress('正在生成')
     }
@@ -363,6 +403,9 @@ export function policy(ctx, sessions, services, settings, verifyTeam, matchesIM)
       profile,
       signal,
       job.goal + ' ' + (job.assignment?.instruction || ''),
+      job.delegation && {
+        outline: job.delegation.type === 'outline' || job.assignment?.step === '大纲',
+      },
     )
     const guidance = skills?.text || ''
     job.usedSkills = skills?.used
@@ -404,7 +447,7 @@ export function policy(ctx, sessions, services, settings, verifyTeam, matchesIM)
       ctx,
       route,
       job,
-      { sources, notes: knowledge.notes, profile, beforeSend, guidance },
+      { sources, notes: knowledge.notes, profile, beforeSend, guidance, progress },
       signal,
     )
     if (draft.kind === 'writer' && market) {

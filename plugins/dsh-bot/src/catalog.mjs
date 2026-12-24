@@ -155,9 +155,11 @@ export function preferences(db, services) {
       libraries: previous.libraries || [],
       readOnly: !!previous.readOnly,
       ...(previous.reviewTeam ? { reviewTeam: true } : {}),
+      ...(previous.delegated === true ? { delegated: true } : {}),
       spaceRevision: previous.spaceRevision || 0,
       ...space,
     }
+    if (!next.delegated || next.reviewTeam || next.readOnly) delete next.delegated
     if (!Object.hasOwn(selection, 'canvas') && !Object.hasOwn(selection, 'source')) {
       next.canvas = previous.canvas
       next.source = previous.source

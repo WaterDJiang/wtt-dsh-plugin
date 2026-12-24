@@ -31,6 +31,11 @@ export function SpacePicker({ api, sessionId, open, request, clear, renderFactor
   const projects = state?.projects || []
   const active = projects.find((p) => p.id === chosen)
   const revision = state?.binding.revision
+  const delegated = state?.binding.delegated === true
+  useEffect(() => {
+    if (revision === undefined) return
+    window.dispatchEvent(new CustomEvent('wtt-delegation', { detail: { sessionId, delegated } }))
+  }, [sessionId, revision, delegated])
   const once = request?.type === 'once'
   const close = () => {
     ticket.current++
@@ -268,11 +273,26 @@ export function SpacePicker({ api, sessionId, open, request, clear, renderFactor
     folder: '选择本地文件夹',
     permission: '交付方式',
   }
-  const link = (title, fn) => (
-    <Button size="sm" variant="ghost" disabled={busy} onClick={fn}>
+  const link = (title, fn, selected) => (
+    <Button size="sm" variant="ghost" disabled={busy} onClick={fn} aria-pressed={selected}>
       {title}
     </Button>
   )
+  const mode = state?.binding.readOnly
+    ? '仅预览'
+    : state?.binding.reviewTeam
+      ? '交付前确认'
+      : delegated
+        ? '全权委托'
+        : '按已有授权执行'
+  const permission = (title, options) => {
+    const selected = title.startsWith(mode)
+    return link(
+      title,
+      selected ? close : () => save({ readOnly: false, ...options }, 'space.permission'),
+      selected,
+    )
+  }
   const boards = resources?.boards || []
   return (
     <>
@@ -288,14 +308,7 @@ export function SpacePicker({ api, sessionId, open, request, clear, renderFactor
           <span>{label}</span>
           <Glyph name="down" size={12} />
         </Button>
-        {link(
-          state?.binding.readOnly
-            ? '仅预览'
-            : state?.binding.reviewTeam
-              ? '交付前确认'
-              : '按已有授权执行',
-          () => begin('permission'),
-        )}
+        {link(mode, () => begin('permission'))}
       </div>
       {systemPicker}
       {!page && error && <span role="alert">{error}</span>}
@@ -432,13 +445,15 @@ export function SpacePicker({ api, sessionId, open, request, clear, renderFactor
             {page === 'permission' && (
               <>
                 <small>当前对话的文稿、课件和出题任务</small>
-                {link('按已有授权执行 · 多步创作自动交付', () =>
-                  save({ readOnly: false }, 'space.permission'),
+                {state?.canDelegate && (
+                  <>
+                    {permission('全权委托 · 小瓦代你决策、分工和验收', { delegated: true })}
+                    <small>仅本对话生效。新增费用、外发、覆盖删除和权限变更仍需确认。</small>
+                  </>
                 )}
-                {link('交付前确认 · 多步创作只确认一次', () =>
-                  save({ readOnly: false, reviewTeam: true }, 'space.permission'),
-                )}
-                {link('仅预览 · 禁止交付', () => save({ readOnly: true }, 'space.permission'))}
+                {permission('按已有授权执行 · 多步创作自动交付')}
+                {permission('交付前确认 · 多步创作只确认一次', { reviewTeam: true })}
+                {permission('仅预览 · 禁止交付', { readOnly: true })}
               </>
             )}
             {page === 'manage' && resources && (

@@ -41,6 +41,14 @@ function Brand() {
 }
 
 export function apply(ctx) {
+  const delegated = new Set()
+  function modeChanged({ detail }) {
+    if (!detail?.sessionId) return
+    if (detail.delegated) delegated.add(detail.sessionId)
+    else delegated.delete(detail.sessionId)
+  }
+  window.addEventListener('wtt-delegation', modeChanged)
+  ctx.on('dispose', () => window.removeEventListener('wtt-delegation', modeChanged))
   const refreshTeam = new Set()
   const drafts = new Map()
   const read = new Map()
@@ -184,7 +192,7 @@ export function apply(ctx) {
     useEffect(() => {
       if (!mine || team) return
       const source = ctx.sessions.binding(sessionId)?.eventSource
-      if (source) return watchCommands(source, open, requestSpace)
+      if (source) return watchCommands(source, open, requestSpace, () => delegated.has(sessionId))
     }, [mine, sessionId, team])
     if (!mine) return null
     return (

@@ -1100,3 +1100,13 @@
 }
 .wb-tasks .wb-content article.wt-turn-task > small {display:block;margin-block:6px}
 .wb-tasks .wb-content article.wt-turn-task .wt-step-actions {justify-content:flex-start}
+.wt-turn-task .wt-result {
+  max-height: min(52vh, 560px);
+  overflow: auto;
+  overflow-wrap: anywhere;
+  line-height: 1.65;
+  padding: 4px 6px 12px 0;
+  border-bottom: 1px solid var(--wt-rule);
+}
+.wt-turn-task .wt-result :is(h1,h2,h3) { font-size: 1.08em; line-height: 1.45; }
+.wt-turn-task .wt-result h1 { font-size: 1.2em; }

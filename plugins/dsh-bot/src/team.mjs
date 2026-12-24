@@ -1,4 +1,6 @@
 import { memoryIntent } from './dialogue-memory.mjs'
+import { delegatedText, topicReply } from './delegation.mjs'
+import { deliveryIntent, projectCandidate } from './routes.mjs'
 import { canvasApprovals } from './canvas-approval.mjs'
 import {
   changesOriginal,
@@ -12,7 +14,7 @@ import {
   stopRelay,
   waitForConfirmation,
 } from './group-work.mjs'
-import { chief, membersFor, planTurn, validateGroup } from './team-routing.mjs'
+import { chief, membersFor, planTurn, validateGroup, withoutMentions } from './team-routing.mjs'
 import { respond, verifySources } from './team-model.mjs'
 import { taskKinds } from './profiles.mjs'
 import { randomUUID } from 'node:crypto'
@@ -554,7 +556,9 @@ export function team(ctx, db, sessions, services, settings, tasks) {
           signature: plan.signature,
         }
       : undefined
-    const held = localGroup && waitForConfirmation(text, room, roster)
+    const delegated = localGroup && settings.binding(session).delegated === true
+    const recognize = delegated ? delegatedText : undefined
+    const held = localGroup && waitForConfirmation(text, room, roster, recognize)
     const key = localGroup && scopeKey(room, roster)
     const open = localGroup ? inbox.list(session, workspace, key) : []
     let answer = explicit
@@ -611,7 +615,29 @@ export function team(ctx, db, sessions, services, settings, tasks) {
         throw Error('中间有新要求，请从待办核对原委托再确认')
       answer = open[0]
     }
+    // 只有紧邻的一条待补主题委托能接收没有“主题是…”前缀的短回答。
+    const topic = delegated && open.length === 1 && open[0].data.needsTopic
+    if (
+      topic &&
+      !answer &&
+      !held &&
+      !plan.together &&
+      !plan.tagged.length &&
+      topicReply(text.replace(/^补充(?:要求)?[，,：:\s]*/u, '')) &&
+      !deliveryIntent(text) &&
+      !projectCandidate(text)
+    ) {
+      const last = db
+        .prepare('SELECT * FROM bot_post WHERE session=? ORDER BY seq DESC LIMIT 1')
+        .get(session)
+      if (last?.status === 'done' && unpack(last).pending?.questionId === open[0].id)
+        answer = open[0]
+    }
     let resumed
+    const redo =
+      delegated && !open.length && !answer && !plan.tagged.length && redoRequest.test(text)
+        ? tasks.delegatedIntent(session, text, room.revision)
+        : undefined
     const previous = answer?.data.resume
     if (previous) {
       const original = planTurn(room, roster, previous.goal, false)
@@ -629,6 +655,8 @@ export function team(ctx, db, sessions, services, settings, tasks) {
       localGroup &&
       !answer &&
       !held &&
+      !redo &&
+      !topic &&
       !plan.tagged.length &&
       text.length <= 700 &&
       mayResume(text)
@@ -644,9 +672,9 @@ export function team(ctx, db, sessions, services, settings, tasks) {
           )
           .get(session, workspace)
         const waiting = open.filter((q) => q.kind === 'hold' || q.kind === 'clarify')
-        if (waiting.length > 1 && (redoRequest.test(text) || !groupIntent(text, plan)))
+        if (waiting.length > 1 && (redoRequest.test(text) || !groupIntent(text, plan, recognize)))
           throw Error('有多项待办，请点选要继续的委托')
-        resumed = resumeWork(rows, text, room, roster, stamp.revision, lastJob.seq || 0)
+        resumed = resumeWork(rows, text, room, roster, stamp.revision, lastJob.seq || 0, recognize)
         // 另做一版只限紧邻的真实交付，不能把“继续”解释成重新下单。
         if (!resumed && redoRequest.test(text)) {
           const last = rows[0]
@@ -665,7 +693,7 @@ export function team(ctx, db, sessions, services, settings, tasks) {
           if (completed && prior.goal.length + text.length + 32 <= 2000) {
             const goal = prior.goal + '\n补充要求：' + text + '，另做新版，保留旧稿。'
             const original = planTurn(room, roster, goal, false)
-            if (groupIntent(goal, original)) resumed = { goal, plan: original }
+            if (groupIntent(goal, original, recognize)) resumed = { goal, plan: original }
           }
         }
         if (resumed && !resumed.questionId && open.length)
@@ -685,16 +713,24 @@ export function team(ctx, db, sessions, services, settings, tasks) {
       inbox.consume(open[0].id, null, 'cancelled')
       return { turn, work: true }
     }
-    if (localGroup && !resumed && redoRequest.test(text))
+    if (localGroup && !resumed && !redo && redoRequest.test(text))
       throw Error('请指定要另做新版的成果和要求，原稿会保留')
     const requestText = resumed?.goal || intent?.task || text
     const dispatchPlan = resumed?.plan || plan
     const scope =
       !memoryOnly && !held && !channel && room.type === 'group'
-        ? groupScope(room, roster, dispatchPlan, p.choice, settings, services, {
-            ...p,
-            text: requestText,
-          })
+        ? groupScope(
+            room,
+            roster,
+            dispatchPlan,
+            p.choice,
+            settings,
+            services,
+            { ...p, text: requestText },
+            delegated
+              ? (goal) => redo || tasks.delegatedIntent(session, goal, room.revision)
+              : undefined,
+          )
         : {}
     if (scope.ask) {
       const kind = scope.ask.names ? 'invite' : scope.ask.empty ? 'empty' : 'canvas'
@@ -852,6 +888,10 @@ export function team(ctx, db, sessions, services, settings, tasks) {
       }
     }
     const work = scope.work
+    if (work && delegated) {
+      work.userText = withoutMentions(text, plan.tagged).replace(/^小瓦[，,：:\s]+/u, '')
+      work.userTurn = turn
+    }
     if (
       work?.project &&
       !work.guest &&
@@ -1306,6 +1346,7 @@ export function team(ctx, db, sessions, services, settings, tasks) {
             questionId: inbox.open(session, workspace, turn, 'clarify', scopeKey(room, roster), {
               goal: requestText,
               signature: original.signature,
+              ...(work.chain?.needsTopic && { needsTopic: true }),
             }),
             signature: original.signature,
             room: room.revision,
@@ -1616,6 +1657,7 @@ export function team(ctx, db, sessions, services, settings, tasks) {
     invite,
     discussion,
     busy: () => live.size > 0,
+    canDelegate: (session) => sessions.native?.(session) || read.get(session)?.type === 'group',
     syncTitle,
     describe,
     receive,

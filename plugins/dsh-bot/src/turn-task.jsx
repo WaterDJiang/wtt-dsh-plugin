@@ -1,5 +1,5 @@
 import React, { useState } from 'react'
-import { Button } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, MarkdownText } from '@deepseek-ai/dsh-client-ui-primitives'
 import { taskPanel } from './routes.mjs'
 import { Glyph } from './entry.jsx'
 
@@ -83,6 +83,51 @@ function NumberedProgress({ steps, visit, busy, blocked }) {
   })
 }
 
+const markdownLabels = { code: { copyLabel: '复制代码', copiedLabel: '已复制' }, footnotes: '注释' }
+function DelegatedResult({ job, api, sessionId }) {
+  const [result, setResult] = useState(null)
+  const [copied, setCopied] = useState(false)
+  React.useEffect(() => {
+    const abort = new AbortController()
+    const read = () =>
+      api('job', { sessionId, id: job.id }, abort.signal)
+        .then((detail) => {
+          if (!abort.signal.aborted)
+            setResult(detail.blocked ? { error: detail.blocked } : detail.draft)
+        })
+        .catch((e) => {
+          if (!abort.signal.aborted) setResult({ error: e.message })
+        })
+    read()
+    return () => abort.abort()
+  }, [api, sessionId, job.id, job.revision])
+  if (result?.error) return <p role="alert">{result.error}</p>
+  if (!result?.markdown) return null
+  return (
+    <section className="wt-result" aria-label="委托成果">
+      <MarkdownText
+        labels={markdownLabels}
+        streaming={false}
+        omitHtml
+        text={result.markdown.replace(/!\[/g, '[')}
+      />
+      <Button
+        size="sm"
+        variant="outline"
+        onClick={async () => {
+          try {
+            await navigator.clipboard.writeText(result.markdown)
+            setCopied('已复制')
+          } catch {
+            setCopied('复制失败，请选中正文复制')
+          }
+        }}
+      >
+        {copied || '复制全文'}
+      </Button>
+    </section>
+  )
+}
 export function TurnTask({ job, open, api, sessionId, reload }) {
   const [error, fail] = useState('')
   const [busy, lock] = useState(false)
@@ -105,7 +150,8 @@ export function TurnTask({ job, open, api, sessionId, reload }) {
   const { child, follow, phase } = job
   const done = phase === 'completed'
   const target = child || job
-  const label = job.kind === 'writer' ? '文稿' : '课件'
+  const label = job.delegated === 'outline' ? '大纲' : job.kind === 'writer' ? '文稿' : '课件'
+  const showResult = job.delegated && job.kind === 'writer' && (done || phase === 'review')
   const details = (item) => open(taskPanel, { view: 'history', jobId: item.id })
   async function pause() {
     lock(true)
@@ -137,7 +183,15 @@ export function TurnTask({ job, open, api, sessionId, reload }) {
   return (
     <article className="wt-turn-task" aria-label="小瓦任务进度" data-state={target.phase}>
       <div className="wt-plan-heading">
-        <b>{phase === 'blocked' ? '小瓦' : follow ? '课件与练习' : label + '制作'}</b>
+        <b>
+          {phase === 'blocked'
+            ? '小瓦'
+            : follow
+              ? '课件与练习'
+              : job.delegated
+                ? '小瓦 · ' + (job.amended ? '修订' : '') + label
+                : label + '制作'}
+        </b>
         <span role="status">
           {job.paused
             ? '已请求暂停，当前步骤结束后生效'
@@ -150,6 +204,8 @@ export function TurnTask({ job, open, api, sessionId, reload }) {
                 : labels[target.phase]}
         </span>
       </div>
+      {showResult && <DelegatedResult job={job} api={api} sessionId={sessionId} />}
+      {job.memoryIssue && <small role="alert">{job.memoryIssue}</small>}
       {job.groupOwner && (
         <small>
           {job.groupOwner} → {job.botName}
@@ -185,7 +241,13 @@ export function TurnTask({ job, open, api, sessionId, reload }) {
           ))}
           <Step
             done={done || job.phase === 'review'}
-            title={'制作' + label + (job.pageCount ? ' · ' + job.pageCount + ' 页' : '')}
+            title={
+              showResult
+                ? done
+                  ? '已核对并新建画布卡片'
+                  : '正文已就绪，未写入画布'
+                : '制作' + label + (job.pageCount ? ' · ' + job.pageCount + ' 页' : '')
+            }
             detail={[
               job.botName,
               done ? 'V' + job.number : job.step,

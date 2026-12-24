@@ -1,3 +1,12 @@
+import {
+  delegatedText,
+  delegatedConsultation,
+  previewRequested,
+  feedbackTurn,
+  topicReply,
+  reviseText,
+  mayDelegate,
+} from './delegation.mjs'
 import { routeFor } from './generation.mjs'
 import { dispatcher, operation } from './dispatch.mjs'
 import { orchestrator } from './orchestrator.mjs'
@@ -97,6 +106,13 @@ function summary(job) {
         required: job.project.required,
         corrected: !!job.project.correction || !!job.project.repaired,
       },
+    }),
+    ...(job.delegation && {
+      delegated: job.delegation.type,
+      amended: !!job.delegation.previous,
+      outputTitle: job.draft?.title,
+      clarification: !!job.clarification,
+      memoryIssue: job.memoryIssue,
     }),
     groupOwner: job.groupOwner,
     ...(job.groupOwner && { usedSkills: job.usedSkills }),
@@ -595,6 +611,148 @@ export function jobs(ctx, db, sessions, services, settings, matchesIM) {
           }
       })
   }
+  // 只允许接续本会话、同一授权及群成员版本的最后一笔文字委托。
+  db.exec(`CREATE TABLE IF NOT EXISTS bot_delegate_question(
+    session TEXT PRIMARY KEY REFERENCES bot_session(id), binding INTEGER, turn INTEGER, goal TEXT, created INTEGER)`)
+  const clearQuestion = db.prepare('DELETE FROM bot_delegate_question WHERE session=?')
+  function forgetQuestion(job) {
+    if (!job.clarification) return
+    db.prepare('DELETE FROM bot_delegate_question WHERE session=? AND binding=? AND turn=?').run(
+      job.sessionId,
+      job.team.binding,
+      job.turn,
+    )
+    delete job.clarification
+  }
+  function rememberQuestion(session, binding, turn, goal) {
+    if (Number.isSafeInteger(turn) && settings.binding(session).revision === binding)
+      db.prepare(
+        `INSERT INTO bot_delegate_question VALUES(?,?,?,?,?) ON CONFLICT(session)
+        DO UPDATE SET binding=excluded.binding,turn=excluded.turn,goal=excluded.goal,created=excluded.created
+        WHERE excluded.turn>=bot_delegate_question.turn`,
+      ).run(session, binding, turn, goal, Date.now())
+  }
+  function delegatedIntent(session, text, roomRevision) {
+    const live = settings.binding(session)
+    if (!live.delegated || live.reviewTeam || live.readOnly || !mayDelegate(text)) return
+    if (feedbackTurn(text)) {
+      const row = db
+        .prepare(
+          'SELECT data FROM bot_job WHERE session=? AND workspace=? ORDER BY rowid DESC LIMIT 1',
+        )
+        .get(session, sessions.workspace(session))
+      const old = row && JSON.parse(row.data)
+      if (
+        old?.delegation &&
+        old.draft?.markdown &&
+        ['review', 'completed'].includes(old.phase) &&
+        old.team.binding === live.revision &&
+        (old.team.roomRevision ?? null) === (roomRevision ?? null) &&
+        !old.team.guest &&
+        !old.stock &&
+        !old.channel &&
+        !old.platform &&
+        !old.source &&
+        Date.now() - old.updated < 24 * 3600000
+      )
+        return reviseText(old, text)
+    }
+    return delegatedText(text)
+  }
+  function personalTask(session, text, turn, live) {
+    const waiting = db.prepare('SELECT * FROM bot_delegate_question WHERE session=?').get(session)
+    const current = delegatedIntent(session, text)
+    if (waiting && turn > waiting.turn) {
+      clearQuestion.run(session)
+      if (
+        !current &&
+        waiting.binding === live.revision &&
+        turn === waiting.turn + 1 &&
+        Date.now() - waiting.created < 3600000 &&
+        topicReply(text) &&
+        !deliveryIntent(text) &&
+        !projectCandidate(text)
+      ) {
+        const goal = waiting.goal + '\n补充要求：' + text.trim()
+        const row = db
+          .prepare(
+            `SELECT data FROM bot_job WHERE session=? AND workspace=? AND phase='failed'
+          AND json_extract(summary,'$.turn')=? AND json_extract(data,'$.clarification')=1 LIMIT 1`,
+          )
+          .get(session, sessions.workspace(session), waiting.turn)
+        const old = row && JSON.parse(row.data)
+        if (old?.delegation && old.goal === waiting.goal && old.team.binding === live.revision) {
+          return {
+            kind: old.kind,
+            goal,
+            stages: [],
+            lead: { id: old.botId, revision: old.botRevision },
+            library: !!old.requireLibrary,
+            preview: !!old.delegation.preview,
+            delegation: { ...old.delegation, clarified: true },
+          }
+        }
+        const next = delegatedText(goal)
+        if (next) {
+          next.delegation.clarified = true
+          return next
+        }
+      }
+    }
+    return current
+  }
+  async function prepareDelegation(job, signal) {
+    const d = job.delegation
+    if (!d) return
+    const live = settings.binding(job.sessionId)
+    if (!live.delegated || live.revision !== job.team.binding || live.readOnly || live.reviewTeam)
+      throw Error('委托或项目已变化，未继续执行')
+    if (!d.previous) return
+    const prior = find(d.previous.id, job.sessionId, job.workspace)
+    await rules.verifyEvidence(prior, signal)
+    if (
+      !prior.draft?.markdown ||
+      !['review', 'completed'].includes(prior.phase) ||
+      prior.botId !== job.botId ||
+      prior.botRevision !== job.botRevision ||
+      prior.route.provider !== job.route.provider ||
+      prior.route.model !== job.route.model ||
+      prior.team.binding !== job.team.binding ||
+      prior.team.roomRevision !== job.team.roomRevision ||
+      prior.team.guest ||
+      job.team.guest
+    )
+      throw Error('原稿、执行成员或模型已变化，请重新指定内容')
+    if (prior.phase === 'completed') {
+      const src = prior.receipt?.source
+      if (
+        !src ||
+        !rules.receipt(prior) ||
+        rules.currentHead({ source: src, target: prior.target }) !== src.versionId
+      )
+        throw Error('原成果已变化，请在画布中核对要修改的版本')
+    }
+    const refs = [...prior.inherited, ...prior.evidence]
+      .filter((r) => r.lib)
+      .map(({ lib, path, hash, botId }) => ({ lib, path, hash, botId: botId || prior.botId }))
+    job.inherited = Array.from(new Map(refs.map((x) => [JSON.stringify(x), x])).values())
+    if (prior.privateContext) job.privateContext = true
+    // 旧稿只在生成时使用。任务记录只存引用，恢复和重试时重新检查访问权限。
+    Object.defineProperty(d.previous, 'markdown', {
+      value: prior.draft.markdown,
+      configurable: true,
+    })
+  }
+  async function learnRevision(job, group, turn, signal) {
+    const text = job.delegation.feedback
+    if (group && group.userText?.trim() !== text) return
+    try {
+      await services.memory?.learnFeedback?.(job.sessionId, group?.userTurn ?? turn, text, signal)
+    } catch (e) {
+      signal.throwIfAborted()
+      job.memoryIssue = '修改要求仅用于本次任务，未能保存长期记忆。'
+    }
+  }
   // 只接受宿主本轮真实输入。重入和刷新均使用同一个操作编号。
   async function dispatch(sessionId, message, signal, turn, group) {
     const rpc = message?.source?.rpcId
@@ -626,8 +784,38 @@ export function jobs(ctx, db, sessions, services, settings, matchesIM) {
         if (settings.binding(sessionId).revision !== group.revision)
           throw Error('项目选择已变化，请重新发送')
       }
+      const live = settings.binding(sessionId)
+      const delegated =
+        live.delegated &&
+        !live.readOnly &&
+        !live.reviewTeam &&
+        !group?.guest &&
+        Number.isSafeInteger(turn)
+      const direct = delegated && !group ? personalTask(sessionId, text, turn, live) : null
+      if (delegated && !group && !direct && delegatedConsultation(text)) return
       const chosen =
-        intent || (await coordinator.decide(sessionId, workspace, text, turn, signal, group))
+        (direct?.delegation.previous || direct?.delegation.clarified ? direct : intent || direct) ||
+        (await coordinator.decide(sessionId, workspace, text, turn, signal, group))
+      if (chosen?.delegation && !delegated) throw Error('当前会话未授权这次委托，请核对成员和权限')
+      if (chosen?.needsTopic) {
+        if (!group) rememberQuestion(sessionId, live.revision, turn, chosen.goal)
+        throw Object.assign(
+          Error('这份大纲讲什么主题？有指定受众或时长可以一起说，其余我来安排。'),
+          { clarification: true },
+        )
+      }
+      if (
+        delegated &&
+        chosen &&
+        !chosen.project &&
+        !chosen.delegation &&
+        !chosen.market &&
+        !chosen.missing &&
+        (!group || chosen.stages?.length)
+      )
+        chosen.delegation = { type: 'chain' }
+      if (delegated && chosen && previewRequested(group?.userText || text)) chosen.preview = true
+      if (chosen?.delegation) chosen.delegation.preview = !!chosen.preview
       if (!chosen) return
       if (chosen.missing) throw Object.assign(Error(chosen.missing), { clarification: true })
       if (group) {
@@ -639,6 +827,19 @@ export function jobs(ctx, db, sessions, services, settings, matchesIM) {
           throw Error('项目或授权已变化，请重新发起')
       }
       const job = await team.create(sessionId, workspace, rpc, chosen, signal)
+      if (
+        delegated &&
+        (chosen.delegation || chosen.project) &&
+        job.team.binding !== live.revision &&
+        !(
+          !live.canvas &&
+          job.target &&
+          live.projectId === job.target.projectId &&
+          job.team.binding === live.revision + 1 &&
+          settings.binding(sessionId).delegated
+        )
+      )
+        throw Error('委托权限已变化，请核对后重新发起')
       job.event = rpc
       group?.check()
       if (group) {
@@ -646,9 +847,18 @@ export function jobs(ctx, db, sessions, services, settings, matchesIM) {
         job.team.guest = !!group.guest
       }
       if (group?.discussion) job.team.discussion = group.discussion
+      if (job.delegation?.previous) {
+        await prepareDelegation(job, signal)
+        if (job.delegation.feedback && !job.delegation.clarified)
+          await learnRevision(job, group, turn, signal)
+        group?.check()
+        if (settings.binding(sessionId).revision !== job.team.binding)
+          throw Error('项目或授权已变化，请重新发起')
+      }
       if (chosen.project) {
         if (!job.target && !chosen.boardQuestion) throw Error('请选择项目和画布，再发「继续」')
         job.project = {
+          ...(delegated && !chosen.preview && { delegated: true }),
           lead: job.botName,
           boardQuestion: chosen.boardQuestion,
           reuse: chosen.reuse,
@@ -734,6 +944,8 @@ export function jobs(ctx, db, sessions, services, settings, matchesIM) {
           if (current()) progress(job, state)
           return
         }
+        if (job.delegation && job.phase !== 'publishing' && !job.delegation.previous?.markdown)
+          await prepareDelegation(job, signal)
         if (job.phase === 'publishing') {
           const receipt = await rules.publish(job, signal)
           if (current()) complete(job, receipt)
@@ -815,6 +1027,23 @@ export function jobs(ctx, db, sessions, services, settings, matchesIM) {
             }
           } catch (err) {
             return mark(original, 'failed', '交付结果待核对', errorText(err))
+          }
+          if (
+            e.clarification &&
+            original.delegation &&
+            !original.draft &&
+            !original.delegation.clarified &&
+            !original.groupOwner &&
+            ['outline', 'text'].includes(original.delegation.type)
+          ) {
+            rememberQuestion(
+              original.sessionId,
+              original.team.binding,
+              original.turn,
+              original.goal,
+            )
+            original.clarification = true
+            return mark(original, 'failed', '等待补充关键信息', errorText(e))
           }
           mark(original, 'failed', original.draft ? '写入未完成' : '未生成可用预览', errorText(e))
         }
@@ -1177,6 +1406,7 @@ export function jobs(ctx, db, sessions, services, settings, matchesIM) {
     if (action === 'cancel') {
       if (job.phase === 'publishing') throw Error('正在写入，请等待业务回执')
       if (job.phase === 'cancelled') return summary(job)
+      forgetQuestion(job)
       running.get(id)?.abort()
       resume(id)
       delete job.draft
@@ -1218,6 +1448,7 @@ export function jobs(ctx, db, sessions, services, settings, matchesIM) {
     }
     if (action === 'retry' && ['interrupted', 'failed'].includes(job.phase) && !job.draft) {
       rules.check(job, signal)
+      forgetQuestion(job)
       job.attempt++
       job.evidence = []
       mark(job, 'generating', '检查输入')
@@ -1455,6 +1686,7 @@ export function jobs(ctx, db, sessions, services, settings, matchesIM) {
     run,
     dispatch,
     dispatchGroup,
+    delegatedIntent,
     report,
     conversationStatus,
     cards,

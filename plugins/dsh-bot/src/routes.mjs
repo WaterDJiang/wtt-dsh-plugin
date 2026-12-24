@@ -1,3 +1,4 @@
+import { delegatedText, feedbackTurn } from './delegation.mjs'
 import { directiveText } from './story-scope.mjs'
 export const panels = [
   ['wtt-creation-workbench', '创作', '创作工作台'],
@@ -28,7 +29,7 @@ export const nativeRequest = (request) =>
   /网页|HTML|互动看板|交互看板|仪表盘|数据看板|动画|可交互|插件|技能|[a-z]+-[a-z]+/i.test(request)
 
 // 仅处理宿主追加的用户消息。恢复会话或加载更早记录时不重放指令。
-export function watchCommands(source, open, space) {
+export function watchCommands(source, open, space, delegated = () => false) {
   let last = -1
   return source.subscribe(() => {
     const { change } = source.getSnapshot()
@@ -46,7 +47,9 @@ export function watchCommands(source, open, space) {
       }
       if (
         event.data.source.rpcId &&
-        (deliveryIntent(content[0].text) || projectCandidate(content[0].text))
+        (deliveryIntent(content[0].text) ||
+          projectCandidate(content[0].text) ||
+          (delegated() && (delegatedText(content[0].text) || feedbackTurn(content[0].text))))
       ) {
         // 由 turnTail 展示，避免发送后自动抢占右栏。
         continue

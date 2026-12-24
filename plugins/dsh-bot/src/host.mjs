@@ -1,4 +1,5 @@
 import { memoryIntent } from './dialogue-memory.mjs'
+import { delegatedText } from './delegation.mjs'
 import { projectCandidate } from './routes.mjs'
 import { discover } from './capabilities.mjs'
 import { initRooms } from './team.mjs'
@@ -74,7 +75,11 @@ export async function identify(
     incoming.length === 1 ? capabilities?.(agent, result.messages, goal) : null
   const started =
     incoming.length === 1 &&
-    (!capabilitiesNow?.native || (!capabilitiesNow.explicit && projectCandidate(goal)))
+    (!capabilitiesNow?.native ||
+      (!capabilitiesNow.explicit && projectCandidate(goal)) ||
+      (capabilitiesNow.delegated &&
+        delegatedText(goal) &&
+        (!capabilitiesNow.explicit || capabilitiesNow.explicit === 'wtt-course-eight-steps-dev')))
       ? await dispatch?.(agent.id, incoming[0], signal, turn)
       : null
   if (started && messages.length === 1 && Number.isSafeInteger(turn) && agent.session.append) {
@@ -99,6 +104,8 @@ export async function identify(
   const text = [
     identity,
     dialogueStyle,
+    capabilitiesNow?.delegated &&
+      '本会话用户选择全权委托。明确交办的任务，在现有授权和预算内调用合适的机器人、技能和插件，自行决定可逆内容选择并核对完整成品。支持自动模式的技能仅限本次任务使用，合并不可推断的关键事实一次问清。不要假冒本人批准或把问卷当成交付。仍需尊重只讨论、只预览、用户明确保留的审核、不可代理的人工门、新增费用、外发、覆盖删除和权限变更。',
     '记忆操作由宿主回执单独显示。不得以文字声称已记住、已保存或重试保存。只处理剩余问题。',
     capabilitiesNow?.text,
     report(agent.id, turn),
@@ -306,7 +313,7 @@ export function apply(ctx) {
           try {
             const found = discover(ctx, agent, messages, goal)
             hub.operations.observe(agent, found)
-            return found
+            return { ...found, delegated: !!hub.settings.binding(agent.id).delegated }
           } catch (e) {
             console.warn('WTT Bot 读取当前工具目录失败', e.message)
             return { text: '当前无法核实插件目录，请以实际可用工具为准。' }

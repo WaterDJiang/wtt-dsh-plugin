@@ -1,6 +1,7 @@
 import { MemoryCard } from './memory-card.jsx'
 import { CanvasApproval } from './canvas-approval.jsx'
 import { groupIntent } from './group-work.mjs'
+import { delegatedText } from './delegation.mjs'
 import { TurnTask } from './turn-task.jsx'
 import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
@@ -463,6 +464,14 @@ export function Chat({
   const [pending, mark] = useState(null)
   const [approval, setApproval] = useState(null)
   const [spaceRequest, requestSpace] = useState(null)
+  const [delegated, setDelegated] = useState(false)
+  useEffect(() => {
+    const updateMode = ({ detail }) => {
+      if (detail?.sessionId === session) setDelegated(detail.delegated)
+    }
+    window.addEventListener('wtt-delegation', updateMode)
+    return () => window.removeEventListener('wtt-delegation', updateMode)
+  }, [session])
   const box = useRef(null),
     request = useRef(null),
     alive = useRef(true)
@@ -622,7 +631,7 @@ export function Chat({
         return
       }
       const plain = !mobile ? withoutMentions(body.text, members) : body.text
-      const target = taskCommand(plain)
+      const target = group && delegated && intent ? undefined : taskCommand(plain)
       const view = route(plain)
       const single = !plan.together && plan.selected.length === 1 && plan.selected[0]
       if (single?.kind === 'custom' && target?.kind && !single.tasks.includes(target.kind))
@@ -744,7 +753,7 @@ export function Chat({
       }),
     [list, positions, data.roster, data.cards, group, active, api, session, open, reload],
   )
-  const intent = group && !quote && groupIntent(text, plan)
+  const intent = group && !quote && groupIntent(text, plan, delegated ? delegatedText : undefined)
   async function answer(choice, extra = {}) {
     if (busy || active) return
     fail('')

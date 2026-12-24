@@ -2,6 +2,7 @@ import { directiveText } from './story-scope.mjs'
 import { planTurn, withoutMentions, conversationText } from './team-routing.mjs'
 import { deliveryIntent, projectCandidate, taskCommand } from './routes.mjs'
 import { taskKinds, forTask } from './profiles.mjs'
+import { delegatedConsultation, delegationDirective } from './delegation.mjs'
 
 export const changesOriginal = (text) =>
   /清除|清空|清理掉|删掉|删除|移除|覆盖|替换原|清掉|抹掉|回收站/.test(text)
@@ -12,10 +13,10 @@ export const stopRelay = (text) =>
   )
 
 // 只剥离有明确后续动作的研讨前缀。后面的文字仍走同一套否定和授权校验。
-function deliveryRequest(text) {
+function deliveryRequest(text, delegated) {
   if (
     /只(?:想|需要|要)?(?:先)?(?:讨论|研讨|聊|分析|给建议|评审|提建议|提意见)|仅(?:供)?(?:研讨|讨论)|不(?:用|要|必|需)?(?:实际)?执行|等我确认|说说看|先别|先不做|暂不执行/.test(
-      text,
+      delegated ? delegationDirective(text) : text,
     )
   )
     return ''
@@ -36,14 +37,16 @@ function deliveryRequest(text) {
 }
 
 // 只有当前桌面用户的交付意图能进入任务管线。群消息里的模型发言不作为指令。
-export function groupIntent(text, plan) {
+export function groupIntent(text, plan, delegate) {
   if (!plan || plan.error || text.length > 2000 || changesOriginal(text)) return
-  const request = deliveryRequest(text.trim().replace(/^[@＠]?小瓦[，,：:\s]+/u, ''))
+  const delegated = delegate && !plan.tagged.some((bot) => bot.id !== 'xiaowa')
+  const request = deliveryRequest(text.trim().replace(/^[@＠]?小瓦[，,：:\s]+/u, ''), delegated)
   if (!request) return
   let goal = withoutMentions(
     request.replace(/[@＠]小小瓦(?=[，,:：\s]|$)/gu, '小小瓦'),
     plan.tagged,
   ).replace(/^小瓦[，,：:\s]*/, '')
+  if (delegated && delegatedConsultation(goal)) return
   // 只在明确要求编剧时将交付物限定为文字，不能据此启动视频生成。
   if (
     /短视频/.test(goal) &&
@@ -63,7 +66,11 @@ export function groupIntent(text, plan) {
     !projectCandidate(goal)
   )
     goal = '创作：' + goal
-  if (/先别|别执行|暂停|取消|不执行|不许执行|不要继续|暂时不做|评价|点评|只评审|只审核/.test(goal))
+  if (
+    /先别|别执行|暂停|取消|不执行|不许执行|不要继续|暂时不做|评价|点评|只评审|只审核/.test(
+      delegated ? delegationDirective(goal) : goal,
+    )
+  )
     return
   // 将口语化的明确交付请求送入已有的语义调度，不能凭作品名称或模型发言建单。
   if (
@@ -77,7 +84,7 @@ export function groupIntent(text, plan) {
     !projectCandidate(goal)
   )
     goal = '请制作：' + goal
-  const directive = directiveText(goal)
+  const directive = directiveText(delegated ? delegationDirective(goal) : goal)
     .replace(/“[^”]*”|「[^」]*」|『[^』]*』|"[^"]*"|（[^）]*）|\([^)]*\)/gu, ' ')
     .trim()
   if (
@@ -91,6 +98,11 @@ export function groupIntent(text, plan) {
     .reduce((s, b) => s.replace(b.name, ''), goal)
     .replace(/^(?:让|请|交给|委托|安排|由)\s*(?:来|负责)?/, '')
   let chain = deliveryIntent(goal) || deliveryIntent(namedGoal)
+  // 只让小瓦接管桌面用户直接委托的文稿。点名其他成员、已有多步链沿用原入口。
+  if (!chain && delegated) {
+    const job = delegate(goal)
+    if (job) return { goal: job.goal, kind: job.kind, chain: job, project: false }
+  }
   // 单步文稿和课件沿用预览边界，不因点名某个成员而直接写入。
   const single = taskCommand(namedGoal)
   if (
@@ -130,8 +142,8 @@ const can = (bot, kind) =>
   forTask(bot, kind).rights.includes(kind === 'exam' ? 'publish' : 'write')
 
 // 每次确认都重新读取成员和绑定。临时邀请不修改群名单，授权限本轮。
-export function groupScope(room, roster, plan, request, settings, services, p) {
-  const intent = !p.quote && groupIntent(p.text, plan)
+export function groupScope(room, roster, plan, request, settings, services, p, delegate) {
+  const intent = !p.quote && groupIntent(p.text, plan, delegate)
   const guests = plan.tagged.filter((b) => !room.members.includes(b.id))
   const local = roster.filter((b) => room.members.includes(b.id))
   let lead
@@ -151,7 +163,7 @@ export function groupScope(room, roster, plan, request, settings, services, p) {
       if (!candidate) throw Error('没有已启用且具备交付权限的成员，请检查机器人管理')
       guests.push(candidate)
     }
-    ensure(kind)
+    if (!intent.chain?.needsTopic) ensure(kind)
     if (intent.chain?.stages.length) ensure('writer')
     if (
       intent.chain?.questions != null &&
@@ -168,10 +180,17 @@ export function groupScope(room, roster, plan, request, settings, services, p) {
     plan.signature,
     guests.map((b) => [b.id, b.revision]),
   ])
+  const textOnly = !!intent?.chain?.delegation
+  if (textOnly && guests.length && intent.chain.delegation.previous)
+    throw Error('原稿的群内创作成员无法接续，不会向群外转交原稿')
+  const needCanvas = !(
+    textOnly &&
+    (guests.length || intent.chain.preview || intent.chain.needsTopic)
+  )
   if (guests.length && request?.invite !== signature) {
     const choice = { invite: signature, names: guests.map((b) => b.name) }
     const binding = intent && settings.binding(room.session)
-    if (binding?.projectId && !binding.canvas) {
+    if (needCanvas && binding?.projectId && !binding.canvas) {
       const available = services.get('canvas').canvases(binding.projectId)
       if (available.length > 1)
         Object.assign(choice, {
@@ -182,21 +201,31 @@ export function groupScope(room, roster, plan, request, settings, services, p) {
     return { ask: choice }
   }
   if (!intent) return { guest: !!guests.length }
+  // 临时邀请只允许这一轮预览，不能继承会话里的全权委托或既往记忆。
+  if (textOnly && guests.length)
+    intent.chain = {
+      kind: intent.chain.kind,
+      goal: intent.goal,
+      stages: [],
+      ...(intent.kind === 'lesson' && { pageCount: intent.chain.pageCount }),
+      preview: true,
+      library: intent.chain.library,
+    }
   const binding = settings.binding(room.session)
   const { revision, projectId } = binding
   let canvas
   if (request?.revision !== undefined && request.revision !== revision)
     throw Error('项目选择已变化，请重新发送')
-  if (!binding.canvas) {
-    if (!projectId) throw Error('请先在下方选择工作项目，再发送任务')
-    const boards = services.get('canvas').canvases(projectId)
-    if (!boards.length)
+  if (needCanvas && !binding.canvas) {
+    if (!projectId && !textOnly) throw Error('请先在下方选择工作项目，再发送任务')
+    const boards = projectId ? services.get('canvas').canvases(projectId) : []
+    if (!boards.length && !textOnly)
       return { ask: { empty: true, revision, invite: guests.length ? signature : undefined } }
     const selected =
       boards.length === 1 && !request?.canvasId
         ? boards[0]
         : boards.find((b) => b.id === request?.canvasId)
-    if (!selected)
+    if (!selected && (boards.length || request?.canvasId))
       return {
         ask: {
           revision,
@@ -204,7 +233,7 @@ export function groupScope(room, roster, plan, request, settings, services, p) {
           invite: guests.length ? signature : undefined,
         },
       }
-    canvas = { projectId, canvasId: selected.id }
+    if (selected) canvas = { projectId, canvasId: selected.id }
   }
   const allowed = [...local, ...guests].filter((b) => b.enabled)
   if (intent.chain?.stages.length) {
@@ -300,11 +329,12 @@ export function relayTargets(text, roster, owner) {
   return [...targets]
 }
 
-export function waitForConfirmation(text, room, roster) {
+export function waitForConfirmation(text, room, roster, delegate) {
   const goal = text.replace(/^(?:请)?(?:等我|待我|我)确认(?:后再?|再)[，,：:\s]*/u, '')
   if (!goal || goal === text) return
   const plan = planTurn(room, roster, goal, false)
-  if (groupIntent(goal, plan)) return { text: goal, signature: plan.signature, held: true }
+  if (groupIntent(goal, plan, delegate))
+    return { text: goal, signature: plan.signature, held: true }
 }
 
 export const redoRequest =
@@ -328,7 +358,7 @@ const correctionOf = (text) =>
   )?.[1]
 
 // 从最新往前按完整轮次找尚未履行的用户委托。任何无关一轮都截断，不能跳过取消或已执行的回合。
-export function resumeWork(rows, text, room, roster, revision, lastJob) {
+export function resumeWork(rows, text, room, roster, revision, lastJob, delegate) {
   const correction = correctionOf(text)
   if (stopRelay(text) || changesOriginal(text)) return
   const confirm = resume.test(text) || redoRequest.test(text) || !!correction
@@ -414,7 +444,7 @@ export function resumeWork(rows, text, room, roster, revision, lastJob) {
     const plan = planTurn(room, roster, goal, false)
     if (pending && plan.signature !== pending.signature) return
     if (user.scope && !pending && plan.signature !== user.scope.signature) return
-    if (!groupIntent(goal, plan)) return
+    if (!groupIntent(goal, plan, delegate)) return
     if (!plan.tagged.some((b) => b.id !== 'xiaowa') && target) plan.tagged = [target]
     return { goal, plan, held: pending?.held, questionId: pending?.questionId }
   }

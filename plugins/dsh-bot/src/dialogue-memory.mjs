@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
+import { secret, feedbackItems, feedbackConflict, applies } from './delegated-memory.mjs'
 
-export const secret =
-  /密码|口令|密钥|验证码|令牌|私钥|银行卡|身份证|token|password|secret|api[ _-]?key|sk-[a-z0-9]|bearer\s|-----BEGIN/i
+export { secret }
 const request =
   /^(?:请|先|你|帮我|给我|替我|麻烦|要|务必|一定要|长期|永久|把以下内容|\s)*(?:记住(?:以下内容|这点|下来)?|记一下|记下来|保存到记忆(?:库)?|加入长期记忆|记录到记忆(?:库)?)[\s，,:：、。]*/u
 const stable =
@@ -136,6 +136,81 @@ export function dialogueMemory(db, services, sessions, settings) {
     return kb.dialogue({ ...resolved, ...fields, op }, signal)
   }
   const label = (session) => (roomFor(session)?.type === 'group' ? '本群' : '本机器人')
+  // 权限只在本次委托中生效，不改主对话的读取开关。群成员或会话变更后旧结果作废。
+  function delegatedScope(session, actor) {
+    const workspace = sessions.workspace(session)
+    if (!workspace) return
+    const binding = settings.binding(session)
+    if (binding.delegated !== true || binding.readOnly || binding.reviewTeam) return
+    const room = roomFor(session)
+    if (!room && sessions.native && !sessions.native(session)) return
+    if (room?.type === 'group' && !JSON.parse(room.members).includes(actor || room.owner)) return
+    const dest = target(session)
+    let disabled = false
+    let revision
+    if (dest.botId === 'xiaowa') {
+      const defaults = settings.defaults(workspace)
+      revision = defaults.revision
+      disabled = revision !== 0 && !defaults.recall
+    } else if (dest.botId) {
+      const bot = settings.profiles(workspace).find((b) => b.id === dest.botId && b.enabled)
+      if (!bot) return
+      revision = bot.revision
+      disabled = !bot.rights.includes('memory') || !bot.memory.includes('bot')
+    }
+    return {
+      workspace,
+      disabled,
+      key: JSON.stringify([dest, binding.revision, room?.revision, revision, disabled]),
+    }
+  }
+  async function preferences(session, query, signal, actor) {
+    signal?.throwIfAborted()
+    const scope = delegatedScope(session, actor)
+    if (!scope || scope.disabled || !services.find('knowledge')?.dialogue) return []
+    const result = await call(session, 'recall', { query }, signal)
+    signal?.throwIfAborted()
+    if (scope.key !== delegatedScope(session, actor)?.key) throw Error('委托记忆读取范围已变化')
+    return result
+      .filter(({ body }) => !secret.test(body) && applies(body, query))
+      .map(({ body }) => ({ body }))
+  }
+  async function learnFeedback(session, turn, text, signal) {
+    signal?.throwIfAborted()
+    if (!(Number.isSafeInteger(turn) || (typeof turn === 'string' && turn.trim()))) return
+    const scope = delegatedScope(session)
+    if (!scope) return
+    const learning = services.learning
+    const revision = learning.feedbackRevision(scope.workspace)
+    if (revision == null) return
+    const old = read(session, turn)
+    if (old && (old.learned || old.state !== 'suggest' || old.conflicts?.some(Boolean))) return old
+    const items = feedbackItems(text)
+    learning.dequeueFeedback(session, turn)
+    if (!items.length) return
+    const check = () => {
+      signal?.throwIfAborted()
+      if (
+        scope.key !== delegatedScope(session)?.key ||
+        learning.feedbackRevision(scope.workspace) !== revision
+      )
+        throw Error('委托记忆保存范围已变化')
+    }
+    const topic = /纠正|更正|纠错|不要再|别再/.test(text) ? '纠错' : '偏好'
+    await capture(
+      session,
+      turn,
+      {
+        items,
+        explicit: true,
+        learned: true,
+        delegated: { disabled: scope.disabled, topic },
+        check,
+      },
+      signal,
+    )
+    return read(session, turn)
+  }
   async function capture(session, turn, intent, signal, created = Date.now()) {
     if (!intent) return
     const old = read(session, turn)
@@ -161,10 +236,15 @@ export function dialogueMemory(db, services, sessions, settings) {
     const base = {
       label: label(session),
       created,
-      disabled,
+      disabled: intent.delegated?.disabled ?? disabled,
       ...(intent.learned && { learned: true }),
     }
-    const finish = (data) => record(session, turn, source, { ...base, ...data })
+    const finish = (data) => {
+      const event = record(session, turn, source, { ...base, ...data })
+      if (intent.delegated && ['saved', 'suggest'].includes(data.state))
+        services.learning.logFeedback(session, turn, intent.delegated.topic)
+      return event
+    }
     if (intent.error) return finish({ state: 'error', text: intent.error })
     const pending = () => finish({ state: 'pending', text: '核对保存结果中' })
     if (!intent.learned) pending()
@@ -185,17 +265,31 @@ export function dialogueMemory(db, services, sessions, settings) {
           throw Error('原记忆已变化')
         pending()
       }
+      const mixed =
+        intent.delegated &&
+        items.some((item, i) =>
+          items.slice(0, i).some((previous) => feedbackConflict(item, previous)),
+        )
       const conflict = items.map((body) => {
+        if (intent.delegated) {
+          const previous = saved.find((n) => feedbackConflict(body, n.body))
+          if (previous) return previous
+        }
         const key = field(body)
         return intent.prior || (key && saved.find((n) => key === field(n.body) && n.body !== body))
       })
       if (
         (!intent.explicit && !items.every((b) => saved.some((n) => n.body === b))) ||
+        mixed ||
         conflict.some(Boolean)
       ) {
         return finish({
           state: 'suggest',
-          text: conflict.some(Boolean) ? '与已有记忆不同，请核对' : '建议记住',
+          text: mixed
+            ? '同一偏好有不同说法，请核对'
+            : conflict.some(Boolean)
+              ? '与已有记忆不同，请核对'
+              : '建议记住',
           items,
           conflicts: conflict.map((n) => (n ? { id: n.id, updated: n.updated } : null)),
         })
@@ -245,8 +339,16 @@ export function dialogueMemory(db, services, sessions, settings) {
     if (p.confirmed !== true) throw Error('请确认本次记忆操作')
     const r = byId.get(session, source || '')
     const saved = r && JSON.parse(r.data)
-    const finish = (data) =>
-      record(session, r.turn, r.source, { label: saved.label, created: saved.created, ...data })
+    const finish = (data) => {
+      record(session, r.turn, r.source, {
+        label: saved.label,
+        created: saved.created,
+        ...(saved.learned && { learned: true }),
+        ...data,
+      })
+      // 确认冲突卡后不必刷新，当前卡仍能用同一回执撤销。
+      return read(session, r.turn)
+    }
     if (op === 'dismiss' || op === 'accept') {
       if (saved?.state !== 'suggest') throw Error('建议已失效')
       if (op === 'dismiss') return finish({ state: 'dismissed', text: '已忽略' })
@@ -322,5 +424,16 @@ export function dialogueMemory(db, services, sessions, settings) {
       }
     }
   }
-  return { capture, read, native, manage, recall, validateGroupHistory, target, recover }
+  return {
+    capture,
+    read,
+    native,
+    manage,
+    recall,
+    validateGroupHistory,
+    target,
+    recover,
+    preferences,
+    learnFeedback,
+  }
 }
