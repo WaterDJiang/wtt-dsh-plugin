@@ -61,6 +61,10 @@ export async function fixture(t, { file = ':memory:', restore = false, configure
               }
               return
             }
+            if (data.task === 'wtt-revision-check') {
+              yield { type: 'text-delta', text: JSON.stringify(state.result(data)) }
+              return
+            }
             if (data.task === 'wtt-owner-review') {
               yield {
                 type: 'text-delta',

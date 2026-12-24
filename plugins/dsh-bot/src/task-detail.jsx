@@ -280,6 +280,13 @@ export function Detail({
             <small>
               {modelLabel(job.route)} · 第 {job.attempt} 次 · {id.slice(0, 8)}
             </small>
+            {!!job.rounds?.length && (
+              <ol>
+                {job.rounds.map((label, i) => (
+                  <li key={i}>{label}</li>
+                ))}
+              </ol>
+            )}
             {!!job.usedSkills?.length && <small>已加载技能 · {job.usedSkills.join('、')}</small>}
             {lesson && (
               <small>

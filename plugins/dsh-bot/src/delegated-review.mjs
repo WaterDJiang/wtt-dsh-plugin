@@ -51,6 +51,7 @@ export function briefFor(job) {
   const brief = { type, mode: 'auto', ...(job.team?.supervisor && { owner: job.groupOwner }) }
   if (job.chatOnly) brief.chatOnly = true
   if (!job.assignment?.final) return brief
+  if (job.delegation.only) brief.only = job.delegation.only
   if (job.delegation.promptCount) brief.promptCount = job.delegation.promptCount
   if (videoCount) {
     brief.videoCount = videoCount
@@ -152,8 +153,8 @@ export function reviewDraft(raw, brief) {
   const review = raw?.review
   const reason = typeof review?.reason === 'string' && review.reason.trim()
   if (!reason || reason.length > 600) return '缺少有效的成品自检依据'
-  if (review.action === 'ask' && brief.owner && routineChoice(reason))
-    return '群主已委托你自行确定普通内容选择，注明假设并直接交稿：' + reason
+  if (review.action === 'ask' && (brief.owner || brief.chatOnly) && routineChoice(reason))
+    return '已委托你自行确定普通内容选择，注明假设并直接交稿：' + reason
   if (review.action === 'ask') throw Object.assign(Error(reason), { clarification: true })
   if (review.action !== 'accept') return review.action === 'revise' ? reason : '成品自检未通过'
   const text = typeof raw.markdown === 'string' ? raw.markdown.trim() : ''

@@ -54,7 +54,7 @@ test('BOT-036 · 同义委托只交一张成果，不抢占右栏，原权限不
   )
   assert.equal(opened.length, 0)
   watchCommands(source, (...a) => opened.push(a))
-  assert.equal(opened.length, 1)
+  assert.equal(opened.length, 0)
   const key = randomUUID()
   const [a, b] = await Promise.all([s.issue(text, 1, key), s.issue(text, 1, key)])
   assert.equal(a.id, b.id)

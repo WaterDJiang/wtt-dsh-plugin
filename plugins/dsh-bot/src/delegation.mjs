@@ -128,7 +128,10 @@ const conversation =
   /^(?:太好了|很好|挺好|太棒了|太赞了|太感谢|非常好|辛苦了|谢谢|收到|明白了|好的|可以了|没(?:有|啥|什么|别的)?(?:问题|意见|其他|别的|事了|需要|要求|要改|要补充)|没事|不用改|不需要改|没了|算了|知道了|做得好|满意了|没毛病|就这样)(?:了|啦|吧)?[，,。!！…\s]*$/u
 export function delegatedConsultation(text) {
   if (typeof text !== 'string' || !text.trim() || text.length > 2000) return true
-  const request = stripPrefix(delegationDirective(text), polite)
+  const request = stripPrefix(delegationDirective(text), polite).replace(
+    /(?:其他|其它|其余)(?:的|内容|条目)?(?:都)?(?:不要动|不要改|不动|不改|保持不变)[。！!\s]*$/u,
+    '',
+  )
   if (risk.test(text)) return true
   const question = request.replace(/《[^《》\n]{1,100}》/gu, '标题')
   if (
@@ -194,7 +197,15 @@ export function feedbackTurn(text) {
     )
   if (/^(?:这次|这版|本次|这份)(?:不用|不需要|不要)/u.test(request))
     return parts.slice(1).some((s) => revision.test(stripPrefix(s, revisionPrefix)))
-  return revision.test(stripPrefix(request, revisionPrefix))
+  return (
+    /^(?:仅|只|单独)?(?:改|重做|重写|修改|调整|优化)第\s*[0-9一二两三四五六七八九十]+\s*条/u.test(
+      request,
+    ) ||
+    revision.test(stripPrefix(request, revisionPrefix)) ||
+    /^(?:请|帮我)?(?:只|仅|单独)?(?:把)?(?:这批(?:视频)?提示词|这[0-9一二两三四五六七八九十]*条|第\s*[0-9一二两三四五六七八九十]+\s*条).{0,25}(?:改|换|重写|重做|调整|优化|不好笑|不够)/u.test(
+      request,
+    )
+  )
 }
 
 const action =
@@ -294,6 +305,20 @@ export function reviseText(previous, text) {
     !feedbackTurn(text)
   )
     return
+  const count = previous.delegation.promptCount
+  const ids =
+    count &&
+    [...text.matchAll(/第\s*([0-9一二两三四五六七八九十]+)\s*条/gu)].map((m) => amount(m[1]))
+  if (ids?.some((i) => !Number.isInteger(i) || i < 1 || i > count))
+    throw Error('指定的编号超出原稿，请核对要修改哪一条')
+  if (
+    ids?.length &&
+    /(?:到|至|、|[-~])\s*(?:第)?[0-9一二两三四五六七八九十]+\s*条/u.test(text) &&
+    ids.length < 2
+  )
+    throw Error('请逐个指定修改编号，如第 3 条和第 4 条')
+  if (ids?.length && /第\s*[0-9一二两三四五六七八九十]+\s*条\s*(?:到|至|[-~])/.test(text))
+    throw Error('请逐个指定要修改的条目')
   const base = previous.delegation.original || previous.goal
   const goal = base + '\n本次修改（与原要求冲突时以本次为准）：' + text.trim()
   return {
@@ -308,6 +333,8 @@ export function reviseText(previous, text) {
       ...(previous.delegation.videoCount && { videoCount: previous.delegation.videoCount }),
       ...(previous.delegation.promptCount && {
         promptCount: requestedPrompts(text) ?? previous.delegation.promptCount,
+        ...(ids?.length &&
+          !/全部|每条|整批|所有|按照?第|参考第/.test(text) && { only: [...new Set(ids)] }),
       }),
       ...(previous.delegation.chatOnly && { chatOnly: true }),
       original: base,

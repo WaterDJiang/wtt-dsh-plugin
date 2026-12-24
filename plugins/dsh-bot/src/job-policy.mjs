@@ -1,3 +1,4 @@
+import { toolsFor } from './execution.mjs'
 import { memoryOptOut } from './delegated-memory.mjs'
 import { allowed, effective, forTask, examScope } from './profiles.mjs'
 import { retrieve } from './catalog.mjs'
@@ -340,7 +341,7 @@ export function policy(ctx, sessions, services, settings, verifyTeam, matchesIM)
     return { profile, document, market }
   }
 
-  async function generate(job, signal, progress) {
+  async function generate(job, signal, progress, checkpoint) {
     const { profile, document, market } = await inputs(job, signal, job.seenHead)
     const route = await routeFor(ctx, profile)
     if (!same(route, job.route, ['provider', 'model', 'reasoningEffort']))
@@ -411,6 +412,7 @@ export function policy(ctx, sessions, services, settings, verifyTeam, matchesIM)
       job.market = snapshot(job.stock, market, job.goal)
     }
     const beforeSend = async () => {
+      await checkpoint?.()
       await verifyEvidence(job, signal, true, knowledge.epoch)
       if (job.chatOnly && settings.defaults(workspace).revision !== memoryRevision)
         throw Error('小瓦记忆设置已变化，请重试')
@@ -434,6 +436,7 @@ export function policy(ctx, sessions, services, settings, verifyTeam, matchesIM)
       job.goal + ' ' + (job.assignment?.instruction || ''),
       job.delegation && {
         owner: job.groupOwner,
+        stage: job.assignment?.step,
         outline: job.delegation.type === 'outline' || job.assignment?.step === '大纲',
         chatOnly: job.chatOnly,
         promptCount: job.delegation.promptCount,
@@ -484,7 +487,16 @@ export function policy(ctx, sessions, services, settings, verifyTeam, matchesIM)
       ctx,
       route,
       job,
-      { sources, notes: knowledge.notes, profile, beforeSend, guidance, progress },
+      {
+        sources,
+        notes: knowledge.notes,
+        profile,
+        beforeSend,
+        guidance,
+        progress,
+        checks: skills?.checks,
+        tools: toolsFor(job, skills, services.plugins, profile, signal, () => check(job, signal)),
+      },
       signal,
     )
     if (draft.kind === 'writer' && market) {

@@ -49,6 +49,7 @@ export function watchCommands(source, open, space, delegated = () => false) {
         event.data.source.rpcId &&
         (deliveryIntent(content[0].text) ||
           projectCandidate(content[0].text) ||
+          delegatedText(content[0].text)?.kind === 'writer' ||
           (delegated() &&
             (outlineFileRequest(content[0].text) ||
               delegatedText(content[0].text) ||

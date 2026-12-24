@@ -1,3 +1,4 @@
+import { round, repair } from './execution.mjs'
 import { createHash } from 'node:crypto'
 import { taskKinds, forTask, effective } from './profiles.mjs'
 import { routeFor, structured, compose } from './generation.mjs'
@@ -297,6 +298,7 @@ export function dispatcher(ctx, settings, services, rules) {
         route.model === primary?.model
           ? personaPrompt(settings.defaults(job.workspace).persona, 'plan')
           : ''
+      round(job, '小瓦安排分工')
       const plan = await structured(
         ctx,
         route,
@@ -386,6 +388,7 @@ export function dispatcher(ctx, settings, services, rules) {
         throw Error('前序步骤尚未通过验收')
       if (!step.output) {
         const actor = member(job, step.person)
+        round(job, actor.name + ' · ' + step.step)
         step.started = true
         step.state = 'working'
         step.attempt = (step.attempt || 0) + 1
@@ -420,7 +423,7 @@ export function dispatcher(ctx, settings, services, rules) {
             actor,
             signal,
             job.goal,
-            job.delegation && { outline: step.step === '大纲' },
+            job.delegation && { outline: step.step === '大纲', stage: step.step },
           )
           step.loaded = skills?.used || []
           result = await compose(
@@ -472,7 +475,7 @@ export function dispatcher(ctx, settings, services, rules) {
             assignment,
             evidence: [],
           }
-          result = await rules.generate(part, signal, () => {})
+          result = await rules.generate(part, signal, () => {}, checkpoint)
           step.loaded = part.usedSkills || []
           await rules.verifyEvidence(part, signal)
           job.inherited.push(
@@ -537,7 +540,10 @@ export function dispatcher(ctx, settings, services, rules) {
       instruction: '依据前序成果完成最终交付，保持选题和结构一致。',
     }
     try {
-      const produce = () => rules.generate(job, signal, (text) => progress(label + text))
+      const produce = () => {
+        if (!job.delegation) round(job, job.assignment.step)
+        return rules.generate(job, signal, (text) => progress(label + text), checkpoint)
+      }
       let draft = await produce()
       if (
         !owner ||
@@ -553,6 +559,7 @@ export function dispatcher(ctx, settings, services, rules) {
       if (route.provider !== 'local') return draft
       for (;;) {
         await check()
+        round(job, owner.name + '验收成品')
         progress(owner.name + '正在验收成品')
         const reviewSignal = AbortSignal.any([signal, AbortSignal.timeout(90000)])
         const inspect = (verdict) =>
@@ -590,6 +597,7 @@ export function dispatcher(ctx, settings, services, rules) {
         const review = await inspect().catch(async (e) => {
           if (!e.verdict) throw e
           await check()
+          round(job, '复核验收意见')
           const complete = await inspect(e.verdict)
           if (complete?.action !== e.verdict) throw Error('群主两次验收结论不一致，未交付')
           return complete
@@ -604,8 +612,9 @@ export function dispatcher(ctx, settings, services, rules) {
         }
         if (review.action === 'ask' && !routineChoice(reason))
           throw Object.assign(Error(reason), { clarification: true })
-        if (team.finalRepair || team.rework) throw Error('群主验收未通过，未交付。' + reason)
-        team.finalRepair = true
+        if (!repair(job, reason, draft, '群主')) throw Error('群主验收未通过，未交付。' + reason)
+        job.execution.checked = false
+        job.execution.issue = reason.slice(0, 180)
         job.assignment.feedback = { reason, previous: draft }
         progress(owner.name + '退回修订一次')
         draft = await produce()

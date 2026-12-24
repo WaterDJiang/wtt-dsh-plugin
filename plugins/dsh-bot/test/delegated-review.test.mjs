@@ -94,7 +94,9 @@ async function setup(replies, provider = 'local', options = {}) {
 
 test('全权委托保留一个成品标题和完整正文', async () => {
   for (const prefix of ['', '# ']) {
-    const s = await setup([{ ...accepted, markdown: prefix + accepted.title + '\n\n' + accepted.markdown }])
+    const s = await setup([
+      { ...accepted, markdown: prefix + accepted.title + '\n\n' + accepted.markdown },
+    ])
     const draft = await s.run()
     assert.ok(draft.markdown.startsWith('# ' + accepted.title + '\n\n' + accepted.markdown))
   }
@@ -107,7 +109,8 @@ test('全权委托在最终成品使用偏好、旧稿与本轮反馈，课程�
   ])
   const draft = await s.run()
   assert.equal(s.calls.length, 2)
-  assert.equal(s.job.team.finalRepair, true)
+  assert.equal(s.job.execution.steps.length, 2)
+  assert.equal(s.job.execution.checked, true)
   assert.deepEqual(s.preferences, [{ session: 's', query: goal, actor: 'writer' }])
   assert.deepEqual(s.job.usedSkills, ['wtt-course-eight-steps-dev'])
   const { payload, system } = s.calls[0]
@@ -127,8 +130,11 @@ test('全权委托在最终成品使用偏好、旧稿与本轮反馈，课程�
 test('没有自检、伪交付、时长错误、缺练习均不放行，修复不能突破本地预算', async () => {
   const wrong = { ...accepted, markdown: '请先提供受众。' }
   const s = await setup([wrong, { ...accepted, review: null }, accepted])
-  await assert.rejects(s.run(), /验收未通过/)
-  assert.equal(s.calls.length, 2)
+  assert.match((await s.run()).markdown, /练习/)
+  assert.equal(s.calls.length, 3)
+  const stagnant = await setup([wrong, wrong, accepted])
+  await assert.rejects(stagnant.run(), /验收未通过/)
+  assert.equal(stagnant.calls.length, 2)
   const paid = await setup([wrong, accepted], 'remote')
   await assert.rejects(paid.run(), /未交付/)
   assert.equal(paid.calls.length, 1)

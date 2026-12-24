@@ -1,3 +1,5 @@
+import { videoBatch } from './group-work.mjs'
+import { memoryOptOut } from './delegated-memory.mjs'
 import {
   delegatedText,
   delegatedConsultation,
@@ -146,7 +148,8 @@ function summary(job) {
     ...(job.chatOnly && { chatOnly: true, chatReadOnly: job.chatReadOnly }),
     ...(job.chatDelivered && { chatDelivered: true }),
     groupOwner: job.groupOwner,
-    ...(job.groupOwner && { usedSkills: job.usedSkills }),
+    ...((job.groupOwner || job.chatOnly) && { usedSkills: job.usedSkills }),
+    ...(job.execution && { rounds: job.execution.steps, checked: job.execution.checked === true }),
     title: job.goal.slice(0, 64),
     number: job.receipt?.source?.number ?? job.source?.number,
     count: job.count,
@@ -716,10 +719,10 @@ export function jobs(ctx, db, sessions, services, settings, matchesIM) {
         WHERE excluded.turn>=bot_delegate_question.turn`,
       ).run(session, binding, turn, goal, Date.now())
   }
-  function delegatedIntent(session, text, roomRevision) {
+  function delegatedIntent(session, text, roomRevision, turn) {
     const live = settings.binding(session)
     if (!mayDelegate(text)) return
-    if (roomRevision == null && (!live.delegated || live.reviewTeam || live.readOnly)) return
+
     if (feedbackTurn(text)) {
       const row = db
         .prepare(
@@ -729,6 +732,10 @@ export function jobs(ctx, db, sessions, services, settings, matchesIM) {
       const old = row && JSON.parse(row.data)
       if (
         old?.delegation &&
+        (roomRevision != null ||
+          (old.turn === turn - 1 &&
+            (old.chatOnly || (live.delegated && !live.reviewTeam && !live.readOnly)) &&
+            !(old.privateContext && memoryOptOut(text)))) &&
         // 群里只能修订当前话题的交付。普通对话、另一批聊天稿或新委托之后不能取旧任务。
         (roomRevision == null ||
           (old.turn &&
@@ -753,7 +760,7 @@ export function jobs(ctx, db, sessions, services, settings, matchesIM) {
   }
   function personalTask(session, text, turn, live) {
     const waiting = db.prepare('SELECT * FROM bot_delegate_question WHERE session=?').get(session)
-    const current = delegatedIntent(session, text)
+    const current = delegatedIntent(session, text, undefined, turn)
     if (waiting && turn > waiting.turn) {
       clearQuestion.run(session)
       if (
@@ -924,12 +931,18 @@ export function jobs(ctx, db, sessions, services, settings, matchesIM) {
       if (file && (group || !delegated || file.revision !== live.revision))
         throw Error('会话授权已变化，请重新引用项目背景')
       const direct =
-        file?.task || (delegated && !group ? personalTask(sessionId, text, turn, live) : null)
+        file?.task ||
+        (!group && Number.isSafeInteger(turn) ? personalTask(sessionId, text, turn, live) : null)
+      const batch =
+        !group && !file && Number.isSafeInteger(turn) && !canvasRequested(text) && videoBatch(text)
+      if (batch?.delegation?.chatOnly) batch.chatOnly = true
       if (delegated && !group && !direct && delegatedConsultation(text)) return
       const candidate =
         file || direct?.delegation.previous || direct?.delegation.clarified
           ? direct
-          : intent || direct
+          : intent ||
+            (batch?.chatOnly ? batch : null) ||
+            (delegated || (direct?.kind === 'writer' && !canvasRequested(text)) ? direct : null)
       const needsDestination =
         !group &&
         !file &&
@@ -959,7 +972,7 @@ export function jobs(ctx, db, sessions, services, settings, matchesIM) {
         )
       }
       if (
-        delegated &&
+        (delegated || (chosen?.chatOnly && Number.isSafeInteger(turn))) &&
         chosen &&
         !chosen.project &&
         !chosen.delegation &&
@@ -1207,6 +1220,7 @@ export function jobs(ctx, db, sessions, services, settings, matchesIM) {
       } catch (e) {
         if (current()) {
           const original = read(job)
+          if (job.execution) original.execution = job.execution
           if (original.project) {
             if (original.project.sent) {
               try {
@@ -1752,6 +1766,7 @@ export function jobs(ctx, db, sessions, services, settings, matchesIM) {
       rules.check(job, signal)
       forgetQuestion(job)
       job.attempt++
+      if (job.execution?.steps.length >= 8) throw Error('本项已达 8 轮上限，请根据缺项另行发起')
       job.evidence = []
       mark(job, 'generating', '检查输入')
       return launch(job)

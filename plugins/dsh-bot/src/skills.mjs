@@ -1,7 +1,7 @@
 // 只接收目录中已登记的标识。客户端不能传入路径或正文。
 import { homedir } from 'node:os'
-import { join } from 'node:path'
-import { open, readdir, lstat } from 'node:fs/promises'
+import { join, dirname, resolve } from 'node:path'
+import { open, readdir, lstat, realpath } from 'node:fs/promises'
 import { constants } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { storyScope } from './story-scope.mjs'
@@ -27,8 +27,19 @@ const key = (s) =>
   'dsh:' + createHash('sha256').update(s.path).digest('hex').slice(0, 16) + ':' + s.name
 export function skillDirectory(ctx, settings, home = homedir()) {
   const opts = (workspace, signal) => ({ cwd: ctx.workspaceRegistry?.get(workspace)?.path, signal })
+  // 仅承认本机统一安装器创建的同名映射，绝不沿用任意目录链接。
+  async function skillFolder(root, name) {
+    const dir = join(root, name)
+    const stat = await lstat(dir)
+    if (stat.isDirectory()) return dir
+    if (stat.isSymbolicLink() && /^wtt-/.test(name)) {
+      const expected = resolve(home, '.wattter-skills-runtime', 'skills', name)
+      if ((await realpath(dir)) === expected) return expected
+    }
+  }
   let local
   async function localItems() {
+    const seen = new Set()
     const items = [],
       issues = []
     for (const [id, folder] of Object.entries(roots)) {
@@ -36,8 +47,10 @@ export function skillDirectory(ctx, settings, home = homedir()) {
       try {
         const dirs = await readdir(root, { withFileTypes: true })
         for (const dir of dirs) {
-          if (!dir.isDirectory() || !label.test(dir.name)) continue
-          const path = join(root, dir.name, 'SKILL.md')
+          if (!label.test(dir.name) || (!dir.isDirectory() && !dir.isSymbolicLink())) continue
+          const base = await skillFolder(root, dir.name).catch(() => null)
+          if (!base || seen.has(base)) continue
+          const path = join(base, 'SKILL.md')
           if (!(await lstat(path).catch(() => null))?.isFile()) continue
           const file = await open(
             path,
@@ -53,6 +66,7 @@ export function skillDirectory(ctx, settings, home = homedir()) {
               .match(/^description:[ \t]*(?:[>|]-?\s*)?([^\n]+)/m)?.[1]
               ?.trim()
               .slice(0, 180)
+            seen.add(base)
             items.push({
               id: id + ':' + dir.name,
               source: display[id],
@@ -105,12 +119,12 @@ export function skillDirectory(ctx, settings, home = homedir()) {
     if (source === 'dsh') {
       const s = await ctx.get('skills')?.get(dshName, opts(workspace, signal))
       if (!allowed(s) || key(s) !== id || Buffer.byteLength(s.content) > maxBytes) throw Error()
-      return s.content
+      return { body: s.content, dir: dirname(s.path) }
     }
     const name = id.split(':')[1]
     if (!Object.hasOwn(roots, source) || !label.test(name) || name.startsWith('.')) throw Error()
-    const dir = join(home, roots[source], 'skills', name)
-    if (!(await lstat(dir)).isDirectory()) throw Error()
+    const dir = await skillFolder(join(home, roots[source], 'skills'), name)
+    if (!dir) throw Error()
     const file = await open(
       join(dir, 'SKILL.md'),
       constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
@@ -120,7 +134,7 @@ export function skillDirectory(ctx, settings, home = homedir()) {
       if (!stat.isFile() || stat.size > maxBytes) throw Error()
       const text = await file.readFile({ encoding: 'utf8', signal })
       if (/^---\r?\n/.test(text) && hidden(text.split(/^---\s*$/m)[1])) throw Error()
-      return text.replace(/^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/, '')
+      return { dir, body: text.replace(/^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/, '') }
     } finally {
       await file.close()
     }
@@ -149,8 +163,16 @@ export function skillDirectory(ctx, settings, home = homedir()) {
       ),
     ].slice(0, 48)
     // 大纲步骤用课程设计技能。阶段目标优先于整条委托中的 PPT、出题等后续交付。
+    const stage = delegation?.stage
     const course = delegation?.outline && courseOutline(query)
-    const field = delegation?.promptCount ? '视频提示词' : delegation?.videoField
+    const field = delegation?.promptCount
+      ? '视频提示词'
+      : delegation?.videoField ||
+        (/即梦|seedance/i.test(request) &&
+        /(?:喂给|改成|适配|提示词|文生视频)/.test(request) &&
+        !/生成视频|渲染|调用接口/.test(request)
+          ? '视频提示词'
+          : undefined)
     const video = !course && (delegation?.videoCount || field)
     const focus = course
       ? [
@@ -159,7 +181,11 @@ export function skillDirectory(ctx, settings, home = homedir()) {
         ]
       : video
         ? Object.values(videoRoles)
-        : skillFocus(request)
+        : stage === '选题'
+          ? [/topic[-_ ]?finder|选题(?:策划|挖掘|推荐)/]
+          : stage === '制作可编辑课件'
+            ? skillFocus('制作课件')
+            : skillFocus(request)
     const roleOnly =
       /^(?:角色|人物|主角|人设|设定)(?:就是|是|为|改为|改成|[：:])/u.test(request.trim()) &&
       !focus.length &&
@@ -182,7 +208,7 @@ export function skillDirectory(ctx, settings, home = homedir()) {
         const role = name + ' ' + description.split(/[。；;\n]/, 1)[0].slice(0, 72)
         const named = focus.findIndex((pattern) => pattern.test(name))
         const match = named >= 0 ? named : focus.findIndex((pattern) => pattern.test(role))
-        if ((course || video) && !explicit && match < 0) return { score: 0 }
+        if ((course || video || stage === '选题') && !explicit && match < 0) return { score: 0 }
         // 局部修订的原要求仍列着三项，先辨明技能本职，再按本轮修改字段取舍。
         if (video && !explicit && field && focus[match] !== videoRoles[field]) return { score: 0 }
         if (!explicit && focus.length && match < 0) {
@@ -200,7 +226,9 @@ export function skillDirectory(ctx, settings, home = homedir()) {
       })
       .filter((item) => item.score >= 4)
       .sort((a, b) => b.score - a.score || a.name.localeCompare(b.name))
-    const sections = [],
+    const references = [],
+      checks = [],
+      sections = [],
       used = [],
       skipped = preferred
         .filter((id) => !items.some((s) => s.id === id))
@@ -211,7 +239,12 @@ export function skillDirectory(ctx, settings, home = homedir()) {
     for (const item of ranked) {
       if (used.includes(item.name)) continue
       // 同一职责只自动选一项。加载失败时把名额留给下一项，用户点名仍优先。
-      if (video && !item.explicit && covered.has(item.match)) continue
+      if (
+        (video || (focus.length === 1 && focus[0] === videoRoles.视频提示词)) &&
+        !item.explicit &&
+        (covered.has(item.match) || (!video && covered.size))
+      )
+        continue
       if (used.length >= 6) {
         if (item.explicit) skipped.push(item.name)
         continue
@@ -219,12 +252,58 @@ export function skillDirectory(ctx, settings, home = homedir()) {
       if (!item.explicit && used.length >= 3) break
       if (item.score === 4 && item.priority && used.length) continue
       try {
-        const body = (await load(workspace, item.id, signal)).trim()
+        const { body: source, dir } = await load(workspace, item.id, signal)
+        const body = source.trim()
         if (!body || size + body.length > 64000) throw Error()
         sections.push('【' + item.name + '】\n' + body)
         used.push(item.name)
+        // 只提取明确的逐条字面约束，不把技能中的自然语言当作可执行代码。
+        for (const m of body.matchAll(
+          /(?:^|[。！\n])\s*(?:[-*]\s*)?每条(?:视频提示词|提示词)?(?:都)?(?:必须|须)包含(?:标志|标记|字样|文本)?\s*(?:[“「`"]([^”」`"\n]{1,48})[”」`"]|([A-Z][A-Z0-9_]{2,40})\b)/gu,
+        ))
+          checks.push(m[1] || m[2])
+        // 只给执行者返回正文引用的短标识，路径和读取函数不进入任务表。
+        if (delegation && home && dir && references.length < 12) {
+          for (const [relative] of body.matchAll(
+            /references\/[A-Za-z0-9_\u4e00-\u9fff.-]+\.(?:md|txt)\b/gu,
+          )) {
+            if (
+              references.length >= 12 ||
+              references.some((r) => r.skill === item.name && r.relative === relative)
+            )
+              continue
+            const expected = resolve(dir)
+            const trusted = [...Object.values(roots), '.wattter-skills-runtime'].some(
+              (r) => expected === resolve(home, r, 'skills', item.name),
+            )
+            if (!trusted) continue
+            references.push({
+              skill: item.name,
+              relative,
+              read: async () => {
+                signal?.throwIfAborted()
+                const latest = await load(workspace, item.id, signal)
+                const path = join(expected, relative)
+                if (latest.dir !== dir || latest.body !== source || (await realpath(path)) !== path)
+                  throw Error('技能或参考资料已变化')
+                const file = await open(
+                  path,
+                  constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+                )
+                try {
+                  const st = await file.stat()
+                  if (!st.isFile() || st.nlink !== 1 || st.size > 24000)
+                    throw Error('技能参考资料不可用或过长')
+                  return (await file.readFile({ encoding: 'utf8', signal })).slice(0, 12000)
+                } finally {
+                  await file.close()
+                }
+              },
+            })
+          }
+        }
         if (item.id === requiredId) requiredLoaded = true
-        if (video) covered.add(item.match)
+        covered.add(item.match)
         size += body.length
       } catch {
         signal?.throwIfAborted()
@@ -261,7 +340,13 @@ export function skillDirectory(ctx, settings, home = homedir()) {
           '指定技能未能加载，未交付。请检查技能设置或可用性。' + [...new Set(missing)].join('、'),
         )
     }
-    return { text, used, skipped }
+    return {
+      text,
+      used,
+      skipped,
+      ...(checks.length && { checks: [...new Set(checks)] }),
+      ...(references.length && { references }),
+    }
   }
   return { catalog, instructions }
 }
@@ -300,14 +385,14 @@ function skillFocus(query) {
       focus.push(videoRoles.脚本)
     if (labels.includes('分镜')) focus.push(videoRoles.分镜)
     if (labels.includes('视频提示词') || labels.includes('资产卡'))
-      focus.push(/video[-_ ]?producer|视频提示词|制作.{0,8}分镜|资产提示词/)
+      focus.push(videoRoles.视频提示词)
   }
   return focus
 }
 
 const segmenter = new Intl.Segmenter('zh', { granularity: 'word' })
 const ignore = new Set(
-  '需求 根据 重新 后面 再说 格式 中心 我的 帮我 一个 一下 这个 那个 如何 生成 使用 需要 可以 什么 一些 进行 工作 内容 任务 处理 用户 请问 技能 不能 选择 当前 通过 设置 the and for from this that with you'.split(
+  '直接 版本 改成 喂给 需求 根据 重新 后面 再说 格式 中心 我的 帮我 一个 一下 这个 那个 如何 生成 使用 需要 可以 什么 一些 进行 工作 内容 任务 处理 用户 请问 技能 不能 选择 当前 通过 设置 the and for from this that with you'.split(
     ' ',
   ),
 )

@@ -211,3 +211,72 @@ export function mergeVideoRevision(raw, { videoCount, videoField, previous }) {
   if (!changed) return { issue: `本次未修改${videoField}正文，请按反馈修订指定部分` }
   return { title: previous.title, markdown: prior.raw.join('\n') }
 }
+
+// 只接受可以独立解析的编号片段。原稿作为只读基线，模型输出即使包含整批也只取获准修改项。
+function promptRows(text, count) {
+  const rows = new Map()
+  const parts = String(text || '')
+    .trim()
+    .split(/(?=^##[ \t]+\d+[.、．])/mu)
+  for (const part of parts) {
+    const m = part.match(/^##[ \t]+(\d+)([.、．][^\n]*)\n([\s\S]+)$/u)
+    if (!m) continue
+    const n = Number(m[1])
+    if (n < 1 || n > count || rows.has(n)) return new Map()
+    const parsed = parseBatch('## 1' + m[2] + '\n' + m[3], 1, true)
+    if (!parsed.issue) rows.set(n, { text: part.trim(), value: parsed.rows[0].视频提示词.value })
+  }
+  return rows
+}
+export function promptRevision(result, brief, checks, keep) {
+  const n = brief.promptCount
+  const selected = brief.only
+  const rows = promptRows(result.markdown, n)
+  if (selected) {
+    const old = promptRows(brief.previous?.markdown, n)
+    if (old.size !== n) throw Error('原稿编号无法安全定位，未修改其他内容')
+    for (const [i, row] of old) {
+      if (!selected.includes(i)) rows.set(i, row)
+      else if (compact(rows.get(i)?.value || '') === compact(row.value)) rows.delete(i)
+    }
+  }
+  const merging = keep.size > 0 || selected
+  for (const [i, row] of keep) rows.set(i, row)
+  const seen = new Set()
+  const missing = []
+  let issue
+  for (let i = 1; i <= n; i++) {
+    const row = rows.get(i)
+    if (!row) {
+      missing.push(i)
+      continue
+    }
+    const line = compact(row.value)
+    // 检测只换数字的模板，短片段无法可靠判定时仍按全文去重。
+    const key = line.length >= 17 ? line.replace(/\d+/g, '#') : line
+    const marker = checks.find((word) => !row.value.includes(word))
+    if (seen.has(key) || marker) {
+      missing.push(i)
+      issue ||= marker
+        ? '第 ' + i + ' 条缺少技能要求的「' + marker + '」'
+        : '第 ' + i + ' 条与前文仅编号或数字不同，请改换情节'
+      continue
+    }
+    seen.add(key)
+    keep.set(i, row)
+  }
+  if (!missing.length && merging)
+    result.markdown = Array.from({ length: n }, (_, i) => rows.get(i + 1).text).join('\n\n')
+  if (!rows.size && !merging && !checks.length) return {}
+  if (missing.length && (merging || issue || keep.size || checks.length)) {
+    return {
+      issue:
+        (issue || '共 ' + n + ' 条，缺少有效内容') +
+        '。按原编号补交 ' +
+        missing.join('、') +
+        '，已通过的条目不改动',
+      missing,
+    }
+  }
+  return {}
+}

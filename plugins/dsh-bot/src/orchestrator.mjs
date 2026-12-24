@@ -1,5 +1,6 @@
+import { round } from './execution.mjs'
 import { memoryOptOut } from './delegated-memory.mjs'
-import { requestedPrompts } from './delegation.mjs'
+import { delegatedConsultation, requestedPrompts } from './delegation.mjs'
 import { storyInputs, storyLimits } from './story-inputs.mjs'
 import { storyScope, validateScope } from './story-scope.mjs'
 import { routeFor, structured, citationCheck } from './generation.mjs'
@@ -139,6 +140,19 @@ export function orchestrator(ctx, db, settings, services, rules, team) {
     ).labels
     const promptOnly = chatOnly && requested.length === 1 && requested[0] === '视频提示词'
     const promptCount = promptOnly && requestedPrompts(goal)
+    if (
+      promptCount &&
+      !priorScript &&
+      !delegatedConsultation(goal) &&
+      !/[@＠]|只讨论|先讨论|仅讨论|发布到|上传|群发|代发|操作步骤|如何|怎么做|举例|假设|只分析|先不要|先不做|暂不|不执行|只问/.test(
+        goal,
+      )
+    ) {
+      if (settings.binding(session).revision !== captured.revision)
+        throw Error('项目选择已变化，请核对后再发起')
+      remove.run(session)
+      return chatWriter(goal, undefined, promptCount)
+    }
     const owner = team.supervisor(workspace, group?.supervisor)
     const route = await routeFor(ctx, owner || {})
     const writers = team
@@ -381,6 +395,8 @@ export function orchestrator(ctx, db, settings, services, rules, team) {
     progress('小小瓦正在规划步骤、分配助手与技能')
     const prepare = (repair) =>
       api.prepare(request(job), async (system, payload) => {
+        await check()
+        round(job, repair ? '修订工作台计划' : '小小瓦规划工作台步骤')
         const sources = scope.sources.map(({ id, title, text, mustCite }) => ({
           id,
           title,

@@ -313,6 +313,11 @@ export function TurnTask({ job, open, api, sessionId, reload }) {
       {job.memoryIssue && <small role="alert">{job.memoryIssue}</small>}
       {phase !== 'blocked' && (
         <TaskProcess fold={job.groupOwner || chatOnly}>
+          {!!job.rounds?.length && (
+            <small>
+              {job.rounds.length} / 8 轮 · {job.checked ? '内容核验通过' : job.rounds.at(-1)}
+            </small>
+          )}
           {(job.groupOwner || chatOnly) && !!job.usedSkills?.length && (
             <small>已加载技能 · {job.usedSkills.join('、')}</small>
           )}

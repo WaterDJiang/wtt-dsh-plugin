@@ -2176,7 +2176,10 @@ var negated = /(?:别|不要|不用|不必|不希望|不需要|不想|不许|不
 var conversation = /^(?:太好了|很好|挺好|太棒了|太赞了|太感谢|非常好|辛苦了|谢谢|收到|明白了|好的|可以了|没(?:有|啥|什么|别的)?(?:问题|意见|其他|别的|事了|需要|要求|要改|要补充)|没事|不用改|不需要改|没了|算了|知道了|做得好|满意了|没毛病|就这样)(?:了|啦|吧)?[，,。!！…\s]*$/u;
 function delegatedConsultation(text) {
   if (typeof text !== "string" || !text.trim() || text.length > 2e3) return true;
-  const request = stripPrefix(delegationDirective(text), polite);
+  const request = stripPrefix(delegationDirective(text), polite).replace(
+    /(?:其他|其它|其余)(?:的|内容|条目)?(?:都)?(?:不要动|不要改|不动|不改|保持不变)[。！!\s]*$/u,
+    ""
+  );
   if (risk.test(text)) return true;
   const question = request.replace(/《[^《》\n]{1,100}》/gu, "\u6807\u9898");
   if (!request || /^(?:[“「『"'‘>\x60/]|请问|打开|查看|切换|等我确认|待我确认|我确认后再)/u.test(request))
@@ -2205,7 +2208,11 @@ function feedbackTurn(text) {
     );
   if (/^(?:这次|这版|本次|这份)(?:不用|不需要|不要)/u.test(request))
     return parts.slice(1).some((s) => revision.test(stripPrefix(s, revisionPrefix)));
-  return revision.test(stripPrefix(request, revisionPrefix));
+  return /^(?:仅|只|单独)?(?:改|重做|重写|修改|调整|优化)第\s*[0-9一二两三四五六七八九十]+\s*条/u.test(
+    request
+  ) || revision.test(stripPrefix(request, revisionPrefix)) || /^(?:请|帮我)?(?:只|仅|单独)?(?:把)?(?:这批(?:视频)?提示词|这[0-9一二两三四五六七八九十]*条|第\s*[0-9一二两三四五六七八九十]+\s*条).{0,25}(?:改|换|重写|重做|调整|优化|不好笑|不够)/u.test(
+    request
+  );
 }
 var action = /^(?:开发|做|写|起草|列|生成|拟|整理|撰写|创作|编写|制作|输出|准备|设计|策划|交付|规划|提供|来一|出一|完成|产出|出一份|给我|只要|只需|只给我|只做|只写|我要|要一)/u;
 var intro = /^(?:我想要?|我需要|再|先|来|只要|想要|需要|只需|仅需|仅要)[\s，,：:]*/u;
@@ -2330,7 +2337,7 @@ function watchCommands(source, open, space, delegated = () => false) {
         space(request);
         continue;
       }
-      if (event.data.source.rpcId && (deliveryIntent(content[0].text) || projectCandidate(content[0].text) || delegated() && (outlineFileRequest(content[0].text) || delegatedText(content[0].text) || feedbackTurn(content[0].text)))) {
+      if (event.data.source.rpcId && (deliveryIntent(content[0].text) || projectCandidate(content[0].text) || delegatedText(content[0].text)?.kind === "writer" || delegated() && (outlineFileRequest(content[0].text) || delegatedText(content[0].text) || feedbackTurn(content[0].text)))) {
         continue;
       }
       if (nativeRequest(content[0].text) && !profileCommand(content[0].text) && !workbenchCommand(content[0].text))
@@ -6129,6 +6136,11 @@ function TurnTask({ job, open, api: api2, sessionId, reload }) {
     ),
     job.memoryIssue && /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("small", { role: "alert", children: job.memoryIssue }),
     phase !== "blocked" && /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)(TaskProcess, { fold: job.groupOwner || chatOnly, children: [
+      !!job.rounds?.length && /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("small", { children: [
+        job.rounds.length,
+        " / 8 \u8F6E \xB7 ",
+        job.checked ? "\u5185\u5BB9\u6838\u9A8C\u901A\u8FC7" : job.rounds.at(-1)
+      ] }),
       (job.groupOwner || chatOnly) && !!job.usedSkills?.length && /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("small", { children: [
         "\u5DF2\u52A0\u8F7D\u6280\u80FD \xB7 ",
         job.usedSkills.join("\u3001")
@@ -6859,6 +6871,7 @@ function Detail({
             " \u6B21 \xB7 ",
             id2.slice(0, 8)
           ] }),
+          !!job.rounds?.length && /* @__PURE__ */ (0, import_jsx_runtime13.jsx)("ol", { children: job.rounds.map((label2, i) => /* @__PURE__ */ (0, import_jsx_runtime13.jsx)("li", { children: label2 }, i)) }),
           !!job.usedSkills?.length && /* @__PURE__ */ (0, import_jsx_runtime13.jsxs)("small", { children: [
             "\u5DF2\u52A0\u8F7D\u6280\u80FD \xB7 ",
             job.usedSkills.join("\u3001")
