@@ -383,3 +383,17 @@ test('Agent 写入当前画布，版本可核验，目录不暴露磁盘路径',
  assert.notEqual(revised.source.versionId,source.versionId)
  await assert.rejects(call('open-project'))
 })
+
+test('CW-158 在所选位置只创建一级目录，校验名称并初始化画布', t => {
+  const { api, target, root } = context(t);
+  const parent = mkdtempSync(join(root, '测试 目录'));
+  for (const name of ['..','../escape','sub/file','sub\\file','.wtt-workbench','  ','x'.repeat(81)])
+    assert.throws(() => api.registerSpaceAt(parent, name), /名称/);
+  assert.throws(() => api.registerSpaceAt('relative','项目'), /位置/);
+  assert.throws(() => api.registerSpaceAt(join(parent, 'missing'),'项目'), /新建文件夹/);
+  const id = api.registerSpaceAt(parent, '方案 A');
+  assert.ok(api.canvases(id).length);
+  assert.equal(api.registerSpace({ path: join(parent, '方案 A') }), id);
+  assert.throws(() => api.registerSpaceAt(parent,'方案 A'), /同名/);
+  assert.equal(api.defaultProject(), target.projectId);
+});

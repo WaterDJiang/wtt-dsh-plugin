@@ -136,9 +136,8 @@ function DirectoryPicker({ renderFactorySlot, onPicked, onError }) {
       onError(message);
     }
   };
-  const picker = renderFactorySlot("directory.browser", props, {
-    fallback: null
-  });
+  const fallback = renderFactorySlot("directory.browser", props, { fallback: null });
+  const picker = globalThis.dshDesktop ? renderFactorySlot("directory.browser.native", props, { fallback }) : fallback;
   if (!picker) return null;
   return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
     /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Btn, { onClick: () => setOpen(true), children: "\u9009\u62E9\u6587\u4EF6\u5939" }),
@@ -230,12 +229,15 @@ function LibraryEditor({
   };
   const heading = note ? form.id ? "\u7F16\u8F91\u8BB0\u5FC6" : "\u6DFB\u52A0\u8BB0\u5FC6" : move ? "\u66F4\u6539 Wiki \u6587\u4EF6\u5939" : wiki ? "\u8FDE\u63A5\u5DF2\u6709 Wiki" : "\u5BFC\u5165\u672C\u5730\u6587\u4EF6";
   const submit = note ? "\u4FDD\u5B58\u8BB0\u5FC6" : move ? "\u6838\u5BF9\u5E76\u66F4\u65B0" : wiki ? "\u8FDE\u63A5\u5E76\u540C\u6B65" : !files.length ? target ? "\u5BFC\u5165\u6587\u4EF6" : "\u521B\u5EFA\u7A7A\u8D44\u6599\u5E93" : (target ? "\u5BFC\u5165" : "\u521B\u5EFA\u5E76\u5BFC\u5165") + " " + files.length + " \u4EFD";
-  const setRoot = (root) => {
+  const setRoot = (root, picked = false) => {
     const folder = (s) => (s || "").split(/[\\/]/).filter(Boolean).at(-1)?.slice(0, 100) || "";
-    update({
+    const next = {
+      ...form,
       root,
       name: !form.name || form.name === folder(form.root) ? folder(root) : form.name
-    });
+    };
+    update(next);
+    if (picked && !move && globalThis.dshDesktop) void save(null, next);
   };
   return /* @__PURE__ */ (0, import_jsx_runtime.jsx)(
     import_dsh_client_ui_primitives.Modal,
@@ -299,7 +301,7 @@ function LibraryEditor({
                 {
                   renderFactorySlot,
                   onError: fail,
-                  onPicked: setRoot
+                  onPicked: (path) => setRoot(path, true)
                 }
               )
             ] }),
@@ -496,48 +498,49 @@ function App({ renderFactorySlot, botTarget }) {
     tell("");
     edit(next);
   }
-  async function save(e) {
-    e.preventDefault();
+  async function save(e, selected) {
+    e?.preventDefault();
+    const input = selected || form;
     await run(
       async () => {
-        if (form.mode === "note") {
-          if (!form.body.trim()) throw Error("\u8BF7\u586B\u5199\u8981\u4FDD\u5B58\u7684\u5185\u5BB9");
+        if (input.mode === "note") {
+          if (!input.body.trim()) throw Error("\u8BF7\u586B\u5199\u8981\u4FDD\u5B58\u7684\u5185\u5BB9");
           if (scope === "*" && !confirm("\u4FDD\u5B58\u4E3A\u5168\u5C40\u8BB0\u5FC6\uFF1F\u6240\u6709\u9879\u76EE\u90FD\u53EF\u4EE5\u68C0\u7D22\u8FD9\u6761\u5185\u5BB9\u3002"))
             return;
           await call("remember", {
-            id: form.id,
-            body: form.body,
-            previous: form.previous
+            id: input.id,
+            body: input.body,
+            previous: input.previous
           });
           change("\u8BB0\u5FC6");
           await refresh(null, 0, 0);
           tell("\u8BB0\u5FC6\u5DF2\u4FDD\u5B58");
-        } else if (form.mode === "move") {
-          await call("relocate", { lib: active, root: form.root });
+        } else if (input.mode === "move") {
+          await call("relocate", { lib: active, root: input.root });
           await refresh(active, 0);
           tell("\u5DF2\u66F4\u65B0 Wiki \u4F4D\u7F6E");
         } else {
-          if (!form.target && !form.name?.trim())
+          if (!input.target && !input.name?.trim())
             throw Error("\u8BF7\u586B\u5199\u8D44\u6599\u5E93\u540D\u79F0");
-          if (form.mode === "wiki" && !form.root?.trim())
+          if (input.mode === "wiki" && !input.root?.trim())
             throw Error("\u8BF7\u9009\u62E9 Wiki \u6587\u4EF6\u5939");
-          const key = form.target ? Number(form.target) : (await call("create", {
-            name: form.name,
-            root: form.root?.trim()
+          const key = input.target ? Number(input.target) : (await call("create", {
+            name: input.name,
+            root: input.root?.trim()
           })).id;
           change("\u8D44\u6599\u5E93");
           edit(null);
-          if (form.files?.length) await upload(key, form.files);
+          if (input.files?.length) await upload(key, input.files);
           else {
             await refresh(key, 0);
-            tell(form.mode === "wiki" ? "Wiki \u5DF2\u8FDE\u63A5" : "\u8D44\u6599\u5E93\u5DF2\u521B\u5EFA");
+            tell(input.mode === "wiki" ? "Wiki \u5DF2\u8FDE\u63A5" : "\u8D44\u6599\u5E93\u5DF2\u521B\u5EFA");
           }
         }
         edit(null);
         answer(null);
         ask("");
       },
-      form.mode === "wiki" ? "\u6B63\u5728\u8BFB\u53D6\u76EE\u5F55\u3001\u5EFA\u7ACB\u7D22\u5F15\u2026" : form.mode === "move" ? "\u6838\u5BF9\u7D22\u5F15\u548C\u539F\u4EF6\u2026" : "\u4FDD\u5B58\u4E2D\u2026"
+      input.mode === "wiki" ? "\u6B63\u5728\u8BFB\u53D6\u76EE\u5F55\u3001\u5EFA\u7ACB\u7D22\u5F15\u2026" : input.mode === "move" ? "\u6838\u5BF9\u7D22\u5F15\u548C\u539F\u4EF6\u2026" : "\u4FDD\u5B58\u4E2D\u2026"
     );
   }
   async function upload(key, files) {

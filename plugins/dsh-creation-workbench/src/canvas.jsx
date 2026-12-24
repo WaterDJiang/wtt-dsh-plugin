@@ -3570,7 +3570,7 @@ function CanvasContent({ botAsset, onBotVisit, fileRecycleSignal, fileOrganizati
       query={searchQuery} onQuery={setSearchQuery} nodes={nodes} allRelations={allRelations} onRelations={() => setAllRelations(value => !value)}
       onOpen={() => setSidebar(false)} onSelect={node => { selectCard(node.id); void flow.fitView({ nodes: [node], padding: .4, maxZoom: 1, duration: 160 }) }} />
     <CanvasViewportLayer follow={Boolean(active && composerVisible && creation && !draggingCard)}>{view =>
-    <CardComposer missingModel={missingModel} onPickCanvasReferences={startReferencePick} suspended={draggingCard} visible={composerVisible && !pickingReferences} position={composerPosition(view)} context={creation ? { ...creation,
+    <CardComposer renderFactorySlot={renderFactorySlot} missingModel={missingModel} onPickCanvasReferences={startReferencePick} suspended={draggingCard} visible={composerVisible && !pickingReferences} position={composerPosition(view)} context={creation ? { ...creation,
       pendingGeneration: publishedExecution || nativePendingState(creation.pendingGeneration, effectiveStatuses.get(creation.pendingGeneration?.sessionId || creation.sessionId)) } : creation}
       references={creationReferences} availableReferences={availableReferences}
       handoff={handoff} handoffCall={handoffCall} onHandoff={operateHandoff} handoffBusy={handoffBusy} handoffError={handoffError && handoffError.cardId===assistantCardId ? handoffError.message : null}

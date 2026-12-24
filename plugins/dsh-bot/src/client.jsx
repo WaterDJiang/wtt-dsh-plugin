@@ -143,7 +143,7 @@ export function apply(ctx) {
     })
   }
 
-  function Dock({ sessionId, team, spaceRequest, clearSpace }) {
+  function Dock({ sessionId, team, spaceRequest, clearSpace, renderFactorySlot }) {
     const [request, requestSpace] = useState(null)
     useEffect(() => {
       requestSpace(null)
@@ -191,7 +191,7 @@ export function apply(ctx) {
       <div className="wtt-bot-dock" role="group" aria-label="WTT Bot">
         <SpacePicker
           key={sessionId}
-          {...{ api, sessionId, open }}
+          {...{ api, sessionId, open, renderFactorySlot }}
           request={team ? spaceRequest : request}
           clear={team ? clearSpace : () => requestSpace(null)}
         />
@@ -214,7 +214,7 @@ export function apply(ctx) {
     )
   }
 
-  function Frame({ children }) {
+  function Frame({ children, renderFactorySlot }) {
     return (
       <TeamFrame
         {...{
@@ -232,6 +232,7 @@ export function apply(ctx) {
         ctx={ctx}
         Channels={Channels}
         Tools={Dock}
+        renderFactorySlot={renderFactorySlot}
       >
         {children}
       </TeamFrame>

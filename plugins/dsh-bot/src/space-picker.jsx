@@ -4,13 +4,24 @@ import { Glyph } from './entry.jsx'
 import { projectLabel } from './wechat.mjs'
 import { taskPanel } from './routes.mjs'
 
-export function SpacePicker({ api, sessionId, open, request, clear }) {
+function MissingPicker({ fallback }) {
+  useEffect(() => {
+    fallback()
+  }, [])
+  return null
+}
+
+export function SpacePicker({ api, sessionId, open, request, clear, renderFactorySlot }) {
   const [state, set] = useState(null)
   const [page, view] = useState('')
   const [query, search] = useState('')
   const [chosen, pick] = useState('')
   const [error, fail] = useState('')
-  const [busy, wait] = useState(false)
+  const [pending, wait] = useState(false)
+  const [native, setNative] = useState(null)
+  const [parent, setParent] = useState('')
+  const [folderFrom, setFolderFrom] = useState(null)
+  const busy = pending || !!native
   const [folder, show] = useState(null)
   const [resources, load] = useState(null)
   const [options, edit] = useState({})
@@ -23,6 +34,7 @@ export function SpacePicker({ api, sessionId, open, request, clear }) {
   const once = request?.type === 'once'
   const close = () => {
     ticket.current++
+    setNative(null)
     view('')
     fail('')
     clear()
@@ -121,6 +133,50 @@ export function SpacePicker({ api, sessionId, open, request, clear }) {
     })
     load({ ...context, boards })
   }
+  function manual(from) {
+    setFolderFrom(from)
+    show(null)
+    search('')
+    browse(from.target === 'create' ? parent : '')
+  }
+  function chooseDirectory() {
+    if (busy) return
+    fail('')
+    const from = { target: page, input: query, revision, id: ++ticket.current }
+    if (!globalThis.dshDesktop || !renderFactorySlot) return manual(from)
+    setNative(from)
+  }
+  function finish(from, path) {
+    if (revision !== from.revision) {
+      fail('工作区已更新，请重新选择')
+      return
+    }
+    if (from.target === 'create') {
+      setParent(path)
+      search(from.input)
+      view('create')
+    } else save({ path })
+  }
+  function settle(path, unavailable = false) {
+    if (!native || ticket.current !== native.id) return
+    ticket.current++
+    setNative(null)
+    if (unavailable) manual(native)
+    else if (path) finish(native, path)
+  }
+  const systemPicker =
+    native &&
+    renderFactorySlot(
+      'directory.browser.native',
+      {
+        open: true,
+        busy: false,
+        onPicked: (path) => settle(path),
+        onCancel: () => settle(null),
+        onError: () => settle(null, true),
+      },
+      { fallback: <MissingPicker fallback={() => settle(null, true)} /> },
+    )
   async function browse(path = '') {
     view('folder')
     const result = await run(async () => {
@@ -139,6 +195,7 @@ export function SpacePicker({ api, sessionId, open, request, clear }) {
   function begin(mode = 'list') {
     fail('')
     search('')
+    setParent('')
     view(mode)
     makeDefault(false)
     run(() => call('space.list')).then((r) => {
@@ -171,6 +228,7 @@ export function SpacePicker({ api, sessionId, open, request, clear }) {
       return
     }
     if (request.type === 'create') {
+      setParent('')
       view('create')
       search(request.name)
       return
@@ -239,6 +297,7 @@ export function SpacePicker({ api, sessionId, open, request, clear }) {
           () => begin('permission'),
         )}
       </div>
+      {systemPicker}
       {!page && error && <span role="alert">{error}</span>}
       {page && (
         <Modal
@@ -291,8 +350,12 @@ export function SpacePicker({ api, sessionId, open, request, clear }) {
                 </div>
                 {state && !state.root && <small>新建或登记目录需要更新创作工作台。</small>}
                 <div className="wb-space-actions">
-                  {state?.root && link('＋ 新建工作区', () => view('create'))}
-                  {state?.root && link('选择本地文件夹', () => browse())}
+                  {state?.root &&
+                    link('＋ 新建工作区', () => {
+                      setParent('')
+                      view('create')
+                    })}
+                  {state?.root && link('选择本地文件夹', chooseDirectory)}
                   {state?.fallback &&
                     link('清除默认选择', () => save({ projectId: '', makeDefault: true }))}
                 </div>
@@ -302,18 +365,26 @@ export function SpacePicker({ api, sessionId, open, request, clear }) {
               <>
                 <Input
                   autoFocus
+                  disabled={busy}
                   aria-label="工作区名称"
                   placeholder="工作区名称"
                   value={query}
                   onChange={(e) => search(e.target.value)}
                 />
                 <small>
-                  创建于 {projects.find((p) => p.id === state?.root)?.path || '工作台默认目录'}
+                  创建于{' '}
+                  {parent || projects.find((p) => p.id === state?.root)?.path || '工作台默认目录'}
                 </small>
+                {state?.canChooseParent && (
+                  <div className="wb-space-actions">
+                    {link('更改位置', chooseDirectory)}
+                    {parent && link('恢复默认位置', () => setParent(''))}
+                  </div>
+                )}
                 <Button
                   variant="primary"
                   disabled={busy || !query.trim()}
-                  onClick={() => save({ create: query.trim() })}
+                  onClick={() => save({ create: query.trim(), parent: parent || undefined })}
                 >
                   创建并切换
                 </Button>
@@ -342,13 +413,19 @@ export function SpacePicker({ api, sessionId, open, request, clear }) {
                       </button>
                     ))}
                 </div>
-                <small>将在所选文件夹中登记工作台项目。</small>
+                {folderFrom.target !== 'create' && <small>将在所选文件夹中登记工作台项目。</small>}
                 <Button
                   variant="primary"
                   disabled={busy || !query.trim()}
-                  onClick={() => (query === folder?.path ? save({ path: query }) : browse(query))}
+                  onClick={() =>
+                    query === folder?.path ? finish(folderFrom, query) : browse(query)
+                  }
                 >
-                  {query === folder?.path ? '使用此文件夹' : '浏览'}
+                  {query !== folder?.path
+                    ? '浏览'
+                    : folderFrom.target === 'create'
+                      ? '选择此位置'
+                      : '使用此文件夹'}
                 </Button>
               </>
             )}
@@ -452,9 +529,15 @@ export function SpacePicker({ api, sessionId, open, request, clear }) {
                 </Button>
               </>
             )}
-            {busy && <small role="status">正在读取…</small>}
+            {pending && <small role="status">正在读取…</small>}
             {error && <div role="alert">{error}</div>}
-            {page !== 'list' && page !== 'permission' && link('返回工作区列表', () => begin())}
+            {page === 'folder' && folderFrom.target === 'create'
+              ? link('返回新建工作区', () => {
+                  fail('')
+                  search(folderFrom.input)
+                  view('create')
+                })
+              : page !== 'list' && page !== 'permission' && link('返回工作区列表', () => begin())}
           </div>
         </Modal>
       )}

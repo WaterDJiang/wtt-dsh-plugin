@@ -3,10 +3,43 @@ import { projectAssistants } from './project-assistants.mjs';
 import { validateArtifact } from './artifact-validation.mjs';
 import { inspectMaterialImport } from './material-import.mjs';
 import { checkTemplate, deckProcess, templates } from './bot-deck.mjs';
-import { basename } from 'node:path';
+import { basename, join, isAbsolute } from 'node:path';
+import { mkdirSync, realpathSync } from 'node:fs';
 import { outcomeFormat } from './outcomes.mjs';
 import manifest from '../package.json' with { type: 'json' };
 import { cardDisplayTitle, cardFormat } from './card-capabilities.mjs';
+
+function createIn(parent, name, canvas) {
+  if (
+    typeof parent !== 'string' ||
+    !isAbsolute(parent) ||
+    parent.length > 4096 ||
+    parent.includes('\0')
+  )
+    throw Error('请选择有效的存放位置')
+  if (
+    typeof name !== 'string' ||
+    !name ||
+    name !== name.trim() ||
+    name.length > 80 ||
+    /^[.]|[\\/:*?"<>|\x00-\x1f]|[.]$/.test(name) ||
+    /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i.test(name)
+  )
+    throw Error('请输入有效的工作区名称')
+  let path
+  try {
+    path = join(realpathSync(parent), name)
+    mkdirSync(path, { mode: 0o700 })
+  } catch (e) {
+    if (e.code === 'EEXIST') throw Error('此位置已存在同名文件或文件夹，请换个名称')
+    throw Error('无法新建文件夹，请检查存放位置和写入权限')
+  }
+  try {
+    return canvas.registerSpace({ path })
+  } catch (e) {
+    throw Error('文件夹已创建，工作区登记失败。请通过「选择本地文件夹」重新打开。' + e.message)
+  }
+}
 
 // 只接受已登记项目和画布的标识。读取时不调用 projects.open 或切换活动项目。
 export function destination(projects, { projectId, canvasId }) {
@@ -169,6 +202,11 @@ export function canvasProvider(projects) {
     },
     projects: () => projects.list().projects.map(({ id, path }) => ({ id, name: basename(path), path })),
     defaultProject: () => projects.defaultProjectId,
+    registerSpaceAt(parent, name) {
+      const projectId = createIn(parent, name, this);
+      projects.get(projectId).store.ensureDefaultCanvas();
+      return projectId;
+    },
     registerSpace({ name, path }) {
       if (name) {
         if (typeof name !== 'string' || name.length > 80 || /[/\\]|^\./.test(name)) throw Error('请输入有效的工作区名称');

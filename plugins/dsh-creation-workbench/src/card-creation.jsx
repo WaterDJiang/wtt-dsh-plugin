@@ -274,7 +274,7 @@ export function CardComposer({
   instruction = '', onInstructionChange, onReferencesChange, onPickCanvasReferences, onImportFiles, acceptedFileTypes = DEFAULT_ACCEPTED_FILES, getReferenceFileHref, onLocateReference, onClose, onSend, onAction,
   searchProjectReferences, onReferenceProjectFile, projectRoot, onOpenReviewDraft, getReviewMediaHref, pendingInteraction,
   busy = false, error, sendLabel, canSend = true, sendDisabledReason, conversation, conversationVisible = true, onOpenConversation, onPrepareContinuation, onOpenNativeConversation, onTaskControl, actionContent, hideSubmit = false,
-  skillCatalog, skillCatalogLoading = false, skillCatalogError, onRefreshSkills, onSaveSkillSettings, onUpdateSkillPreference,
+  skillCatalog, skillCatalogLoading = false, skillCatalogError, renderFactorySlot, onRefreshSkills, onSaveSkillSettings, onUpdateSkillPreference,
   mediaCapabilities, mediaLoading = false, mediaError, onRefreshMedia, onMediaOptionsChange, onGenerationMethodChange, onMediaProviderChange, onGenerateMedia, onResumeMedia, onNewMedia,
   missingModel, nativeModelSeat, modelCatalog, modelSelection, onModelChange, onRefreshModels, onOpenModelSettings, onOpenMediaSettings, modelLoading, modelError,
   handoff, handoffCall, onHandoff, handoffBusy, handoffError,
@@ -731,6 +731,6 @@ export function CardComposer({
       key={`${conversationScope}:${reviewQuestion.questionId}:${reviewMedia.map(({path,hash})=>path+':'+hash).join('|')}`} items={reviewMedia} getHref={getReviewMediaHref} onOpen={canOpenReviewMedia} />}
     <div ref={conversationPanel} id={`${id}-conversation`} className="wcc-creation-conversation" hidden={!visible || collapsed || !conversationOpen || !hasConversation}><MediaTaskContext.Provider value={context?.taskId}>{conversation}</MediaTaskContext.Provider></div>
     </div>
-    <SkillSettings open={visible && skillSettingsOpen} catalog={skillCatalog} loading={skillCatalogLoading} error={skillCatalogError} onRefresh={onRefreshSkills} onSave={onSaveSkillSettings} onPreference={onUpdateSkillPreference} onClose={() => setSkillSettingsOpen(false)} />
+    <SkillSettings renderFactorySlot={renderFactorySlot} open={visible && skillSettingsOpen} catalog={skillCatalog} loading={skillCatalogLoading} error={skillCatalogError} onRefresh={onRefreshSkills} onSave={onSaveSkillSettings} onPreference={onUpdateSkillPreference} onClose={() => setSkillSettingsOpen(false)} />
   </section>
 }

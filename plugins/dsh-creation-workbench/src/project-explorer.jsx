@@ -406,6 +406,7 @@ export function ProjectExplorer({project,request,active,onClose,onChooseProject,
   const rowMenuEntry=menu?.kind==='row'?menu.entry:null
   const menuItems=menu?.kind==='project'?[
     ['打开项目…',()=>{closeMenu();onChooseProject()}],
+    ...(globalThis.dshDesktop ? [['最近项目…',()=>{closeMenu();onChooseProject(true)}]] : []),
     ['新建项目',()=>start('project',root),locked],
     ['粘贴到项目根目录',()=>pasteInto(root),locked||!clipboard],
     ['从电脑导入…',()=>chooseImport(root),locked],

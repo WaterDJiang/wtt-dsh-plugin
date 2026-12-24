@@ -26,6 +26,7 @@ export function spaces(db, services, settings, sessions) {
       projectId,
       fallback,
       root,
+      canChooseParent: typeof provider?.registerSpaceAt === 'function',
       name:
         projects.find((p) => p.id === projectId)?.name || (projectId ? '工作区失效' : '默认工作区'),
     }
@@ -64,6 +65,7 @@ export function spaces(db, services, settings, sessions) {
     }
     check()
     let projectId = p.projectId
+    if (p.parent !== undefined && !p.create) throw Error('新建工作区需要名称')
     if (p.path && p.create) throw Error('请选择一种新建方式')
     if (!p.path && !p.create && typeof projectId !== 'string') throw Error('请选择工作区')
     if (p.create || p.path) {
@@ -71,9 +73,11 @@ export function spaces(db, services, settings, sessions) {
         throw Error('请先确认可在此目录创建工作区')
       if (p.create && state.projects.some((r) => r.name === p.create))
         throw Error('同名工作区已存在')
-      projectId = services
-        .get('canvas', 'registerSpace')
-        .registerSpace({ name: p.create, path: p.path })
+      const canvas = services.get('canvas', 'registerSpace')
+      projectId =
+        p.parent === undefined
+          ? canvas.registerSpace({ name: p.create, path: p.path })
+          : services.get('canvas', 'registerSpaceAt').registerSpaceAt(p.parent, p.create)
     }
     const selection = candidate(workspace, session, projectId, p.options)
     if (selection.libraries.length) {

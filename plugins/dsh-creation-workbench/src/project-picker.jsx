@@ -15,7 +15,25 @@ function projectName(project) {
   return project.name || project.path?.split(/[\\/]/).filter(Boolean).pop() || project.path
 }
 
-export function ProjectPicker({ currentProject, projects = [], browseDirectory, onOpenProject, onClose, busy = false, purpose = 'project' }) {
+export function ProjectPicker(props) {
+  const [failure, setFailure] = useState(null)
+  const submitted = useRef(false)
+  const fallback = <FolderList {...props} failure={failure} />
+  if (!globalThis.dshDesktop || !props.renderFactorySlot || props.recent || failure !== null) return fallback
+  return props.renderFactorySlot('directory.browser.native', {
+    open: true, busy: false,
+    onCancel: props.onClose,
+    onError: () => setFailure(''),
+    onPicked: async path => {
+      if (submitted.current) return
+      submitted.current = true
+      try { await props.onOpenProject(path) }
+      catch (error) { setFailure(messageOf(error)) }
+    },
+  }, { fallback })
+}
+
+function FolderList({ failure, currentProject, projects = [], browseDirectory, onOpenProject, onClose, busy = false, purpose = 'project' }) {
   const isSkill = purpose === 'skill'
   const titleId = useId()
   const hintId = useId()
@@ -33,7 +51,7 @@ export function ProjectPicker({ currentProject, projects = [], browseDirectory, 
   const [listing, setListing] = useState(null)
   const [loading, setLoading] = useState(true)
   const [browseError, setBrowseError] = useState('')
-  const [openError, setOpenError] = useState('')
+  const [openError, setOpenError] = useState(failure || '')
   const [openingPath, setOpeningPath] = useState('')
   const [showHidden, setShowHidden] = useState(false)
   browseRef.current = browseDirectory

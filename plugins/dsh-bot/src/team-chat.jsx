@@ -445,6 +445,7 @@ export function Chat({
   reload,
   drafts,
   Tools,
+  renderFactorySlot,
   manage,
   trigger,
   channels,
@@ -1088,6 +1089,7 @@ export function Chat({
           <Tools
             sessionId={session}
             team
+            renderFactorySlot={renderFactorySlot}
             spaceRequest={spaceRequest}
             clearSpace={() => requestSpace(null)}
             currentBot={group || mobile ? null : owner?.id}

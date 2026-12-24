@@ -1,7 +1,7 @@
 // package.json
 var package_default = {
   name: "@wtt/dsh-knowledge",
-  version: "0.5.0",
+  version: "0.6.0",
   description: "\u53EA\u8BFB\u8FDE\u63A5\u672C\u5730 Wiki\uFF0C\u5BFC\u5165 PDF\u3001Office \u548C\u6587\u672C\uFF0C\u6309\u9879\u76EE\u68C0\u7D22\u3001\u5171\u4EAB\u8D44\u6599\u5E76\u4FDD\u5B58\u5BF9\u8BDD\u8BB0\u5FC6\u3002",
   private: true,
   type: "module",

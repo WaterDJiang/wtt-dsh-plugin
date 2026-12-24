@@ -101,9 +101,10 @@ function DirectoryPicker({ renderFactorySlot, onPicked, onError }) {
       onError(message)
     },
   }
-  const picker = renderFactorySlot('directory.browser', props, {
-    fallback: null,
-  })
+  const fallback = renderFactorySlot('directory.browser', props, { fallback: null })
+  const picker = globalThis.dshDesktop
+    ? renderFactorySlot('directory.browser.native', props, { fallback })
+    : fallback
   if (!picker) return null
   return (
     <>
@@ -219,16 +220,19 @@ function LibraryEditor({
             ? '导入文件'
             : '创建空资料库'
           : (target ? '导入' : '创建并导入') + ' ' + files.length + ' 份'
-  const setRoot = (root) => {
+  const setRoot = (root, picked = false) => {
     const folder = (s) =>
       (s || '').split(/[\\/]/).filter(Boolean).at(-1)?.slice(0, 100) || ''
-    update({
+    const next = {
+      ...form,
       root,
       name:
         !form.name || form.name === folder(form.root)
           ? folder(root)
           : form.name,
-    })
+    }
+    update(next)
+    if (picked && !move && globalThis.dshDesktop) void save(null, next)
   }
   return (
     <Modal
@@ -288,7 +292,7 @@ function LibraryEditor({
                       <DirectoryPicker
                         renderFactorySlot={renderFactorySlot}
                         onError={fail}
-                        onPicked={setRoot}
+                        onPicked={(path) => setRoot(path, true)}
                       />
                     </div>
                     <small>
@@ -514,57 +518,58 @@ function App({ renderFactorySlot, botTarget }) {
     tell('')
     edit(next)
   }
-  async function save(e) {
-    e.preventDefault()
+  async function save(e, selected) {
+    e?.preventDefault()
+    const input = selected || form
     await run(
       async () => {
-        if (form.mode === 'note') {
-          if (!form.body.trim()) throw Error('请填写要保存的内容')
+        if (input.mode === 'note') {
+          if (!input.body.trim()) throw Error('请填写要保存的内容')
           if (
             scope === '*' &&
             !confirm('保存为全局记忆？所有项目都可以检索这条内容。')
           )
             return
           await call('remember', {
-            id: form.id,
-            body: form.body,
-            previous: form.previous,
+            id: input.id,
+            body: input.body,
+            previous: input.previous,
           })
           change('记忆')
           await refresh(null, 0, 0)
           tell('记忆已保存')
-        } else if (form.mode === 'move') {
-          await call('relocate', { lib: active, root: form.root })
+        } else if (input.mode === 'move') {
+          await call('relocate', { lib: active, root: input.root })
           await refresh(active, 0)
           tell('已更新 Wiki 位置')
         } else {
-          if (!form.target && !form.name?.trim())
+          if (!input.target && !input.name?.trim())
             throw Error('请填写资料库名称')
-          if (form.mode === 'wiki' && !form.root?.trim())
+          if (input.mode === 'wiki' && !input.root?.trim())
             throw Error('请选择 Wiki 文件夹')
-          const key = form.target
-            ? Number(form.target)
+          const key = input.target
+            ? Number(input.target)
             : (
                 await call('create', {
-                  name: form.name,
-                  root: form.root?.trim(),
+                  name: input.name,
+                  root: input.root?.trim(),
                 })
               ).id
           change('资料库')
           edit(null)
-          if (form.files?.length) await upload(key, form.files)
+          if (input.files?.length) await upload(key, input.files)
           else {
             await refresh(key, 0)
-            tell(form.mode === 'wiki' ? 'Wiki 已连接' : '资料库已创建')
+            tell(input.mode === 'wiki' ? 'Wiki 已连接' : '资料库已创建')
           }
         }
         edit(null)
         answer(null)
         ask('')
       },
-      form.mode === 'wiki'
+      input.mode === 'wiki'
         ? '正在读取目录、建立索引…'
-        : form.mode === 'move'
+        : input.mode === 'move'
           ? '核对索引和原件…'
           : '保存中…',
     )

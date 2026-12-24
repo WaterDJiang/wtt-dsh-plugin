@@ -7,7 +7,7 @@ import './skill-settings.css'
 
 const messageOf = error => error?.rpcError?.message || error?.message || String(error)
 
-export function SkillSettings({ open, catalog, loading = false, error, onRefresh, onSave, onPreference, onClose }) {
+export function SkillSettings({ renderFactorySlot, open, catalog, loading = false, error, onRefresh, onSave, onPreference, onClose }) {
   const id = useId(), dialog = useRef(null), searchRef = useRef(null), locked = useRef(false)
   const [search, setSearch] = useState(''), [saving, setSaving] = useState(false), [localError, setLocalError] = useState('')
   const [folderOpen, setFolderOpen] = useState(false), [notice, setNotice] = useState('')
@@ -35,7 +35,7 @@ export function SkillSettings({ open, catalog, loading = false, error, onRefresh
     return onPreference(value)
   }, success).catch(() => {})
   async function browseDirectory(directory, signal) {
-    const url = new URL('/api/wtt-creation-workbench', location.origin)
+    const url = new URL('api/wtt-creation-workbench', document.baseURI)
     url.searchParams.set('directory', directory || '')
     const response = await fetch(url, { credentials: 'same-origin', signal }), result = await response.json()
     if (!response.ok) throw new Error(result.error || '文件夹暂时无法读取')
@@ -71,6 +71,6 @@ export function SkillSettings({ open, catalog, loading = false, error, onRefresh
       </div>
       <DialogFooter><span role="status">{notice || '更改自动保存'}</span><UiButton variant="quiet" type="button" disabled={saving} onClick={onClose}>完成</UiButton></DialogFooter>
     </dialog>
-    {open && folderOpen && <ProjectPicker purpose="skill" currentProject={{ path: settings.directories[0] || catalog?.automaticDirectories?.[0] }} browseDirectory={browseDirectory} onOpenProject={addDirectory} onClose={() => setFolderOpen(false)} busy={saving} />}
+    {open && folderOpen && <ProjectPicker renderFactorySlot={renderFactorySlot} purpose="skill" currentProject={{ path: settings.directories[0] || catalog?.automaticDirectories?.[0] }} browseDirectory={browseDirectory} onOpenProject={addDirectory} onClose={() => setFolderOpen(false)} busy={saving} />}
   </>
 }

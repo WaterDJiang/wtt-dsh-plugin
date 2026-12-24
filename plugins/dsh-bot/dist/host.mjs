@@ -14620,6 +14620,7 @@ function spaces(db, services, settings, sessions) {
       projectId,
       fallback,
       root,
+      canChooseParent: typeof provider?.registerSpaceAt === "function",
       name: projects.find((p) => p.id === projectId)?.name || (projectId ? "\u5DE5\u4F5C\u533A\u5931\u6548" : "\u9ED8\u8BA4\u5DE5\u4F5C\u533A")
     };
   }
@@ -14658,6 +14659,7 @@ function spaces(db, services, settings, sessions) {
     }
     check();
     let projectId = p.projectId;
+    if (p.parent !== void 0 && !p.create) throw Error("\u65B0\u5EFA\u5DE5\u4F5C\u533A\u9700\u8981\u540D\u79F0");
     if (p.path && p.create) throw Error("\u8BF7\u9009\u62E9\u4E00\u79CD\u65B0\u5EFA\u65B9\u5F0F");
     if (!p.path && !p.create && typeof projectId !== "string") throw Error("\u8BF7\u9009\u62E9\u5DE5\u4F5C\u533A");
     if (p.create || p.path) {
@@ -14665,7 +14667,8 @@ function spaces(db, services, settings, sessions) {
         throw Error("\u8BF7\u5148\u786E\u8BA4\u53EF\u5728\u6B64\u76EE\u5F55\u521B\u5EFA\u5DE5\u4F5C\u533A");
       if (p.create && state.projects.some((r) => r.name === p.create))
         throw Error("\u540C\u540D\u5DE5\u4F5C\u533A\u5DF2\u5B58\u5728");
-      projectId = services.get("canvas", "registerSpace").registerSpace({ name: p.create, path: p.path });
+      const canvas = services.get("canvas", "registerSpace");
+      projectId = p.parent === void 0 ? canvas.registerSpace({ name: p.create, path: p.path }) : services.get("canvas", "registerSpaceAt").registerSpaceAt(p.parent, p.create);
     }
     const selection = candidate(workspace, session, projectId, p.options);
     if (selection.libraries.length) {

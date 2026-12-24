@@ -7434,8 +7434,8 @@ Transform.prototype = {
   applyY: function(y2) {
     return y2 * this.k + this.y;
   },
-  invert: function(location2) {
-    return [(location2[0] - this.x) / this.k, (location2[1] - this.y) / this.k];
+  invert: function(location) {
+    return [(location[0] - this.x) / this.k, (location[1] - this.y) / this.k];
   },
   invertX: function(x2) {
     return (x2 - this.x) / this.k;
@@ -47362,7 +47362,7 @@ function ProjectExplorer({ project, request, active, onClose, onChooseProject, o
   function creationRow(parent, level) {
     if (!creating || creating.parent !== parent) return null;
     const label2 = creating.kind === "file" ? "\u6587\u4EF6\u540D" : creating.kind === "project" ? "\u9879\u76EE\u6587\u4EF6\u5939\u540D" : "\u6587\u4EF6\u5939\u540D";
-    const location2 = "\u65B0\u5EFA\u4F4D\u7F6E\uFF1A" + project.name + (parent ? "/" + parent : "");
+    const location = "\u65B0\u5EFA\u4F4D\u7F6E\uFF1A" + project.name + (parent ? "/" + parent : "");
     return /* @__PURE__ */ import_react40.default.createElement(
       "form",
       {
@@ -47370,7 +47370,7 @@ function ProjectExplorer({ project, request, active, onClose, onChooseProject, o
         onSubmit: create2,
         style: { paddingLeft: 10 + (level - 1) * 16 },
         "aria-label": creating.kind === "file" ? "\u65B0\u5EFA\u6587\u4EF6" : "\u65B0\u5EFA\u6587\u4EF6\u5939",
-        title: location2,
+        title: location,
         onKeyDown: (event) => {
           if (event.key === "Escape") {
             event.preventDefault();
@@ -47380,7 +47380,7 @@ function ProjectExplorer({ project, request, active, onClose, onChooseProject, o
         }
       },
       /* @__PURE__ */ import_react40.default.createElement(ProjectFileIcon, { entry: { directory: creating.kind !== "file", name: "" } }),
-      /* @__PURE__ */ import_react40.default.createElement("input", { autoFocus: true, "aria-label": label2, title: location2, required: true, maxLength: 180, disabled: busy, value: name2, onChange: (event) => setName(event.target.value), placeholder: label2 }),
+      /* @__PURE__ */ import_react40.default.createElement("input", { autoFocus: true, "aria-label": label2, title: location, required: true, maxLength: 180, disabled: busy, value: name2, onChange: (event) => setName(event.target.value), placeholder: label2 }),
       /* @__PURE__ */ import_react40.default.createElement(UiButton, { variant: "ghost", size: "compact", type: "submit", title: "\u521B\u5EFA\uFF08Enter\uFF09", "aria-label": "\u786E\u8BA4\u521B\u5EFA", disabled: busy || !name2.trim() }, /* @__PURE__ */ import_react40.default.createElement(UiIcon, { name: "check" })),
       /* @__PURE__ */ import_react40.default.createElement(UiButton, { variant: "ghost", size: "compact", title: "\u53D6\u6D88\uFF08Esc\uFF09", "aria-label": "\u53D6\u6D88\u521B\u5EFA", disabled: busy, onClick: cancelCreate }, /* @__PURE__ */ import_react40.default.createElement(UiIcon, { name: "close" }))
     );
@@ -47486,6 +47486,10 @@ function ProjectExplorer({ project, request, active, onClose, onChooseProject, o
       closeMenu();
       onChooseProject();
     }],
+    ...globalThis.dshDesktop ? [["\u6700\u8FD1\u9879\u76EE\u2026", () => {
+      closeMenu();
+      onChooseProject(true);
+    }]] : [],
     ["\u65B0\u5EFA\u9879\u76EE", () => start2("project", root2), locked2],
     ["\u7C98\u8D34\u5230\u9879\u76EE\u6839\u76EE\u5F55", () => pasteInto(root2), locked2 || !clipboard],
     ["\u4ECE\u7535\u8111\u5BFC\u5165\u2026", () => chooseImport(root2), locked2]
@@ -50049,7 +50053,28 @@ function FolderIcon({ className = "" }) {
 function projectName(project) {
   return project.name || project.path?.split(/[\\/]/).filter(Boolean).pop() || project.path;
 }
-function ProjectPicker({ currentProject, projects = [], browseDirectory, onOpenProject, onClose, busy = false, purpose = "project" }) {
+function ProjectPicker(props) {
+  const [failure, setFailure] = (0, import_react57.useState)(null);
+  const submitted = (0, import_react57.useRef)(false);
+  const fallback = /* @__PURE__ */ import_react57.default.createElement(FolderList, { ...props, failure });
+  if (!globalThis.dshDesktop || !props.renderFactorySlot || props.recent || failure !== null) return fallback;
+  return props.renderFactorySlot("directory.browser.native", {
+    open: true,
+    busy: false,
+    onCancel: props.onClose,
+    onError: () => setFailure(""),
+    onPicked: async (path) => {
+      if (submitted.current) return;
+      submitted.current = true;
+      try {
+        await props.onOpenProject(path);
+      } catch (error) {
+        setFailure(messageOf4(error));
+      }
+    }
+  }, { fallback });
+}
+function FolderList({ failure, currentProject, projects = [], browseDirectory, onOpenProject, onClose, busy = false, purpose = "project" }) {
   const isSkill = purpose === "skill";
   const titleId = (0, import_react57.useId)();
   const hintId = (0, import_react57.useId)();
@@ -50067,7 +50092,7 @@ function ProjectPicker({ currentProject, projects = [], browseDirectory, onOpenP
   const [listing, setListing] = (0, import_react57.useState)(null);
   const [loading, setLoading] = (0, import_react57.useState)(true);
   const [browseError, setBrowseError] = (0, import_react57.useState)("");
-  const [openError, setOpenError] = (0, import_react57.useState)("");
+  const [openError, setOpenError] = (0, import_react57.useState)(failure || "");
   const [openingPath, setOpeningPath] = (0, import_react57.useState)("");
   const [showHidden, setShowHidden] = (0, import_react57.useState)(false);
   browseRef.current = browseDirectory;
@@ -50178,7 +50203,7 @@ function ProjectPicker({ currentProject, projects = [], browseDirectory, onOpenP
 
 // src/skill-settings.jsx
 var messageOf5 = (error) => error?.rpcError?.message || error?.message || String(error);
-function SkillSettings({ open, catalog, loading = false, error, onRefresh, onSave, onPreference, onClose }) {
+function SkillSettings({ renderFactorySlot, open, catalog, loading = false, error, onRefresh, onSave, onPreference, onClose }) {
   const id2 = (0, import_react58.useId)(), dialog = (0, import_react58.useRef)(null), searchRef = (0, import_react58.useRef)(null), locked2 = (0, import_react58.useRef)(false);
   const [search, setSearch] = (0, import_react58.useState)(""), [saving, setSaving] = (0, import_react58.useState)(false), [localError, setLocalError] = (0, import_react58.useState)("");
   const [folderOpen, setFolderOpen] = (0, import_react58.useState)(false), [notice, setNotice] = (0, import_react58.useState)("");
@@ -50223,7 +50248,7 @@ function SkillSettings({ open, catalog, loading = false, error, onRefresh, onSav
   }, success).catch(() => {
   });
   async function browseDirectory(directory, signal) {
-    const url = new URL("/api/wtt-creation-workbench", location.origin);
+    const url = new URL("api/wtt-creation-workbench", document.baseURI);
     url.searchParams.set("directory", directory || "");
     const response = await fetch(url, { credentials: "same-origin", signal }), result = await response.json();
     if (!response.ok) throw new Error(result.error || "\u6587\u4EF6\u5939\u6682\u65F6\u65E0\u6CD5\u8BFB\u53D6");
@@ -50278,7 +50303,7 @@ function SkillSettings({ open, catalog, loading = false, error, onRefresh, onSav
     )), /* @__PURE__ */ import_react58.default.createElement("details", null, /* @__PURE__ */ import_react58.default.createElement("summary", null, "\u67E5\u770B\u540D\u79F0\u4E0E\u6765\u6E90"), /* @__PURE__ */ import_react58.default.createElement("code", null, "/", skill.name), skill.path && /* @__PURE__ */ import_react58.default.createElement("code", null, skill.path), /* @__PURE__ */ import_react58.default.createElement("small", null, skill.origin || "\u672C\u673A\u6682\u672A\u627E\u5230"))))), !entries.length && /* @__PURE__ */ import_react58.default.createElement("p", null, loading ? "\u6B63\u5728\u8BFB\u53D6\u672C\u673A\u6280\u80FD\u2026" : search ? "\u6CA1\u627E\u5230\u76F8\u5173\u6280\u80FD\uFF0C\u6362\u4E2A\u5173\u952E\u8BCD\u8BD5\u8BD5\u3002" : "\u8FD8\u6CA1\u6709\u53EF\u7528\u6280\u80FD\u3002\u6DFB\u52A0\u5B58\u653E\u6280\u80FD\u7684\u6587\u4EF6\u5939\u540E\u518D\u8BD5\u3002")), /* @__PURE__ */ import_react58.default.createElement("details", { className: "wcc-skill-folders" }, /* @__PURE__ */ import_react58.default.createElement("summary", null, "\u6280\u80FD\u6587\u4EF6\u5939 \xB7 \u81EA\u52A8\u53D1\u73B0\u4E0E\u81EA\u5B9A\u4E49"), /* @__PURE__ */ import_react58.default.createElement("p", null, "\u81EA\u52A8\u8BFB\u53D6\u5DF2\u5B58\u5728\u7684\u5E38\u89C1\u76EE\u5F55\uFF0C\u5E76\u4FDD\u7559 DSH \u7684\u9879\u76EE\u6280\u80FD\u6765\u6E90\u3002"), (catalog?.automaticDirectories || []).map((directory) => /* @__PURE__ */ import_react58.default.createElement("div", { key: directory }, /* @__PURE__ */ import_react58.default.createElement("code", null, directory), /* @__PURE__ */ import_react58.default.createElement("small", null, "\u81EA\u52A8\u53D1\u73B0"))), settings.directories.map((directory) => /* @__PURE__ */ import_react58.default.createElement("div", { key: directory }, /* @__PURE__ */ import_react58.default.createElement("code", null, directory), /* @__PURE__ */ import_react58.default.createElement(UiButton, { variant: "quiet", type: "button", disabled: busy, "aria-label": `\u79FB\u9664\u6280\u80FD\u76EE\u5F55 ${directory}`, onClick: () => void change(() => onSave({ ...settings, directories: settings.directories.filter((item) => item !== directory) }), "\u5DF2\u79FB\u9664\u5173\u8054\uFF0C\u539F\u6587\u4EF6\u4FDD\u7559\u3002").catch(() => {
     }) }, "\u79FB\u9664\u5173\u8054"))), /* @__PURE__ */ import_react58.default.createElement(UiButton, { variant: "quiet", type: "button", disabled: busy, onClick: () => setFolderOpen(true) }, "\u6DFB\u52A0\u6280\u80FD\u6587\u4EF6\u5939")), !!catalog?.warnings?.length && /* @__PURE__ */ import_react58.default.createElement("details", { className: "wcc-skill-settings-warnings" }, /* @__PURE__ */ import_react58.default.createElement("summary", null, "\u6765\u6E90\u63D0\u793A \xB7 ", catalog.warnings.length, " \u9879"), /* @__PURE__ */ import_react58.default.createElement("ul", null, catalog.warnings.map((warning, index2) => /* @__PURE__ */ import_react58.default.createElement("li", { key: index2 }, warning)))), (localError || error) && /* @__PURE__ */ import_react58.default.createElement(UserError, { className: "wcc-skill-settings-error", error: localError || error })),
     /* @__PURE__ */ import_react58.default.createElement(DialogFooter, null, /* @__PURE__ */ import_react58.default.createElement("span", { role: "status" }, notice || "\u66F4\u6539\u81EA\u52A8\u4FDD\u5B58"), /* @__PURE__ */ import_react58.default.createElement(UiButton, { variant: "quiet", type: "button", disabled: saving, onClick: onClose }, "\u5B8C\u6210"))
-  ), open && folderOpen && /* @__PURE__ */ import_react58.default.createElement(ProjectPicker, { purpose: "skill", currentProject: { path: settings.directories[0] || catalog?.automaticDirectories?.[0] }, browseDirectory, onOpenProject: addDirectory, onClose: () => setFolderOpen(false), busy: saving }));
+  ), open && folderOpen && /* @__PURE__ */ import_react58.default.createElement(ProjectPicker, { renderFactorySlot, purpose: "skill", currentProject: { path: settings.directories[0] || catalog?.automaticDirectories?.[0] }, browseDirectory, onOpenProject: addDirectory, onClose: () => setFolderOpen(false), busy: saving }));
 }
 
 // src/task-input-summary.jsx
@@ -50650,6 +50675,7 @@ function CardComposer({
   skillCatalog,
   skillCatalogLoading = false,
   skillCatalogError,
+  renderFactorySlot,
   onRefreshSkills,
   onSaveSkillSettings,
   onUpdateSkillPreference,
@@ -51179,7 +51205,7 @@ function CardComposer({
         onOpen: canOpenReviewMedia
       }
     ), /* @__PURE__ */ import_react60.default.createElement("div", { ref: conversationPanel, id: `${id2}-conversation`, className: "wcc-creation-conversation", hidden: !visible || collapsed || !conversationOpen || !hasConversation }, /* @__PURE__ */ import_react60.default.createElement(MediaTaskContext.Provider, { value: context?.taskId }, conversation))),
-    /* @__PURE__ */ import_react60.default.createElement(SkillSettings, { open: visible && skillSettingsOpen, catalog: skillCatalog, loading: skillCatalogLoading, error: skillCatalogError, onRefresh: onRefreshSkills, onSave: onSaveSkillSettings, onPreference: onUpdateSkillPreference, onClose: () => setSkillSettingsOpen(false) })
+    /* @__PURE__ */ import_react60.default.createElement(SkillSettings, { renderFactorySlot, open: visible && skillSettingsOpen, catalog: skillCatalog, loading: skillCatalogLoading, error: skillCatalogError, onRefresh: onRefreshSkills, onSave: onSaveSkillSettings, onPreference: onUpdateSkillPreference, onClose: () => setSkillSettingsOpen(false) })
   );
 }
 
@@ -57501,6 +57527,7 @@ function CanvasContent({
   ), /* @__PURE__ */ import_react72.default.createElement(CanvasViewportLayer, { follow: Boolean(active && composerVisible && creation && !draggingCard) }, (view) => /* @__PURE__ */ import_react72.default.createElement(
     CardComposer,
     {
+      renderFactorySlot,
       missingModel,
       onPickCanvasReferences: startReferencePick,
       suspended: draggingCard,
@@ -60519,8 +60546,8 @@ function ProjectWorkbench(props) {
     setError("");
     setPickerOpen(false);
   }
-  function chooseProject() {
-    setPickerOpen(true);
+  function chooseProject(recent = false) {
+    setPickerOpen(recent ? "recent" : true);
     const epoch = ++registryReadEpoch.current;
     void apiRequest(void 0, void 0, void 0, { projects: 1 }).then((next) => {
       if (mounted.current && epoch === registryReadEpoch.current) {
@@ -60552,6 +60579,8 @@ function ProjectWorkbench(props) {
   ))), pickerOpen && /* @__PURE__ */ import_react75.default.createElement(
     ProjectPicker,
     {
+      renderFactorySlot: props.renderFactorySlot,
+      recent: pickerOpen === "recent",
       currentProject: project,
       projects: registry?.projects || [],
       browseDirectory: props.browseDirectory,

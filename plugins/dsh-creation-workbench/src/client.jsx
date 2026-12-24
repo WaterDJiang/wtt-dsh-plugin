@@ -887,8 +887,8 @@ function ProjectWorkbench(props) {
     setPickerOpen(false)
   }
 
-  function chooseProject() {
-    setPickerOpen(true)
+  function chooseProject(recent = false) {
+    setPickerOpen(recent ? 'recent' : true)
     const epoch = ++registryReadEpoch.current
     void apiRequest(undefined, undefined, undefined, { projects: 1 }).then(next => {
       if (mounted.current && epoch === registryReadEpoch.current) {
@@ -909,7 +909,7 @@ function ProjectWorkbench(props) {
       <WorkbenchPage {...props} nativeModelSeat={nativeModelSeat} project={item} active={registry?.activeProjectId === item.id} onChooseProject={chooseProject} onOpenProject={openProject}
         modelCatalog={modelCatalog} modelSelection={modelSelection} onModelChange={setModelSelection} onRefreshModels={loadModels} onOpenModelSettings={openModelSettings} modelLoading={modelLoading} modelError={modelError} nativeSessionStatuses={nativeSessionStatuses} />
     </div>)}
-    {pickerOpen && <ProjectPicker currentProject={project} projects={registry?.projects || []}
+    {pickerOpen && <ProjectPicker renderFactorySlot={props.renderFactorySlot} recent={pickerOpen === 'recent'} currentProject={project} projects={registry?.projects || []}
       browseDirectory={props.browseDirectory} onOpenProject={openProject} onClose={() => setPickerOpen(false)} />}
   </div>
 }

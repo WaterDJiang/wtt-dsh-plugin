@@ -1,5 +1,9 @@
 # WTT Bot
 
+## 0.24.0 · 系统文件夹选择
+
+在对话的工作区菜单点「选择本地文件夹」，桌面版使用系统窗口，选定即登记并切换。搭配创作工作台 0.75.0，可在新建时点「更改位置」指定父目录。取消不切换。
+
 ## 0.23.0 · 多轮对话与交付核对
 
 追问创作进度时，小瓦区分计划、历史交付和单独写入的卡片。对话中点「查看对应任务」回到原计划。工作台离线时会提示无法核实。步骤选用技能不等于证明每一步的使用效果。
@@ -86,7 +90,7 @@
 
 ## 在对话中选择工作区
 
-输入框下点文件夹按钮。可以搜索最近使用的项目、选择本地文件夹，或在工作台默认目录新建工作区。新建、登记目录需要创作工作台 0.70.0 或更新版本。每个工作区沿用工作台的项目目录。点项目右边的「管理」，选择画布、题库和可选知识库，按需勾选「设为新对话默认工作区」。必查库、可用能力和资料授权仍由机器人设置决定。
+输入框下点文件夹按钮。可以搜索最近使用的项目、选择本地文件夹，或新建工作区并选择存放位置。新建、登记目录需要创作工作台 0.70.0 或更新版本。每个工作区沿用工作台的项目目录。点项目右边的「管理」，选择画布、题库和可选知识库，按需勾选「设为新对话默认工作区」。必查库、可用能力和资料授权仍由机器人设置决定。
 
 - 无须选画布即可聊天、看行情、检索和生成新的文稿或课件内容预览。修改和出题需要确定原稿。正式生成可编辑课件需在目标画布完成模板与文件核验。
 - 「按已有授权执行」下，明确的多步创作在当前画布自动新建成果，普通单步任务仍先预览。选择「交付前确认」可在多步制作完成后统一确认一次。「仅预览」禁止本次对话的文稿、课件和出题任务交付。DSH 自带权限和工作台独立操作仍单独管理。
@@ -212,7 +216,7 @@
 
 ## 安装和更新
 
-`@wtt/dsh-bot` 0.19.0，DSH 0.3.0-rc.2 起，Node.js 24.19 起。可单独安装，无需 DS Bot。跨插件功能需要在同一个宿主启用相应插件。未安装或版本不支持的功能会提示缺少的能力。制作课件还需要工作台使用的 Python 环境可导入 `python-pptx`。
+`@wtt/dsh-bot` 0.24.0，DSH 0.3.0-rc.2 起，Node.js 24.19 起。可单独安装，无需 DS Bot。跨插件功能需要在同一个宿主启用相应插件。未安装或版本不支持的功能会提示缺少的能力。制作课件还需要工作台使用的 Python 环境可导入 `python-pptx`。
 
 退出桌面应用后执行对应命令，再打开 DSH。更新时使用同一分支。也可以在 DSH「发现」中添加 [WTT 市场索引](https://raw.githubusercontent.com/WaterDJiang/wtt-dsh-plugin/main/market/index.json)，按版本安装。
 
@@ -222,9 +226,9 @@ dsh plugin --profile desktop add 'github:WaterDJiang/wtt-dsh-plugin#bot-stable&p
 
 | 按需安装 | 支持联动的版本 | 正式分支 |
 | --- | --- | --- |
-| [创作工作台](https://github.com/WaterDJiang/wtt-dsh-plugin/tree/main/plugins/dsh-creation-workbench) | 0.74.0 | workbench-stable |
+| [创作工作台](https://github.com/WaterDJiang/wtt-dsh-plugin/tree/main/plugins/dsh-creation-workbench) | 0.75.0 | workbench-stable |
 | [股票分析](https://github.com/WaterDJiang/wtt-dsh-plugin/tree/main/plugins/dsh-wanalysis) | 0.6.0 | stock-stable |
 | [题库](https://github.com/WaterDJiang/wtt-dsh-plugin/tree/main/plugins/dsh-course-exam) | 0.10.0 | exam-stable |
-| [记忆知识库](https://github.com/WaterDJiang/wtt-dsh-plugin/tree/main/plugins/dsh-knowledge) | 0.4.0 | knowledge-stable |
+| [记忆知识库](https://github.com/WaterDJiang/wtt-dsh-plugin/tree/main/plugins/dsh-knowledge) | 0.6.0 | knowledge-stable |
 
 [全部安装命令与更新说明](https://github.com/WaterDJiang/wtt-dsh-plugin#长期安装与更新)

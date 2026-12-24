@@ -2438,13 +2438,23 @@ function projectCandidate(raw) {
 
 // src/space-picker.jsx
 var import_jsx_runtime2 = require("react/jsx-runtime");
-function SpacePicker({ api: api2, sessionId, open, request, clear }) {
+function MissingPicker({ fallback }) {
+  (0, import_react2.useEffect)(() => {
+    fallback();
+  }, []);
+  return null;
+}
+function SpacePicker({ api: api2, sessionId, open, request, clear, renderFactorySlot }) {
   const [state, set] = (0, import_react2.useState)(null);
   const [page, view] = (0, import_react2.useState)("");
   const [query, search] = (0, import_react2.useState)("");
   const [chosen, pick] = (0, import_react2.useState)("");
   const [error, fail] = (0, import_react2.useState)("");
-  const [busy, wait] = (0, import_react2.useState)(false);
+  const [pending, wait] = (0, import_react2.useState)(false);
+  const [native, setNative] = (0, import_react2.useState)(null);
+  const [parent, setParent] = (0, import_react2.useState)("");
+  const [folderFrom, setFolderFrom] = (0, import_react2.useState)(null);
+  const busy = pending || !!native;
   const [folder, show] = (0, import_react2.useState)(null);
   const [resources, load] = (0, import_react2.useState)(null);
   const [options, edit] = (0, import_react2.useState)({});
@@ -2457,6 +2467,7 @@ function SpacePicker({ api: api2, sessionId, open, request, clear }) {
   const once = request?.type === "once";
   const close = () => {
     ticket.current++;
+    setNative(null);
     view("");
     fail("");
     clear();
@@ -2536,6 +2547,48 @@ function SpacePicker({ api: api2, sessionId, open, request, clear }) {
     });
     load({ ...context, boards: boards2 });
   }
+  function manual(from) {
+    setFolderFrom(from);
+    show(null);
+    search("");
+    browse(from.target === "create" ? parent : "");
+  }
+  function chooseDirectory() {
+    if (busy) return;
+    fail("");
+    const from = { target: page, input: query, revision, id: ++ticket.current };
+    if (!globalThis.dshDesktop || !renderFactorySlot) return manual(from);
+    setNative(from);
+  }
+  function finish(from, path) {
+    if (revision !== from.revision) {
+      fail("\u5DE5\u4F5C\u533A\u5DF2\u66F4\u65B0\uFF0C\u8BF7\u91CD\u65B0\u9009\u62E9");
+      return;
+    }
+    if (from.target === "create") {
+      setParent(path);
+      search(from.input);
+      view("create");
+    } else save({ path });
+  }
+  function settle(path, unavailable2 = false) {
+    if (!native || ticket.current !== native.id) return;
+    ticket.current++;
+    setNative(null);
+    if (unavailable2) manual(native);
+    else if (path) finish(native, path);
+  }
+  const systemPicker = native && renderFactorySlot(
+    "directory.browser.native",
+    {
+      open: true,
+      busy: false,
+      onPicked: (path) => settle(path),
+      onCancel: () => settle(null),
+      onError: () => settle(null, true)
+    },
+    { fallback: /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(MissingPicker, { fallback: () => settle(null, true) }) }
+  );
   async function browse(path = "") {
     view("folder");
     const result = await run(async () => {
@@ -2554,6 +2607,7 @@ function SpacePicker({ api: api2, sessionId, open, request, clear }) {
   function begin(mode = "list") {
     fail("");
     search("");
+    setParent("");
     view(mode);
     makeDefault(false);
     run(() => call("space.list")).then((r) => {
@@ -2585,6 +2639,7 @@ function SpacePicker({ api: api2, sessionId, open, request, clear }) {
       return;
     }
     if (request.type === "create") {
+      setParent("");
       view("create");
       search(request.name);
       return;
@@ -2648,6 +2703,7 @@ function SpacePicker({ api: api2, sessionId, open, request, clear }) {
         () => begin("permission")
       )
     ] }),
+    systemPicker,
     !page && error && /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { role: "alert", children: error }),
     page && /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
       import_dsh_client_ui_primitives2.Modal,
@@ -2708,8 +2764,11 @@ function SpacePicker({ api: api2, sessionId, open, request, clear }) {
             ] }),
             state && !state.root && /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("small", { children: "\u65B0\u5EFA\u6216\u767B\u8BB0\u76EE\u5F55\u9700\u8981\u66F4\u65B0\u521B\u4F5C\u5DE5\u4F5C\u53F0\u3002" }),
             /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { className: "wb-space-actions", children: [
-              state?.root && link("\uFF0B \u65B0\u5EFA\u5DE5\u4F5C\u533A", () => view("create")),
-              state?.root && link("\u9009\u62E9\u672C\u5730\u6587\u4EF6\u5939", () => browse()),
+              state?.root && link("\uFF0B \u65B0\u5EFA\u5DE5\u4F5C\u533A", () => {
+                setParent("");
+                view("create");
+              }),
+              state?.root && link("\u9009\u62E9\u672C\u5730\u6587\u4EF6\u5939", chooseDirectory),
               state?.fallback && link("\u6E05\u9664\u9ED8\u8BA4\u9009\u62E9", () => save({ projectId: "", makeDefault: true }))
             ] })
           ] }),
@@ -2718,6 +2777,7 @@ function SpacePicker({ api: api2, sessionId, open, request, clear }) {
               import_dsh_client_ui_primitives2.Input,
               {
                 autoFocus: true,
+                disabled: busy,
                 "aria-label": "\u5DE5\u4F5C\u533A\u540D\u79F0",
                 placeholder: "\u5DE5\u4F5C\u533A\u540D\u79F0",
                 value: query,
@@ -2725,15 +2785,20 @@ function SpacePicker({ api: api2, sessionId, open, request, clear }) {
               }
             ),
             /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("small", { children: [
-              "\u521B\u5EFA\u4E8E ",
-              projects.find((p) => p.id === state?.root)?.path || "\u5DE5\u4F5C\u53F0\u9ED8\u8BA4\u76EE\u5F55"
+              "\u521B\u5EFA\u4E8E",
+              " ",
+              parent || projects.find((p) => p.id === state?.root)?.path || "\u5DE5\u4F5C\u53F0\u9ED8\u8BA4\u76EE\u5F55"
+            ] }),
+            state?.canChooseParent && /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { className: "wb-space-actions", children: [
+              link("\u66F4\u6539\u4F4D\u7F6E", chooseDirectory),
+              parent && link("\u6062\u590D\u9ED8\u8BA4\u4F4D\u7F6E", () => setParent(""))
             ] }),
             /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
               import_dsh_client_ui_primitives2.Button,
               {
                 variant: "primary",
                 disabled: busy || !query.trim(),
-                onClick: () => save({ create: query.trim() }),
+                onClick: () => save({ create: query.trim(), parent: parent || void 0 }),
                 children: "\u521B\u5EFA\u5E76\u5207\u6362"
               }
             )
@@ -2758,14 +2823,14 @@ function SpacePicker({ api: api2, sessionId, open, request, clear }) {
                 /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { children: d.name })
               ] }, d.path))
             ] }),
-            /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("small", { children: "\u5C06\u5728\u6240\u9009\u6587\u4EF6\u5939\u4E2D\u767B\u8BB0\u5DE5\u4F5C\u53F0\u9879\u76EE\u3002" }),
+            folderFrom.target !== "create" && /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("small", { children: "\u5C06\u5728\u6240\u9009\u6587\u4EF6\u5939\u4E2D\u767B\u8BB0\u5DE5\u4F5C\u53F0\u9879\u76EE\u3002" }),
             /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
               import_dsh_client_ui_primitives2.Button,
               {
                 variant: "primary",
                 disabled: busy || !query.trim(),
-                onClick: () => query === folder?.path ? save({ path: query }) : browse(query),
-                children: query === folder?.path ? "\u4F7F\u7528\u6B64\u6587\u4EF6\u5939" : "\u6D4F\u89C8"
+                onClick: () => query === folder?.path ? finish(folderFrom, query) : browse(query),
+                children: query !== folder?.path ? "\u6D4F\u89C8" : folderFrom.target === "create" ? "\u9009\u62E9\u6B64\u4F4D\u7F6E" : "\u4F7F\u7528\u6B64\u6587\u4EF6\u5939"
               }
             )
           ] }),
@@ -2865,9 +2930,13 @@ function SpacePicker({ api: api2, sessionId, open, request, clear }) {
               }
             )
           ] }),
-          busy && /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("small", { role: "status", children: "\u6B63\u5728\u8BFB\u53D6\u2026" }),
+          pending && /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("small", { role: "status", children: "\u6B63\u5728\u8BFB\u53D6\u2026" }),
           error && /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("div", { role: "alert", children: error }),
-          page !== "list" && page !== "permission" && link("\u8FD4\u56DE\u5DE5\u4F5C\u533A\u5217\u8868", () => begin())
+          page === "folder" && folderFrom.target === "create" ? link("\u8FD4\u56DE\u65B0\u5EFA\u5DE5\u4F5C\u533A", () => {
+            fail("");
+            search(folderFrom.input);
+            view("create");
+          }) : page !== "list" && page !== "permission" && link("\u8FD4\u56DE\u5DE5\u4F5C\u533A\u5217\u8868", () => begin())
         ] })
       }
     )
@@ -8358,6 +8427,7 @@ function Chat({
   reload,
   drafts,
   Tools,
+  renderFactorySlot,
   manage,
   trigger,
   channels,
@@ -8924,6 +8994,7 @@ function Chat({
           {
             sessionId: session,
             team: true,
+            renderFactorySlot,
             spaceRequest,
             clearSpace: () => requestSpace(null),
             currentBot: group || mobile ? null : owner?.id
@@ -9497,6 +9568,7 @@ function Team({
   navigate,
   drafts,
   Tools,
+  renderFactorySlot,
   Channels,
   read,
   directory,
@@ -9745,6 +9817,7 @@ function Team({
             reload,
             drafts,
             Tools,
+            renderFactorySlot,
             manage,
             channels: () => show("channels"),
             trigger: sidebar ? null : trigger,
@@ -9983,7 +10056,7 @@ function apply(ctx) {
       span: { start: end, end, draftRev }
     });
   }
-  function Dock({ sessionId, team, spaceRequest, clearSpace }) {
+  function Dock({ sessionId, team, spaceRequest, clearSpace, renderFactorySlot }) {
     const [request, requestSpace] = (0, import_react23.useState)(null);
     (0, import_react23.useEffect)(() => {
       requestSpace(null);
@@ -10027,7 +10100,7 @@ function apply(ctx) {
       /* @__PURE__ */ (0, import_jsx_runtime21.jsx)(
         SpacePicker,
         {
-          ...{ api, sessionId, open },
+          ...{ api, sessionId, open, renderFactorySlot },
           request: team ? spaceRequest : request,
           clear: team ? clearSpace : () => requestSpace(null)
         },
@@ -10051,7 +10124,7 @@ function apply(ctx) {
       error && /* @__PURE__ */ (0, import_jsx_runtime21.jsx)("span", { role: "alert", children: error })
     ] });
   }
-  function Frame({ children }) {
+  function Frame({ children, renderFactorySlot }) {
     return /* @__PURE__ */ (0, import_jsx_runtime21.jsx)(
       TeamFrame,
       {
@@ -10070,6 +10143,7 @@ function apply(ctx) {
         ctx,
         Channels,
         Tools: Dock,
+        renderFactorySlot,
         children
       }
     );
