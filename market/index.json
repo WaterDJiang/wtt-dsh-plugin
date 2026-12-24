@@ -1701,8 +1701,8 @@
         "en": "WTT Bot"
       },
       "description": {
-        "zh": "小瓦调度机器人和插件。支持按群或机器人记忆、夜间复盘、核对和撤销学习结果。",
-        "en": "Coordinate bots and plugins. Review nightly learning, check preferences by bot or group and undo saves."
+        "zh": "小瓦调度机器人和插件，支持按会话全权委托、修订成品和撤销偏好记忆。",
+        "en": "Delegate tasks to bots and plugins per conversation. Review deliverables, request revisions and undo learned preferences."
       },
       "author": "Wattter (WTT)",
       "homepage": "https://github.com/WaterDJiang/wtt-dsh-plugin/tree/main/plugins/dsh-bot",
@@ -1757,6 +1757,19 @@
         "sortKeys": {}
       },
       "versions": [
+        {
+          "version": "0.25.0",
+          "publishTimestamp": 1798093686,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/WaterDJiang/wtt-dsh-plugin",
+            "commit": "0173de242dc8252ac7575bb8d1e358d45d493e62",
+            "path": "plugins/dsh-bot"
+          },
+          "engines": {
+            "dsh": ">=0.3.0-rc.2"
+          }
+        },
         {
           "version": "0.24.0",
           "publishTimestamp": 1798083256,
