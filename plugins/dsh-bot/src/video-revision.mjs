@@ -32,7 +32,7 @@ const headingPattern =
   /^(#{1,6}\s*)?[【[(]?(?:(?:短视频|视频|短片)\s*)?(第\s*)?([0-9]{1,3}|[一二两三四五六七八九十百零]{1,4})\s*(条|则|篇|集|支)?(?=\s|[.、:《)】\]|—-]|$)/u
 const fields = ['脚本', '分镜', '视频提示词']
 
-function parseBatch(text, expected) {
+function parseBatch(text, expected, promptsOnly = false) {
   const raw = text.split('\n')
   const lines = raw
     .map((value, index) => ({
@@ -54,6 +54,7 @@ function parseBatch(text, expected) {
       (match[1] ||
         match[2] ||
         match[4] ||
+        (promptsOnly && labelPattern.test(lines[i + 1]?.line)) ||
         /^(?:【)?(?:脚本|剧本|口播脚本)/u.test(lines[i + 1]?.line))
     )
       headings.push({
@@ -89,7 +90,7 @@ function parseBatch(text, expected) {
         row[key].value += (row[key].value ? '\n' : '') + line.slice(label?.[0].length || 0)
       }
     }
-    for (const name of fields) {
+    for (const name of promptsOnly ? ['视频提示词'] : fields) {
       const value = row[name]?.value || ''
       if (
         !/[\p{L}\p{N}]/u.test(value) ||
@@ -128,6 +129,18 @@ function* dialogue(script) {
     }
     const line = compact(match.slice(1).find(Boolean))
     if (line) yield line
+  }
+}
+
+// 主聊单独委托的提示词没有上游脚本，只核对条目本身。
+export function promptIssue(markdown, count) {
+  const { issue, rows } = parseBatch(markdown, count, true)
+  if (issue) return issue
+  const seen = new Set()
+  for (const [i, row] of rows.entries()) {
+    const value = compact(row.视频提示词.value)
+    if (seen.has(value)) return `第 ${i + 1} 条视频提示词与前文重复，请逐条交付不同的内容`
+    seen.add(value)
   }
 }
 

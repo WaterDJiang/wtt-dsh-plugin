@@ -1031,6 +1031,9 @@
 .wt-turn-task .wt-step span:first-child {border-radius:50%;display:grid;place-items:center;width:22px;height:22px;background:var(--wt-hover)}
 .wt-turn-task [data-done=true] {color:var(--wt-blue);font-weight:700}
 .wt-turn-task .wt-step-actions {border-top:1px solid var(--wt-rule);margin-top:8px;padding-top:12px}
+.wt-turn-task .wt-target-list {max-height:min(35vh,280px);overflow:auto;padding:12px 3px 4px}
+.wt-turn-task .wt-target-list button {text-align:start}
+.wt-turn-task .wt-target-list svg {flex:none}
 .wt-turn-task [role=alert] {color:var(--wt-error)}
 .wt-turn-task button:focus-visible {outline:2px solid var(--wt-blue)}
 .wt-sidebar .wt-records {width:100%;justify-content:flex-start;gap:9px;min-height:36px}
@@ -1152,3 +1155,6 @@
 }
 .wt-turn-task .wt-result :is(h1,h2,h3) { font-size: 1.08em; line-height: 1.45; }
 .wt-turn-task .wt-result h1 { font-size: 1.2em; }
+.wt-turn-task .wt-result[data-chat] {max-height:none;overflow:visible}
+.wt-turn-task .wt-result .wt-text-preview {max-height:min(52vh,560px);overflow:auto}
+.wt-turn-task .wt-result .wt-actions {gap:8px;margin-top:8px}

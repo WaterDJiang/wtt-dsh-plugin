@@ -425,6 +425,7 @@ export function apply(ctx) {
               'team.restore',
               'team.pluginDecision',
               'team.answer',
+              'brief.resume',
               'project.fill',
               'project.replan',
               'project.select',

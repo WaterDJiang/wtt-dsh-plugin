@@ -103,3 +103,9 @@ export function feedbackConflict(body, previous) {
     (applies(previous, body) || applies(body, previous))
   )
 }
+
+export function memoryOptOut(goal) {
+  return /(?:不|别|忽略|无需|禁止|请勿|停用|关闭)[^，,。；;！!\n]{0,14}(?:记忆|人设|偏好|画像|历史|对我的了解)/u.test(
+    goal,
+  )
+}

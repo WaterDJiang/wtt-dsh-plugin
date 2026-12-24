@@ -55,7 +55,7 @@ export async function fixture(t, { file = ':memory:', restore = false, configure
                 text: JSON.stringify({
                   action: state.routing || 'delegate',
                   writerId: state.writerId,
-                  question: '补充主题',
+                  question: state.question || '补充主题',
                   outputs: ['剧本'],
                 }),
               }
@@ -175,6 +175,7 @@ export async function fixture(t, { file = ':memory:', restore = false, configure
   configure?.(state)
   const sessions = {
     native: (id) => id === 'a',
+    conversationIds: () => ['a', 'b'],
     workspace: (id) => (['a', 'b'].includes(id) ? 'workspace' : null),
   }
   const open = () => controller({ get: (key) => host[key] }, db, sessions, null)

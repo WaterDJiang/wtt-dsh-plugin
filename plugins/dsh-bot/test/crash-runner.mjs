@@ -68,7 +68,7 @@ if (!restore) {
     )
   }
   if (point === 'written') await s.approve(await s.until(await s.start()))
-  else await s.send('写一份橘猫短剧剧本', 'commission-id', 'user', 'a', 1)
+  else await s.send('写一份橘猫短剧剧本，放到画布', 'commission-id', 'user', 'a', 1)
   for (let i = 0; i < 100; i++) {
     if (point === 'received' && row()?.state === 'delivered') crash()
     await delay(10)

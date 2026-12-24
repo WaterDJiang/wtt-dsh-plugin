@@ -1,3 +1,4 @@
+import { memoryOptOut } from './delegated-memory.mjs'
 import { allowed, effective, forTask, examScope } from './profiles.mjs'
 import { retrieve } from './catalog.mjs'
 import { writes, targetLock, readTogether } from './work-graph.mjs'
@@ -90,13 +91,27 @@ export function policy(ctx, sessions, services, settings, verifyTeam, matchesIM)
       if (
         job.delegation &&
         (!job.draft || job.automatic || job.channel || job.platform) &&
-        ((!job.team?.supervisor && (live.delegated !== true || live.readOnly || live.reviewTeam)) ||
+        ((!job.team?.supervisor &&
+          !job.chatOnly &&
+          (live.delegated !== true || live.readOnly || live.reviewTeam)) ||
           (job.automatic && (live.readOnly || live.reviewTeam)) ||
           live.revision !== job.team?.binding ||
           job.platform ||
           job.channel)
       )
         throw Error('全权委托或工作区已变化，请核对后重新发起')
+      if (
+        job.chatOnly &&
+        (target ||
+          job.automatic ||
+          job.platform ||
+          job.channel ||
+          job.kind !== 'writer' ||
+          job.team?.roomRevision != null ||
+          !sessions.native(sessionId) ||
+          live.revision !== job.team.binding)
+      )
+        throw Error('主对话或工作区已变化，请核对后重新发起')
       if (job.automatic && job.phase === 'publishing' && live.revision !== job.team.binding)
         throw Error('自动交付前工作区权限发生变化，请核对')
       if (job.phase === 'publishing' && live.readOnly) throw Error('当前对话仅允许预览')
@@ -333,17 +348,20 @@ export function policy(ctx, sessions, services, settings, verifyTeam, matchesIM)
     const { kind, workspace, options } = job
     if (kind === 'lesson' && job.target)
       await canvas().checkTemplate(job.target, options.template, signal)
+    const omitMemory = job.chatOnly && memoryOptOut(job.goal)
+    const memoryRevision = job.chatOnly && settings.defaults(workspace).revision
     const knowledge =
       kind === 'exam'
         ? { evidence: [], notes: [] }
         : await retrieve(
             services,
             workspace,
-            job.team?.roomRevision != null ? { ...profile, memory: [] } : profile,
+            job.team?.roomRevision != null || omitMemory ? { ...profile, memory: [] } : profile,
             job,
             signal,
           )
     if (
+      !omitMemory &&
       job.delegation &&
       services.memory?.preferences &&
       (!job.team?.supervisor || settings.binding(job.sessionId).delegated)
@@ -363,6 +381,7 @@ export function policy(ctx, sessions, services, settings, verifyTeam, matchesIM)
           job.goal,
           signal,
           profile.id,
+          job.chatOnly === true,
         )
         const known = new Set(knowledge.notes.map((note) => note.body))
         for (const row of shared)
@@ -393,6 +412,8 @@ export function policy(ctx, sessions, services, settings, verifyTeam, matchesIM)
     }
     const beforeSend = async () => {
       await verifyEvidence(job, signal, true, knowledge.epoch)
+      if (job.chatOnly && settings.defaults(workspace).revision !== memoryRevision)
+        throw Error('小瓦记忆设置已变化，请重试')
       if (
         job.delegation &&
         !same(await routeFor(ctx, profile), route, ['provider', 'model', 'reasoningEffort'])
@@ -414,6 +435,8 @@ export function policy(ctx, sessions, services, settings, verifyTeam, matchesIM)
       job.delegation && {
         owner: job.groupOwner,
         outline: job.delegation.type === 'outline' || job.assignment?.step === '大纲',
+        chatOnly: job.chatOnly,
+        promptCount: job.delegation.promptCount,
         videoCount: job.delegation.videoCount,
         videoField: job.delegation.videoField,
         requiredSkill: job.delegation.requiredSkill,

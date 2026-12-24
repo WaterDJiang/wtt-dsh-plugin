@@ -1,3 +1,57 @@
+import { amount } from './video-revision.mjs'
+
+const englishCounts =
+  'zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen'.split(
+    ' ',
+  )
+const englishTens = 'zero ten twenty thirty forty fifty sixty seventy eighty ninety'.split(' ')
+
+function promptNumber(token) {
+  if (!/^[a-z]/.test(token)) return amount(token)
+  const [word, unit] = token.split(/[ -]/)
+  if (word === 'hundred') return 100
+  const tens = englishTens.indexOf(word)
+  if (tens >= 2) return tens * 10 + (unit ? englishCounts.indexOf(unit) : 0)
+  return englishCounts.indexOf(word)
+}
+
+// 优先采用明确的改数和总计。序号、示例、背景人物与每条内部的要求不改变交付数量。
+export function requestedPrompts(text) {
+  const source = text.normalize('NFKC').toLowerCase()
+  const quantities =
+    /([0-9零一二两三四五六七八九十百千万]+)\s*(?:条|组|段|套|个|份|则)|\b(\d+|(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)[ -](?:one|two|three|four|five|six|seven|eight|nine)|[a-z]+)\s+(?=(?:[a-z-]+\s+){0,4}prompts?\b)/gu
+  let count,
+    best = 0
+  for (const match of source.matchAll(quantities)) {
+    const before = source.slice(0, match.index).trimEnd()
+    const after = source.slice(match.index + match[0].length).trimStart()
+    if (/(?:每|第|其中|前|后|倒数|参考|依据|不要|不用|不是|\beach|\bevery)$/u.test(before)) continue
+    if (/^(?:样例|示例|例子|参考|素材|sample\b|example\b)/u.test(after)) continue
+    const n = promptNumber(match[1] ?? match[2])
+    if (n < 0) continue
+    const total =
+      /(?:共|合计|总计|总数|数量|改成|改为|改到|调到|换成|缩到|扩到|只要|只需)(?:是|为|至|:)?$/u.test(
+        before,
+      )
+    const command =
+      /(?:写|做|生成|给我|提供|制作|输出|创作|交付|来|出|需要|要|提示词|\bwrite|\bgenerate|\bcreate)$/u.test(
+        before,
+      )
+    const prompts = !!match[2] || /^[^,。;!?\n\d]{0,20}(?:提示词|prompts?\b)/u.test(after)
+    if (!prompts && /^(?:人|角色|镜头|场景|主题|笑点|小时|月|小?狗|小?猫)/u.test(after)) continue
+    if (!total && !command && !prompts && after && !/^[,。;!\n]/u.test(after)) continue
+    const score = total ? 4 : (command ? 2 : 0) + (prompts ? 1 : 0)
+    if (score >= best) {
+      best = score
+      count = n
+    }
+  }
+  if (count === undefined) return
+  if (!Number.isInteger(count) || count < 1 || count > 30)
+    throw Error('一次可交付 1 至 30 条视频提示词，请调整数量。')
+  return count
+}
+
 // 只判断本轮用户文字，模型发言、画布权限和群成员范围不从这里推断。
 const outline = /大纲|提纲|课程结构|教学纲要/u
 const deck = /课件|PPTX?|幻灯片/iu
@@ -252,6 +306,9 @@ export function reviseText(previous, text) {
     delegation: {
       type: previous.delegation.type,
       ...(previous.delegation.videoCount && { videoCount: previous.delegation.videoCount }),
+      ...(previous.delegation.promptCount && {
+        promptCount: requestedPrompts(text) ?? previous.delegation.promptCount,
+      }),
       ...(previous.delegation.chatOnly && { chatOnly: true }),
       original: base,
       feedback: text.trim(),

@@ -58,22 +58,22 @@ test('BOT-036 · 同义委托只交一张成果，不抢占右栏，原权限不
   const key = randomUUID()
   const [a, b] = await Promise.all([s.issue(text, 1, key), s.issue(text, 1, key)])
   assert.equal(a.id, b.id)
-  await s.until(a, 'completed')
-  assert.equal(s.count, 1)
+  assert.equal((await s.until(a, 'completed')).chatDelivered, true)
+  assert.equal(s.count, 0)
   assert.deepEqual(
     s.calls.map((r) => r.task),
     ['wtt-writer'],
   )
   s.restart()
   assert.equal((await s.issue(text, 1, key)).id, a.id)
-  assert.equal(s.count, 1)
+  assert.equal(s.count, 0)
   const v2 = await s.finish('这次缩到45分钟，以后每节先讲案例再讲原理', 2)
   assert.ok(v2.amended)
   const next = s.calls.at(-1).delegation
   assert.equal(next.previous.id, a.id)
   assert.match(next.previous.markdown, /80分钟/)
   assert.match(v2.draft.markdown, /35分钟/)
-  assert.equal(s.count, 2)
+  assert.equal(s.count, 0)
   const stored = JSON.parse(s.db.prepare('SELECT data FROM bot_job WHERE id=?').get(v2.id).data)
   assert.equal(stored.delegation.previous.markdown, undefined)
   assert.equal(stored.delegation.feedback, '这次缩到45分钟，以后每节先讲案例再讲原理')
@@ -105,7 +105,7 @@ test('BOT-036 · 预览有人能读的正文，显式要求本人审阅时不得
     assert.equal(s.count, 0)
   }
   await s.api('bind', { selection: { revision: 2, canvas: null } })
-  const draft = await s.finish('做个AI课程的大纲', 7, 'review')
+  const draft = await s.finish('做个AI课程的大纲', 7, 'completed')
   assert.ok(draft.draft.markdown)
   assert.ok(!draft.target)
   assert.equal(s.count, 0)
@@ -130,7 +130,7 @@ test('BOT-036 · 唯一缺口问一次，取消、改话题、明确补充与修
   assert.equal(s.calls.at(-1).delegation.previous.id, v1.id)
   assert.ok(v2.amended)
   assert.match(s.calls.at(-1).goal, /公司2024年报/)
-  assert.equal(s.count, 2)
+  assert.equal(s.count, 0)
 })
 test('BOT-036 · 模型追问后取消或重试完成，不能让旧问题触发下一次写入', async (t) => {
   for (const op of ['cancel', 'retry']) {
@@ -141,7 +141,7 @@ test('BOT-036 · 模型追问后取消或重试完成，不能让旧问题触发
     const result = await s.api(op, { id: job.id, revision: job.revision, confirmed: true })
     if (op === 'retry') await s.until(result, 'completed')
     assert.equal(await s.issue('第二版', 2), undefined)
-    assert.equal(s.count, op === 'retry' ? 1 : 0)
+    assert.equal(s.count, 0)
   }
 })
 test('BOT-036 · 真实长文格式可含英文双引号、空行和正文分隔线，保留完整分节并独立核算时间', async () => {
@@ -185,7 +185,7 @@ test('BOT-036 · 真实长文格式可含英文双引号、空行和正文分隔
 test('BOT-036 · 项目委托把本次范围传到工作台并保留人工门', async (t) => {
   const s = await setup(t)
   fakePlanner(s)
-  const job = await s.issue('帮我写一个关于会议的短剧剧本')
+  const job = await s.issue('帮我写一个关于会议的短剧剧本，保存到画布')
   for (let i = 0; i < 20 && !s.submitted; i++) await new Promise((r) => setImmediate(r))
   assert.ok(job.id)
   assert.equal(s.submitted, 1)

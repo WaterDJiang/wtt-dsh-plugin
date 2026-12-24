@@ -75,7 +75,7 @@ export function apply(ctx) {
         for (const refresh of refreshTeam) refresh()
       if (
         (action === 'dispatch.lookup' && result.jobId) ||
-        ['approve', 'start', 'retry', 'cancel'].includes(action) ||
+        ['approve', 'start', 'retry', 'cancel', 'project.canvas'].includes(action) ||
         (action === 'job' && data.wait && !['generating', 'publishing'].includes(result.phase))
       )
         for (const refresh of refreshTeam) refresh()

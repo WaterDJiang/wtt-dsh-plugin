@@ -1,4 +1,4 @@
-import { ProjectCard } from './turn-task.jsx'
+import { ProjectCard, deliveryStatus } from './turn-task.jsx'
 import React, { useState } from 'react'
 import { Btn, Block, Toggle, ErrorText, Source, modelLabel, labelFor } from './task-common.jsx'
 import { Input } from './task-common.jsx'
@@ -14,9 +14,8 @@ const states = {
   cancelled: '已取消',
 }
 function statusLabel(job) {
-  if (job.chatDelivered) return '已交付到群聊'
   if (job.groupOwner && job.clarification) return '待补充'
-  return states[job.phase]
+  return deliveryStatus(job) || states[job.phase]
 }
 const when = new Intl.DateTimeFormat('zh-CN', {
   month: 'numeric',
@@ -225,6 +224,8 @@ export function Detail({
   const exam = kind === 'exam',
     lesson = kind === 'lesson',
     done = phase === 'completed'
+  const chatOnly = job.chatOnly && !job.groupOwner
+  const readOnly = job.readOnly || (chatOnly && job.chatReadOnly)
   const fresh = source && head && head !== source.versionId
   const post = (action) =>
     perform(async () => {
@@ -234,11 +235,13 @@ export function Detail({
     })
   const bot = data.profiles.find((p) => p.id === job.botId)
   const link = receipt?.source
-  const deliver = exam
-    ? '确认入库 ' + job.count + ' 题'
-    : job.revise
-      ? '确认追加版本'
-      : '确认写入画布'
+  const deliver = chatOnly
+    ? '确认交付到对话'
+    : exam
+      ? '确认入库 ' + job.count + ' 题'
+      : job.revise
+        ? '确认追加版本'
+        : '确认写入画布'
   const writing = phase === 'publishing'
   return (
     <>
@@ -258,7 +261,7 @@ export function Detail({
           {lesson ? ' · ' + job.pageCount + ' 页' : exam ? ' · ' + job.count + ' 题' : ''}
           {job.preview?.editable && !done ? ' · 已核验可编辑 PPTX' : ''}
         </p>
-        {!job.chatDelivered && !(job.groupOwner && job.clarification) && (
+        {!chatOnly && !job.chatDelivered && !(job.groupOwner && job.clarification) && (
           <p>
             {job.target ? job.target.projectName + ' / ' + job.target.title : '预览 · 尚未指定画布'}
             {exam ? ' → ' + job.course.name : ''}
@@ -296,13 +299,15 @@ export function Detail({
           <section className="wb-steps" aria-label={(job.groupOwner || '小瓦') + '分工'}>
             <strong>
               {job.groupOwner || '小瓦'}分工 ·{' '}
-              {job.chatDelivered ||
-              job.dispatch.automatic ||
-              (!done && phase === 'generating' && job.dispatch.auto)
-                ? '自动交付'
-                : done
-                  ? '确认交付'
-                  : '生成预览'}
+              {chatOnly && done
+                ? '交付到对话'
+                : job.chatDelivered ||
+                    job.dispatch.automatic ||
+                    (!done && phase === 'generating' && job.dispatch.auto)
+                  ? '自动交付'
+                  : done
+                    ? '确认交付'
+                    : '生成预览'}
             </strong>
             {job.dispatch.steps.map((s, i) => (
               <details key={i}>
@@ -471,21 +476,25 @@ export function Detail({
             />
           ) : null}
           <div className="wb-actions">
-            {draft && !job.blocked && !stop && !job.target && (
+            {draft && !job.blocked && !stop && !chatOnly && !job.target && (
               <Btn disabled={busy} run={() => post('locate')}>
                 核对当前工作区的画布
               </Btn>
             )}
-            {draft && !job.blocked && !stop && job.readOnly && <small>当前对话仅允许预览</small>}
-            {draft && !job.blocked && !stop && job.target && !job.readOnly && (
-              <Btn
-                primary
-                disabled={busy || (!!fresh && (job.revise || agreed !== head))}
-                run={() => post('approve')}
-              >
-                {deliver}
-              </Btn>
-            )}
+            {draft && !job.blocked && !stop && readOnly && <small>本次任务仅允许预览</small>}
+            {draft &&
+              !job.blocked &&
+              !stop &&
+              (chatOnly ? phase === 'review' : job.target) &&
+              !readOnly && (
+                <Btn
+                  primary
+                  disabled={busy || (!!fresh && (job.revise || agreed !== head))}
+                  run={() => post('approve')}
+                >
+                  {deliver}
+                </Btn>
+              )}
             {!stop && !job.pendingWrite && ['failed', 'interrupted'].includes(phase) && (
               <Btn primary disabled={busy} run={() => post('retry')}>
                 重新调用模型

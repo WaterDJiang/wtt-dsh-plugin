@@ -224,6 +224,15 @@ export function TaskPane({
     }
   }, [visible, screen, call, refresh])
   useEffect(() => {
+    if (!visible || screen.view !== 'history') return
+    function refreshTask({ detail }) {
+      if (detail?.sessionId !== sessionId || (screen.jobId && screen.jobId !== detail.id)) return
+      update(screen.jobId).catch((e) => alert(e.message))
+    }
+    window.addEventListener('wtt-task-updated', refreshTask)
+    return () => window.removeEventListener('wtt-task-updated', refreshTask)
+  }, [sessionId, screen, update, visible])
+  useEffect(() => {
     function refreshSpace(e) {
       if (e.detail !== sessionId || !visible) return
       reload()

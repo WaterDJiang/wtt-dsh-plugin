@@ -150,7 +150,8 @@ export function skillDirectory(ctx, settings, home = homedir()) {
     ].slice(0, 48)
     // 大纲步骤用课程设计技能。阶段目标优先于整条委托中的 PPT、出题等后续交付。
     const course = delegation?.outline && courseOutline(query)
-    const video = !course && (delegation?.videoCount || delegation?.videoField)
+    const field = delegation?.promptCount ? '视频提示词' : delegation?.videoField
+    const video = !course && (delegation?.videoCount || field)
     const focus = course
       ? [
           /^wtt-course-eight-steps-dev$/i,
@@ -183,13 +184,7 @@ export function skillDirectory(ctx, settings, home = homedir()) {
         const match = named >= 0 ? named : focus.findIndex((pattern) => pattern.test(role))
         if ((course || video) && !explicit && match < 0) return { score: 0 }
         // 局部修订的原要求仍列着三项，先辨明技能本职，再按本轮修改字段取舍。
-        if (
-          video &&
-          !explicit &&
-          delegation.videoField &&
-          focus[match] !== videoRoles[delegation.videoField]
-        )
-          return { score: 0 }
+        if (video && !explicit && field && focus[match] !== videoRoles[field]) return { score: 0 }
         if (!explicit && focus.length && match < 0) {
           const exact = terms.some((word) => word.length >= 3 && role.includes(word))
           if (!exact || relevance < 5) return { score: 0 }
@@ -245,7 +240,9 @@ export function skillDirectory(ctx, settings, home = homedir()) {
         delegation &&
         (delegation.owner
           ? '当前群主负责内容决策。技能有自动模式时直接采用，未指定的风格、篇幅、形式自行决定。不能代签人工确认、扩大权限或产生新增费用。'
-          : '用户仅对此任务选择全权委托。明确支持自动模式的技能在本次范围内由小瓦自检推进。可推断的内容选择由小瓦负责，标明假设，不填写未知事实。保留不可代理的人工确认、费用和权限限制。'),
+          : delegation.chatOnly
+            ? '本次只在对话中交付文字。按用户要求自行做出普通创作选择，不启动媒体生成、外发或其他操作。'
+            : '用户仅对此任务选择全权委托。明确支持自动模式的技能在本次范围内由小瓦自检推进。可推断的内容选择由小瓦负责，标明假设，不填写未知事实。保留不可代理的人工确认、费用和权限限制。'),
     ]
       .filter(Boolean)
       .join('\n')

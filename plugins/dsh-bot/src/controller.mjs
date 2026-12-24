@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { personaPrompt, portraitCategory } from './persona.mjs'
-import { secret } from './delegated-memory.mjs'
+import { secret, memoryOptOut } from './delegated-memory.mjs'
 import { learning } from './learning.mjs'
 import { dialogueMemory } from './dialogue-memory.mjs'
 import { agentPlugins } from './agent-plugins.mjs'
@@ -109,6 +109,7 @@ export function controller(ctx, db, sessions, skillHome) {
     if (
       [
         'dispatch.lookup',
+        'brief.resume',
         'project.select',
         'project.replan',
         'project.fill',
@@ -355,7 +356,7 @@ export function controller(ctx, db, sessions, skillHome) {
       const persona = personaPrompt(selected.persona, 'main')
       if (statusOnly) return persona
       const { text } = await services.skills.instructions(workspace, selected, signal, goal)
-      const kb = selected.recall ? services.find('knowledge') : null
+      const kb = selected.recall && !memoryOptOut(goal) ? services.find('knowledge') : null
       const notes = kb?.dialogue
         ? await kb.dialogue({ workspace, botId: 'xiaowa', op: 'recall', query: goal }, signal)
         : await kb?.memories({ workspace, botId: 'xiaowa', scope: 'bot' }, signal)

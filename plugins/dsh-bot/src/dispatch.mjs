@@ -50,7 +50,9 @@ export function dispatcher(ctx, settings, services, rules) {
     const people = settings
       .profiles(workspace)
       .filter((p) => !intent.members || intent.members.includes(p.id))
-    const project = projectTeam(services, binding.canvas)
+    const chatOnly =
+      intent.chatOnly === true && !intent.members && !intent.project && kind === 'writer'
+    const project = chatOnly ? null : projectTeam(services, binding.canvas)
     const roster = people
       .filter((bot) => writable(bot, 'writer'))
       .map((bot) => ({
@@ -150,8 +152,8 @@ export function dispatcher(ctx, settings, services, rules) {
         },
         model,
         confirmed: true,
-        previewOnly: !binding.canvas || !!intent.delegation?.chatOnly,
-        chatOnly: !!intent.supervisor && !!intent.delegation?.chatOnly,
+        previewOnly: !binding.canvas || chatOnly || !!intent.delegation?.chatOnly,
+        chatOnly: chatOnly || (!!intent.supervisor && !!intent.delegation?.chatOnly),
       },
       workspace,
       null,
@@ -167,9 +169,15 @@ export function dispatcher(ctx, settings, services, rules) {
       }
     }
     if (intent.library) job.requireLibrary = true
+    if (chatOnly) {
+      job.chatOnly = true
+      job.chatReadOnly = !!binding.readOnly
+      job.chatPreview = !!preview
+    }
     if (intent.delegation) {
       if (
         (!intent.supervisor &&
+          !chatOnly &&
           (binding.delegated !== true || binding.readOnly || binding.reviewTeam)) ||
         intent.project
       )

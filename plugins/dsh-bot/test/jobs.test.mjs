@@ -499,13 +499,15 @@ test('取消阻止迟到回执，收窄权限后只留预览；多步文稿可�
   await sleep()
   assert.equal((await s.api('job', { id: a.id })).phase, 'cancelled')
   const b = await s.send('请先选题，然后写大纲，最后写一篇文章。')
-  assert.equal((await s.until(b, 'completed')).kind, 'writer')
+  const article = await s.until(b, 'completed')
+  assert.equal(article.kind, 'writer')
+  assert.equal(article.chatDelivered, true)
   s.wait = Promise.withResolvers()
   const c = await s.send(commission)
   await s.api('space.permission', { revision: 1, readOnly: true, confirmed: true })
   s.wait.resolve()
   assert.equal((await s.until(c)).readOnly, true)
-  assert.equal(s.count, 1)
+  assert.equal(s.count, 0)
 })
 
 test('团队操作编号在不同会话和输入上始终符合工作台 UUID 要求', () => {
@@ -616,7 +618,7 @@ test('桌面委托按会话补全、并发去重、重启只回读，完成须�
   const s = await fixture(t)
   fakePlanner(s)
   s.routing = 'clarify'
-  const first = await s.send('帮我写剧本', undefined, 'user', 'a', 1)
+  const first = await s.send('帮我写剧本，放到画布', undefined, 'user', 'a', 1)
   assert.equal(first.error, '补充主题')
   assert.equal(await s.send('角色是柴犬', undefined, 'user', 'b', 2), undefined)
   s.routing = 'delegate'
@@ -645,7 +647,7 @@ test('桌面委托按会话补全、并发去重、重启只回读，完成须�
 test('委托执行中的权限收窄阻止下一步骤，停止仍可执行', async (t) => {
   const s = await fixture(t)
   fakePlanner(s)
-  const { id } = await s.send('帮我写柴犬脚本', undefined, 'user', 'a', 1)
+  const { id } = await s.send('帮我写柴犬脚本，放到画布', undefined, 'user', 'a', 1)
   await sleep()
   assert.equal(s.allowed(id, 'C'), true)
   await s.api('space.permission', { revision: 1, readOnly: true, confirmed: true })
@@ -657,12 +659,17 @@ test('委托执行中的权限收窄阻止下一步骤，停止仍可执行', as
 test('只预览不写入，桥未接通不转为成功', async (t) => {
   const s = await fixture(t)
   fakePlanner(s)
-  const preview = await s.until(await s.send('帮我写柴犬脚本，先预览', undefined, 'user', 'a', 1))
+  const preview = await s.until(
+    await s.send('帮我写柴犬脚本，先预览，放到画布', undefined, 'user', 'a', 1),
+  )
   assert.equal(preview.project.canApprove, false)
   await assert.rejects(s.approve(preview), /仅预览/)
   assert.equal(s.submitted, 0)
   delete s.host.wttCanvasV1.delegate
-  const failed = await s.until(await s.send('帮我写柴犬脚本', undefined, 'user', 'a', 2), 'failed')
+  const failed = await s.until(
+    await s.send('帮我写柴犬脚本，放到画布', undefined, 'user', 'a', 2),
+    'failed',
+  )
   assert.match(failed.error, /更新并启用/)
 })
 
@@ -678,23 +685,32 @@ test('总助手能选择已授权的自建创作机器人，拒绝伪造的角�
     },
   })
   s.writerId = custom.id
-  const row = await s.send('写一条讲师的反转短剧', undefined, 'user', 'a', 1)
+  const row = await s.send('写一条讲师的反转短剧，放到画布', undefined, 'user', 'a', 1)
   await sleep()
   assert.equal((await s.api('job', { id: row.id })).project.lead, custom.name)
   s.writerId = 'forged'
-  const invalid = await s.send('帮我写剧本', undefined, 'user', 'a', 2)
+  const invalid = await s.send('帮我写剧本，放到画布', undefined, 'user', 'a', 2)
   assert.match(invalid.error, /不可用/)
   assert.equal(s.submitted, 1)
 })
-test('未选项目时先询问，选好后继续，切换画布停止放行旧任务', async (t) => {
+test('明确要求画布时在卡片里选项目，原工作区变化使旧卡失效', async (t) => {
   const s = await fixture(t)
   fakePlanner(s)
   await s.api('space.select', { projectId: '', revision: 1 })
-  const row = await s.send('帮我写柴犬脚本', undefined, 'user', 'a', 1)
-  assert.match(row.error, /选择项目/)
+  const row = await s.send('帮我写柴犬脚本，放到画布', undefined, 'user', 'a', 1)
+  assert.deepEqual(row.project.projects, [{ id: 'P', name: '项目' }])
   assert.equal(s.submitted, 0)
   await s.api('bind', { selection: { canvas: { projectId: 'P', canvasId: 'C' }, revision: 2 } })
-  const job = await s.send('继续', undefined, 'user', 'a', 2)
+  await assert.rejects(
+    s.api('project.canvas', {
+      id: row.id,
+      revision: row.revision,
+      confirmed: true,
+      projectId: 'P',
+    }),
+    /变化|更新/,
+  )
+  const job = await s.send('帮我写柴犬脚本，放到画布', undefined, 'user', 'a', 2)
   await sleep()
   assert.equal(s.allowed(job.id, 'C'), true)
   await s.api('bind', { selection: { canvas: { projectId: 'P', canvasId: 'D' }, revision: 3 } })
@@ -1023,7 +1039,7 @@ test('A16 A17 重入与另做，来源唯一且只有接收成功才有执行端
     const s = await fixture(t)
     fakePlanner(s)
     const rpc = randomUUID()
-    const run = () => s.send('请写一条小狗短剧剧本', rpc, 'user', 'a', 1)
+    const run = () => s.send('请写一条小狗短剧剧本，放到画布', rpc, 'user', 'a', 1)
     const [first, next] = await Promise.all([run(), run()])
     await sleep()
     assert.equal(first.id, next.id)
@@ -1037,7 +1053,7 @@ test('A16 A17 重入与另做，来源唯一且只有接收成功才有执行端
     assert.deepEqual(log(), ['registered', 'planning', 'ready', 'submitted', 'accepted'])
     await s.api('job', { id: first.id })
     assert.equal(log().filter((x) => x === 'accepted').length, 1)
-    const another = await s.send('请另写一版小狗短剧剧本', randomUUID(), 'user', 'a', 2)
+    const another = await s.send('请另写一版小狗短剧剧本，放到画布', randomUUID(), 'user', 'a', 2)
     await sleep()
     assert.notEqual(first.id, another.id)
     assert.equal(s.submitted, 2)
@@ -1056,7 +1072,7 @@ test('A14 A17 工作台忙、拒收、回执不明分开处理。只有可证明
       throw Error(known ? '工作台忙' : '执行端拒绝')
     }
     const job = await s.until(
-      await s.send('帮我写柴犬短剧剧本', undefined, 'user', 'a', 1),
+      await s.send('帮我写柴犬短剧剧本，放到画布', undefined, 'user', 'a', 1),
       'failed',
     )
     assert.match(job.error, /工作台忙|执行端拒绝/)
@@ -1155,7 +1171,7 @@ test('A21 四处中断各十次，恢复只查编号，未投递的仅做一次'
           return result
         }
       }
-      const created = await s.send('写一份橘猫短剧剧本', randomUUID(), 'user', 'a', 1)
+      const created = await s.send('写一份橘猫短剧剧本，放到画布', randomUUID(), 'user', 'a', 1)
       await sleep()
       if (point === 'registered') {
         const id = created.id
@@ -1191,7 +1207,7 @@ test('A18 主对话多画布按本次委托选择，零画布新建后可刷新�
     ].slice(0, quantity)
     s.host.wttCanvasV1.canvases = () => boards
     await s.api('bind', { selection: { revision: 1, canvas: null } })
-    let job = await s.send('帮我写一个柴犬短剧剧本', randomUUID(), 'user', 'a', 2)
+    let job = await s.send('帮我写一个柴犬短剧剧本，放到画布', randomUUID(), 'user', 'a', 2)
     if (quantity !== 1) {
       assert.equal(job.phase, 'review', JSON.stringify(job))
       assert.equal(job.project.boards.length, quantity)
@@ -1203,10 +1219,12 @@ test('A18 主对话多画布按本次委托选择，零画布新建后可刷新�
         await assert.rejects(action(), /创建画布/)
         boards = [{ id: 'D', title: '新增' }]
         job = await action()
+        assert.equal(job.phase, 'generating')
+      } else {
+        await assert.rejects(action('F'), /移除/)
+        const result = await Promise.allSettled([action('D'), action('D')])
+        assert.equal(result.filter((r) => r.status === 'fulfilled').length, 1)
       }
-      await assert.rejects(action('F'), /移除/)
-      const result = await Promise.allSettled([action('D'), action('D')])
-      assert.equal(result.filter((r) => r.status === 'fulfilled').length, 1)
     }
     await sleep()
     const now = await s.api('job', { id: job.id })
@@ -1266,7 +1284,7 @@ test('A35 实际交付链转交大纲、独立评审、只修订被退回的大�
 test('A22 停止后同一任务的迟到版本只核对一次，重启和重复回报不能唤醒下一步', async (t) => {
   const s = await fixture(t)
   fakePlanner(s)
-  const { id } = await s.send('帮我写柴犬脚本', undefined, 'user', 'a', 1)
+  const { id } = await s.send('帮我写柴犬脚本，放到画布', undefined, 'user', 'a', 1)
   await sleep()
   await s.api('cancel', { id })
   const late = { cardId: 'card1', versionId: 'late-1', number: 1 }
@@ -1294,7 +1312,7 @@ test('A17 A22 未知状态和错误任务编号一律待核对，恢复查询只
   for (const mode of ['bad-state', 'bad-id', 'timeout']) {
     const s = await fixture(t)
     fakePlanner(s)
-    const { id } = await s.send('请写一条小狗短剧剧本', undefined, 'user', 'a', 1)
+    const { id } = await s.send('请写一条小狗短剧剧本，放到画布', undefined, 'user', 'a', 1)
     await sleep()
     const api = s.host.wttCanvasV1.delegate
     api.status = () =>
@@ -1686,7 +1704,10 @@ test('超范围的旧任务修正后停在预览，重启后仍要确认，不�
   api.prepare = async () => {
     throw Object.assign(Error('第 2 步要求了未委托的重写、媒体或外部操作'), { code: 'PLAN_SCOPE' })
   }
-  const job = await s.until(await s.send('帮我写柴犬短剧剧本', undefined, 'user', 'a', 1), 'failed')
+  const job = await s.until(
+    await s.send('帮我写柴犬短剧剧本，放到画布', undefined, 'user', 'a', 1),
+    'failed',
+  )
   assert.equal(job.project.code, 'PLAN_SCOPE')
   assert.equal(job.auto, true)
   api.prepare = prepare

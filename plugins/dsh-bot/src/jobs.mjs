@@ -12,7 +12,7 @@ import { chief } from './team-routing.mjs'
 import { routeFor } from './generation.mjs'
 import { dispatcher, operation } from './dispatch.mjs'
 import { orchestrator } from './orchestrator.mjs'
-import { deliveryIntent, projectCandidate } from './routes.mjs'
+import { canvasRequested, deliveryIntent, projectCandidate } from './routes.mjs'
 import { policy, requestFor } from './job-policy.mjs'
 import { verifyDelivery } from './story-scope.mjs'
 import { atomic, commissions } from './commission-store.mjs'
@@ -32,6 +32,25 @@ const errorText = (e) =>
   e?.name === 'TimeoutError'
     ? '模型或插件响应超时，请检查连接后重试'
     : String(e?.message || '任务执行失败，请核对原插件').slice(0, 360)
+function destinationStep({ projects, boards, projectName }) {
+  if (projects)
+    return projects.length ? '选择本次交付项目，只有一张画布时自动继续' : '请先在创作工作台新建项目'
+  return (
+    (projectName ? projectName + ' · ' : '') +
+    (boards.length ? '选择本次交付画布' : '当前项目没有画布，请先在创作工作台创建')
+  )
+}
+
+// 同名项目或画布只补充标识，避免将本地目录写入对话。
+function destinationLabels(rows, key) {
+  if (!rows?.length) return rows
+  const counts = new Map()
+  for (const row of rows) counts.set(row[key], (counts.get(row[key]) || 0) + 1)
+  return rows.map((row) =>
+    counts.get(row[key]) > 1 ? { ...row, [key]: row[key] + ' · ' + row.id.slice(-8) } : row,
+  )
+}
+
 function summary(job) {
   const {
     id,
@@ -82,7 +101,13 @@ function summary(job) {
         steps: job.project.steps || [],
         sent: !!job.project.sent,
         state: job.project.state,
-        boards: job.project.boardQuestion?.boards,
+        ...(job.project.boardQuestion &&
+          job.phase === 'review' && {
+            projects: destinationLabels(job.project.boardQuestion.projects, 'name'),
+            projectId: job.project.boardQuestion.projectId,
+            canChangeProject: job.project.boardQuestion.canChangeProject,
+            boards: destinationLabels(job.project.boardQuestion.boards, 'title'),
+          }),
         constraints: job.project.constraints,
         preview: job.project.preview,
         choices: job.project.choices?.map((c) => ({
@@ -118,6 +143,7 @@ function summary(job) {
       memoryIssue: job.memoryIssue,
     }),
     ...(job.team?.approved && { ownerApproved: true }),
+    ...(job.chatOnly && { chatOnly: true, chatReadOnly: job.chatReadOnly }),
     ...(job.chatDelivered && { chatDelivered: true }),
     groupOwner: job.groupOwner,
     ...(job.groupOwner && { usedSkills: job.usedSkills }),
@@ -304,6 +330,25 @@ export function jobs(ctx, db, sessions, services, settings, matchesIM) {
     if (phase === 'cancelled' || phase === 'failed') discard(job)
     Object.assign(job, { phase, step, error })
     return save(job)
+  }
+  function chooseBoard(job, provider, project, board, live) {
+    const target = provider.check({ projectId: project.id, canvasId: board.id })
+    if (target.projectId !== project.id || target.canvasId !== board.id)
+      throw Error('画布已移除或不在原项目')
+    // 仅锁定本次目标。并行任务、当前会话和新对话默认设置互不影响。
+    job.target = { ...target, projectName: project.name }
+    job.once = true
+    job.team.auto = !job.project.preview && !live.readOnly && !live.reviewTeam
+    delete job.project.boardQuestion
+  }
+  function destination(job, signal) {
+    coordinator.guard(job, signal)
+    return journal.inbox.get(
+      job.sessionId,
+      job.workspace,
+      job.project.questionId,
+      String(job.team.binding),
+    )
   }
   function complete(job, receipt) {
     checkReceipt(job, receipt)
@@ -512,6 +557,20 @@ export function jobs(ctx, db, sessions, services, settings, matchesIM) {
       .all(session, workspace, limit)
       .map((row) => recent(row.summary))
   }
+  function recoverable(session, workspace) {
+    if (!sessions.native(session)) return
+    const pending = coordinator.recover(session, workspace)
+    if (
+      !pending ||
+      db
+        .prepare('SELECT 1 FROM bot_job WHERE session=? AND workspace=? AND updated>=? LIMIT 1')
+        .get(session, workspace, pending.updated)
+    )
+      return
+    const revision = settings.binding(session).revision
+    const rpc = 'brief-' + pending.updated + '-' + pending.turn + '-' + revision
+    return { ...pending, rpc, revision, id: operation(session, rpc) }
+  }
   function cards(session, workspace) {
     const rows = db
       .prepare(
@@ -530,6 +589,16 @@ export function jobs(ctx, db, sessions, services, settings, matchesIM) {
       job.busy = running.has(job.id) || active.has(job.phase) || active.has(job.child?.phase)
       return job
     })
+    const old = recoverable(session, workspace)
+    if (old && !items.some((item) => item.turn === old.turn))
+      items.push({
+        id: old.id,
+        turn: old.turn,
+        phase: 'blocked',
+        clarification: true,
+        resumeText: true,
+        error: old.task.goal,
+      })
     for (const item of problems.values())
       if (item.sessionId === session && Number.isSafeInteger(item.turn))
         items.push({
@@ -730,7 +799,9 @@ export function jobs(ctx, db, sessions, services, settings, matchesIM) {
     const live = settings.binding(job.sessionId)
     if (
       live.revision !== job.team.binding ||
-      (!job.team.supervisor && (!live.delegated || live.readOnly || live.reviewTeam))
+      (!job.team.supervisor &&
+        !job.chatOnly &&
+        (!live.delegated || live.readOnly || live.reviewTeam))
     )
       throw Error('委托或项目已变化，未继续执行')
     if (d.requiresBackground && !d.background)
@@ -855,12 +926,31 @@ export function jobs(ctx, db, sessions, services, settings, matchesIM) {
       const direct =
         file?.task || (delegated && !group ? personalTask(sessionId, text, turn, live) : null)
       if (delegated && !group && !direct && delegatedConsultation(text)) return
-      const chosen =
-        (file || direct?.delegation.previous || direct?.delegation.clarified
+      const candidate =
+        file || direct?.delegation.previous || direct?.delegation.clarified
           ? direct
-          : intent || direct) ||
+          : intent || direct
+      const needsDestination =
+        !group &&
+        !file &&
+        !live.canvas &&
+        candidate?.kind === 'writer' &&
+        !candidate.market &&
+        !candidate.delegation?.previous &&
+        !candidate.delegation?.clarified &&
+        canvasRequested(text) &&
+        projectCandidate(text)
+      const chosen =
+        (!needsDestination && candidate) ||
         (await coordinator.decide(sessionId, workspace, text, turn, signal, group))
-      if (chosen?.delegation && !delegated) throw Error('当前会话未授权这次委托，请核对成员和权限')
+      if (!group && chosen?.kind === 'writer' && !chosen.project && !chosen.questions) {
+        if (!canvasRequested(chosen.goal) || chosen.delegation?.chatOnly) {
+          chosen.chatOnly = true
+          if (chosen.delegation) chosen.delegation.chatOnly = true
+        }
+      }
+      if (chosen?.delegation && !delegated && (group || !chosen.chatOnly))
+        throw Error('当前会话未授权这次委托，请核对成员和权限')
       if (chosen?.needsTopic) {
         if (!group) rememberQuestion(sessionId, live.revision, turn, chosen.goal)
         throw Object.assign(
@@ -947,7 +1037,7 @@ export function jobs(ctx, db, sessions, services, settings, matchesIM) {
           throw Error('项目或授权已变化，请重新发起')
       }
       if (chosen.project) {
-        if (!job.target && !chosen.boardQuestion) throw Error('请选择项目和画布，再发「继续」')
+        if (!job.target && !chosen.boardQuestion) throw Error('本次目标已失效，请重新发起委托')
         job.project = {
           ...(delegated &&
             !chosen.preview &&
@@ -965,12 +1055,23 @@ export function jobs(ctx, db, sessions, services, settings, matchesIM) {
         job.botName = '小小瓦'
         job.step = '已登记，等待小小瓦规划'
         if (chosen.boardQuestion) {
-          if (job.team.binding !== chosen.boardQuestion.revision)
+          const selection = chosen.boardQuestion
+          if (job.team.binding !== selection.revision || job.target)
             throw Error('项目选择已变化，请核对')
-          job.phase = 'review'
-          job.step = chosen.boardQuestion.boards.length
-            ? '选择本次交付画布'
-            : '当前项目没有画布，请先在创作工作台创建'
+          coordinator.guard(job, signal)
+          const provider = services.get('canvas')
+          if (provider.version) job.versions.canvas = provider.version
+          if (selection.projectId && selection.boards.length === 1) {
+            const project = provider.projects().find((p) => p.id === selection.projectId)
+            if (!project || live.projectId !== project.id) throw Error('项目选择已变化，请核对')
+            const boards = provider.canvases(project.id)
+            if (boards.length !== 1 || boards[0].id !== selection.boards[0].id)
+              throw Error('画布选择已变化，请重新核对')
+            chooseBoard(job, provider, project, boards[0], live)
+          } else {
+            job.phase = 'review'
+            job.step = destinationStep(selection)
+          }
         }
       }
       signal.throwIfAborted()
@@ -1076,9 +1177,9 @@ export function jobs(ctx, db, sessions, services, settings, matchesIM) {
             const receipt = await rules.publish(job, signal)
             if (current()) complete(job, receipt)
           } else if (
-            job.team?.supervisor &&
-            job.delegation &&
-            !job.delegation.preview &&
+            (job.chatOnly || (job.team?.supervisor && job.delegation)) &&
+            !job.chatPreview &&
+            !job.delegation?.preview &&
             !live.reviewTeam &&
             !live.readOnly &&
             !job.target &&
@@ -1088,14 +1189,18 @@ export function jobs(ctx, db, sessions, services, settings, matchesIM) {
             live.revision === job.team.binding
           ) {
             job.chatDelivered = true
-            mark(job, 'completed', '已交付到群聊，未写入画布')
+            mark(job, 'completed', job.chatOnly ? '已交付到对话' : '已交付到群聊，未写入画布')
           } else
             mark(
               job,
               'review',
-              live.readOnly || job.delegation?.preview
-                ? '仅预览，未写入画布'
-                : '请核对内容和写入目标',
+              job.chatOnly
+                ? live.readOnly
+                  ? '仅预览'
+                  : '请核对文稿后确认交付到对话'
+                : live.readOnly || job.delegation?.preview
+                  ? '仅预览，未写入画布'
+                  : '请核对内容和写入目标',
             )
         }
         if (current() && job.phase === 'completed' && job.follow) await handoff(job, signal)
@@ -1309,6 +1414,32 @@ export function jobs(ctx, db, sessions, services, settings, matchesIM) {
     }
     if (typeof id !== 'string' || !/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(id))
       throw Error('任务编号无效')
+    if (action === 'brief.resume') {
+      if (data.confirmed !== true || channel || platform) throw Error('请在原对话中确认继续')
+      const old = recoverable(sessionId, workspace)
+      if (!old || id !== old.id) throw Error('原要求已处理、过期或工作区已变化，请核对后重发')
+      const job = await team.create(sessionId, workspace, old.rpc, old.task, signal)
+      signal.throwIfAborted()
+      if (
+        closed ||
+        sessions.workspace(sessionId) !== workspace ||
+        recoverable(sessionId, workspace)?.id !== id ||
+        job.target ||
+        !job.chatOnly ||
+        job.team.binding !== old.revision
+      )
+        throw Error('原任务状态已变化，请刷新')
+      job.turn = old.turn
+      job.event = old.rpc
+      atomic(db, () => {
+        const result = db
+          .prepare('DELETE FROM bot_brief WHERE session=? AND workspace=? AND updated=?')
+          .run(sessionId, workspace, old.updated)
+        if (!result.changes) throw Error('原任务已处理')
+        save(job, true)
+      })
+      return launch(job)
+    }
     if (action === 'start') {
       const exists = () => db.prepare('SELECT 1 FROM bot_job WHERE id=?').get(id)
       if (exists()) return summary(find(id, sessionId, workspace))
@@ -1334,6 +1465,7 @@ export function jobs(ctx, db, sessions, services, settings, matchesIM) {
         let blocked = ''
         try {
           await rules.verifyEvidence(job, signal, false)
+          if (job.project.boardQuestion && job.phase === 'review') destination(job, signal)
           if (job.project.inputs) await coordinator.verifyInputs(job, signal)
           checkStopped(job)
         } catch (e) {
@@ -1365,49 +1497,73 @@ export function jobs(ctx, db, sessions, services, settings, matchesIM) {
       }
       if (action === 'project.canvas') {
         if (
-          !data.confirmed ||
+          data.confirmed !== true ||
           revision !== job.revision ||
           running.has(id) ||
           job.phase !== 'review' ||
           !job.project.boardQuestion
         )
           throw Error('已选过画布或任务已更新')
-        coordinator.guard(job, signal)
-        const pending = journal.inbox.get(
-          sessionId,
-          workspace,
-          job.project.questionId,
-          String(job.team.binding),
-        )
-        const { projectId, boards } = pending.data
-        const provider = services.get('canvas')
-        const current = provider.canvases(projectId).map(({ id, title }) => ({ id, title }))
-        if (!boards.length) {
-          if (!current.length) throw Error('请先在此项目创建画布')
-          return atomic(db, () => {
-            journal.inbox.consume(pending.id, null, 'replaced')
-            delete job.project.questionId
-            job.project.boardQuestion.boards = current
-            return mark(job, 'review', '选择本次交付画布')
-          })
-        }
-        if (
-          !boards.some((b) => b.id === data.canvasId) ||
-          !current.some((b) => b.id === data.canvasId)
-        )
-          throw Error('画布已移除或不在原项目')
+        const pending = destination(job, signal)
+        const { projectId, boards, projects, canChangeProject } = pending.data
         const live = settings.binding(sessionId)
-        if (live.canvas || live.projectId !== projectId) throw Error('项目选择已变化')
-        const canvas = { projectId, canvasId: data.canvasId }
-        // 仅锁定本次目标，避免在两笔同时待选的任务之间相互覆盖会话设置。
-        job.target = {
-          ...provider.check(canvas),
-          projectName: provider.projects().find((p) => p.id === projectId)?.name,
+        if (live.canvas || (live.projectId || '') !== (canChangeProject ? '' : projectId))
+          throw Error('项目选择已变化')
+        const provider = services.get('canvas')
+        const available = provider.projects().map(({ id, name }) => ({ id, name }))
+        const replace = (selection) =>
+          atomic(db, () => {
+            journal.inbox.consume(pending.id, selection.projectId || null, 'replaced')
+            delete job.project.questionId
+            job.project.boardQuestion = { ...selection, revision: job.team.binding }
+            return mark(job, 'review', destinationStep(selection))
+          })
+        if (
+          (projects && data.canvasId !== undefined) ||
+          (!projects &&
+            data.projectId !== undefined &&
+            !(canChangeProject && data.projectId === ''))
+        )
+          throw Error('请按本次任务的项目和画布列表选择')
+        if (
+          (projects && data.projectId === undefined) ||
+          (canChangeProject && data.projectId === '')
+        ) {
+          if (data.canvasId !== undefined) throw Error('请先选择项目')
+          return replace({ projects: available, projectId: '', boards: [] })
         }
-        job.once = true
+        const project = available.find((p) => p.id === (projects ? data.projectId : projectId))
+        if (
+          !project ||
+          (projects && !projects.some((p) => p.id === project.id && p.name === project.name)) ||
+          (pending.data.projectName && pending.data.projectName !== project.name)
+        )
+          throw Error('项目已移除或已变化，请刷新项目')
+        const current = provider.canvases(project.id).map(({ id, title }) => ({ id, title }))
+        let board
+        if (data.canvasId === undefined) {
+          if (!projects && !boards.length && !current.length) throw Error('请先在此项目创建画布')
+          // 多画布列表刷新时，不把突然出现的陌生画布当作用户原来的选择。
+          if (
+            current.length !== 1 ||
+            (boards.length &&
+              !boards.some((b) => b.id === current[0].id && b.title === current[0].title))
+          )
+            return replace({
+              projectId: project.id,
+              projectName: project.name,
+              boards: current,
+              canChangeProject: !!(projects || canChangeProject),
+            })
+          board = current[0]
+        } else {
+          board = current.find((b) => b.id === data.canvasId)
+          if (board && !boards.some((b) => b.id === board.id && b.title === board.title))
+            throw Error('画布已移除或不在原项目，请刷新画布')
+        }
+        if (!board) throw Error('画布已移除或不在原项目')
+        chooseBoard(job, provider, project, board, live)
         if (provider.version) job.versions.canvas = provider.version
-        job.team.auto = !job.project.preview && !live.readOnly && !live.reviewTeam
-        delete job.project.boardQuestion
         mark(job, 'generating', '画布已选，正在核对原委托')
         return launch(job)
       }
@@ -1558,6 +1714,7 @@ export function jobs(ctx, db, sessions, services, settings, matchesIM) {
     if (data.confirmed !== true) throw Error('需要本人确认本次操作')
     if (
       action === 'locate' &&
+      !job.chatOnly &&
       job.phase === 'review' &&
       job.draft &&
       !job.target &&
@@ -1605,6 +1762,23 @@ export function jobs(ctx, db, sessions, services, settings, matchesIM) {
       ['review', 'interrupted', 'failed'].includes(job.phase)
     ) {
       rules.check(job, signal)
+      if (job.chatOnly) {
+        if (job.chatReadOnly || settings.binding(sessionId).readOnly)
+          throw Error('当前对话仅允许预览')
+        if (
+          job.phase !== 'review' ||
+          job.target ||
+          !job.draft.markdown ||
+          !sessions.native(sessionId)
+        )
+          throw Error('请核对本次对话文稿')
+        await rules.verifyEvidence(job, signal)
+        rules.check(job, signal)
+        if (read(job).revision !== revision) throw Error('任务状态已更新，请重新核对')
+        job.chatDelivered = true
+        const result = mark(job, 'completed', '已交付到对话')
+        return data.returnDetail === true ? detail(job, signal) : result
+      }
       if (!job.target) throw Error('请先选择工作区并核对写入位置')
       if (settings.binding(sessionId).readOnly) throw Error('当前对话仅允许预览')
       const head = rules.currentHead(job)

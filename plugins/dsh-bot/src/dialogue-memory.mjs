@@ -137,12 +137,14 @@ export function dialogueMemory(db, services, sessions, settings) {
   }
   const label = (session) => (roomFor(session)?.type === 'group' ? '本群' : '本机器人')
   // 权限只在本次委托中生效，不改主对话的读取开关。群成员或会话变更后旧结果作废。
-  function delegatedScope(session, actor) {
+  function delegatedScope(session, actor, mainText = false) {
     const workspace = sessions.workspace(session)
     if (!workspace) return
     const binding = settings.binding(session)
-    if (binding.delegated !== true || binding.readOnly || binding.reviewTeam) return
     const room = roomFor(session)
+    if (mainText && (room || !sessions.native?.(session))) return
+    const delegated = binding.delegated === true && !binding.readOnly && !binding.reviewTeam
+    if (!delegated && !mainText) return
     if (!room && sessions.native && !sessions.native(session)) return
     if (room?.type === 'group' && !JSON.parse(room.members).includes(actor || room.owner)) return
     const dest = target(session)
@@ -151,7 +153,7 @@ export function dialogueMemory(db, services, sessions, settings) {
     if (dest.botId === 'xiaowa') {
       const defaults = settings.defaults(workspace)
       revision = defaults.revision
-      disabled = revision !== 0 && !defaults.inheritDelegated && !defaults.recall
+      disabled = !defaults.recall && (!delegated || (revision !== 0 && !defaults.inheritDelegated))
     } else if (dest.botId) {
       const bot = settings.profiles(workspace).find((b) => b.id === dest.botId && b.enabled)
       if (!bot) return
@@ -164,15 +166,24 @@ export function dialogueMemory(db, services, sessions, settings) {
       key: JSON.stringify([dest, binding.revision, room?.revision, revision, disabled]),
     }
   }
-  async function preferences(session, query, signal, actor) {
+  async function preferences(session, query, signal, actor, mainText = false) {
     signal?.throwIfAborted()
-    const scope = delegatedScope(session, actor)
+    const scope = delegatedScope(session, actor, mainText)
     if (!scope || scope.disabled || !services.find('knowledge')?.dialogue) return []
     const result = await call(session, 'recall', { query }, signal)
     signal?.throwIfAborted()
-    if (scope.key !== delegatedScope(session, actor)?.key) throw Error('委托记忆读取范围已变化')
+    if (scope.key !== delegatedScope(session, actor, mainText)?.key)
+      throw Error('委托记忆读取范围已变化')
+    const personal =
+      mainText &&
+      /我的人设|我的记忆|对我的了解|我的身份|我的职业|我的风格|我的偏好|按我的习惯/.test(query)
     return result
-      .filter(({ body }) => !secret.test(body) && applies(body, query))
+      .filter(
+        ({ body }) =>
+          !secret.test(body) &&
+          (applies(body, query) ||
+            (personal && /^(?:我的(?:职业|身份|人设)|我是(?:一名|一位|一个)?)/.test(body))),
+      )
       .map(({ body }) => ({ body }))
   }
   async function learnFeedback(session, turn, text, signal) {

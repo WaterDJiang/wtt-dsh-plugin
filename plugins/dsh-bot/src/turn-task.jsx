@@ -13,6 +13,15 @@ const labels = {
   completed: '已交付',
   blocked: '未开始',
 }
+export function deliveryStatus(job) {
+  if (job.chatDelivered) return job.groupOwner ? '已交付到群聊' : '已交付到对话'
+  if (job.phase !== 'review') return
+  if (job.project?.projects) return '待选项目'
+  if (job.project?.boards) return '待选画布'
+  if (job.chatOnly && !job.groupOwner)
+    return job.chatReadOnly || job.readOnly ? '仅预览' : '待确认交付'
+}
+
 function TaskProcess({ fold, children }) {
   if (!fold) return children
   return (
@@ -93,59 +102,125 @@ function NumberedProgress({ steps, visit, busy, blocked }) {
 }
 
 const markdownLabels = { code: { copyLabel: '复制代码', copiedLabel: '已复制' }, footnotes: '注释' }
-function DelegatedResult({ job, api, sessionId }) {
+function DelegatedResult({ job, api, sessionId, onPreview }) {
   const [result, setResult] = useState(null)
   const [copied, setCopied] = useState(false)
+  const [expanded, expand] = useState(false)
+  const [long, measure] = useState(false)
+  const body = React.useRef(null)
+  const inChat = job.chatOnly && !job.groupOwner
+  React.useLayoutEffect(() => {
+    const el = body.current
+    if (!inChat || !el || expanded) return
+    const check = () => measure(el.scrollHeight > el.clientHeight + 1)
+    check()
+    const observer = new ResizeObserver(check)
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [inChat, result, expanded])
   React.useEffect(() => {
     const abort = new AbortController()
+    onPreview?.(null)
     const read = () =>
       api('job', { sessionId, id: job.id }, abort.signal)
         .then((detail) => {
-          if (!abort.signal.aborted)
-            setResult(detail.blocked ? { error: detail.blocked } : detail.draft)
+          if (abort.signal.aborted) return
+          setResult(detail.blocked ? { error: detail.blocked } : detail.draft)
+          if (
+            detail.phase === 'review' &&
+            !detail.blocked &&
+            !detail.readOnly &&
+            !detail.chatReadOnly &&
+            detail.draft?.markdown
+          )
+            onPreview?.(detail.revision)
         })
         .catch((e) => {
           if (!abort.signal.aborted) setResult({ error: e.message })
         })
     read()
     return () => abort.abort()
-  }, [api, sessionId, job.id, job.revision])
+  }, [api, sessionId, job.id, job.revision, onPreview])
   if (result?.error) return <p role="alert">{result.error}</p>
   if (!result?.markdown) return null
   return (
-    <section className="wt-result" aria-label="委托成果">
-      <MarkdownText
-        labels={markdownLabels}
-        streaming={false}
-        omitHtml
-        text={result.markdown.replace(/!\[/g, '[')}
-      />
-      <Button
-        size="sm"
-        variant="outline"
-        onClick={async () => {
-          try {
-            await navigator.clipboard.writeText(result.markdown)
-            setCopied('已复制')
-          } catch {
-            setCopied('复制失败，请选中正文复制')
-          }
-        }}
-      >
-        {copied || '复制全文'}
-      </Button>
+    <section className="wt-result" data-chat={inChat || undefined} aria-label="委托成果">
+      <div ref={body} className={inChat && !expanded ? 'wt-text-preview' : undefined}>
+        <MarkdownText
+          labels={markdownLabels}
+          streaming={false}
+          omitHtml
+          text={result.markdown.replace(/!\[/g, '[')}
+        />
+      </div>
+      <div className={inChat ? 'wt-actions' : undefined}>
+        {inChat && (long || expanded) && (
+          <Button
+            size="sm"
+            variant="outline"
+            aria-expanded={expanded}
+            onClick={() => expand(!expanded)}
+          >
+            {expanded ? '收起全文' : '展开全文'}
+          </Button>
+        )}
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={async () => {
+            try {
+              await navigator.clipboard.writeText(result.markdown)
+              setCopied('已复制')
+            } catch {
+              setCopied('复制失败，请选中正文复制')
+            }
+          }}
+        >
+          {copied || '复制全文'}
+        </Button>
+      </div>
     </section>
   )
 }
 export function TurnTask({ job, open, api, sessionId, reload }) {
   const [error, fail] = useState('')
   const [busy, lock] = useState(false)
+  const [previewRevision, ready] = useState(null)
   const owner = job.groupOwner || '小瓦'
+  const chatOnly = job.chatOnly && !job.groupOwner
+  function refresh() {
+    window.dispatchEvent(new CustomEvent('wtt-task-updated', { detail: { sessionId, id: job.id } }))
+    return reload()
+  }
   if (job.clarification)
     return (
       <article className="wt-turn-task" aria-label={owner + '任务进度'}>
         <b>{owner}</b>
         <p>{job.error}</p>
+        {job.resumeText && (
+          <div className="wt-actions">
+            <Button
+              variant="primary"
+              disabled={busy}
+              onClick={async () => {
+                if (busy) return
+                lock(true)
+                fail('')
+                try {
+                  await api('brief.resume', { sessionId, id: job.id, confirmed: true })
+                  await refresh()
+                } catch (e) {
+                  fail(e.message)
+                } finally {
+                  lock(false)
+                }
+              }}
+            >
+              {busy ? '正在接续' : '在对话中继续创作'}
+            </Button>
+            {error && <span role="alert">{error}</span>}
+          </div>
+        )}
       </article>
     )
   if (job.project)
@@ -154,7 +229,7 @@ export function TurnTask({ job, open, api, sessionId, reload }) {
         job={job}
         open={open}
         call={(action, data) => api(action, { ...data, sessionId })}
-        reload={reload}
+        reload={refresh}
       />
     )
   const { child, follow, phase } = job
@@ -162,14 +237,21 @@ export function TurnTask({ job, open, api, sessionId, reload }) {
   const target = child || job
   const label = job.delegated === 'outline' ? '大纲' : job.kind === 'writer' ? '文稿' : '课件'
   const showResult =
-    (job.delegated || job.chatDelivered) && job.kind === 'writer' && (done || phase === 'review')
+    (job.delegated || job.chatDelivered || chatOnly) &&
+    job.kind === 'writer' &&
+    (done || phase === 'review')
   const details = (item) => open(taskPanel, { view: 'history', jobId: item.id })
-  async function pause() {
+  async function change(action) {
+    if (busy) return
     lock(true)
     fail('')
     try {
-      await api(job.paused ? 'resume' : 'pause', { sessionId, id: job.id })
-      await reload()
+      await api(action, {
+        sessionId,
+        id: job.id,
+        ...(action === 'approve' && { revision: job.revision, confirmed: true }),
+      })
+      await refresh()
     } catch (e) {
       fail(e.message)
     } finally {
@@ -201,14 +283,13 @@ export function TurnTask({ job, open, api, sessionId, reload }) {
               ? '小瓦'
               : follow
                 ? '课件与练习'
-                : job.delegated
+                : job.delegated || chatOnly
                   ? '小瓦 · ' + (job.amended ? '修订' : '') + label
                   : label + '制作'}
         </b>
         <span role="status">
-          {job.chatDelivered
-            ? '已交付到群聊'
-            : job.paused
+          {deliveryStatus(job) ||
+            (job.paused
               ? '已请求暂停，当前步骤结束后生效'
               : done && follow && !child
                 ? job.busy
@@ -216,16 +297,23 @@ export function TurnTask({ job, open, api, sessionId, reload }) {
                   : '待接续'
                 : child?.phase === 'review'
                   ? '待确认入库'
-                  : labels[target.phase]}
+                  : labels[target.phase])}
         </span>
       </div>
       {job.diagnosis && <small>{job.diagnosis}</small>}
       {job.groupOwner && !showResult && job.outputTitle && <strong>{job.outputTitle}</strong>}
-      {showResult && <DelegatedResult job={job} api={api} sessionId={sessionId} />}
+      {showResult && (
+        <DelegatedResult
+          job={job}
+          api={api}
+          sessionId={sessionId}
+          onPreview={chatOnly && phase === 'review' ? ready : undefined}
+        />
+      )}
       {job.memoryIssue && <small role="alert">{job.memoryIssue}</small>}
       {phase !== 'blocked' && (
-        <TaskProcess fold={job.groupOwner}>
-          {job.groupOwner && !!job.usedSkills?.length && (
+        <TaskProcess fold={job.groupOwner || chatOnly}>
+          {(job.groupOwner || chatOnly) && !!job.usedSkills?.length && (
             <small>已加载技能 · {job.usedSkills.join('、')}</small>
           )}
           {job.library && (
@@ -259,15 +347,19 @@ export function TurnTask({ job, open, api, sessionId, reload }) {
               job.chatDelivered
                 ? '完成' + label
                 : showResult
-                  ? done
-                    ? '已核对并新建画布卡片'
-                    : '正文已就绪，未写入画布'
+                  ? chatOnly
+                    ? '正文预览'
+                    : done
+                      ? '已核对并新建画布卡片'
+                      : '正文已就绪，未写入画布'
                   : '制作' + label + (job.pageCount ? ' · ' + job.pageCount + ' 页' : '')
             }
             detail={[
               job.botName,
               done ? job.number && 'V' + job.number : job.step,
-              !job.chatDelivered && (job.destination || (phase === 'review' && '仅生成预览')),
+              !job.chatDelivered &&
+                !chatOnly &&
+                (job.destination || (phase === 'review' && '仅生成预览')),
             ]
               .filter(Boolean)
               .join(' · ')}
@@ -292,7 +384,7 @@ export function TurnTask({ job, open, api, sessionId, reload }) {
               run={child ? () => details(child) : undefined}
             />
           )}
-          {!job.chatDelivered && (
+          {!job.chatDelivered && !chatOnly && (
             <details className="wt-reason">
               <summary>选用依据</summary>
               {job.library && <p>只查课件机器人已授权的资料库，引用可在课件详情中核对。</p>}
@@ -317,10 +409,28 @@ export function TurnTask({ job, open, api, sessionId, reload }) {
         ) : (
           <>
             {phase === 'generating' && (
-              <Button size="sm" disabled={busy} onClick={pause}>
+              <Button
+                size="sm"
+                disabled={busy}
+                onClick={() => change(job.paused ? 'resume' : 'pause')}
+              >
                 {job.paused ? '继续' : '暂停后续步骤'}
               </Button>
             )}
+            {chatOnly &&
+              phase === 'review' &&
+              !job.chatReadOnly &&
+              !job.readOnly &&
+              !job.blocked && (
+                <Button
+                  size="sm"
+                  variant="primary"
+                  disabled={busy || previewRevision !== job.revision}
+                  onClick={() => change('approve')}
+                >
+                  确认交付到对话
+                </Button>
+              )}
             {done && !job.chatDelivered && (
               <Button size="sm" disabled={busy} onClick={visit}>
                 在画布中查看
@@ -335,7 +445,7 @@ export function TurnTask({ job, open, api, sessionId, reload }) {
                     : '命题进度'
                 : done && follow && !job.busy
                   ? '查看课件与出题选项'
-                  : phase === 'review'
+                  : phase === 'review' && !chatOnly
                     ? '查看预览'
                     : job.busy
                       ? '进度与取消'
@@ -472,7 +582,7 @@ export function ProjectCard({ job, open, call, reload, back }) {
         confirmed: true,
         ...(sourceJob && { sourceJob }),
         ...(supplement !== undefined && { supplement }),
-        ...(action === 'project.canvas' && { canvasId: output?.id }),
+        ...(action === 'project.canvas' && output),
       })
       if (action === 'job') {
         if (current.blocked || !current.target) throw Error(current.blocked || '请核对目标画布')
@@ -516,23 +626,22 @@ export function ProjectCard({ job, open, call, reload, back }) {
           {project.title || (job.groupOwner ? '创作工作台' : '小小瓦 · 创作工作台')}
         </b>
         <span role="status" data-state={back ? phase : undefined}>
-          {paused
-            ? '已暂停'
-            : phase === 'review'
-              ? project.boards
-                ? '待选画布'
-                : project.choices
+          {deliveryStatus(job) ||
+            (paused
+              ? '已暂停'
+              : phase === 'review'
+                ? project.choices
                   ? '待选原稿'
                   : '计划预览'
-              : phase === 'generating'
-                ? project.steps.some((s) => s.state === 'blocked' || s.interaction)
-                  ? '待处理'
-                  : project.state
-                    ? '已接单'
-                    : project.sent
-                      ? '等待接单'
-                      : '已登记'
-                : labels[phase]}
+                : phase === 'generating'
+                  ? project.steps.some((s) => s.state === 'blocked' || s.interaction)
+                    ? '待处理'
+                    : project.state
+                      ? '已接单'
+                      : project.sent
+                        ? '等待接单'
+                        : '已登记'
+                  : labels[phase])}
         </span>
       </div>
       <small>
@@ -542,27 +651,59 @@ export function ProjectCard({ job, open, call, reload, back }) {
       </small>
       {back && job.supplement && <p>补充要求 · {job.supplement}</p>}
       {project.boards && !job.blocked && phase === 'review' && (
-        <div className="wt-step-actions" role="group" aria-label="选择本次交付画布">
-          {project.boards.map((b) => (
+        <div
+          className="wt-step-actions wt-target-list"
+          role="group"
+          aria-label={project.projects ? '选择本次交付项目' : '选择本次交付画布'}
+        >
+          {(project.projects || project.boards).map((item, i) => (
             <Button
-              key={b.id}
+              key={item.id}
+              variant="outline"
               disabled={busy}
               size="sm"
-              onClick={() => doAction('project.canvas', b)}
+              onClick={() =>
+                doAction(
+                  'project.canvas',
+                  project.projects ? { projectId: item.id } : { canvasId: item.id },
+                )
+              }
             >
-              {b.title}
+              {project.projects && <Glyph name="folder" />}
+              {project.projects ? item.name || '项目 ' + (i + 1) : item.title || '画布 ' + (i + 1)}
             </Button>
           ))}
-          {!project.boards.length && (
-            <>
-              <Button size="sm" onClick={() => open('wtt-creation-workbench')}>
-                打开工作台
-              </Button>
-              <Button size="sm" disabled={busy} onClick={() => doAction('project.canvas')}>
-                刷新画布
-              </Button>
-            </>
+          {!(project.projects || project.boards).length && (
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={busy}
+              onClick={() => {
+                try {
+                  open(
+                    'wtt-creation-workbench',
+                    project.projectId ? { projectId: project.projectId } : undefined,
+                  )
+                } catch (e) {
+                  fail(e.message)
+                }
+              }}
+            >
+              打开工作台
+            </Button>
           )}
+          {project.canChangeProject && (
+            <Button
+              size="sm"
+              disabled={busy}
+              onClick={() => doAction('project.canvas', { projectId: '' })}
+            >
+              换项目
+            </Button>
+          )}
+          <Button size="sm" disabled={busy} onClick={() => doAction('project.canvas')}>
+            {project.projects ? '刷新项目' : '刷新画布'}
+          </Button>
         </div>
       )}
       {project.choices && !job.blocked && phase === 'review' && (

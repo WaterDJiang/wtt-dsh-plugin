@@ -30,7 +30,7 @@ test('调度和分工仅获得做事偏好，成员提示、成果、预览权�
   })
   await s.api('space.permission', { revision: 1, readOnly: true, confirmed: true })
   s.routing = 'chat'
-  await s.send('请写一条小狗短剧剧本', undefined, 'user', 'a', 1)
+  await s.send('请写一条小狗短剧剧本，放到画布', undefined, 'user', 'a', 1)
   const start = await s.send('先选题，再写大纲，最后制作3页PPT，面向新人讲会议技巧。')
   const job = await s.until(start)
   assert.deepEqual(
