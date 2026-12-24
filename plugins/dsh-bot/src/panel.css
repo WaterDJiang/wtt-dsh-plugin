@@ -627,6 +627,32 @@
 .wb-avatars button {
   padding: 4px;
 }
+.wb-tasks .wb-chief-presets {
+  gap: 6px;
+}
+.wb-chief-presets button[aria-pressed='true'] {
+  color: var(--wb-link);
+  background: color-mix(in srgb, var(--wb-link) 9%, var(--wb-base));
+  border-color: var(--wb-link);
+}
+.wb-chief-note {
+  display: grid;
+  gap: 4px;
+}
+.wb-chief-note + .wb-chief-note {
+  padding-top: 10px;
+  border-top: 1px solid var(--wb-line);
+}
+.wb-chief-note p {
+  white-space: pre-wrap;
+}
+.wb-chief-note .wb-actions {
+  gap: 4px;
+}
+.wb-chief-note .wb-row small {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
 .wb-identity .wb-field {
   min-width: 0;
   flex: 1;

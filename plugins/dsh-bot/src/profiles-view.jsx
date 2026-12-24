@@ -25,6 +25,7 @@ import {
   ErrorText,
 } from './task-common.jsx'
 import { Generation, SkillPicker, DeleteProfile } from './profile-tools.jsx'
+import { ChiefSettings } from './chief-settings.jsx'
 import { Glyph, Face } from './entry.jsx'
 import { suggestedMission } from './routes.mjs'
 
@@ -102,6 +103,8 @@ function Notes({ bot, call, perform, busy }) {
 function Roster({ data, local, open, create, chat, busy, perform, restore }) {
   const [query, search] = useState('')
   const term = query.trim().toLowerCase()
+  const { alias, avatar, intro } = data.defaults.persona || {}
+  const chiefMatches = ['小瓦 总助手', alias, intro].join(' ').toLowerCase().includes(term)
   const matches = (b) => !term || (b.name + ' ' + (b.mission || '')).toLowerCase().includes(term)
   const list = data.profiles.filter(matches)
   const drafts = [...local.profiles].filter(([id, b]) => id.startsWith('+') && matches(b))
@@ -158,17 +161,17 @@ function Roster({ data, local, open, create, chat, busy, perform, restore }) {
         value={query}
         onChange={(e) => search(e.target.value)}
       />
-      {(!term || '小瓦 总助手'.includes(term)) && (
+      {chiefMatches && (
         <button
           type="button"
           className="wb-person-open"
           aria-label="设置小瓦"
           onClick={() => open({ id: 'xiaowa', name: '小瓦', ...data.defaults })}
         >
-          <Face bot={{ id: 'xiaowa' }} size={36} />
+          <Face bot={{ id: 'xiaowa', name: '小瓦', alias, avatar }} size={36} />
           <span>
-            <strong>小瓦</strong>
-            <small className="wb-ellip">总助手 · 优先技能与记忆</small>
+            <strong>{alias ? '小瓦 · ' + alias : '小瓦'}</strong>
+            <small className="wb-ellip">{intro || '总助手 · 人格、技能与专属记忆'}</small>
           </span>
           <Glyph name="next" />
         </button>
@@ -214,7 +217,7 @@ function Roster({ data, local, open, create, chat, busy, perform, restore }) {
         </details>
       )}
       {term &&
-        !'小瓦 总助手'.includes(term) &&
+        !chiefMatches &&
         !active.length &&
         !paused.length &&
         !drafts.length &&
@@ -343,15 +346,10 @@ export function Manage(props) {
           </Btn>
           <h3>小瓦 · 总助手</h3>
         </div>
-        {skills}
-        <Block title="记忆">
-          <Toggle
-            label="主对话自动读取专属记忆"
-            value={bot.recall}
-            on={(recall) => patch({ recall })}
-          />
-          {notes}
-        </Block>
+        <ChiefSettings
+          {...{ bot, patch, skills, data, call, perform, busy }}
+          openLearning={props.openLearning}
+        />
         <div className="wb-foot">
           {changed && (
             <Btn
@@ -363,9 +361,12 @@ export function Manage(props) {
                     revision: bot.revision,
                     skills: bot.skills,
                     recall: bot.recall,
+                    persona: bot.persona || {},
+                    ...(!bot.recall &&
+                      bot.inheritDelegated === false && { disableTaskRecall: true }),
                   })
                   local.profiles.delete(key)
-                  show({ ...chief, ...next })
+                  show({ id: chief.id, name: chief.name, ...next })
                   setSaved('已保存')
                   await reload()
                 })

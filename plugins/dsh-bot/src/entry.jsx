@@ -270,7 +270,7 @@ const glyphs = {
   analyst: 'wtt-wanalysis',
 }
 export function Face({ bot, size = 29 }) {
-  if (bot?.id === 'xiaowa')
+  if (bot?.id === 'xiaowa' && !bot.avatar)
     return <img className="wt-logo" src={logo} width={size} height={size} alt="" />
   const glyph = bot?.avatar || bot?.kind
   return (
@@ -282,7 +282,7 @@ export function Face({ bot, size = 29 }) {
     >
       {bot && glyph === 'initial' ? (
         <b style={{ fontSize: Math.round(size * 0.52) }}>
-          {Array.from(bot.name?.trim() || '名')[0]}
+          {Array.from(bot.alias?.trim() || bot.name?.trim() || '名')[0]}
         </b>
       ) : bot ? (
         <Glyph name={glyphs[glyph] || 'bots'} size={Math.round(size * 0.57)} />

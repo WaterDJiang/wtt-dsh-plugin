@@ -174,6 +174,7 @@ export async function respond(ctx, services, task, update, check) {
         JSON.stringify(catalog)
       : '',
     prompt,
+    ...(task.chiefStyle ? [task.chiefStyle] : []),
     task.canvasApproval
       ? '当前桌面群的公开文字回复可以在「画布操作」中由用户确认写入或选择旧卡。不要说系统禁止、需要下一轮或要求用户重复发送。仅有授权回执才能说明已执行。'
       : '',

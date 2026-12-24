@@ -138,8 +138,9 @@ async function fixture(t) {
       async prepareCall(route) {
         return {
           config: {},
-          async *stream({ messages }) {
+          async *stream({ messages, system }) {
             const data = JSON.parse(messages[0].content[0].text)
+            state.systems?.push(system)
             state.calls.push({ ...data, model: route.model })
             if (state.pause) await state.pause
             if (state.fail === data.speaker.id) throw Error('provider error raw')
@@ -723,6 +724,57 @@ function mainChat(f) {
   }
   return { send, session, events, answers: (turn) => f.api('team.answers', { turn }) }
 }
+
+test('仅本地小瓦获得团队人格，成员和微信不继承，邀请时过滤主对话的私人称呼', async (t) => {
+  const f = await paired(t)
+  const id = await f.create()
+  const persona = { alias: '总协调', avatar: 'writer', intro: '主理课程验收', address: '陈先生' }
+  await f.api('saveDefaults', { revision: 0, skills: [], recall: false, persona })
+  const roster = (await f.api('team.list')).roster
+  const me = roster.find((bot) => bot.id === chief.id)
+  assert.equal(me.alias, persona.alias)
+  assert.equal(me.avatar, persona.avatar)
+  assert.equal(me.name, '小瓦')
+  assert.doesNotMatch(JSON.stringify(roster), /陈先生|主理课程验收/)
+  f.systems = []
+  await f.send(id, '请大家一起讨论')
+  await f.done(id)
+  assert.equal(f.systems.length, 4)
+  for (const [index, system] of f.systems.entries()) {
+    assert.equal(system.includes(persona.intro), f.calls[index].speaker.id === chief.id)
+    assert.doesNotMatch(system, /陈先生/)
+  }
+  await f.select('group', id)
+  await f.receive(f.event('仅限微信的问候'))
+  assert.equal(f.calls.at(-1).speaker.id, chief.id)
+  assert.doesNotMatch(f.systems.at(-1), /陈先生|主理课程验收/)
+  const chat = mainChat(f)
+  chat.session.append(
+    'user/message',
+    {
+      source: { kind: 'wtt-bot', form: 'snapshot' },
+      content: [{ type: 'text', text: '过期人格配置' }],
+    },
+    { surfaceOp: 'append' },
+  )
+  const text = '陈先生，之前决定在开场做示范。'
+  chat.session.append(
+    'assistant/message',
+    { message: { content: [{ type: 'text', text }] } },
+    { surfaceOp: 'append' },
+  )
+  await chat.send(1, '@命题助手 设计开场')
+  assert.equal(f.calls.at(-1).speaker.id, 'exam')
+  assert.match(JSON.stringify(f.calls.at(-1).history), /开场做示范/)
+  assert.equal(chat.events[1].data.message.content[0].text, text)
+  assert.doesNotMatch(f.systems.at(-1), /主理课程验收/)
+  assert.doesNotMatch(JSON.stringify(f.calls), /陈先生|主理课程验收|过期人格配置/)
+  await f.api('saveDefaults', { revision: 1, skills: [], recall: false, persona: {} })
+  await f.send(id, '今天想聊什么')
+  await f.done(id)
+  assert.equal(f.calls.at(-1).speaker.id, chief.id)
+  assert.doesNotMatch(f.systems.at(-1), /主理课程验收|过期人格配置/)
+})
 
 test('主对话独立请求、回执去重、真实身份、同一会话历史与重载后的受限正文', async (t) => {
   const f = await fixture(t)

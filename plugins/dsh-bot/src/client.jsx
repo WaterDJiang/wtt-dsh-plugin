@@ -60,16 +60,16 @@ export function apply(ctx) {
     ctx,
     async (action, data, signal) => {
       const result = await api(action, data, signal)
-      if (
-        (action === 'learning' && data.op === 'review') ||
-        (action === 'team.memory' && data.op !== 'list')
-      )
+      const changedMemory =
+        (action === 'team.memory' && data.op !== 'list') ||
+        (data?.portrait && (action === 'saveMemory' || action === 'forgetMemory'))
+      if ((action === 'learning' && data.op === 'review') || changedMemory)
         window.dispatchEvent(new CustomEvent('wtt-memory-refresh', { detail: data.sessionId }))
       if (action === 'bind')
         window.dispatchEvent(new CustomEvent('wtt-space-bound', { detail: data.sessionId }))
       if (
         (action === 'learning' && data.op !== 'status') ||
-        (action === 'team.memory' && data.op !== 'list') ||
+        changedMemory ||
         ['saveProfile', 'deleteProfile', 'restoreProfile', 'saveDefaults'].includes(action)
       )
         for (const refresh of refreshTeam) refresh()

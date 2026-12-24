@@ -4,6 +4,7 @@ import {
   Input,
   Modal,
   IconPanelLeftOutlineRegular as Panel,
+  IconSettingsOutlineRegular as Settings,
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import { Glyph, Face, rememberWorkspace, recentConversation, Management } from './entry.jsx'
 import { chief, limit, membersFor, validateGroup } from './team-routing.mjs'
@@ -151,6 +152,7 @@ function Directory({
   const [term, search] = useState('')
   const [teamOpen, expand] = useState(true)
   const groups = data.rooms.filter((r) => r.type === 'group')
+  const assistant = data.roster.find((b) => b.id === chief.id) ?? chief
   const matches = (name) => name.toLowerCase().includes(term.trim().toLowerCase())
   function row(bot, room, label, active = false) {
     const last = room?.last || 0
@@ -165,10 +167,10 @@ function Directory({
         className="wt-person"
         aria-current={active ? 'page' : undefined}
         onClick={() => pick(bot, room)}
-        title={bot?.name || room.title}
+        title={bot?.alias ? bot.alias + ' · ' + bot.name : bot?.name || room.title}
       >
         <Face bot={bot} />
-        <span>{bot?.name || room.title}</span>
+        <span>{bot?.alias || bot?.name || room.title}</span>
         {room?.running ? (
           <small>回复中</small>
         ) : unread ? (
@@ -228,7 +230,21 @@ function Directory({
       )}
       {(teamOpen || term) && (
         <div className="wt-directory">
-          {matches(chief.name) && row(chief, null, '总助手', !current)}
+          {matches([chief.name, assistant.alias].join(' ')) && (
+            <div className="wt-chief-row">
+              {row(assistant, null, assistant.alias ? '小瓦' : '总助手', !current)}
+              <Button
+                size="sm"
+                variant="ghost"
+                aria-label="小瓦设置"
+                title="小瓦设置"
+                disabled={disabled}
+                onClick={() => manage(chief.id)}
+              >
+                <Settings size={16} />
+              </Button>
+            </div>
+          )}
           {mobiles
             .filter((m) => matches(m.title))
             .map((mobile) =>
@@ -511,7 +527,7 @@ function Team({
         }
       }}
       channels={() => show('channels')}
-      manage={() => manage()}
+      manage={manage}
     />
   )
   const sidebar = !narrow && !fold && data

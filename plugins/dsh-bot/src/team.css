@@ -839,6 +839,22 @@
   padding-block: 0 4px;
 }
 .wt-directory .wt-section { margin-top: 7px; }
+.wt-directory .wt-chief-row {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 2px;
+}
+.wt-chief-row .wt-person {
+  flex: 1;
+  width: auto;
+  gap: 6px;
+}
+.wt-chief-row > button:last-child {
+  flex: none;
+  padding-inline: 7px;
+  color: var(--wt-secondary);
+}
 .wt-toggle-team {
   display: flex;
   align-items: center;

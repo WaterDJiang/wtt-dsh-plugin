@@ -151,7 +151,7 @@ export function dialogueMemory(db, services, sessions, settings) {
     if (dest.botId === 'xiaowa') {
       const defaults = settings.defaults(workspace)
       revision = defaults.revision
-      disabled = revision !== 0 && !defaults.recall
+      disabled = revision !== 0 && !defaults.inheritDelegated && !defaults.recall
     } else if (dest.botId) {
       const bot = settings.profiles(workspace).find((b) => b.id === dest.botId && b.enabled)
       if (!bot) return

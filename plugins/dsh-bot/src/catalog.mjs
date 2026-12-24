@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { readTogether } from './work-graph.mjs'
 import { roles, allowed, baseProfile, validateProfile } from './profiles.mjs'
+import { validatePersona } from './persona.mjs'
 import { panels } from './routes.mjs'
 
 const providers = {
@@ -54,15 +55,30 @@ export function preferences(db, services) {
   function defaults(workspace) {
     const row = db.prepare('SELECT * FROM bot_skill_defaults WHERE workspace=?').get(workspace)
     return row
-      ? { revision: row.revision, ...JSON.parse(row.skills) }
-      : { revision: 0, skills: [], recall: false }
+      ? { revision: row.revision, persona: {}, ...JSON.parse(row.skills) }
+      : { revision: 0, skills: [], recall: false, persona: {} }
   }
-  function saveDefaults(workspace, revision, skills, recall) {
-    if (defaults(workspace).revision !== revision) throw Error('小瓦的技能设置已变化，请刷新')
+  function saveDefaults(workspace, revision, skills, recall, persona, disableTaskRecall) {
+    const old = defaults(workspace)
+    if (old.revision !== revision) throw Error('小瓦的设置已变化，请刷新')
+    // 旧客户端只提交技能和读取开关。仅修改人格不能改动此前按当次委托生效的记忆范围。
+    const saved = persona === undefined ? old.persona : validatePersona(persona)
+    const inheritDelegated =
+      disableTaskRecall !== true &&
+      persona !== undefined &&
+      !recall &&
+      !old.recall &&
+      (revision === 0 || old.inheritDelegated === true) &&
+      JSON.stringify(skills) === JSON.stringify(old.skills)
     db.prepare('INSERT OR REPLACE INTO bot_skill_defaults VALUES(?,?,?)').run(
       workspace,
       revision + 1,
-      JSON.stringify({ skills, recall }),
+      JSON.stringify({
+        skills,
+        recall,
+        persona: saved,
+        ...(inheritDelegated && { inheritDelegated }),
+      }),
     )
     return defaults(workspace)
   }

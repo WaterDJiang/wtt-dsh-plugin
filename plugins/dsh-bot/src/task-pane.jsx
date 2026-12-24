@@ -293,6 +293,7 @@ export function TaskPane({
               create: screen.create,
               chat,
             }}
+            openLearning={() => navigate({ view: 'learning' })}
             onMove={() => {
               alert('')
               area.current?.scrollTo(0, 0)

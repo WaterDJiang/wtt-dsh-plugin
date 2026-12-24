@@ -124,7 +124,7 @@ export async function identify(
     : started
       ? '小瓦已接收本轮多步任务。仅简短告知已接收和本轮任务卡进度，不要求逐项确认，不重复生成，不调用工具，不宣称已完成。'
       : ''
-  const guidance = incoming.length === 1 && !started ? await support?.(agent.id, goal, signal) : ''
+  const guidance = incoming.length === 1 ? await support?.(agent.id, goal, signal, !!started) : ''
   const text = [
     identity,
     dialogueStyle,
