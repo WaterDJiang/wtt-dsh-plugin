@@ -219,6 +219,7 @@ export function TurnTask({ job, open, api, sessionId, reload }) {
                   : labels[target.phase]}
         </span>
       </div>
+      {job.diagnosis && <small>{job.diagnosis}</small>}
       {job.groupOwner && !showResult && job.outputTitle && <strong>{job.outputTitle}</strong>}
       {showResult && <DelegatedResult job={job} api={api} sessionId={sessionId} />}
       {job.memoryIssue && <small role="alert">{job.memoryIssue}</small>}

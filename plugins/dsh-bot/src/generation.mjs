@@ -1,3 +1,4 @@
+import { mergeVideoRevision } from './video-revision.mjs'
 import { briefFor, delegationInstruction, reviewDraft } from './delegated-review.mjs'
 
 export async function models(ctx) {
@@ -214,13 +215,21 @@ export async function compose(
   let result = await generate()
   if (final) {
     progress?.((brief.owner || '小瓦') + '正在核对成品')
-    let issue = reviewDraft(result, brief)
+    const inspect = () => {
+      if (brief.videoField && result?.review?.action === 'accept') {
+        const revision = mergeVideoRevision(result, brief)
+        if (revision.issue) return revision.issue
+        result = { ...result, ...revision }
+      }
+      return reviewDraft(result, brief)
+    }
+    let issue = inspect()
     if (issue && route.provider === 'local' && !job.team?.rework && !job.team?.finalRepair) {
       if (job.team) job.team.finalRepair = true
       brief.repair = { reason: issue, markdown: result?.markdown, pages: result?.pages }
       progress?.((brief.owner || '小瓦') + '退回修正一次')
       result = await generate()
-      issue = reviewDraft(result, brief)
+      issue = inspect()
     }
     if (issue) throw Error('成品验收未通过，未交付。' + issue + '。请核对要求后重试')
   }

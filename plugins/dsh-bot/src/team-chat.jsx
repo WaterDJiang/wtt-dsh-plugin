@@ -788,7 +788,7 @@ export function Chat({
         ...extra,
       })
       if (!alive.current) return
-      if (choice.kind === 'clarify' && !extra.cancel) input('')
+      if (choice.kind === 'clarify' && !extra.cancel && !extra.recheck) input('')
       posts.bottom()
       window.dispatchEvent(new CustomEvent('wtt-space-refresh', { detail: session }))
       box.current?.focus()
@@ -936,21 +936,31 @@ export function Chat({
                   aria-label="确认本次分工"
                 >
                   <b>
-                    {choice.drafts
-                      ? '选择要重做的原稿'
-                      : choice.names
-                        ? '邀请群外成员参与本轮？'
-                        : choice.empty
-                          ? '这个项目还没有画布'
-                          : choice.boards
-                            ? '选择画布后继续'
-                            : choice.kind === 'hold'
-                              ? '待你确认'
-                              : '补充后继续'}
+                    {choice.recheck
+                      ? '上次任务反馈'
+                      : choice.drafts
+                        ? '选择要重做的原稿'
+                        : choice.names
+                          ? '邀请群外成员参与本轮？'
+                          : choice.empty
+                            ? '这个项目还没有画布'
+                            : choice.boards
+                              ? '选择画布后继续'
+                              : choice.kind === 'hold'
+                                ? '待你确认'
+                                : '补充后继续'}
                   </b>
                   <small>{choice.label}</small>
                   {choice.names && <small>仅共享本轮任务和所需资料，不加入群聊。</small>}
-                  {choice.drafts ? (
+                  {choice.recheck ? (
+                    <Button
+                      size="sm"
+                      disabled={busy}
+                      onClick={() => answer(choice, { recheck: true })}
+                    >
+                      {choice.recheck === true ? '核查上次任务' : '核查并修订' + choice.recheck}
+                    </Button>
+                  ) : choice.drafts ? (
                     choice.drafts.map((d) => (
                       <Button
                         key={d.seq}

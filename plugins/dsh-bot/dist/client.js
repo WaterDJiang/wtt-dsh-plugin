@@ -6030,6 +6030,7 @@ function TurnTask({ job, open, api: api2, sessionId, reload }) {
       /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("b", { children: job.groupOwner ? owner + " \xB7 " + (follow ? "\u8BFE\u4EF6\u4E0E\u7EC3\u4E60" : (job.amended ? "\u4FEE\u8BA2" : "") + label2) : phase === "blocked" ? "\u5C0F\u74E6" : follow ? "\u8BFE\u4EF6\u4E0E\u7EC3\u4E60" : job.delegated ? "\u5C0F\u74E6 \xB7 " + (job.amended ? "\u4FEE\u8BA2" : "") + label2 : label2 + "\u5236\u4F5C" }),
       /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("span", { role: "status", children: job.chatDelivered ? "\u5DF2\u4EA4\u4ED8\u5230\u7FA4\u804A" : job.paused ? "\u5DF2\u8BF7\u6C42\u6682\u505C\uFF0C\u5F53\u524D\u6B65\u9AA4\u7ED3\u675F\u540E\u751F\u6548" : done && follow && !child ? job.busy ? "\u6B63\u5728\u4EA4\u63A5" : "\u5F85\u63A5\u7EED" : child?.phase === "review" ? "\u5F85\u786E\u8BA4\u5165\u5E93" : labels[target.phase] })
     ] }),
+    job.diagnosis && /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("small", { children: job.diagnosis }),
     job.groupOwner && !showResult && job.outputTitle && /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("strong", { children: job.outputTitle }),
     showResult && /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(DelegatedResult, { job, api: api2, sessionId }),
     job.memoryIssue && /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("small", { role: "alert", children: job.memoryIssue }),
@@ -9386,7 +9387,7 @@ function Chat({
         ...extra
       });
       if (!alive.current) return;
-      if (choice.kind === "clarify" && !extra.cancel) input("");
+      if (choice.kind === "clarify" && !extra.cancel && !extra.recheck) input("");
       posts.bottom();
       window.dispatchEvent(new CustomEvent("wtt-space-refresh", { detail: session }));
       box.current?.focus();
@@ -9509,10 +9510,18 @@ function Chat({
             role: "group",
             "aria-label": "\u786E\u8BA4\u672C\u6B21\u5206\u5DE5",
             children: [
-              /* @__PURE__ */ (0, import_jsx_runtime19.jsx)("b", { children: choice.drafts ? "\u9009\u62E9\u8981\u91CD\u505A\u7684\u539F\u7A3F" : choice.names ? "\u9080\u8BF7\u7FA4\u5916\u6210\u5458\u53C2\u4E0E\u672C\u8F6E\uFF1F" : choice.empty ? "\u8FD9\u4E2A\u9879\u76EE\u8FD8\u6CA1\u6709\u753B\u5E03" : choice.boards ? "\u9009\u62E9\u753B\u5E03\u540E\u7EE7\u7EED" : choice.kind === "hold" ? "\u5F85\u4F60\u786E\u8BA4" : "\u8865\u5145\u540E\u7EE7\u7EED" }),
+              /* @__PURE__ */ (0, import_jsx_runtime19.jsx)("b", { children: choice.recheck ? "\u4E0A\u6B21\u4EFB\u52A1\u53CD\u9988" : choice.drafts ? "\u9009\u62E9\u8981\u91CD\u505A\u7684\u539F\u7A3F" : choice.names ? "\u9080\u8BF7\u7FA4\u5916\u6210\u5458\u53C2\u4E0E\u672C\u8F6E\uFF1F" : choice.empty ? "\u8FD9\u4E2A\u9879\u76EE\u8FD8\u6CA1\u6709\u753B\u5E03" : choice.boards ? "\u9009\u62E9\u753B\u5E03\u540E\u7EE7\u7EED" : choice.kind === "hold" ? "\u5F85\u4F60\u786E\u8BA4" : "\u8865\u5145\u540E\u7EE7\u7EED" }),
               /* @__PURE__ */ (0, import_jsx_runtime19.jsx)("small", { children: choice.label }),
               choice.names && /* @__PURE__ */ (0, import_jsx_runtime19.jsx)("small", { children: "\u4EC5\u5171\u4EAB\u672C\u8F6E\u4EFB\u52A1\u548C\u6240\u9700\u8D44\u6599\uFF0C\u4E0D\u52A0\u5165\u7FA4\u804A\u3002" }),
-              choice.drafts ? choice.drafts.map((d) => /* @__PURE__ */ (0, import_jsx_runtime19.jsx)(
+              choice.recheck ? /* @__PURE__ */ (0, import_jsx_runtime19.jsx)(
+                import_dsh_client_ui_primitives13.Button,
+                {
+                  size: "sm",
+                  disabled: busy,
+                  onClick: () => answer(choice, { recheck: true }),
+                  children: choice.recheck === true ? "\u6838\u67E5\u4E0A\u6B21\u4EFB\u52A1" : "\u6838\u67E5\u5E76\u4FEE\u8BA2" + choice.recheck
+                }
+              ) : choice.drafts ? choice.drafts.map((d) => /* @__PURE__ */ (0, import_jsx_runtime19.jsx)(
                 import_dsh_client_ui_primitives13.Button,
                 {
                   size: "sm",

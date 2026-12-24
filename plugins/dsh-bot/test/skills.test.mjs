@@ -121,6 +121,67 @@ test('按交付物选择，角色与输入材料不占用其他专业的技能�
   assert.deepEqual(await select('审核合同 $my-legal'), ['my-legal'])
 })
 
+test('整批短视频的脚本、分镜、视频提示词各选一项，局部反馈只取对应职责', async () => {
+  const writer = 'wtt-video-screenwriter'
+  const director = 'wtt-video-director'
+  const producer = 'wtt-video-producer'
+  const items = [
+    [writer, ''],
+    [director, '按编剧原稿设计分镜，供制作视频提示词使用'],
+    [producer, '接收导演分镜并制作视频提示词'],
+    ['my-author', '创作短剧剧本'],
+    ['another-author', '专业编剧'],
+    ['class-slides', '制作课件分镜和授课讲稿'],
+    ['other', '讲师日常培训和短视频教学'],
+  ].map(([name, description]) => ({
+    name,
+    description,
+    path: '/' + name + '/SKILL.md',
+    content: '方法 ' + name,
+    invocation: { userInvocable: true, modelInvocable: true },
+  }))
+  const registry = { list: () => items, get: (name) => items.find((i) => i.name === name) }
+  const skills = skillDirectory({ get: () => registry }, { defaults: () => ({ skills: [] }) }, null)
+  const signal = new AbortController().signal
+  const goal = '讲师日常培训，10 条短视频，每条包含脚本、分镜和视频提示词。保留原稿。'
+  const spec = { owner: '小瓦', videoCount: 10 }
+  const pick = (bot, field, text = goal, requiredSkill) =>
+    skills.instructions('w', bot, signal, text, { ...spec, videoField: field, requiredSkill })
+  assert.deepEqual((await pick({})).used, [writer, director, producer])
+  const { items: catalog } = await skills.catalog('w', signal)
+  const bot = {
+    skills: catalog
+      .filter((s) => ['my-author', 'another-author', 'other'].includes(s.name))
+      .map((s) => s.id),
+  }
+  const batch = await pick(bot)
+  assert.deepEqual(batch.used, ['another-author', director, producer])
+  assert.doesNotMatch(batch.text, /方法 other|方法 my-author/)
+  assert.deepEqual((await pick(bot, '视频提示词')).used, [producer])
+  assert.deepEqual((await pick(bot, '分镜')).used, [director])
+  assert.deepEqual((await pick({}, '脚本')).used, [writer])
+  assert.deepEqual((await pick(bot, '脚本', '$' + writer + ' ' + goal)).used, [writer])
+  assert.deepEqual((await pick({}, '视频提示词', '$other ' + goal)).used, ['other', producer])
+  assert.ok((await skills.instructions('w', {}, signal, goal)).used.includes(writer))
+
+  const required = catalog.find((s) => s.name === producer).id
+  assert.deepEqual((await pick(bot, '视频提示词', goal, required)).used, [producer])
+  await assert.rejects(pick(bot, '视频提示词', goal, 'codex:' + producer), /指定技能未能加载/)
+  registry.get(producer).content = '大'.repeat(64001)
+  const limited = await pick({})
+  assert.deepEqual(limited.used, [writer, director])
+  assert.deepEqual(limited.skipped, [producer])
+  await assert.rejects(pick({}, '视频提示词', '$' + producer + ' ' + goal), /指定技能未能加载/)
+  await assert.rejects(pick(bot, '视频提示词', goal, required), /指定技能未能加载/)
+  registry.get(producer).invocation.modelInvocable = false
+  assert.deepEqual((await pick(bot, '视频提示词')).used, [])
+  await assert.rejects(pick(bot, '视频提示词', goal, required), /指定技能未能加载/)
+  assert.deepEqual(
+    (await skills.instructions('w', {}, signal, '写个 Python 脚本处理短视频')).used,
+    [],
+  )
+})
+
 test('纯问候无需加载技能目录，取消仍生效', async () => {
   let calls = 0
   const service = skillDirectory({ get: () => ({ list: () => (calls++, []) }) }, {}, null)

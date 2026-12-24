@@ -111,6 +111,7 @@ function summary(job) {
     }),
     ...(job.delegation && {
       delegated: job.delegation.type,
+      ...(job.delegation.diagnosis && { diagnosis: job.delegation.diagnosis }),
       amended: !!(job.delegation.previous || job.delegation.chatSeq),
       outputTitle: job.draft?.title,
       clarification: !!job.clarification,

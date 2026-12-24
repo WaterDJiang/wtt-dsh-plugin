@@ -1,4 +1,5 @@
 import { memoryIntent } from './dialogue-memory.mjs'
+import { taskFeedback } from './task-feedback.mjs'
 import { recentChatDraft } from './chat-draft.mjs'
 import { delegatedText, topicReply, previewRequested } from './delegation.mjs'
 import { deliveryIntent, projectCandidate } from './routes.mjs'
@@ -433,6 +434,25 @@ export function team(ctx, db, sessions, services, settings, tasks) {
     await exchange(plan, say, signal)
     return true
   }
+  function inspectDraft(room, workspace, roster, text, open, discuss) {
+    const live = settings.binding(room.session)
+    return taskFeedback({
+      db,
+      room,
+      workspace,
+      roster,
+      stamp: {
+        room: room.revision,
+        revision: live.revision,
+        project: live.projectId,
+        canvas: live.canvas?.canvasId,
+      },
+      text,
+      open,
+      defaults: () => settings.defaults(workspace),
+      discuss,
+    })
+  }
   async function history(p, workspace, signal) {
     const { sessionId: session, before, after } = p
     const room = roomFor(session)
@@ -531,6 +551,11 @@ export function team(ctx, db, sessions, services, settings, tasks) {
             label: (data.resume?.goal || data.goal || data.input.text).slice(0, 96),
           }))
         : []
+    if (pending.length === 1 && pending[0].kind === 'clarify' && !current && !before) {
+      const question = inbox.get(session, workspace, pending[0].questionId, scopeKey(room, roster))
+      const old = inspectDraft(room, workspace, roster, question.data.goal, [question], false)
+      if (old?.resolved) pending[0].recheck = old.task?.delegation.videoField || true
+    }
     return {
       items,
       pending,
@@ -719,6 +744,23 @@ export function team(ctx, db, sessions, services, settings, tasks) {
         }
       }
     }
+    // 核查成稿先于新建项目。只用服务端的任务、技能和群成员记录，客户端不能传入来源。
+    const inspected =
+      localGroup &&
+      !intent &&
+      !held &&
+      !redo &&
+      !recovered &&
+      !plan.invited &&
+      !plan.tagged.length &&
+      (!answer || answer.kind === 'clarify') &&
+      inspectDraft(room, workspace, roster, text, open, plan.together)
+    const feedback =
+      !answer || (answer.kind === 'clarify' && inspected?.resolved?.id === answer.id)
+        ? inspected
+        : null
+    if (explicit?.recheck && !feedback?.resolved) throw Error('原任务或待办已变化，请重新核对')
+    if (feedback?.task) recovered = feedback.task
     const previous = answer?.data.resume
     if (previous) {
       const original = planTurn(room, roster, previous.goal, false)
@@ -726,7 +768,7 @@ export function team(ctx, db, sessions, services, settings, tasks) {
       original.tagged = previous.tagged.map((id) => roster.find((m) => m.id === id && m.enabled))
       if (original.tagged.some((m) => !m)) throw Error('委托成员已停用')
       resumed = { goal: previous.goal, plan: original, held: previous.held }
-    } else if (answer?.data.goal) {
+    } else if (!feedback && answer?.data.goal) {
       const goal = answer.data.goal + (answer.kind === 'clarify' ? '\n补充要求：' + text : '')
       const original = planTurn(room, roster, goal, false)
       if (original.signature !== answer.data.signature) throw Error('委托成员已变化')
@@ -738,6 +780,7 @@ export function team(ctx, db, sessions, services, settings, tasks) {
       !held &&
       !redo &&
       !recovered &&
+      !feedback &&
       !topic &&
       !plan.tagged.length &&
       text.length <= 700 &&
@@ -802,7 +845,7 @@ export function team(ctx, db, sessions, services, settings, tasks) {
     const requestText = resumed?.goal || intent?.task || text
     const dispatchPlan = resumed?.plan || plan
     const scope =
-      !memoryOnly && !held && !channel && room.type === 'group'
+      !feedback?.status && !memoryOnly && !held && !channel && room.type === 'group'
         ? groupScope(
             room,
             roster,
@@ -1066,8 +1109,8 @@ export function team(ctx, db, sessions, services, settings, tasks) {
       local && !quote && !intent && !work && !held && !plan.together && plan.selected.length === 1
     const shortFollow =
       /^(?:继续|接着|确认|确认执行|按刚说的继续|全新创作执行|确认开工|执行吧)[吧。！!]*$/.test(text)
-    let status
-    if (oneSpeaker && !answer) {
+    let status = feedback?.status
+    if (!status && oneSpeaker && !answer) {
       if (open.length && (shortFollow || /^(?:进度如何|做完了吗|现在到哪了)[？?。]*$/.test(text))) {
         status = {
           notice: true,
@@ -1088,7 +1131,8 @@ export function team(ctx, db, sessions, services, settings, tasks) {
         status = { notice: true, text: '当前没有能直接执行的待办。你想接着做哪一项？' }
     }
     const first = atomic(db, () => {
-      if (answer) inbox.consume(answer.id, turn)
+      if (feedback?.resolved) inbox.consume(feedback.resolved.id, turn)
+      else if (answer) inbox.consume(answer.id, turn)
       return insert.run(
         session,
         turn,
@@ -1293,7 +1337,7 @@ export function team(ctx, db, sessions, services, settings, tasks) {
     }
     async function runTurn() {
       if (status) {
-        const speaker = plan.selected[0]
+        const speaker = feedback ? plan.owner : plan.selected[0]
         insert.run(
           session,
           turn,
@@ -1505,7 +1549,7 @@ export function team(ctx, db, sessions, services, settings, tasks) {
           run.wake?.()
         }
       })
-    return { turn, work: !!work || !!held }
+    return { turn, work: !!work || !!held || !!feedback?.status }
   }
   function stop(session, run, status) {
     run.abort.abort()
@@ -1726,7 +1770,15 @@ export function team(ctx, db, sessions, services, settings, tasks) {
             pending,
           )
         }
-        const text = pending.kind === 'hold' ? '确认' : p.text?.trim()
+        if (p.recheck === true) {
+          if (pending.kind !== 'clarify' || !pending.data.goal) throw Error('该待办不支持核查')
+          pending.recheck = true
+        }
+        const text = pending.recheck
+          ? pending.data.goal
+          : pending.kind === 'hold'
+            ? '确认'
+            : p.text?.trim()
         if (!text || text.length > 700 || /^(取消|停止|先别|不做|不要|算了)/u.test(text))
           throw Error('请填写本次补充要求')
         return start(

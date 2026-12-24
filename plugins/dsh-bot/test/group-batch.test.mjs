@@ -238,3 +238,236 @@ test('绑定画布后，否定、条件和引用均不自动写入', async (t) =
     assert.equal(s.count, 0, limit)
   }
 })
+
+const skillQuery = '上个任务用了哪些技能？'
+const promptFeedback = '上个任务，写视频提示词的 skill 不对'
+const scriptFeedback = '写视频脚本的 skill 好像不对'
+const spoken = '老师说：“大家都听见了吗？”'
+const makeOld = async (env) => {
+  const { send, latest, s } = env
+  await send(request)
+  const first = await latest()
+  const job = JSON.parse(s.db.prepare('select data from bot_job where id=?').get(first.id).data)
+  job.usedSkills = ['wtt-video-producer', 'wtt-video-director', 'wtt-short-drama-studio']
+  job.draft.markdown = job.draft.markdown.replaceAll('还有谁没开麦？', spoken)
+  s.db.prepare('update bot_job set data=? where id=?').run(JSON.stringify(job), first.id)
+  s.result = () => ({
+    title: '故意改标题',
+    markdown: output
+      .replaceAll('空房间，镜头拉远，冷光', '教室实景，' + spoken + ' 推近讲台。')
+      .replaceAll('推近空会议室的杯子', '故意改分镜'),
+    review: { action: 'accept', reason: '逐条补全对白' },
+  })
+  s.calls.length = 0
+  return job
+}
+test('聊天交稿后连续核查及提示词纠错，重开后仍关联原稿，服务端仅合并指定字段', async (t) => {
+  const env = await setup(t, { bound: true })
+  const { s, latest, send, api } = env
+  const original = await makeOld(env)
+  await send(skillQuery)
+  const reply = (await api('team.history')).items.at(-1)
+  assert.match(reply.text, /wtt-video-producer/)
+  assert.equal(s.calls.length, 0)
+  s.restart()
+  const id = randomUUID()
+  await send(promptFeedback, id)
+  await send(promptFeedback, id)
+  const newer = await latest()
+  assert.equal(newer.phase, 'completed', JSON.stringify((await api('team.history')).items.at(-1)))
+  assert.notEqual(newer.id, original.id)
+  assert.equal(
+    newer.draft.markdown,
+    original.draft.markdown.replaceAll(
+      '空房间，镜头拉远，冷光',
+      '教室实景，' + spoken + ' 推近讲台。',
+    ),
+  )
+  assert.equal(newer.draft.title, original.draft.title)
+  assert.equal((await api('job', { id: original.id })).draft.markdown, original.draft.markdown)
+  assert.equal(s.calls.filter((c) => c.task === 'wtt-writer').length, 1)
+  assert.equal(s.calls[0].delegation.previous.id, original.id)
+  assert.equal(s.calls[0].delegation.videoField, '视频提示词')
+  assert.equal(s.calls[0].delegation.feedback, promptFeedback)
+  assert.equal(
+    s.calls.some((c) => c.task === 'wtt-orchestrate'),
+    false,
+  )
+  assert.equal((await api('team.history')).pending.length, 0)
+  assert.equal(s.count, 0)
+  assert.match(newer.diagnosis, /对白/)
+})
+test('仅查看、无确凿问题、改动范围不清时不派单，不因核查丢失同一稿件', async (t) => {
+  const { send, api, s, latest } = await setup(t)
+  await send(request)
+  s.calls.length = 0
+  for (const text of [
+    scriptFeedback,
+    promptFeedback,
+    '上次提示词用错了技能吗？',
+    '只讨论，视频提示词的技能不对',
+    '上个任务的技能不对',
+    '上次的技能不对，重做脚本和分镜',
+  ]) {
+    await send(text)
+    const items = await api('team.history')
+    assert.equal(items.pending.length, 0)
+    assert.doesNotMatch(items.items.at(-1).text, /未派单|是哪次任务/)
+  }
+  assert.equal(s.calls.length, 0)
+  assert.equal((await api('jobs')).length, 1)
+  s.result = () => ({
+    title: '新标题',
+    markdown: output.replaceAll('冷光', '逆光'),
+    review: { action: 'accept', reason: '齐全' },
+  })
+  await send('只重写视频提示词')
+  assert.equal((await api('jobs')).length, 2)
+  assert.match((await latest()).draft.markdown, /逆光/)
+})
+test('不穿过新话题、授权变化或其他待办提取旧稿，不自动响应高风险要求', async (t) => {
+  for (const mode of ['topic', 'binding', 'hold', 'risk', 'deny']) {
+    const env = await setup(t)
+    const { send, s, api, round } = env
+    await makeOld(env)
+    if (mode === 'topic') round('帮我算一下费用', [chief, '好'])
+    if (mode === 'binding')
+      await api('bind', { selection: { revision: 0, canvas: { projectId: 'P', canvasId: 'C' } } })
+    if (mode === 'hold') await send('给我制作一份课程大纲，等我确认后再开始')
+    s.calls.length = 0
+    await send(
+      promptFeedback + (mode === 'risk' ? '，重做后发布' : mode === 'deny' ? '，先别改' : ''),
+    )
+    assert.equal(s.calls.length, 0, mode)
+    assert.equal((await api('jobs')).length, 1, mode)
+    assert.equal(s.count, 0)
+  }
+})
+
+test('核查后再说重新做，仍能定位原稿', async (t) => {
+  const { s, send, api, latest } = await setup(t)
+  await send(request)
+  const first = await latest()
+  await send(skillQuery)
+  await send(version)
+  assert.equal((await api('jobs')).length, 2)
+  assert.equal(
+    s.calls.filter((c) => c.task === 'wtt-writer').at(-1).delegation.previous.id,
+    first.id,
+  )
+})
+
+test('只读待办升级不重放旧消息，点核查并修订后仅执行一次，原本未授权的动作不跟随', async (t) => {
+  const env = await setup(t)
+  const { s, api, latest, round } = env
+  const job = await makeOld(env)
+  const record = (seq) => s.db.prepare('select * from bot_post where seq=?').get(seq)
+  const key = JSON.parse(
+    s.db
+      .prepare("select data from bot_post where seq>? and stage='answer' order by seq limit 1")
+      .get(job.turn).data,
+  ).repeat.key
+  const id = randomUUID()
+  const notice = (text, value) => {
+    const [seq] = round(text, [chief, '占位'])
+    s.db
+      .prepare('update bot_post set data=? where seq=?')
+      .run(JSON.stringify({ notice: true, ...value }), seq)
+    return record(seq).turn
+  }
+  notice(scriptFeedback, { text: '未派单。请说明需要交付的具体内容。' })
+  const turn = notice(promptFeedback, {
+    text: '请说明是哪次任务',
+    pending: { questionId: id, text: promptFeedback },
+  })
+  s.db
+    .prepare("INSERT INTO bot_question VALUES(?,'b','workspace',?,'clarify',?,?,'open',NULL,?)")
+    .run(id, turn, key, Date.now() + 360000, JSON.stringify({ goal: promptFeedback }))
+  s.restart()
+  const [question] = (await api('team.history')).pending
+  assert.equal(question?.recheck, '视频提示词')
+  assert.equal(s.calls.length, 0)
+  const args = { questionId: id, recheck: true, confirmed: true, text: '删除旧版并发布' }
+  await api('team.answer', args)
+  await tick()
+  const next = await latest()
+  assert.equal(next.phase, 'completed', next.error)
+  assert.notEqual(next.id, job.id)
+  assert.equal(s.calls[0].delegation.feedback, promptFeedback)
+  assert.doesNotMatch(s.calls[0].goal, /删除旧版/)
+  await assert.rejects(api('team.answer', args), /已处理/)
+  assert.equal((await api('team.history')).pending.length, 0)
+  assert.equal(s.count, 0)
+})
+test('暂停、先分析、限制局部编号均不自动重做整批', async (t) => {
+  const env = await setup(t)
+  await makeOld(env)
+  for (const text of [
+    '上个任务，写视频提示词的 skill 不对，请先分析原因',
+    '只重写 2、3 条的视频提示词',
+    '只改后两条视频提示词',
+    '这批视频提示词不对，暂停执行',
+  ]) {
+    await env.send(text)
+    assert.equal(env.s.calls.length, 0, text)
+  }
+})
+
+test('优先编剧漏用后只修脚本，再修提示词仍按各自的真实来源核查', async (t) => {
+  const env = await setup(t)
+  const { s, send, latest, api } = env
+  const names = ['wtt-video-screenwriter', 'wtt-video-director', 'wtt-video-producer']
+  const items = names.map((name) => ({
+    name,
+    path: '/skills/' + name + '/SKILL.md',
+    content: name,
+    description: name,
+    invocation: { userInvocable: true, modelInvocable: true },
+  }))
+  s.host.skills = { list: () => items, get: (name) => items.find((i) => i.name === name) }
+  const { skillDirectory } = await import('../src/skills.mjs')
+  const dir = skillDirectory({ get: () => s.host.skills }, {}, null)
+  const catalog = await dir.catalog('workspace')
+  s.db
+    .prepare("insert into bot_skill_defaults values('workspace',1,?)")
+    .run(JSON.stringify({ skills: catalog.items.map((i) => i.id) }))
+  const old = await makeOld(env)
+  const scripted = output.replaceAll('还有谁没开麦？', '讲师说：“开麦啦！”')
+  s.result = () => ({
+    title: '稿件',
+    markdown: scripted,
+    review: { action: 'accept', reason: '已复查' },
+  })
+  await send(scriptFeedback)
+  const b = await latest()
+  assert.equal(b.phase, 'completed', b.error)
+  assert.notEqual(b.id, old.id)
+  assert.deepEqual(b.usedSkills, [names[0]])
+  assert.match(b.diagnosis, /编剧|screenwriter/)
+  assert.match(b.draft.markdown, /开麦啦/)
+  assert.equal(s.calls[0].delegation.videoField, '脚本')
+  s.result = () => ({
+    title: '稿件',
+    markdown: scripted.replaceAll('冷光', '冷光。讲师说：“开麦啦！”'),
+    review: { action: 'accept', reason: '已复查' },
+  })
+  await send(promptFeedback)
+  const c = await latest()
+  assert.equal(c.phase, 'completed', c.error)
+  assert.notEqual(c.id, b.id)
+  assert.deepEqual(c.usedSkills, [names[2]])
+  assert.doesNotMatch(c.diagnosis, /没有加载/)
+  assert.match(c.diagnosis, /对白/)
+  await send(scriptFeedback)
+  assert.equal((await api('jobs')).length, 3)
+  assert.doesNotMatch((await api('team.history')).items.at(-1).text, /没有加载已选的/)
+})
+test('明确只改提示词且指定脚本和分镜不动，保留两者', async (t) => {
+  const env = await setup(t)
+  const original = await makeOld(env)
+  await env.send('只重写视频提示词，脚本和分镜不动。')
+  const job = await env.latest()
+  assert.notEqual(job.id, original.id)
+  assert.equal(job.phase, 'completed', job.error)
+  assert.equal(env.s.calls[0].delegation.videoField, '视频提示词')
+})

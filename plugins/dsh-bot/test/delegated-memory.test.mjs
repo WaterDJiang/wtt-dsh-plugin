@@ -209,3 +209,20 @@ test('BOT-036 · 仅提取可归因的独立原句，拒绝临时要求、转述
   ])
     assert.deepEqual(feedbackItems(text), [], text)
 })
+
+test('BOT-041 · 技能纠错关联本单，独立的长期对白偏好可以撤销', async (t) => {
+  const { memory } = fixture(t)
+  const local = '上个任务，写视频提示词的 skill 不对'
+  const preference = '以后视频提示词要保留角色原对白'
+  const query = '制作一批短视频'
+  assert.equal(await memory.learnFeedback('group', 'feedback-only', local), undefined)
+  assert.deepEqual(await memory.preferences('group', query, undefined, 'writer'), [])
+  const event = await memory.learnFeedback('group', 'revision', local + '。' + preference)
+  assert.equal(event.state, 'saved')
+  assert.deepEqual(await memory.preferences('group', query, undefined, 'writer'), [
+    { body: preference },
+  ])
+  assert.deepEqual(await memory.preferences('team', query, undefined, 'writer'), [])
+  await memory.manage({ op: 'undo', sessionId: 'group', source: event.source, confirmed: true })
+  assert.deepEqual(await memory.preferences('group', query, undefined, 'writer'), [])
+})

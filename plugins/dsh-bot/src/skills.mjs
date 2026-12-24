@@ -12,6 +12,11 @@ const display = { codex: 'Codex', claude: 'Claude', dsh: 'DSH' }
 const hidden = (header) =>
   /^(?:disable-model-invocation:\s*true|user-invocable:\s*false)\s*$/im.test(header)
 const maxBytes = 256 * 1024
+const videoRoles = {
+  脚本: /screenwrit|video[-_ ]?script|编剧|短剧剧本|剧本创作|创作剧本|视频脚本/,
+  分镜: /storyboard|video[-_ ]?director|导演|分镜设计|镜头表|绘制分镜/,
+  视频提示词: /video[-_ ]?producer|视频(?:生成)?提示词/,
+}
 const label = /^[\p{L}\p{N}_-][\p{L}\p{N}_.-]{0,127}$/u
 const allowed = (s) =>
   s?.path &&
@@ -123,7 +128,11 @@ export function skillDirectory(ctx, settings, home = homedir()) {
   async function instructions(workspace, bot, signal, goal = '', delegation) {
     signal?.throwIfAborted()
     const query = goal.toLowerCase().slice(0, 6000)
-    if (/^(?:你好|您好|在吗|谢谢|好的|收到|hi|hello)[!！?？。 ]*$/i.test(query.trim()))
+    const requiredId = delegation?.requiredSkill
+    if (
+      !requiredId &&
+      /^(?:你好|您好|在吗|谢谢|好的|收到|hi|hello)[!！?？。 ]*$/i.test(query.trim())
+    )
       return { text: '', used: [], skipped: [] }
     const preferred = bot?.skills ?? settings.defaults(workspace).skills
     const { items } = await catalog(workspace, signal)
@@ -141,12 +150,15 @@ export function skillDirectory(ctx, settings, home = homedir()) {
     ].slice(0, 48)
     // 大纲步骤用课程设计技能。阶段目标优先于整条委托中的 PPT、出题等后续交付。
     const course = delegation?.outline && courseOutline(query)
+    const video = !course && (delegation?.videoCount || delegation?.videoField)
     const focus = course
       ? [
           /^wtt-course-eight-steps-dev$/i,
           /course[-_]?(?:outline|design)|(?:课程|培训|教学)大纲|课程开发/,
         ]
-      : skillFocus(request)
+      : video
+        ? Object.values(videoRoles)
+        : skillFocus(request)
     const roleOnly =
       /^(?:角色|人物|主角|人设|设定)(?:就是|是|为|改为|改成|[：:])/u.test(request.trim()) &&
       !focus.length &&
@@ -154,7 +166,9 @@ export function skillDirectory(ctx, settings, home = homedir()) {
     const ranked = items
       .map((item) => {
         const name = item.name.toLowerCase()
-        const explicit = names.has(name) || (/\p{Script=Han}/u.test(name) && query.includes(name))
+        const required = item.id === requiredId
+        const explicit =
+          required || names.has(name) || (/\p{Script=Han}/u.test(name) && query.includes(name))
         if (roleOnly && !explicit) return { score: 0 }
         const priority = preferred.includes(item.id)
         const description = (item.description || '').toLowerCase()
@@ -167,7 +181,15 @@ export function skillDirectory(ctx, settings, home = homedir()) {
         const role = name + ' ' + description.split(/[。；;\n]/, 1)[0].slice(0, 72)
         const named = focus.findIndex((pattern) => pattern.test(name))
         const match = named >= 0 ? named : focus.findIndex((pattern) => pattern.test(role))
-        if (course && !explicit && match < 0) return { score: 0 }
+        if ((course || video) && !explicit && match < 0) return { score: 0 }
+        // 局部修订的原要求仍列着三项，先辨明技能本职，再按本轮修改字段取舍。
+        if (
+          video &&
+          !explicit &&
+          delegation.videoField &&
+          focus[match] !== videoRoles[delegation.videoField]
+        )
+          return { score: 0 }
         if (!explicit && focus.length && match < 0) {
           const exact = terms.some((word) => word.length >= 3 && role.includes(word))
           if (!exact || relevance < 5) return { score: 0 }
@@ -175,8 +197,11 @@ export function skillDirectory(ctx, settings, home = homedir()) {
         if (match >= 0)
           relevance =
             (named >= 0 ? 400 : 100) + (focus.length - match) * 20 + Math.min(15, relevance)
-        const score = (explicit ? 10000 : 0) + (priority ? (relevance ? 1000 : 4) : 0) + relevance
-        return { ...item, score, explicit, priority }
+        const score =
+          (required ? 20000 : explicit ? 10000 : 0) +
+          (priority ? (relevance ? 1000 : 4) : 0) +
+          relevance
+        return { ...item, score, explicit, priority, match }
       })
       .filter((item) => item.score >= 4)
       .sort((a, b) => b.score - a.score || a.name.localeCompare(b.name))
@@ -186,8 +211,12 @@ export function skillDirectory(ctx, settings, home = homedir()) {
         .filter((id) => !items.some((s) => s.id === id))
         .map((id) => id.split(':').at(-1))
     let size = 0
+    let requiredLoaded = !requiredId
+    const covered = new Set()
     for (const item of ranked) {
       if (used.includes(item.name)) continue
+      // 同一职责只自动选一项。加载失败时把名额留给下一项，用户点名仍优先。
+      if (video && !item.explicit && covered.has(item.match)) continue
       if (used.length >= 6) {
         if (item.explicit) skipped.push(item.name)
         continue
@@ -199,6 +228,8 @@ export function skillDirectory(ctx, settings, home = homedir()) {
         if (!body || size + body.length > 64000) throw Error()
         sections.push('【' + item.name + '】\n' + body)
         used.push(item.name)
+        if (item.id === requiredId) requiredLoaded = true
+        if (video) covered.add(item.match)
         size += body.length
       } catch {
         signal?.throwIfAborted()
@@ -226,6 +257,8 @@ export function skillDirectory(ctx, settings, home = homedir()) {
         ),
       ].map((match) => match[1] || match[2] || match[3])
       const missing = required.filter((name) => !loaded.has(name))
+      // 同名的其他来源不能替代本轮用于纠错的原配置。
+      if (!requiredLoaded) missing.push(requiredId.split(':').at(-1))
       if (missing.length)
         throw Error(
           '指定技能未能加载，未交付。请检查技能设置或可用性。' + [...new Set(missing)].join('、'),
@@ -261,10 +294,14 @@ function skillFocus(query) {
     focus.push(/topic[-_ ]?finder|选题(?:策划|挖掘|推荐)|(?:提炼|发现|推荐)选题/)
   if ((!slides || /短剧|影视|短视频/.test(query)) && !/课程分镜|课件分镜|ppt\s*分镜/.test(query)) {
     const { labels, reuse } = storyScope(query)
-    if (!reuse && /剧本|短剧|视频脚本|编剧|竖屏.{0,6}脚本/.test(query) && !/代码动画/.test(query))
-      focus.push(/screenwrit|video[-_ ]?script|编剧|短剧剧本|剧本创作|创作剧本|视频脚本/)
-    if (labels.includes('分镜'))
-      focus.push(/storyboard|video[-_ ]?director|导演|分镜设计|镜头表|绘制分镜/)
+    if (
+      !reuse &&
+      (/剧本|短剧|视频脚本|编剧|竖屏.{0,6}脚本/.test(query) ||
+        (labels.includes('剧本') && /短视频/.test(query))) &&
+      !/代码动画/.test(query)
+    )
+      focus.push(videoRoles.脚本)
+    if (labels.includes('分镜')) focus.push(videoRoles.分镜)
     if (labels.includes('视频提示词') || labels.includes('资产卡'))
       focus.push(/video[-_ ]?producer|视频提示词|制作.{0,8}分镜|资产提示词/)
   }

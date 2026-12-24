@@ -414,8 +414,13 @@ export function policy(ctx, sessions, services, settings, verifyTeam, matchesIM)
       job.delegation && {
         owner: job.groupOwner,
         outline: job.delegation.type === 'outline' || job.assignment?.step === '大纲',
+        videoCount: job.delegation.videoCount,
+        videoField: job.delegation.videoField,
+        requiredSkill: job.delegation.requiredSkill,
       },
     )
+    if (job.delegation?.requiredSkill && !skills?.used?.length)
+      throw Error('指定技能未能加载，未交付。请检查技能设置或可用性。')
     const guidance = skills?.text || ''
     job.usedSkills = skills?.used
     job.skippedSkills = skills?.skipped
