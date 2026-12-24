@@ -1701,8 +1701,8 @@
         "en": "WTT Bot"
       },
       "description": {
-        "zh": "小瓦调度机器人和插件，支持按会话全权委托、修订成品和撤销偏好记忆。",
-        "en": "Delegate tasks to bots and plugins per conversation. Review deliverables, request revisions and undo learned preferences."
+        "zh": "自定义小瓦的性格与分工偏好，管理专属记忆，按会话委托机器人和插件交付成果。",
+        "en": "Customize the assistant, review personal memories, and delegate work to bots and plugins per conversation."
       },
       "author": "Wattter (WTT)",
       "homepage": "https://github.com/WaterDJiang/wtt-dsh-plugin/tree/main/plugins/dsh-bot",
@@ -1757,6 +1757,19 @@
         "sortKeys": {}
       },
       "versions": [
+        {
+          "version": "0.26.0",
+          "publishTimestamp": 1798097856,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/WaterDJiang/wtt-dsh-plugin",
+            "commit": "1f82eb32d6e5314f7c0407a7c8920e9ebc40627f",
+            "path": "plugins/dsh-bot"
+          },
+          "engines": {
+            "dsh": ">=0.3.0-rc.2"
+          }
+        },
         {
           "version": "0.25.1",
           "publishTimestamp": 1798094439,
