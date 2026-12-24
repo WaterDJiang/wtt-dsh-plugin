@@ -5611,7 +5611,7 @@ function canvasApprovals({ db, services, settings, current, start }) {
     if (work.project && !now.api.delegate) throw Error("\u8BF7\u5148\u66F4\u65B0\u5DE5\u4F5C\u53F0\u7684\u521B\u4F5C\u59D4\u6258\u80FD\u529B");
     return input;
   }
-  return async function run(p, workspace, signal) {
+  async function run(p, workspace, signal) {
     const session = p.sessionId;
     const ticket = pending.get(session);
     if (p.action === "team.canvasOpen") {
@@ -5745,7 +5745,12 @@ function canvasApprovals({ db, services, settings, current, start }) {
     } finally {
       pending.delete(session);
     }
-  };
+  }
+  function busy(session) {
+    const ticket = pending.get(session);
+    return ticket?.finishing || ticket?.busy && ticket.until > Date.now();
+  }
+  return { run, busy };
 }
 
 // src/delegated-review.mjs
@@ -7039,8 +7044,9 @@ function team(ctx, db, sessions, services, settings, tasks) {
       (r) => attached ? attached.has(r.session) : sessions.workspace(r.session) === workspace
     ).map((r) => ({ ...r, members: JSON.parse(r.members), running: live.has(r.session) }));
   }
-  function checkTitle(all, group, except) {
-    if (all.some((r) => r.session !== except && r.type === "group" && r.title === group.title))
+  const restoring = /* @__PURE__ */ new Map();
+  function checkTitle(all, group, workspace, except) {
+    if (restoring.get(workspace)?.title === group.title || all.some((r) => r.session !== except && r.type === "group" && r.title === group.title))
       throw Error("\u5DF2\u6709\u540C\u540D\u7FA4\u804A\uFF0C\u8BF7\u6362\u4E00\u4E2A\u540D\u79F0");
   }
   async function enter(p, workspace, signal, channel = false) {
@@ -7061,7 +7067,7 @@ function team(ctx, db, sessions, services, settings, tasks) {
       members: [bot.id],
       owner: bot.id
     } : validateGroup(p.group, roster);
-    if (!bot) checkTitle(existing, group);
+    if (!bot) checkTitle(existing, group, workspace);
     const key3 = JSON.stringify([
       workspace,
       bot ? "dm" : "group",
@@ -7076,7 +7082,7 @@ function team(ctx, db, sessions, services, settings, tasks) {
         guard(sessionId, workspace);
         if (!bot) {
           validateGroup(group, botList(workspace));
-          checkTitle(rooms(workspace), group);
+          checkTitle(rooms(workspace), group, workspace);
         } else if (bot !== chief && !settings.profile(workspace, bot.id, bot.revision).enabled)
           throw Error("\u5DF2\u505C\u7528");
         db.prepare("INSERT INTO bot_room VALUES(?,?,?,?,?,1)").run(
@@ -8058,6 +8064,7 @@ function team(ctx, db, sessions, services, settings, tasks) {
           conversations: sessions.conversationIds(workspace),
           receiver: receiverId(workspace),
           external: external(workspace),
+          deletedGroups: sessions.deletedGroups?.(workspace) || [],
           roster: botList(workspace).map((bot) => {
             if (bot !== chief) return info(bot);
             const { avatar, alias } = settings.defaults(workspace).persona || {};
@@ -8069,13 +8076,59 @@ function team(ctx, db, sessions, services, settings, tasks) {
       case "team.direct":
       case "team.create":
         return enter(p, workspace, signal);
+      case "team.delete":
+      case "team.restore": {
+        const restore2 = p.action === "team.restore";
+        const id = p.groupId;
+        if (p.confirmed !== true || typeof id !== "string" || !valid(p.revision))
+          throw Error("\u8BF7\u5148\u786E\u8BA4\u8981\u64CD\u4F5C\u7684\u7FA4\u804A");
+        if (restore2 ? !sessions.deletedGroups(workspace).some((r) => r.session === id) : id !== session)
+          throw Error("\u8BF7\u5728\u5F53\u524D\u5DE5\u4F5C\u533A\u9009\u62E9\u5BF9\u5E94\u7684\u7FA4\u804A");
+        const room = roomFor(id);
+        if (room.type !== "group" || room.revision !== p.revision)
+          throw Error("\u7FA4\u804A\u5DF2\u66F4\u65B0\uFF0C\u8BF7\u5237\u65B0\u540E\u91CD\u65B0\u9009\u62E9");
+        signal.throwIfAborted();
+        if (restore2) {
+          if (restoring.has(workspace)) throw Error("\u6B63\u5728\u6062\u590D\u7FA4\u804A\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5");
+          if (rooms(workspace).some((r) => r.type === "group" && r.title === room.title))
+            throw Error("\u5DF2\u6709\u540C\u540D\u7FA4\u804A\uFF0C\u8BF7\u5148\u5728\u73B0\u6709\u7FA4\u7684\u300C\u7FA4\u8BBE\u7F6E\u300D\u91CC\u4FEE\u6539\u7FA4\u540D");
+          const roster = botList(workspace);
+          const missing = room.members.filter((id2) => !roster.find((b) => b.id === id2)?.enabled);
+          if (missing.length) {
+            const all = [...roster, ...settings.profiles(workspace, true)];
+            const names2 = missing.map((id2) => all.find((b) => b.id === id2)?.name || "\u539F\u7FA4\u6210\u5458");
+            throw Error("\u8BF7\u5148\u5230\u300C\u673A\u5668\u4EBA\u7BA1\u7406\u300D\u6062\u590D\u5E76\u542F\u7528" + names2.join("\u3001"));
+          }
+          validateGroup(room, roster);
+          restoring.set(workspace, room);
+          try {
+            await sessions.archiveGroup(workspace, room, true);
+          } finally {
+            restoring.delete(workspace);
+          }
+          guard(id, workspace);
+          return { sessionId: id, workspace };
+        }
+        if (live.has(id)) throw Error("\u8BF7\u7B49\u672C\u8F6E\u56DE\u590D\u7ED3\u675F\u6216\u5148\u505C\u6B62");
+        if (canvas.busy(id)) throw Error("\u753B\u5E03\u64CD\u4F5C\u6B63\u5728\u6267\u884C\uFF0C\u8BF7\u7B49\u5F85\u5B8C\u6210\u540E\u518D\u5220\u9664\u7FA4\u804A");
+        if (receiverId(workspace) === id || external(workspace).includes(id))
+          throw Error("\u672C\u7FA4\u6B63\u5728\u63A5\u5F85\u6D88\u606F\uFF0C\u8BF7\u5148\u5230\u300C\u7BA1\u7406 \u2192 \u7B2C\u4E09\u65B9\u8FDE\u63A5\u300D\u66F4\u6362\u63A5\u5F85\u5BF9\u8C61");
+        if (inbox.list(id, workspace, scopeKey(room, botList(workspace))).length)
+          throw Error("\u672C\u7FA4\u8FD8\u6709\u5F85\u529E\uFF0C\u8BF7\u5148\u5728\u7FA4\u804A\u8F93\u5165\u6846\u4E0A\u65B9\u5904\u7406\u6216\u53D6\u6D88\uFF0C\u518D\u5220\u9664\u7FA4\u804A");
+        if (db.prepare(
+          "SELECT 1 FROM bot_job WHERE session=? AND workspace=? AND phase IN ('generating','publishing','review') LIMIT 1"
+        ).get(id, workspace))
+          throw Error("\u672C\u7FA4\u6709\u8FDB\u884C\u4E2D\u6216\u5F85\u786E\u8BA4\u7684\u4EFB\u52A1\uFF0C\u8BF7\u5148\u5230\u300C\u4EFB\u52A1\u8BB0\u5F55\u300D\u5B8C\u6210\u6216\u53D6\u6D88");
+        await sessions.archiveGroup(workspace, room, false);
+        return { deleted: true };
+      }
       case "team.edit": {
         const room = roomFor(session);
         if (room.type !== "group" || room.revision !== p.revision)
           throw Error("\u7FA4\u804A\u5DF2\u66F4\u65B0\uFF0C\u8BF7\u91CD\u65B0\u6253\u5F00\u7FA4\u8BBE\u7F6E");
         if (live.has(session)) throw Error("\u8BF7\u7B49\u672C\u8F6E\u56DE\u590D\u7ED3\u675F\u6216\u5148\u505C\u6B62");
         const group = validateGroup(p.group, botList(workspace));
-        checkTitle(rooms(workspace), group, session);
+        checkTitle(rooms(workspace), group, workspace, session);
         db.prepare(
           "UPDATE bot_room SET title=?,owner=?,members=?,revision=revision+1 WHERE session=?"
         ).run(group.title, group.owner, JSON.stringify(group.members), session);
@@ -8087,7 +8140,7 @@ function team(ctx, db, sessions, services, settings, tasks) {
       case "team.canvasCheck":
       case "team.canvasFinish":
       case "team.canvasCancel":
-        return canvas(p, workspace, signal);
+        return canvas.run(p, workspace, signal);
       case "team.history":
         return history(p, workspace, signal);
       case "team.send":
@@ -8237,6 +8290,7 @@ function team(ctx, db, sessions, services, settings, tasks) {
     invite,
     discussion,
     busy: () => live.size > 0,
+    restoringMember: (workspace, id) => restoring.get(workspace)?.members.includes(id),
     canDelegate: (session) => sessions.native?.(session) || read.get(session)?.type === "group",
     syncTitle,
     describe,
@@ -15274,6 +15328,13 @@ function messaging(ctx, db, sessions, settings, chats, assistant, drivers = adap
           }
           try {
             guard();
+            if (option.kind === "group") {
+              chats.describe({ ...config, workspace });
+              if (!list(workspace).some(
+                (o) => o.kind === "group" && o.id === session && o.revision === option.revision
+              ))
+                throw Error("\u7FA4\u804A\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u65B0\u9009\u62E9\u63A5\u5F85\u5BF9\u8C61");
+            }
             db.prepare("INSERT INTO bot_im(platform,workspace,config) VALUES(?,?,?)").run(
               id,
               workspace,
@@ -18616,8 +18677,13 @@ function controller(ctx, db, sessions, skillHome) {
         if (action2 === "deleteProfile") {
           getProfile();
           const list = chats.rooms(workspace);
-          if (list.some((r) => r.type === "group" && r.members.includes(p.botId)))
-            throw Error("\u8BF7\u5148\u5728\u7FA4\u8BBE\u7F6E\u4E2D\u79FB\u9664\u8BE5\u6210\u5458\uFF0C\u7FA4\u4E3B\u9700\u5148\u8F6C\u8BA9");
+          if (chats.restoringMember(workspace, p.botId))
+            throw Error("\u6B63\u5728\u6062\u590D\u8BE5\u6210\u5458\u6240\u5728\u7684\u7FA4\u804A\uFF0C\u8BF7\u7A0D\u540E\u518D\u8BD5");
+          const group = list.find((r) => r.type === "group" && r.members.includes(p.botId));
+          if (group)
+            throw Error(
+              "\u8BF7\u5148\u5230\u300C" + group.title + "\u300D\u7684\u7FA4\u8BBE\u7F6E\uFF0C" + (group.owner === p.botId ? "\u66F4\u6362\u7FA4\u4E3B\u5E76\u79FB\u9664\u8BE5\u6210\u5458\u3002" : "\u79FB\u9664\u8BE5\u6210\u5458\u3002") + "\u5982\u9700\u5220\u9664\u6574\u4E2A\u7FA4\uFF0C\u8BF7\u9009\u62E9\u300C\u5220\u9664\u7FA4\u804A\u300D"
+            );
           const target = ctx.get("wttWeChatV1")?.target?.();
           const connected = db.prepare(
             "SELECT json_extract(config,'$.session') AS session FROM bot_im WHERE workspace=?"
@@ -18842,14 +18908,15 @@ async function identify({ agent, turn, step, signal, modelSelection, messages = 
 function registry(ctx, db) {
   db.exec("CREATE TABLE IF NOT EXISTS bot_session (id TEXT PRIMARY KEY, workspace TEXT NOT NULL)");
   initRooms(db);
+  const changing = /* @__PURE__ */ new Set();
   const matches = db.prepare("SELECT workspace FROM bot_session WHERE id = ?");
   function workspace(id) {
-    if (typeof id !== "string" || !id || ctx.workspaceRegistry.archivedSessionIds.includes(id))
+    if (typeof id !== "string" || !id || changing.has(id) || ctx.workspaceRegistry.archivedSessionIds.includes(id))
       return null;
     const row = matches.get(id);
     return row && ctx.workspaceRegistry.get(row.workspace)?.sessionIds.includes(id) ? row.workspace : null;
   }
-  const owns = (id) => !!workspace(id);
+  const owns = (id) => changing.has(id) || !!workspace(id);
   const isTeam = db.prepare("SELECT 1 FROM bot_room WHERE session=?");
   const native = (id) => owns(id) && !isTeam.get(id);
   const history = db.prepare(
@@ -18905,9 +18972,40 @@ function registry(ctx, db) {
     return create(key3);
   }
   const lookup = workspace;
+  const groups = db.prepare(
+    "SELECT session,title,revision FROM bot_room JOIN bot_session ON id=session WHERE workspace=? AND type='group' ORDER BY bot_room.rowid DESC"
+  );
+  function deletedGroups(key3) {
+    const archived = new Set(workspaces.archivedSessionIds);
+    if (!archived.size) return [];
+    const attached = new Set(workspaces.get(key3)?.sessionIds);
+    return groups.all(key3).filter((r) => archived.has(r.session) && attached.has(r.session));
+  }
+  async function archiveGroup(key3, room, restore2) {
+    const id = room.session;
+    const method = restore2 ? "unarchiveSession" : "archiveSession";
+    if (typeof workspaces[method] !== "function") throw Error("\u8BF7\u5347\u7EA7 DSH \u540E\u518D\u7BA1\u7406\u7FA4\u804A");
+    if (changing.has(id) || (restore2 ? !deletedGroups(key3).some((r) => r.session === id) : workspace(id) !== key3))
+      throw Error("\u7FA4\u804A\u72B6\u6001\u5DF2\u53D8\u5316\uFF0C\u8BF7\u5237\u65B0\u540E\u91CD\u8BD5");
+    changing.add(id);
+    try {
+      await workspaces[method](id);
+      if (workspaces.archivedSessionIds.includes(id) === restore2)
+        throw Error("DSH \u672A\u66F4\u65B0\u7FA4\u804A\u72B6\u6001\uFF0C\u8BF7\u5237\u65B0\u540E\u91CD\u8BD5");
+      db.prepare("UPDATE bot_room SET revision=revision+1 WHERE session=? AND type='group'").run(id);
+    } catch (error) {
+      if (error.name === "WorkspaceActiveSessionError")
+        throw Error("DSH \u4ECD\u5728\u4F7F\u7528\u8FD9\u4E2A\u7FA4\u804A\uFF0C\u8BF7\u7B49\u5F85\u6D3B\u52A8\u7ED3\u675F\u540E\u518D\u5220\u9664");
+      throw error;
+    } finally {
+      changing.delete(id);
+    }
+  }
   return {
     owns,
     native,
+    deletedGroups,
+    archiveGroup,
     attached(key3) {
       const ids = new Set(workspaces.get(key3)?.sessionIds);
       for (const id of workspaces.archivedSessionIds) ids.delete(id);
@@ -19031,6 +19129,8 @@ function apply(ctx) {
             "forgetMemory",
             "learning",
             "team.memory",
+            "team.delete",
+            "team.restore",
             "team.pluginDecision",
             "team.answer",
             "project.fill",

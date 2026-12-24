@@ -121,8 +121,12 @@ export function team(ctx, db, sessions, services, settings, tasks) {
       )
       .map((r) => ({ ...r, members: JSON.parse(r.members), running: live.has(r.session) }))
   }
-  function checkTitle(all, group, except) {
-    if (all.some((r) => r.session !== except && r.type === 'group' && r.title === group.title))
+  const restoring = new Map()
+  function checkTitle(all, group, workspace, except) {
+    if (
+      restoring.get(workspace)?.title === group.title ||
+      all.some((r) => r.session !== except && r.type === 'group' && r.title === group.title)
+    )
       throw Error('已有同名群聊，请换一个名称')
   }
   async function enter(p, workspace, signal, channel = false) {
@@ -148,7 +152,7 @@ export function team(ctx, db, sessions, services, settings, tasks) {
           owner: bot.id,
         }
       : validateGroup(p.group, roster)
-    if (!bot) checkTitle(existing, group)
+    if (!bot) checkTitle(existing, group, workspace)
     const key = JSON.stringify([
       workspace,
       bot ? 'dm' : 'group',
@@ -163,7 +167,7 @@ export function team(ctx, db, sessions, services, settings, tasks) {
         guard(sessionId, workspace)
         if (!bot) {
           validateGroup(group, botList(workspace))
-          checkTitle(rooms(workspace), group)
+          checkTitle(rooms(workspace), group, workspace)
         } else if (bot !== chief && !settings.profile(workspace, bot.id, bot.revision).enabled)
           throw Error('已停用')
         db.prepare('INSERT INTO bot_room VALUES(?,?,?,?,?,1)').run(
@@ -1495,6 +1499,7 @@ export function team(ctx, db, sessions, services, settings, tasks) {
           conversations: sessions.conversationIds(workspace),
           receiver: receiverId(workspace),
           external: external(workspace),
+          deletedGroups: sessions.deletedGroups?.(workspace) || [],
           roster: botList(workspace).map((bot) => {
             if (bot !== chief) return info(bot)
             const { avatar, alias } = settings.defaults(workspace).persona || {}
@@ -1506,13 +1511,67 @@ export function team(ctx, db, sessions, services, settings, tasks) {
       case 'team.direct':
       case 'team.create':
         return enter(p, workspace, signal)
+      case 'team.delete':
+      case 'team.restore': {
+        const restore = p.action === 'team.restore'
+        const id = p.groupId
+        if (p.confirmed !== true || typeof id !== 'string' || !valid(p.revision))
+          throw Error('请先确认要操作的群聊')
+        if (
+          restore
+            ? !sessions.deletedGroups(workspace).some((r) => r.session === id)
+            : id !== session
+        )
+          throw Error('请在当前工作区选择对应的群聊')
+        const room = roomFor(id)
+        if (room.type !== 'group' || room.revision !== p.revision)
+          throw Error('群聊已更新，请刷新后重新选择')
+        signal.throwIfAborted()
+        if (restore) {
+          if (restoring.has(workspace)) throw Error('正在恢复群聊，请稍后重试')
+          if (rooms(workspace).some((r) => r.type === 'group' && r.title === room.title))
+            throw Error('已有同名群聊，请先在现有群的「群设置」里修改群名')
+          const roster = botList(workspace)
+          const missing = room.members.filter((id) => !roster.find((b) => b.id === id)?.enabled)
+          if (missing.length) {
+            const all = [...roster, ...settings.profiles(workspace, true)]
+            const names = missing.map((id) => all.find((b) => b.id === id)?.name || '原群成员')
+            throw Error('请先到「机器人管理」恢复并启用' + names.join('、'))
+          }
+          validateGroup(room, roster)
+          restoring.set(workspace, room)
+          try {
+            await sessions.archiveGroup(workspace, room, true)
+          } finally {
+            restoring.delete(workspace)
+          }
+          guard(id, workspace)
+          return { sessionId: id, workspace }
+        }
+        if (live.has(id)) throw Error('请等本轮回复结束或先停止')
+        if (canvas.busy(id)) throw Error('画布操作正在执行，请等待完成后再删除群聊')
+        if (receiverId(workspace) === id || external(workspace).includes(id))
+          throw Error('本群正在接待消息，请先到「管理 → 第三方连接」更换接待对象')
+        if (inbox.list(id, workspace, scopeKey(room, botList(workspace))).length)
+          throw Error('本群还有待办，请先在群聊输入框上方处理或取消，再删除群聊')
+        if (
+          db
+            .prepare(
+              "SELECT 1 FROM bot_job WHERE session=? AND workspace=? AND phase IN ('generating','publishing','review') LIMIT 1",
+            )
+            .get(id, workspace)
+        )
+          throw Error('本群有进行中或待确认的任务，请先到「任务记录」完成或取消')
+        await sessions.archiveGroup(workspace, room, false)
+        return { deleted: true }
+      }
       case 'team.edit': {
         const room = roomFor(session)
         if (room.type !== 'group' || room.revision !== p.revision)
           throw Error('群聊已更新，请重新打开群设置')
         if (live.has(session)) throw Error('请等本轮回复结束或先停止')
         const group = validateGroup(p.group, botList(workspace))
-        checkTitle(rooms(workspace), group, session)
+        checkTitle(rooms(workspace), group, workspace, session)
         db.prepare(
           'UPDATE bot_room SET title=?,owner=?,members=?,revision=revision+1 WHERE session=?',
         ).run(group.title, group.owner, JSON.stringify(group.members), session)
@@ -1524,7 +1583,7 @@ export function team(ctx, db, sessions, services, settings, tasks) {
       case 'team.canvasCheck':
       case 'team.canvasFinish':
       case 'team.canvasCancel':
-        return canvas(p, workspace, signal)
+        return canvas.run(p, workspace, signal)
       case 'team.history':
         return history(p, workspace, signal)
       case 'team.send':
@@ -1680,6 +1739,7 @@ export function team(ctx, db, sessions, services, settings, tasks) {
     invite,
     discussion,
     busy: () => live.size > 0,
+    restoringMember: (workspace, id) => restoring.get(workspace)?.members.includes(id),
     canDelegate: (session) => sessions.native?.(session) || read.get(session)?.type === 'group',
     syncTitle,
     describe,

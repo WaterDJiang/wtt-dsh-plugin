@@ -68,7 +68,7 @@ export function canvasApprovals({ db, services, settings, current, start }) {
     if (work.project && !now.api.delegate) throw Error('请先更新工作台的创作委托能力')
     return input
   }
-  return async function run(p, workspace, signal) {
+  async function run(p, workspace, signal) {
     const session = p.sessionId
     const ticket = pending.get(session)
     if (p.action === 'team.canvasOpen') {
@@ -212,4 +212,9 @@ export function canvasApprovals({ db, services, settings, current, start }) {
       pending.delete(session)
     }
   }
+  function busy(session) {
+    const ticket = pending.get(session)
+    return ticket?.finishing || (ticket?.busy && ticket.until > Date.now())
+  }
+  return { run, busy }
 }

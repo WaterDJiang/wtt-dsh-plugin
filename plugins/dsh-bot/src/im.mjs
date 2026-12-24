@@ -368,6 +368,15 @@ export function messaging(ctx, db, sessions, settings, chats, assistant, drivers
           }
           try {
             guard()
+            if (option.kind === 'group') {
+              chats.describe({ ...config, workspace })
+              if (
+                !list(workspace).some(
+                  (o) => o.kind === 'group' && o.id === session && o.revision === option.revision,
+                )
+              )
+                throw Error('群聊已变化，请重新选择接待对象')
+            }
             db.prepare('INSERT INTO bot_im(platform,workspace,config) VALUES(?,?,?)').run(
               id,
               workspace,

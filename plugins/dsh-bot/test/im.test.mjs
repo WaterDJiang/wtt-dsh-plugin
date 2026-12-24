@@ -14,7 +14,10 @@ function setup(t, platform = 'feishu') {
   const ctx = {
     get: () => ({
       readRecord: async (key) => records.get(key),
-      modifyRecord: async (key, edit) => records.set(key, edit()),
+      modifyRecord: async (key, edit) => {
+        records.set(key, edit())
+        runtime.onSaved?.()
+      },
       deleteRecord: async (key) => {
         if (runtime.failRemove) throw Error('vault unavailable')
         records.delete(key)
@@ -103,6 +106,7 @@ function setup(t, platform = 'feishu') {
     })
   return {
     runtime,
+    chats,
     db,
     sessions,
     records,
@@ -122,6 +126,17 @@ function setup(t, platform = 'feishu') {
     },
   }
 }
+
+test('绑定第三方时群聊被删除，回收本次凭据并阻止启动接待', async (t) => {
+  const { runtime, chats, start, records, links, db } = setup(t)
+  runtime.onSaved = () => {
+    chats.rooms = () => []
+  }
+  await assert.rejects(start({ kind: 'group', bot: 'G', revision: 1 }), /群聊已变化/)
+  assert.equal(records.size, 0)
+  assert.equal(links.length, 0)
+  assert.equal(db.prepare('SELECT count(*) n FROM bot_im').get().n, 0)
+})
 
 for (const platform of Object.keys(platforms))
   test(platform + ' 配对、群点名、重复投递、隔离、解绑与断开', async (t) => {

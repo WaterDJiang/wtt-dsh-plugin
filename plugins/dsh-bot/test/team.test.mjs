@@ -74,6 +74,13 @@ async function fixture(t) {
     workspaceRegistry: {
       list: () => spaces,
       archivedSessionIds: [],
+      async archiveSession(id) {
+        assert.ok(spaces.some((w) => w.sessionIds.includes(id)))
+        if (!this.archivedSessionIds.includes(id)) this.archivedSessionIds.push(id)
+      },
+      async unarchiveSession(id) {
+        this.archivedSessionIds = this.archivedSessionIds.filter((key) => key !== id)
+      },
       get: (id) => spaces.find((w) => w.id === id),
     },
     agents: {
@@ -244,6 +251,179 @@ test('更改群主、成员和群名，旧版本与已移除成员无法发起�
   await assert.rejects(f.api('saveProfile', { profile: { ...lesson, name: '小瓦' } }), /名称/)
 })
 
+test('删除整个群无需转让群主，重启恢复原成员、消息和群记忆，保留私聊和其他群', async (t) => {
+  const f = await paired(t)
+  const id = await f.create({ ...group, owner: 'lesson' })
+  const dm = await f.dm()
+  const sibling = await f.create({ ...group, title: '保留群' })
+  const target = f.hub().services.memory.target(id)
+  assert.ok(target.groupId)
+  await f.send(id, '只在原群出现的问候')
+  const posts = await f.done(id)
+  const { rooms, roster } = await f.api('team.list')
+  const before = rooms.find((r) => r.session === id)
+  const drop = { groupId: id, revision: before.revision, confirmed: true }
+  await f.api('team.delete', drop, id)
+  assert.ok(f.ctx.workspaceRegistry.archivedSessionIds.includes(id))
+  f.restart()
+  const after = await f.api('team.list')
+  assert.deepEqual(after.roster, roster)
+  assert.deepEqual(after.rooms.map((r) => r.session).sort(), [dm, sibling].sort())
+  assert.deepEqual(after.conversations, [f.main])
+  assert.deepEqual(
+    after.deletedGroups.map((r) => ({ ...r })),
+    [{ session: id, title: group.title, revision: 2 }],
+  )
+  assert.ok(!(await f.api('channel.info')).options.some((o) => o.id === id))
+  const entry = await f.sessions.run(
+    { action: 'entry', workspace: 'a', recent: id },
+    new AbortController().signal,
+  )
+  assert.equal(entry.sessionId, f.main)
+  await assert.rejects(f.history(id))
+  await assert.rejects(f.api('team.memory', { op: 'list' }, id))
+  assert.throws(() => f.hub().services.memory.target(id))
+  const stale = {
+    text: '继续聊',
+    turn: randomUUID(),
+    signature: planTurn(before, roster, '继续聊').signature,
+  }
+  await assert.rejects(f.api('team.send', stale, id))
+  const restore = { ...drop, revision: 2 }
+  const result = await f.api('team.restore', restore)
+  assert.equal(result.sessionId, id)
+  assert.equal(result.workspace, 'a')
+  assert.deepEqual(f.ctx.workspaceRegistry.archivedSessionIds, [])
+  f.restart()
+  const back = await f.api('team.list')
+  assert.deepEqual(back.deletedGroups, [])
+  assert.deepEqual(
+    back.rooms.find((r) => r.session === id),
+    { ...before, revision: 3 },
+  )
+  assert.deepEqual(f.hub().services.memory.target(id), target)
+  assert.deepEqual(await f.done(id), posts)
+  assert.equal(f.calls.length, 1)
+  await assert.rejects(f.api('team.send', stale, id))
+  await f.send(id, '再来一句问候')
+  assert.equal((await f.done(id)).at(-1).bot, 'lesson')
+})
+
+test('删群和恢复校验当前群、确认、版本、工作区和归档状态，不能操作主聊或私聊', async (t) => {
+  const f = await fixture(t)
+  const id = await f.create()
+  const dm = await f.dm()
+  const other = (
+    await f.sessions.run({ action: 'open', workspace: 'b' }, new AbortController().signal)
+  ).sessionId
+  const drop = { groupId: id, revision: 1, confirmed: true }
+  for (const session of [f.main, dm, other]) {
+    await assert.rejects(f.api('team.delete', drop, session))
+    await assert.rejects(f.api('team.delete', { ...drop, groupId: session }, session))
+  }
+  await assert.rejects(f.api('team.delete', { ...drop, groupId: dm }, id))
+  await assert.rejects(f.api('team.delete', { ...drop, confirmed: false }, id))
+  await assert.rejects(f.api('team.delete', { ...drop, revision: 2 }, id))
+  await assert.rejects(f.api('team.restore', drop))
+  assert.deepEqual(f.ctx.workspaceRegistry.archivedSessionIds, [])
+  await f.api('team.delete', drop, id)
+  await assert.rejects(f.api('team.delete', drop, id))
+  const restore = { ...drop, revision: 2 }
+  assert.deepEqual((await f.api('team.list', {}, other)).deletedGroups, [])
+  await assert.rejects(f.api('team.restore', restore, other))
+  await assert.rejects(f.api('team.restore', drop))
+  await assert.rejects(f.api('team.restore', { ...restore, confirmed: false }))
+  await f.ctx.workspaceRegistry.archiveSession(dm)
+  await assert.rejects(f.api('team.restore', { ...drop, groupId: dm }))
+  assert.deepEqual(f.ctx.workspaceRegistry.archivedSessionIds, [id, dm])
+  await f.api('team.restore', restore)
+  await assert.rejects(f.api('team.restore', restore))
+  await assert.rejects(f.api('team.delete', drop, id))
+  assert.deepEqual(f.ctx.workspaceRegistry.archivedSessionIds, [dm])
+})
+
+test('归档期间阻止重复删除和旧窗口操作，宿主拒绝后原群可继续使用并重试', async (t) => {
+  const f = await fixture(t)
+  const id = await f.create()
+  const host = f.ctx.workspaceRegistry
+  const archive = host.archiveSession
+  const pending = Promise.withResolvers()
+  host.archiveSession = () => pending.promise
+  const drop = () => f.api('team.delete', { groupId: id, revision: 1, confirmed: true }, id)
+  const deleting = drop()
+  await assert.rejects(drop())
+  await assert.rejects(f.history(id))
+  await assert.rejects(f.api('team.edit', { group, revision: 1 }, id))
+  pending.reject(Error('workspace/session-active'))
+  await assert.rejects(deleting)
+  assert.equal((await f.history(id)).revision, 1)
+  host.archiveSession = archive
+  await drop()
+  assert.deepEqual(host.archivedSessionIds, [id])
+})
+
+test('原生归档群也可恢复，同名新群或原成员停用时先解决冲突', async (t) => {
+  const { f, say } = await learner(t)
+  const id = await f.create()
+  const memories = async (session) => (await f.api('team.memory', { op: 'list' }, session)).items
+  await say(id, '请记住，开场用紫色')
+  const original = await memories(id)
+  assert.equal(original.length, 1)
+  await f.ctx.workspaceRegistry.archiveSession(id)
+  const [entry] = (await f.api('team.list')).deletedGroups
+  assert.equal(entry.session, id)
+  const restore = { groupId: id, revision: entry.revision, confirmed: true }
+  const other = await f.create()
+  assert.deepEqual(await memories(other), [])
+  await assert.rejects(f.api('team.restore', restore))
+  await f.api('team.edit', { group: { ...group, title: '另一个群' }, revision: 1 }, other)
+  const paused = await f.api('saveProfile', { profile: { ...lesson, enabled: false } })
+  await assert.rejects(f.api('team.restore', restore))
+  assert.deepEqual(f.ctx.workspaceRegistry.archivedSessionIds, [id])
+  await f.api('saveProfile', { profile: { ...paused, enabled: true } })
+  assert.equal((await f.api('team.restore', restore)).sessionId, id)
+  assert.deepEqual(await memories(id), original)
+})
+
+test('未创建任务的待办也保护原群，删除被拒后仍可取消待办并重试', async (t) => {
+  const f = await fixture(t)
+  const id = await f.create({ ...group, members: ['xiaowa', 'writer'] })
+  await f.send(id, '等我确认后再让创作助手写橘猫短剧剧本')
+  await f.done(id)
+  const { pending } = await f.history(id)
+  assert.equal(pending.length, 1)
+  assert.equal(f.db.prepare('SELECT count(*) n FROM bot_job WHERE session=?').get(id).n, 0)
+  const drop = () => f.api('team.delete', { groupId: id, revision: 1, confirmed: true }, id)
+  await assert.rejects(drop(), /待办/)
+  assert.deepEqual((await f.history(id)).pending, pending)
+  await f.api('team.answer', { questionId: pending[0].questionId, cancel: true }, id)
+  await drop()
+  assert.deepEqual(f.ctx.workspaceRegistry.archivedSessionIds, [id])
+})
+
+test('群聊接待微信、其他平台或有执行中和待确认任务时不能删除，解除后可重试', async (t) => {
+  const f = await paired(t)
+  const id = await f.create()
+  const drop = () => f.api('team.delete', { groupId: id, revision: 1, confirmed: true }, id)
+  await f.select('group', id)
+  await assert.rejects(drop())
+  assert.equal(f.ctx.wttWeChatV1.target().session, id)
+  await f.select('workbench', 'workbench')
+  f.db
+    .prepare("INSERT INTO bot_im(platform,workspace,config) VALUES ('feishu','a',?)")
+    .run(JSON.stringify({ kind: 'group', session: id, bot: id }))
+  await assert.rejects(drop())
+  f.db.prepare("DELETE FROM bot_im WHERE platform='feishu'").run()
+  for (const phase of ['generating', 'publishing', 'review']) {
+    f.db.prepare("INSERT INTO bot_job VALUES('busy',?,'a',1,?,0,'{}','{}')").run(id, phase)
+    await assert.rejects(drop())
+    f.db.prepare("DELETE FROM bot_job WHERE id='busy'").run()
+  }
+  assert.deepEqual(f.ctx.workspaceRegistry.archivedSessionIds, [])
+  await drop()
+  assert.deepEqual(f.ctx.workspaceRegistry.archivedSessionIds, [id])
+})
+
 test('多人并发，模型不可递归调度，重复提交不产生重复费用，可停止、重启并忽略迟到结果', async (t) => {
   const f = await fixture(t)
   const id = await f.create()
@@ -259,6 +439,7 @@ test('多人并发，模型不可递归调度，重复提交不产生重复费�
   assert.equal(f.memos, 0)
   await assert.rejects(f.send(id, '继续'), /正在回复/)
   await assert.rejects(f.api('team.edit', { revision: 1, group }, id), /先停止/)
+  await assert.rejects(f.api('team.delete', { groupId: id, revision: 1, confirmed: true }, id))
   assert.equal((await f.history(id)).items.filter((r) => r.status === 'running').length, 2)
   await f.api('team.stop', { turn: 'wrong' }, id)
   assert.equal((await f.history(id)).active, turn)

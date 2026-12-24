@@ -212,8 +212,17 @@ export function controller(ctx, db, sessions, skillHome) {
         if (action === 'deleteProfile') {
           getProfile()
           const list = chats.rooms(workspace)
-          if (list.some((r) => r.type === 'group' && r.members.includes(p.botId)))
-            throw Error('请先在群设置中移除该成员，群主需先转让')
+          if (chats.restoringMember(workspace, p.botId))
+            throw Error('正在恢复该成员所在的群聊，请稍后再试')
+          const group = list.find((r) => r.type === 'group' && r.members.includes(p.botId))
+          if (group)
+            throw Error(
+              '请先到「' +
+                group.title +
+                '」的群设置，' +
+                (group.owner === p.botId ? '更换群主并移除该成员。' : '移除该成员。') +
+                '如需删除整个群，请选择「删除群聊」',
+            )
           const target = ctx.get('wttWeChatV1')?.target?.()
           const connected = db
             .prepare(

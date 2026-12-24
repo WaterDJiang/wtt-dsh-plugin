@@ -161,16 +161,22 @@ export async function identify(
 export function registry(ctx, db) {
   db.exec('CREATE TABLE IF NOT EXISTS bot_session (id TEXT PRIMARY KEY, workspace TEXT NOT NULL)')
   initRooms(db)
+  const changing = new Set()
   const matches = db.prepare('SELECT workspace FROM bot_session WHERE id = ?')
   function workspace(id) {
-    if (typeof id !== 'string' || !id || ctx.workspaceRegistry.archivedSessionIds.includes(id))
+    if (
+      typeof id !== 'string' ||
+      !id ||
+      changing.has(id) ||
+      ctx.workspaceRegistry.archivedSessionIds.includes(id)
+    )
       return null
     const row = matches.get(id)
     return row && ctx.workspaceRegistry.get(row.workspace)?.sessionIds.includes(id)
       ? row.workspace
       : null
   }
-  const owns = (id) => !!workspace(id)
+  const owns = (id) => changing.has(id) || !!workspace(id)
   const isTeam = db.prepare('SELECT 1 FROM bot_room WHERE session=?')
   const native = (id) => owns(id) && !isTeam.get(id)
   const history = db.prepare(
@@ -234,9 +240,45 @@ export function registry(ctx, db) {
     return create(key)
   }
   const lookup = workspace
+  const groups = db.prepare(
+    "SELECT session,title,revision FROM bot_room JOIN bot_session ON id=session WHERE workspace=? AND type='group' ORDER BY bot_room.rowid DESC",
+  )
+  // 群聊与 DSH 共用归档状态。原会话和成员表始终保留，恢复后才能再次访问群消息。
+  function deletedGroups(key) {
+    const archived = new Set(workspaces.archivedSessionIds)
+    if (!archived.size) return []
+    const attached = new Set(workspaces.get(key)?.sessionIds)
+    return groups.all(key).filter((r) => archived.has(r.session) && attached.has(r.session))
+  }
+  async function archiveGroup(key, room, restore) {
+    const id = room.session
+    const method = restore ? 'unarchiveSession' : 'archiveSession'
+    if (typeof workspaces[method] !== 'function') throw Error('请升级 DSH 后再管理群聊')
+    if (
+      changing.has(id) ||
+      (restore ? !deletedGroups(key).some((r) => r.session === id) : workspace(id) !== key)
+    )
+      throw Error('群聊状态已变化，请刷新后重试')
+    changing.add(id)
+    try {
+      // 不传 stopActivity，宿主仍可拒绝正在运行的会话。
+      await workspaces[method](id)
+      if (workspaces.archivedSessionIds.includes(id) === restore)
+        throw Error('DSH 未更新群聊状态，请刷新后重试')
+      db.prepare("UPDATE bot_room SET revision=revision+1 WHERE session=? AND type='group'").run(id)
+    } catch (error) {
+      if (error.name === 'WorkspaceActiveSessionError')
+        throw Error('DSH 仍在使用这个群聊，请等待活动结束后再删除')
+      throw error
+    } finally {
+      changing.delete(id)
+    }
+  }
   return {
     owns,
     native,
+    deletedGroups,
+    archiveGroup,
     attached(key) {
       const ids = new Set(workspaces.get(key)?.sessionIds)
       for (const id of workspaces.archivedSessionIds) ids.delete(id)
@@ -379,6 +421,8 @@ export function apply(ctx) {
               'forgetMemory',
               'learning',
               'team.memory',
+              'team.delete',
+              'team.restore',
               'team.pluginDecision',
               'team.answer',
               'project.fill',

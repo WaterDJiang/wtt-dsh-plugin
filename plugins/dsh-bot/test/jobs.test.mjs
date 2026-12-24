@@ -1539,6 +1539,16 @@ async function canvasFixture(t) {
   const finish = () => call('team.canvasFinish', { id, removed: 'plan-a' })
   return { ...f, canvas, old, id, open, confirm, check, finish }
 }
+test('正在执行画布替换时不能删除群聊', async (t) => {
+  const { call, confirm, check } = await canvasFixture(t)
+  await confirm()
+  await check()
+  await assert.rejects(
+    call('team.delete', { groupId: 'b', revision: 1, confirmed: true }),
+    /画布操作正在执行/,
+  )
+})
+
 test('当前画布仅允许逐次确认，拒绝错卡、重复对象和未核实的移除', async (t) => {
   const { s, confirm, check, finish } = await canvasFixture(t)
   await assert.rejects(confirm({ confirmed: false }), /本人/)

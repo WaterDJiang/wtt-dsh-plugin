@@ -12,8 +12,9 @@ import { taskPanel, panels } from './routes.mjs'
 import { Conversations } from './conversations.jsx'
 import { Chat, Invitations } from './team-chat.jsx'
 
-function GroupForm({ initial, roster, submit, close }) {
-  const [revision] = useState(initial?.revision)
+function GroupForm({ initial, roster, submit, remove, hasDraft, close }) {
+  const [original] = useState(initial)
+  const [deleting, confirm] = useState(false)
   const [title, name] = useState(initial?.title || '')
   const [members, set] = useState(initial?.members || [chief.id])
   const [owner, lead] = useState(initial?.owner || chief.id)
@@ -30,12 +31,49 @@ function GroupForm({ initial, roster, submit, close }) {
     if (busy) return
     lock(true)
     try {
-      await submit(validateGroup({ title, members, owner }, roster), revision)
+      if (deleting) await remove(original)
+      else await submit(validateGroup({ title, members, owner }, roster), original?.revision)
     } catch (e) {
       fail(e.message)
       lock(false)
     }
   }
+  function cancelDelete() {
+    if (busy) return
+    fail('')
+    confirm(false)
+  }
+  if (deleting)
+    return (
+      <Modal
+        key="delete"
+        open
+        title="删除群聊"
+        tone="warning"
+        closeLabel="关闭"
+        className="wt-modal"
+        onClose={cancelDelete}
+        footer={
+          <>
+            <Button
+              data-modal-autofocus=""
+              variant="outline"
+              disabled={busy}
+              onClick={cancelDelete}
+            >
+              取消
+            </Button>
+            <Button variant="primary" disabled={busy} onClick={save}>
+              确认删除
+            </Button>
+          </>
+        }
+      >
+        <div>将「{original.title}」移入「已删除群聊」？</div>
+        <div>群聊记录和群记忆可随群恢复。机器人、私聊和项目成果均保留。</div>
+        {error && <div role="alert">{error}</div>}
+      </Modal>
+    )
   return (
     <Modal
       open
@@ -45,6 +83,19 @@ function GroupForm({ initial, roster, submit, close }) {
       onClose={() => !busy && close()}
       footer={
         <>
+          {original && (
+            <Button
+              className="wt-delete-group"
+              disabled={busy}
+              onClick={() => {
+                if (hasDraft) return fail('群里有未发送的草稿，请先发送或清空后再删除')
+                fail('')
+                confirm(true)
+              }}
+            >
+              删除群聊
+            </Button>
+          )}
           <Button variant="outline" disabled={busy} onClick={close}>
             取消
           </Button>
@@ -130,6 +181,61 @@ function GroupForm({ initial, roster, submit, close }) {
   )
 }
 
+function DeletedGroups({ groups, restore, close }) {
+  const [busy, lock] = useState(false)
+  const [error, fail] = useState('')
+  const counts = new Map()
+  for (const group of groups) counts.set(group.title, (counts.get(group.title) || 0) + 1)
+  // 宿主目录按创建顺序倒排，同名时标清先后，避免恢复错群。
+  const order = new Map(counts)
+  const rows = groups.map((group) => {
+    const index = order.get(group.title)
+    order.set(group.title, index - 1)
+    const label =
+      counts.get(group.title) > 1 ? group.title + '（第 ' + index + ' 个创建）' : group.title
+    return { group, label }
+  })
+  async function recover(group) {
+    if (busy) return
+    lock(true)
+    fail('')
+    try {
+      await restore(group)
+    } catch (e) {
+      fail(e.message)
+      lock(false)
+    }
+  }
+  return (
+    <Modal
+      open
+      title="已删除群聊"
+      closeLabel="关闭"
+      className="wt-modal"
+      onClose={() => !busy && close()}
+    >
+      {error && <div role="alert">{error}</div>}
+      <div className="wt-form">
+        {!groups.length && <small>暂无已删除群聊</small>}
+        {rows.map(({ group, label }) => (
+          <div className="wt-row wt-restore-group" key={group.session}>
+            <span>{label}</span>
+            <Button
+              variant="outline"
+              size="sm"
+              aria-label={'恢复' + label}
+              disabled={busy}
+              onClick={() => recover(group)}
+            >
+              恢复
+            </Button>
+          </div>
+        ))}
+      </div>
+    </Modal>
+  )
+}
+
 function Directory({
   history,
   fresh,
@@ -139,6 +245,7 @@ function Directory({
   close,
   manage,
   create,
+  deleted,
   addBot,
   records,
   capabilities,
@@ -264,6 +371,16 @@ function Directory({
           {(!term || groups.some((r) => matches(r.title))) && (
             <div className="wt-section">
               <h3>群聊</h3>
+              {!term && !!data.deletedGroups?.length && (
+                <Button
+                  size="sm"
+                  className="wt-deleted-groups"
+                  disabled={disabled}
+                  onClick={deleted}
+                >
+                  已删除群聊
+                </Button>
+              )}
               {!!groups.length && (
                 <Button size="sm" aria-label="新建群聊" title="新建群聊" onClick={create}>
                   <Glyph name="add" />
@@ -305,6 +422,7 @@ function Directory({
 
 function Team({
   ctx,
+  known,
   sessionId,
   workspace,
   api,
@@ -492,6 +610,34 @@ function Team({
       show(null)
     } else await activate(result)
   }
+  async function remove(target) {
+    await call('delete', { groupId: target.session, revision: target.revision, confirmed: true })
+    known.delete(target.session)
+    directory.delete(target.session)
+    read.delete(target.session)
+    show(null)
+    // 宿主归档当前群后可能已卸载此页，仍须切回工作区的小瓦。
+    try {
+      await activate(await api('open', { workspace, recent: recentConversation(workspace) }))
+    } catch (e) {
+      fail('群聊已删除，请重新打开 WTT Bot。' + e.message)
+    }
+  }
+  async function restore(target) {
+    const result = await call('restore', {
+      groupId: target.session,
+      revision: target.revision,
+      confirmed: true,
+    })
+    if (!active.current) return
+    show(null)
+    try {
+      await activate(result)
+    } catch (e) {
+      fail('已恢复，请在群聊列表打开。' + e.message)
+      reload()
+    }
+  }
   useEffect(() => {
     if (!data?.cards?.some((j) => j.busy)) return
     const timer = setTimeout(reload, 900)
@@ -504,6 +650,7 @@ function Team({
       {...{ data, read, current: room, pick: select, disabled: busy }}
       close={() => (modal ? show(null) : toggle(true))}
       create={() => show('create')}
+      deleted={() => show('deleted')}
       addBot={() => {
         show(null)
         open(taskPanel, { view: 'manage', create: {} })
@@ -690,11 +837,20 @@ function Team({
         </Modal>
       )}
       {modal === 'channels' && <Channels sessionId={sessionId} close={() => show(null)} />}
+      {modal === 'deleted' && (
+        <DeletedGroups
+          groups={data.deletedGroups || []}
+          restore={restore}
+          close={() => show(null)}
+        />
+      )}
       {(modal === 'edit' || modal === 'create') && (
         <GroupForm
           initial={modal === 'edit' ? room : null}
           roster={data.roster}
           submit={save}
+          remove={remove}
+          hasDraft={!!(drafts.get(sessionId)?.text || drafts.get(sessionId)?.quote)}
           close={() => show(null)}
         />
       )}
