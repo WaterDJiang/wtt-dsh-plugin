@@ -214,6 +214,7 @@ export async function fixture(t, { file = ':memory:', restore = false, configure
       new AbortController().signal,
       turn,
     )
+  state.dispatch = (...args) => hub.dispatch(...args)
   state.report = () => hub.report('a')
   return state
 }

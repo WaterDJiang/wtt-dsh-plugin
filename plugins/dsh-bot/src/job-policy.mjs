@@ -395,6 +395,11 @@ export function policy(ctx, sessions, services, settings, verifyTeam, matchesIM)
         !same(await routeFor(ctx, profile), route, ['provider', 'model', 'reasoningEffort'])
       )
         throw Error('委托的模型已更改，未继续发送')
+      if (
+        job.delegation?.requiresBackground &&
+        !same(ctx.get('agentDefaultModel')?.currentSelection(), route, ['provider', 'model'])
+      )
+        throw Error('当前模型已改变，未发送项目背景')
       if (job.source && currentHead(job) !== job.seenHead) throw Error('原稿已有新版本，需重新核对')
       progress('正在生成')
     }

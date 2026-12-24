@@ -2197,9 +2197,9 @@ function feedbackTurn(text) {
     return parts.slice(1).some((s) => revision.test(stripPrefix(s, revisionPrefix)));
   return revision.test(stripPrefix(request, revisionPrefix));
 }
-var action = /^(?:做|写|起草|列|生成|拟|整理|撰写|创作|编写|制作|输出|准备|设计|策划|交付|规划|提供|来一|出一|完成|产出|出一份|给我|只要|只需|只给我|只做|只写|我要|要一)/u;
+var action = /^(?:开发|做|写|起草|列|生成|拟|整理|撰写|创作|编写|制作|输出|准备|设计|策划|交付|规划|提供|来一|出一|完成|产出|出一份|给我|只要|只需|只给我|只做|只写|我要|要一)/u;
 var intro = /^(?:我想要?|我需要|再|先|来|只要|想要|需要|只需|仅需|仅要)[\s，,：:]*/u;
-var actionAfterSubject = /^(?:为|给|面向|针对|基于|围绕|按照?|用|从|根据|关于|把|以|请用).{1,180}?(?:写|做|拟|设计|列|制作|出一|编写|创作|生成|整理|提供|完成|交付|起草)/u;
+var actionAfterSubject = /^(?:为|给|面向|针对|基于|围绕|按照?|用|从|根据|关于|把|以|请用).{1,180}?(?:开发|写|做|拟|设计|列|制作|出一|编写|创作|生成|整理|提供|完成|交付|起草)/u;
 var compound = /(?:然后|再|最后|并且?|接着|→|->|转成|做成|到).{0,16}(?:课件|PPTX?|幻灯片)|(?:课件|PPTX?|幻灯片).{0,15}(?:然后|再|接着|最后|并且?).{0,18}(?:大纲|文章|讲稿|提纲|出题|测试题)/iu;
 function pages(goal) {
   const n = goal.normalize("NFKC").match(/([0-9]+|[零一二两三四五六七八九十百]+)\s*页/)?.[1];
@@ -2242,7 +2242,7 @@ function delegatedText(raw) {
   if (isDeck && !isOutline)
     return { kind: "lesson", ...common, pageCount: pages(visible), delegation: { type: "chain" } };
   const subject = verb.replace(
-    /(?:课程结构|教学纲要|培训课程|大纲|提纲|课件|培训|课程|教学|企业内训|PPTX?|幻灯片|小瓦|帮我|为我|给我|请|我想要?|需要|只要|只需|做|写|设计|列|一份|一个|一篇|生成|制作|整理|准备|起草|拟|规划|输出|完整|详细|直接|来|给|的|个|份|出|先|分钟|小时|[0-9\s，,。.！!：:])/gi,
+    /(?:课程结构|教学纲要|培训课程|大纲|提纲|课件|培训|课程|教学|企业内训|PPTX?|幻灯片|小瓦|帮我|为我|给我|请|我想要?|需要|只要|只需|开发|做|写|设计|列|一份|一个|一篇|生成|制作|整理|准备|起草|拟|规划|输出|完整|详细|直接|来|给|的|个|份|出|先|分钟|小时|[0-9\s，,。.！!：:])/gi,
     ""
   );
   return {
@@ -2251,6 +2251,21 @@ function delegatedText(raw) {
     delegation: { type: isOutline ? "outline" : "text" },
     ...isOutline && !subject && { needsTopic: true }
   };
+}
+function outlineFileRequest(text) {
+  if (typeof text !== "string" || text.length > 4096) return;
+  const ref = /@"([^"\r\n]+\.(?:md|txt))"/iu.exec(text);
+  if (!ref) return;
+  const instruction = text.replace(ref[0], " ").trim();
+  if (!/课程|教学|培训|授课|内训|讲师|工作坊/u.test(instruction)) return;
+  const task = delegatedText(
+    instruction.replace(
+      /(?:根据|参考|依据|结合|按照?)?(?:这个|这份|该)?(?:附件|原文件|原文)/gu,
+      "\u6839\u636E\u8D44\u6599"
+    )
+  );
+  if (task?.delegation.type !== "outline") return;
+  return { path: ref[1], task: { ...task, goal: instruction, needsTopic: false } };
 }
 
 // src/story-scope.mjs
@@ -2305,7 +2320,7 @@ function watchCommands(source, open, space, delegated = () => false) {
         space(request);
         continue;
       }
-      if (event.data.source.rpcId && (deliveryIntent(content[0].text) || projectCandidate(content[0].text) || delegated() && (delegatedText(content[0].text) || feedbackTurn(content[0].text)))) {
+      if (event.data.source.rpcId && (deliveryIntent(content[0].text) || projectCandidate(content[0].text) || delegated() && (outlineFileRequest(content[0].text) || delegatedText(content[0].text) || feedbackTurn(content[0].text)))) {
         continue;
       }
       if (nativeRequest(content[0].text) && !profileCommand(content[0].text) && !workbenchCommand(content[0].text))

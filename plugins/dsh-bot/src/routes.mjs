@@ -1,4 +1,4 @@
-import { delegatedText, feedbackTurn } from './delegation.mjs'
+import { delegatedText, feedbackTurn, outlineFileRequest } from './delegation.mjs'
 import { directiveText } from './story-scope.mjs'
 export const panels = [
   ['wtt-creation-workbench', '创作', '创作工作台'],
@@ -49,7 +49,10 @@ export function watchCommands(source, open, space, delegated = () => false) {
         event.data.source.rpcId &&
         (deliveryIntent(content[0].text) ||
           projectCandidate(content[0].text) ||
-          (delegated() && (delegatedText(content[0].text) || feedbackTurn(content[0].text))))
+          (delegated() &&
+            (outlineFileRequest(content[0].text) ||
+              delegatedText(content[0].text) ||
+              feedbackTurn(content[0].text))))
       ) {
         // 由 turnTail 展示，避免发送后自动抢占右栏。
         continue

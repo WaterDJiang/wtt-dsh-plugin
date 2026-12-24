@@ -133,10 +133,10 @@ export function feedbackTurn(text) {
 }
 
 const action =
-  /^(?:做|写|起草|列|生成|拟|整理|撰写|创作|编写|制作|输出|准备|设计|策划|交付|规划|提供|来一|出一|完成|产出|出一份|给我|只要|只需|只给我|只做|只写|我要|要一)/u
+  /^(?:开发|做|写|起草|列|生成|拟|整理|撰写|创作|编写|制作|输出|准备|设计|策划|交付|规划|提供|来一|出一|完成|产出|出一份|给我|只要|只需|只给我|只做|只写|我要|要一)/u
 const intro = /^(?:我想要?|我需要|再|先|来|只要|想要|需要|只需|仅需|仅要)[\s，,：:]*/u
 const actionAfterSubject =
-  /^(?:为|给|面向|针对|基于|围绕|按照?|用|从|根据|关于|把|以|请用).{1,180}?(?:写|做|拟|设计|列|制作|出一|编写|创作|生成|整理|提供|完成|交付|起草)/u
+  /^(?:为|给|面向|针对|基于|围绕|按照?|用|从|根据|关于|把|以|请用).{1,180}?(?:开发|写|做|拟|设计|列|制作|出一|编写|创作|生成|整理|提供|完成|交付|起草)/u
 const compound =
   /(?:然后|再|最后|并且?|接着|→|->|转成|做成|到).{0,16}(?:课件|PPTX?|幻灯片)|(?:课件|PPTX?|幻灯片).{0,15}(?:然后|再|接着|最后|并且?).{0,18}(?:大纲|文章|讲稿|提纲|出题|测试题)/iu
 function pages(goal) {
@@ -193,7 +193,7 @@ export function delegatedText(raw) {
   if (isDeck && !isOutline)
     return { kind: 'lesson', ...common, pageCount: pages(visible), delegation: { type: 'chain' } }
   const subject = verb.replace(
-    /(?:课程结构|教学纲要|培训课程|大纲|提纲|课件|培训|课程|教学|企业内训|PPTX?|幻灯片|小瓦|帮我|为我|给我|请|我想要?|需要|只要|只需|做|写|设计|列|一份|一个|一篇|生成|制作|整理|准备|起草|拟|规划|输出|完整|详细|直接|来|给|的|个|份|出|先|分钟|小时|[0-9\s，,。.！!：:])/gi,
+    /(?:课程结构|教学纲要|培训课程|大纲|提纲|课件|培训|课程|教学|企业内训|PPTX?|幻灯片|小瓦|帮我|为我|给我|请|我想要?|需要|只要|只需|开发|做|写|设计|列|一份|一个|一篇|生成|制作|整理|准备|起草|拟|规划|输出|完整|详细|直接|来|给|的|个|份|出|先|分钟|小时|[0-9\s，,。.！!：:])/gi,
     '',
   )
   return {
@@ -202,6 +202,23 @@ export function delegatedText(raw) {
     delegation: { type: isOutline ? 'outline' : 'text' },
     ...(isOutline && !subject && { needsTopic: true }),
   }
+}
+
+// 原生输入框把显式引用序列化为 @"绝对路径"。永远只解析文件之外的指令。
+export function outlineFileRequest(text) {
+  if (typeof text !== 'string' || text.length > 4096) return
+  const ref = /@"([^"\r\n]+\.(?:md|txt))"/iu.exec(text)
+  if (!ref) return
+  const instruction = text.replace(ref[0], ' ').trim()
+  if (!/课程|教学|培训|授课|内训|讲师|工作坊/u.test(instruction)) return
+  const task = delegatedText(
+    instruction.replace(
+      /(?:根据|参考|依据|结合|按照?)?(?:这个|这份|该)?(?:附件|原文件|原文)/gu,
+      '根据资料',
+    ),
+  )
+  if (task?.delegation.type !== 'outline') return
+  return { path: ref[1], task: { ...task, goal: instruction, needsTopic: false } }
 }
 
 export function reviseText(previous, text) {

@@ -707,6 +707,8 @@ export function jobs(ctx, db, sessions, services, settings, matchesIM) {
     const live = settings.binding(job.sessionId)
     if (!live.delegated || live.revision !== job.team.binding || live.readOnly || live.reviewTeam)
       throw Error('委托或项目已变化，未继续执行')
+    if (d.requiresBackground && !d.background)
+      throw Error('本次没有保留文件内容，请重新 @ 原文件并发送要求')
     if (!d.previous) return
     const prior = find(d.previous.id, job.sessionId, job.workspace)
     await rules.verifyEvidence(prior, signal)
@@ -754,7 +756,7 @@ export function jobs(ctx, db, sessions, services, settings, matchesIM) {
     }
   }
   // 只接受宿主本轮真实输入。重入和刷新均使用同一个操作编号。
-  async function dispatch(sessionId, message, signal, turn, group) {
+  async function dispatch(sessionId, message, signal, turn, group, file) {
     const rpc = message?.source?.rpcId
     if (
       message?.source?.kind !== 'user' ||
@@ -791,10 +793,15 @@ export function jobs(ctx, db, sessions, services, settings, matchesIM) {
         !live.reviewTeam &&
         !group?.guest &&
         Number.isSafeInteger(turn)
-      const direct = delegated && !group ? personalTask(sessionId, text, turn, live) : null
+      if (file && (group || !delegated || file.revision !== live.revision))
+        throw Error('会话授权已变化，请重新引用项目背景')
+      const direct =
+        file?.task || (delegated && !group ? personalTask(sessionId, text, turn, live) : null)
       if (delegated && !group && !direct && delegatedConsultation(text)) return
       const chosen =
-        (direct?.delegation.previous || direct?.delegation.clarified ? direct : intent || direct) ||
+        (file || direct?.delegation.previous || direct?.delegation.clarified
+          ? direct
+          : intent || direct) ||
         (await coordinator.decide(sessionId, workspace, text, turn, signal, group))
       if (chosen?.delegation && !delegated) throw Error('当前会话未授权这次委托，请核对成员和权限')
       if (chosen?.needsTopic) {
@@ -814,7 +821,8 @@ export function jobs(ctx, db, sessions, services, settings, matchesIM) {
         (!group || chosen.stages?.length)
       )
         chosen.delegation = { type: 'chain' }
-      if (delegated && chosen && previewRequested(group?.userText || text)) chosen.preview = true
+      if (delegated && chosen && previewRequested(file?.task.goal || group?.userText || text))
+        chosen.preview = true
       if (chosen?.delegation) chosen.delegation.preview = !!chosen.preview
       if (!chosen) return
       if (chosen.missing) throw Object.assign(Error(chosen.missing), { clarification: true })
@@ -840,6 +848,27 @@ export function jobs(ctx, db, sessions, services, settings, matchesIM) {
         )
       )
         throw Error('委托权限已变化，请核对后重新发起')
+      if (file) {
+        if (
+          job.delegation?.type !== 'outline' ||
+          job.kind !== 'writer' ||
+          job.team.stages.length ||
+          job.route.provider !== file.route?.provider ||
+          job.route.model !== file.route?.model
+        )
+          throw Error(
+            '引用文件仅用于当前会话模型。请先将创作助手和当前会话设为同一模型，再引用文件',
+          )
+        if (job.team.binding !== file.revision) throw Error('工作区已变化，请重新引用项目背景')
+        const background = await file.read()
+        signal.throwIfAborted()
+        if (settings.binding(sessionId).revision !== job.team.binding)
+          throw Error('授权已变化，未使用项目背景')
+        job.privateContext = true
+        job.delegation.requiresBackground = true
+        // 本文仅供同一轮生成。磁盘、任务详情、反馈记忆都不保存文件或路径。
+        Object.defineProperty(job.delegation, 'background', { value: background })
+      }
       job.event = rpc
       group?.check()
       if (group) {
@@ -1027,6 +1056,16 @@ export function jobs(ctx, db, sessions, services, settings, matchesIM) {
             }
           } catch (err) {
             return mark(original, 'failed', '交付结果待核对', errorText(err))
+          }
+          if (original.delegation?.requiresBackground && !original.draft) {
+            return mark(
+              original,
+              'failed',
+              '请重新引用项目背景',
+              e.clarification
+                ? '请把必需的课程主题、对象、时长和不可假设的事实补充到背景中，重新 @ 文件。'
+                : '项目背景任务未完成。请核对模型、访问权限和要求后重新 @ 文件。',
+            )
           }
           if (
             e.clarification &&
@@ -1447,6 +1486,8 @@ export function jobs(ctx, db, sessions, services, settings, matchesIM) {
       return summary(job)
     }
     if (action === 'retry' && ['interrupted', 'failed'].includes(job.phase) && !job.draft) {
+      if (job.delegation?.requiresBackground)
+        throw Error('请重新 @ 原文件并附上要求，未重复使用之前的文件')
       rules.check(job, signal)
       forgetQuestion(job)
       job.attempt++

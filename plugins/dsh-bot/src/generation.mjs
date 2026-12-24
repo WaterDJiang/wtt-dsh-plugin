@@ -200,6 +200,9 @@ export async function compose(
     guidance,
     brief && delegationInstruction(brief, final),
     separate &&
+      brief.background &&
+      '只写一个简短自检理由，控制在 60 字内，字段内容不要出现双引号。最终格式示例中的分钟值不代表本课时长。',
+    separate &&
       '最终回复格式固定。首行只写一行紧凑的 JSON 元数据，包含 title、refs 和 review，正文绝不放进 JSON。示例格式 {"title":"成品标题","refs":[],"review":{"action":"accept","reason":"核对依据","minutes":[15,30]}}。minutes 仅课程大纲需要，填实际各模块分钟数。第二行单独写 --- 。第三行起直接输出完整 Markdown 正文，自然换行，中文引号，无代码围栏，不附问卷或检查报告。仅有不可推断的关键问题时只写含 ask 的 JSON。',
   ]
     .filter(Boolean)
