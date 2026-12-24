@@ -1701,8 +1701,8 @@
         "en": "WTT Bot"
       },
       "description": {
-        "zh": "自定义小瓦的性格与分工偏好，管理专属记忆，按会话委托机器人和插件交付成果。",
-        "en": "Customize the assistant, review personal memories, and delegate work to bots and plugins per conversation."
+        "zh": "小瓦调度机器人和插件，支持私聊、群聊和任务委托。可删除群聊，恢复时保留历史和群记忆。",
+        "en": "Delegate work to bots and plugins in chats and groups. Remove a group and restore its history and shared memories."
       },
       "author": "Wattter (WTT)",
       "homepage": "https://github.com/WaterDJiang/wtt-dsh-plugin/tree/main/plugins/dsh-bot",
@@ -1757,6 +1757,19 @@
         "sortKeys": {}
       },
       "versions": [
+        {
+          "version": "0.27.0",
+          "publishTimestamp": 1798106170,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/WaterDJiang/wtt-dsh-plugin",
+            "commit": "b8d20b9939f82b7518e9a02ccd6ccdcfdc009fe9",
+            "path": "plugins/dsh-bot"
+          },
+          "engines": {
+            "dsh": ">=0.3.0-rc.2"
+          }
+        },
         {
           "version": "0.26.0",
           "publishTimestamp": 1798097856,
