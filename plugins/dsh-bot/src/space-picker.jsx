@@ -11,7 +11,15 @@ function MissingPicker({ fallback }) {
   return null
 }
 
-export function SpacePicker({ api, sessionId, open, request, clear, renderFactorySlot }) {
+export function SpacePicker({
+  api,
+  sessionId,
+  open,
+  groupOwner,
+  request,
+  clear,
+  renderFactorySlot,
+}) {
   const [state, set] = useState(null)
   const [page, view] = useState('')
   const [query, search] = useState('')
@@ -282,9 +290,11 @@ export function SpacePicker({ api, sessionId, open, request, clear, renderFactor
     ? '仅预览'
     : state?.binding.reviewTeam
       ? '交付前确认'
-      : delegated
-        ? '全权委托'
-        : '按已有授权执行'
+      : groupOwner
+        ? '群主统筹'
+        : delegated
+          ? '全权委托'
+          : '按已有授权执行'
   const permission = (title, options) => {
     const selected = title.startsWith(mode)
     return link(
@@ -444,15 +454,25 @@ export function SpacePicker({ api, sessionId, open, request, clear, renderFactor
             )}
             {page === 'permission' && (
               <>
-                <small>当前对话的文稿、课件和出题任务</small>
-                {state?.canDelegate && (
+                {groupOwner ? (
                   <>
-                    {permission('全权委托 · 小瓦代你决策、分工和验收', { delegated: true })}
-                    <small>仅本对话生效。新增费用、外发、覆盖删除和权限变更仍需确认。</small>
+                    {permission('群主统筹 · ' + groupOwner + '按已有授权交付')}
+                    <small>新增费用、外发、覆盖删除和权限变更仍需确认。</small>
+                    {permission('交付前确认 · 成品由你把关', { reviewTeam: true })}
+                  </>
+                ) : (
+                  <>
+                    <small>当前对话的文稿、课件和出题任务</small>
+                    {state?.canDelegate && (
+                      <>
+                        {permission('全权委托 · 小瓦代你决策、分工和验收', { delegated: true })}
+                        <small>仅本对话生效。新增费用、外发、覆盖删除和权限变更仍需确认。</small>
+                      </>
+                    )}
+                    {permission('按已有授权执行 · 多步创作自动交付')}
+                    {permission('交付前确认 · 多步创作只确认一次', { reviewTeam: true })}
                   </>
                 )}
-                {permission('按已有授权执行 · 多步创作自动交付')}
-                {permission('交付前确认 · 多步创作只确认一次', { reviewTeam: true })}
                 {permission('仅预览 · 禁止交付', { readOnly: true })}
               </>
             )}

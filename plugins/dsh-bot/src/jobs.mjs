@@ -114,6 +114,8 @@ function summary(job) {
       clarification: !!job.clarification,
       memoryIssue: job.memoryIssue,
     }),
+    ...(job.team?.approved && { ownerApproved: true }),
+    ...(job.chatDelivered && { chatDelivered: true }),
     groupOwner: job.groupOwner,
     ...(job.groupOwner && { usedSkills: job.usedSkills }),
     title: job.goal.slice(0, 64),
@@ -146,6 +148,16 @@ export function jobs(ctx, db, sessions, services, settings, matchesIM) {
           job.team.roomRevision
       )
         throw Error('群成员已变化，请重新核对任务')
+      if (
+        job.team.supervisor &&
+        (job.team.guest ||
+          job.channel ||
+          job.platform ||
+          db
+            .prepare("SELECT owner FROM bot_room WHERE session=? AND type='group' AND revision=?")
+            .get(job.sessionId, job.team.roomRevision)?.owner !== job.team.supervisor.id)
+      )
+        throw Error('群主或群聊已变化，请重新核对任务')
       team.verify(job)
     },
     matchesIM,
@@ -634,7 +646,8 @@ export function jobs(ctx, db, sessions, services, settings, matchesIM) {
   }
   function delegatedIntent(session, text, roomRevision) {
     const live = settings.binding(session)
-    if (!live.delegated || live.reviewTeam || live.readOnly || !mayDelegate(text)) return
+    if (!mayDelegate(text)) return
+    if (roomRevision == null && (!live.delegated || live.reviewTeam || live.readOnly)) return
     if (feedbackTurn(text)) {
       const row = db
         .prepare(
@@ -705,7 +718,10 @@ export function jobs(ctx, db, sessions, services, settings, matchesIM) {
     const d = job.delegation
     if (!d) return
     const live = settings.binding(job.sessionId)
-    if (!live.delegated || live.revision !== job.team.binding || live.readOnly || live.reviewTeam)
+    if (
+      live.revision !== job.team.binding ||
+      (!job.team.supervisor && (!live.delegated || live.readOnly || live.reviewTeam))
+    )
       throw Error('委托或项目已变化，未继续执行')
     if (d.requiresBackground && !d.background)
       throw Error('本次没有保留文件内容，请重新 @ 原文件并发送要求')
@@ -725,7 +741,7 @@ export function jobs(ctx, db, sessions, services, settings, matchesIM) {
       job.team.guest
     )
       throw Error('原稿、执行成员或模型已变化，请重新指定内容')
-    if (prior.phase === 'completed') {
+    if (prior.phase === 'completed' && !prior.chatDelivered) {
       const src = prior.receipt?.source
       if (
         !src ||
@@ -788,9 +804,7 @@ export function jobs(ctx, db, sessions, services, settings, matchesIM) {
       }
       const live = settings.binding(sessionId)
       const delegated =
-        live.delegated &&
-        !live.readOnly &&
-        !live.reviewTeam &&
+        (group ? !!group.supervisor : live.delegated && !live.readOnly && !live.reviewTeam) &&
         !group?.guest &&
         Number.isSafeInteger(turn)
       if (file && (group || !delegated || file.revision !== live.revision))
@@ -818,7 +832,7 @@ export function jobs(ctx, db, sessions, services, settings, matchesIM) {
         !chosen.delegation &&
         !chosen.market &&
         !chosen.missing &&
-        (!group || chosen.stages?.length)
+        (!group || chosen.stages?.length || group.supervisor)
       )
         chosen.delegation = { type: 'chain' }
       if (delegated && chosen && previewRequested(file?.task.goal || group?.userText || text))
@@ -830,11 +844,17 @@ export function jobs(ctx, db, sessions, services, settings, matchesIM) {
         group.check()
         chosen.members = group.members
         chosen.roomRevision = group.roomRevision
+        if (delegated) {
+          chosen.supervisor = group.supervisor
+          if (chosen.delegation && group.clarified) chosen.delegation.clarified = true
+        }
         if (group.lead) chosen.lead = group.lead
         if (settings.binding(sessionId).revision !== group.revision)
           throw Error('项目或授权已变化，请重新发起')
       }
       const job = await team.create(sessionId, workspace, rpc, chosen, signal)
+      if (job.team.supervisor && job.delegation && group.request)
+        job.team.request = group.request()
       if (
         delegated &&
         (chosen.delegation || chosen.project) &&
@@ -887,7 +907,10 @@ export function jobs(ctx, db, sessions, services, settings, matchesIM) {
       if (chosen.project) {
         if (!job.target && !chosen.boardQuestion) throw Error('请选择项目和画布，再发「继续」')
         job.project = {
-          ...(delegated && !chosen.preview && { delegated: true }),
+          ...(delegated &&
+            !chosen.preview &&
+            !live.readOnly &&
+            !live.reviewTeam && { delegated: true }),
           lead: job.botName,
           boardQuestion: chosen.boardQuestion,
           reuse: chosen.reuse,
@@ -1007,10 +1030,31 @@ export function jobs(ctx, db, sessions, services, settings, matchesIM) {
           ) {
             job.approvedAt = Date.now()
             job.automatic = true
-            mark(job, 'publishing', '小瓦正在核对成果并新建画布卡片')
+            mark(job, 'publishing', (job.groupOwner || '小瓦') + '正在核对成果并新建画布卡片')
             const receipt = await rules.publish(job, signal)
             if (current()) complete(job, receipt)
-          } else mark(job, 'review', '请核对内容和写入目标')
+          } else if (
+            job.team?.supervisor &&
+            job.delegation &&
+            !job.delegation.preview &&
+            !live.reviewTeam &&
+            !live.readOnly &&
+            !job.target &&
+            !job.follow &&
+            job.kind === 'writer' &&
+            draft.markdown &&
+            live.revision === job.team.binding
+          ) {
+            job.chatDelivered = true
+            mark(job, 'completed', '已交付到群聊，未写入画布')
+          } else
+            mark(
+              job,
+              'review',
+              live.readOnly || job.delegation?.preview
+                ? '仅预览，未写入画布'
+                : '请核对内容和写入目标',
+            )
         }
         if (current() && job.phase === 'completed' && job.follow) await handoff(job, signal)
       } catch (e) {
@@ -1072,9 +1116,24 @@ export function jobs(ctx, db, sessions, services, settings, matchesIM) {
             original.delegation &&
             !original.draft &&
             !original.delegation.clarified &&
-            !original.groupOwner &&
-            ['outline', 'text'].includes(original.delegation.type)
+            ['outline', 'text', 'chain'].includes(original.delegation.type) &&
+            (!original.groupOwner || original.team?.request)
           ) {
+            if (original.groupOwner) {
+              const { scope, goal, signature } = original.team.request
+              return atomic(db, () => {
+                original.clarification = true
+                journal.inbox.open(
+                  original.sessionId,
+                  original.workspace,
+                  original.id,
+                  'clarify',
+                  scope,
+                  { goal, signature, failedJob: original.id },
+                )
+                return mark(original, 'failed', '等待补充关键信息', errorText(e))
+              })
+            }
             rememberQuestion(
               original.sessionId,
               original.team.binding,
@@ -1108,7 +1167,8 @@ export function jobs(ctx, db, sessions, services, settings, matchesIM) {
       if (job.draft || job.team) {
         await rules.verifyEvidence(job, signal, job.phase !== 'completed')
         headVersionId = rules.currentHead(job)
-        if (job.phase === 'completed' && !rules.receipt(job)) throw Error('原交付回执不可用')
+        if (job.phase === 'completed' && !job.chatDelivered && !rules.receipt(job))
+          throw Error('原交付回执不可用')
       }
     } catch (e) {
       blocked = errorText(e)
@@ -1486,6 +1546,8 @@ export function jobs(ctx, db, sessions, services, settings, matchesIM) {
       return summary(job)
     }
     if (action === 'retry' && ['interrupted', 'failed'].includes(job.phase) && !job.draft) {
+      if (job.groupOwner && job.clarification)
+        throw Error('请从本群待办补充关键信息，已处理的委托不会重复执行')
       if (job.delegation?.requiresBackground)
         throw Error('请重新 @ 原文件并附上要求，未重复使用之前的文件')
       rules.check(job, signal)

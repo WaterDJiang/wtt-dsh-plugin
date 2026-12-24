@@ -998,8 +998,10 @@
   gap:8px;
 }
 .wb-tasks .wt-turn-task details {margin:4px 0 10px}
-.wt-turn-task summary {cursor:pointer;min-height:32px;line-height:32px;color:var(--wt-blue);overflow-wrap:anywhere}
-.wt-turn-task summary:focus-visible {outline:2px solid var(--wt-blue);outline-offset:2px}
+.wt-chat .wt-discussion {margin:-12px 0 20px 16px;font-size:14px}
+.wt-turn-task .wt-process {margin-block-start:8px}
+.wt-turn-task summary,.wt-chat .wt-discussion > summary {cursor:pointer;min-height:32px;line-height:32px;color:var(--wt-blue);overflow-wrap:anywhere}
+.wt-turn-task summary:focus-visible,.wt-chat .wt-discussion > summary:focus-visible {outline:2px solid var(--wt-blue);outline-offset:2px}
 .wt-turn-task .wt-step-actions button {max-width:100%;white-space:normal;overflow-wrap:anywhere;height:auto;min-height:32px}
 .wt-turn-task details>small {display:block;overflow-wrap:anywhere}
 .wt-turn-task .wt-batches {

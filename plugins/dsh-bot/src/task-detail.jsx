@@ -13,6 +13,11 @@ const states = {
   interrupted: '已中断',
   cancelled: '已取消',
 }
+function statusLabel(job) {
+  if (job.chatDelivered) return '已交付到群聊'
+  if (job.groupOwner && job.clarification) return '待补充'
+  return states[job.phase]
+}
 const when = new Intl.DateTimeFormat('zh-CN', {
   month: 'numeric',
   day: 'numeric',
@@ -23,7 +28,7 @@ const when = new Intl.DateTimeFormat('zh-CN', {
 export function History({ rows, showJob, onNew }) {
   const [query, filter] = useState('')
   const list = rows?.filter((j) =>
-    [j.title, j.botName, states[j.phase], j.number && 'V' + j.number]
+    [j.title, j.groupOwner, j.botName, statusLabel(j), j.number && 'V' + j.number]
       .filter(Boolean)
       .join(' ')
       .toLowerCase()
@@ -50,10 +55,11 @@ export function History({ rows, showJob, onNew }) {
             <button type="button" className="wb-history" key={j.id} onClick={() => showJob(j.id)}>
               <span className="wb-row">
                 <strong>{j.title}</strong>
-                <span data-state={j.phase}>{states[j.phase]}</span>
+                <span data-state={j.phase}>{statusLabel(j)}</span>
               </span>
               <small>
                 {[
+                  j.groupOwner && j.groupOwner !== j.botName && j.groupOwner + '统筹',
                   j.botName,
                   j.number && 'V' + j.number,
                   j.kind === 'exam' && j.count && j.count + ' 题',
@@ -241,19 +247,23 @@ export function Detail({
           ‹ 任务列表
         </Btn>
         <span role="status" data-state={phase}>
-          {states[phase]}
+          {statusLabel(job)}
         </span>
       </div>
       <Block title={draft?.title || job.goal}>
         <p className="wb-meta">
-          {[job.delegator?.name, job.botName].filter(Boolean).join(' → ')}
+          {[job.groupOwner, job.delegator?.name, job.botName]
+            .filter((n, i, a) => n && a.indexOf(n) === i)
+            .join(' → ')}
           {lesson ? ' · ' + job.pageCount + ' 页' : exam ? ' · ' + job.count + ' 题' : ''}
           {job.preview?.editable && !done ? ' · 已核验可编辑 PPTX' : ''}
         </p>
-        <p>
-          {job.target ? job.target.projectName + ' / ' + job.target.title : '预览 · 尚未指定画布'}
-          {exam ? ' → ' + job.course.name : ''}
-        </p>
+        {!job.chatDelivered && !(job.groupOwner && job.clarification) && (
+          <p>
+            {job.target ? job.target.projectName + ' / ' + job.target.title : '预览 · 尚未指定画布'}
+            {exam ? ' → ' + job.course.name : ''}
+          </p>
+        )}
         {source && <Source source={source} jump={jump} examJobId={done && exam ? id : null} />}
         {!!job.skippedSkills?.length && (
           <small role="status">
@@ -283,10 +293,12 @@ export function Detail({
           </div>
         </details>
         {job.dispatch?.steps.length > 0 && (
-          <section className="wb-steps" aria-label="小瓦分工">
+          <section className="wb-steps" aria-label={(job.groupOwner || '小瓦') + '分工'}>
             <strong>
-              小瓦分工 ·{' '}
-              {job.dispatch.automatic || (!done && phase === 'generating' && job.dispatch.auto)
+              {job.groupOwner || '小瓦'}分工 ·{' '}
+              {job.chatDelivered ||
+              job.dispatch.automatic ||
+              (!done && phase === 'generating' && job.dispatch.auto)
                 ? '自动交付'
                 : done
                   ? '确认交付'
@@ -359,7 +371,7 @@ export function Detail({
           </small>
         ))}
       </Block>
-      {done && receipt && (
+      {done && receipt && !job.chatDelivered && (
         <Block title={job.step}>
           <p>
             {exam
@@ -447,7 +459,7 @@ export function Detail({
           />
         </Block>
       )}
-      {!done && !writing && phase !== 'cancelled' && (
+      {!done && !writing && phase !== 'cancelled' && !(job.groupOwner && job.clarification) && (
         <div className="wb-foot wb-stack">
           {fresh && job.revise ? (
             <ErrorText>已有更新，不能从旧版本追加</ErrorText>

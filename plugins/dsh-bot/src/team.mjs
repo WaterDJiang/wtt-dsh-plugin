@@ -571,7 +571,8 @@ export function team(ctx, db, sessions, services, settings, tasks) {
           signature: plan.signature,
         }
       : undefined
-    const delegated = localGroup && settings.binding(session).delegated === true
+    // 群主负责内容取舍。能否写入仍由绑定、任务和原插件分别检查。
+    const delegated = localGroup
     const recognize = delegated ? delegatedText : undefined
     const held = localGroup && waitForConfirmation(text, room, roster, recognize)
     const key = localGroup && scopeKey(room, roster)
@@ -631,7 +632,8 @@ export function team(ctx, db, sessions, services, settings, tasks) {
       answer = open[0]
     }
     // 只有紧邻的一条待补主题委托能接收没有“主题是…”前缀的短回答。
-    const topic = delegated && open.length === 1 && open[0].data.needsTopic
+    const topic =
+      delegated && open.length === 1 && (open[0].data.needsTopic || open[0].data.failedJob)
     if (
       topic &&
       !answer &&
@@ -645,7 +647,12 @@ export function team(ctx, db, sessions, services, settings, tasks) {
       const last = db
         .prepare('SELECT * FROM bot_post WHERE session=? ORDER BY seq DESC LIMIT 1')
         .get(session)
-      if (last?.status === 'done' && unpack(last).pending?.questionId === open[0].id)
+      if (
+        last?.status === 'done' &&
+        (open[0].data.failedJob
+          ? unpack(last).jobId === open[0].data.failedJob
+          : unpack(last).pending?.questionId === open[0].id)
+      )
         answer = open[0]
     }
     let resumed
@@ -743,7 +750,38 @@ export function team(ctx, db, sessions, services, settings, tasks) {
             services,
             { ...p, text: requestText },
             delegated
-              ? (goal) => redo || tasks.delegatedIntent(session, goal, room.revision)
+              ? (goal) => {
+                  const job = redo || tasks.delegatedIntent(session, goal, room.revision)
+                  if (
+                    !job?.needsTopic ||
+                    open.length ||
+                    answer ||
+                    plan.tagged.some((b) => !room.members.includes(b.id))
+                  )
+                    return job
+                  // 仅沿用紧邻的用户主题声明。同一群、同一绑定，不从模型、引用和外部渠道补事实。
+                  const row = db
+                    .prepare(
+                      "SELECT data FROM bot_post WHERE session=? AND stage='user' AND status='done' AND created>? ORDER BY seq DESC LIMIT 1",
+                    )
+                    .get(session, Date.now() - 3600000)
+                  const prior = row && JSON.parse(row.data)
+                  const subject = prior?.text?.match(
+                    /^(?:这次|本次|这门课的)?(?:课程主题|主题|题目|课题)(?:是|为|叫|定为|[：:])\s*([\p{Script=Han}A-Za-z0-9 、·]{2,80})[。！!]?$/u,
+                  )?.[1]
+                  if (
+                    !subject ||
+                    !topicReply(subject) ||
+                    !prior.scope ||
+                    prior.scope.room !== room.revision ||
+                    prior.scope.revision !== stamp.revision ||
+                    prior.channel ||
+                    prior.quote ||
+                    prior.memoryInput
+                  )
+                    return job
+                  return { ...job, goal: job.goal + '\n课程主题：' + subject, needsTopic: false }
+                }
               : undefined,
           )
         : {}
@@ -906,6 +944,17 @@ export function team(ctx, db, sessions, services, settings, tasks) {
     if (work && delegated) {
       work.userText = withoutMentions(text, plan.tagged).replace(/^小瓦[，,：:\s]+/u, '')
       work.userTurn = turn
+      if (work.supervisor && !work.guest) {
+        work.clarified = answer?.kind === 'clarify'
+        if (!work.clarified && !intent && !work.chain?.delegation?.previous) {
+          // 选择唯一画布后绑定版本可能改变。只续接本次用户原话，不从机器人回复提取指令。
+          work.request = () => ({
+            goal: requestText,
+            signature: planTurn(room, roster, requestText, false).signature,
+            scope: scopeKey(room, roster),
+          })
+        }
+      }
     }
     if (
       work?.project &&
@@ -1334,7 +1383,7 @@ export function team(ctx, db, sessions, services, settings, tasks) {
       try {
         const result = await tasks.dispatchGroup(
           session,
-          answer?.data.root || answer?.origin || turn,
+          answer?.data.failedJob ? turn : answer?.data.root || answer?.origin || turn,
           first,
           { ...work, check },
           signal,
@@ -1361,7 +1410,7 @@ export function team(ctx, db, sessions, services, settings, tasks) {
             }
         if (result.id && !work.guest && !changesOriginal(requestText))
           note.repeat = { key: scopeKey(room, botList(workspace)), goal: requestText }
-        if (result.clarify && !work.guest && (!resumed || resumed.held)) {
+        if (result.clarify && !work.guest && !work.clarified && (!resumed || resumed.held)) {
           note.text = result.error
           const original = planTurn(room, roster, requestText, false)
           note.pending = {

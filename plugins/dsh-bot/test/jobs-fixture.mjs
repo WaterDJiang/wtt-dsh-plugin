@@ -61,6 +61,15 @@ export async function fixture(t, { file = ':memory:', restore = false, configure
               }
               return
             }
+            if (data.task === 'wtt-owner-review') {
+              yield {
+                type: 'text-delta',
+                text: JSON.stringify(
+                  state.ownerReview?.(data) || { action: 'accept', reason: '核对完整' },
+                ),
+              }
+              return
+            }
             if (data.task === 'wtt-plan') {
               const steps = data.stages.map((stage, i) => ({
                 instruction: '只做' + stage,
@@ -87,6 +96,10 @@ export async function fixture(t, { file = ':memory:', restore = false, configure
               text: JSON.stringify({
                 title: '会议',
                 markdown: data.assignment?.step || '示例',
+                ...(data.assignment?.final &&
+                  data.delegation?.owner && {
+                    review: { action: 'accept', reason: '核对任务要求' },
+                  }),
                 ...state.result?.(data),
                 refs,
                 pages,

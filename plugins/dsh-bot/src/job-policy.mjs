@@ -90,9 +90,8 @@ export function policy(ctx, sessions, services, settings, verifyTeam, matchesIM)
       if (
         job.delegation &&
         (!job.draft || job.automatic || job.channel || job.platform) &&
-        (live.delegated !== true ||
-          live.readOnly ||
-          live.reviewTeam ||
+        ((!job.team?.supervisor && (live.delegated !== true || live.readOnly || live.reviewTeam)) ||
+          (job.automatic && (live.readOnly || live.reviewTeam)) ||
           live.revision !== job.team?.binding ||
           job.platform ||
           job.channel)
@@ -344,7 +343,11 @@ export function policy(ctx, sessions, services, settings, verifyTeam, matchesIM)
             job,
             signal,
           )
-    if (job.delegation && services.memory?.preferences) {
+    if (
+      job.delegation &&
+      services.memory?.preferences &&
+      (!job.team?.supervisor || settings.binding(job.sessionId).delegated)
+    ) {
       // 当前对话的偏好只交给最终执笔人，不随成员分工跨模型传递。群内不再重复召回。
       if (
         job.assignment?.final &&
@@ -409,6 +412,7 @@ export function policy(ctx, sessions, services, settings, verifyTeam, matchesIM)
       signal,
       job.goal + ' ' + (job.assignment?.instruction || ''),
       job.delegation && {
+        owner: job.groupOwner,
         outline: job.delegation.type === 'outline' || job.assignment?.step === '大纲',
       },
     )

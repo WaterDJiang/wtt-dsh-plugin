@@ -43,12 +43,13 @@ export function mentions(text, members, onMatch, native = false) {
   return found
 }
 
-export function withoutMentions(text, members) {
+export function withoutMentions(text, members, joinNames = false) {
   let clean = '',
     last = 0
   try {
     mentions(text, members, (start, length) => {
-      clean += text.slice(last, start)
+      const between = text.slice(last, start)
+      if (!joinNames || !last || !/^\s*[和与及]\s*$/u.test(between)) clean += between
       last = start + length
     })
   } catch {
@@ -57,12 +58,13 @@ export function withoutMentions(text, members) {
   return (clean + text.slice(last)).replace(/^[，,、：:\s]+/u, '')
 }
 
-function teamwork(request) {
-  const action = request.replace(/^(?:(?:请|帮我|麻烦|一下|群主[，, ]*){0,4})/u, '')
+function teamwork(request, named = false) {
+  const action = request.replace(/^(?:(?:请|帮我|麻烦|一下|群主[，, ]*){0,4})/u, '').trimStart()
   if (/^(?:不用|不必|先别|不要|别|取消|禁止)/u.test(action)) return false
-  if (/^(?:开启|开始|进行|发起)(?:一次)?(?:团队协作|团队研讨|集体讨论|全员讨论)/u.test(action))
-    return true
   if (/^先(?:请|让|组织|安排)?(?:大家|全组|团队|各位)?(?:一起)?(?:研讨|讨论)/u.test(action))
+    return true
+  if (named) return false
+  if (/^(?:开启|开始|进行|发起)(?:一次)?(?:团队协作|团队研讨|集体讨论|全员讨论)/u.test(action))
     return true
   const team = action.match(
     /^(?:(?:让|召集|组织|安排|带领|邀请|叫上|带着|指派|协调|发动)(?:一下)?)?(?:大家|各位|全体成员|所有成员|每位成员|团队|全组|全员|各个助手|群成员)[，, ]*(?:请)?/u,
@@ -199,19 +201,20 @@ export function planTurn(room, roster, text, collaborate, channel = false) {
       if (id) tagged = members.filter((b) => b.id === id && b.enabled)
     }
   }
+  const named = tagged.some((b) => b !== owner)
   const together =
     (group || main) &&
     !blocked &&
     (collaborate === true ||
       (collaborate !== false &&
-        (!tagged.length || (tagged.length === 1 && tagged[0] === owner)) &&
-        teamwork(request)))
+        (named
+          ? group &&
+            !channel &&
+            teamwork(withoutMentions(/^[@＠]/.test(raw) ? raw : request, tagged, true), true)
+          : teamwork(request))))
   const selected = together
     ? [...new Set([...members, ...tagged])].filter(
-        (b) =>
-          b !== owner &&
-          (!main || b.enabled) &&
-          (!tagged.some((t) => t !== owner) || tagged.includes(b)),
+        (b) => b !== owner && (!main || b.enabled) && (!named || tagged.includes(b)),
       )
     : tagged.length
       ? tagged
@@ -233,6 +236,10 @@ export function planTurn(room, roster, text, collaborate, channel = false) {
       room.revision,
       together,
       ...participants.map((b) => [b.id, b.revision]),
+      // 点名成员时，群主不计入回复次数，但仍须核对负责本次调度的群主版本。
+      ...(group && !channel && owner && !participants.includes(owner)
+        ? [['owner', owner.id, owner.revision]]
+        : []),
     ]),
   }
 }

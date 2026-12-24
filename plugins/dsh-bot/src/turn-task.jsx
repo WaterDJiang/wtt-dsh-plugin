@@ -13,6 +13,15 @@ const labels = {
   completed: '已交付',
   blocked: '未开始',
 }
+function TaskProcess({ fold, children }) {
+  if (!fold) return children
+  return (
+    <details className="wt-process">
+      <summary>执行过程</summary>
+      {children}
+    </details>
+  )
+}
 function Step({ done, title, detail, run }) {
   return (
     <button className="wt-step" type="button" disabled={!run} onClick={run}>
@@ -131,10 +140,11 @@ function DelegatedResult({ job, api, sessionId }) {
 export function TurnTask({ job, open, api, sessionId, reload }) {
   const [error, fail] = useState('')
   const [busy, lock] = useState(false)
+  const owner = job.groupOwner || '小瓦'
   if (job.clarification)
     return (
-      <article className="wt-turn-task">
-        <b>小瓦</b>
+      <article className="wt-turn-task" aria-label={owner + '任务进度'}>
+        <b>{owner}</b>
         <p>{job.error}</p>
       </article>
     )
@@ -151,7 +161,8 @@ export function TurnTask({ job, open, api, sessionId, reload }) {
   const done = phase === 'completed'
   const target = child || job
   const label = job.delegated === 'outline' ? '大纲' : job.kind === 'writer' ? '文稿' : '课件'
-  const showResult = job.delegated && job.kind === 'writer' && (done || phase === 'review')
+  const showResult =
+    (job.delegated || job.chatDelivered) && job.kind === 'writer' && (done || phase === 'review')
   const details = (item) => open(taskPanel, { view: 'history', jobId: item.id })
   async function pause() {
     lock(true)
@@ -181,39 +192,41 @@ export function TurnTask({ job, open, api, sessionId, reload }) {
   }
   const problem = error || target.error || follow?.error
   return (
-    <article className="wt-turn-task" aria-label="小瓦任务进度" data-state={target.phase}>
+    <article className="wt-turn-task" aria-label={owner + '任务进度'} data-state={target.phase}>
       <div className="wt-plan-heading">
         <b>
-          {phase === 'blocked'
-            ? '小瓦'
-            : follow
-              ? '课件与练习'
-              : job.delegated
-                ? '小瓦 · ' + (job.amended ? '修订' : '') + label
-                : label + '制作'}
+          {job.groupOwner
+            ? owner + ' · ' + (follow ? '课件与练习' : (job.amended ? '修订' : '') + label)
+            : phase === 'blocked'
+              ? '小瓦'
+              : follow
+                ? '课件与练习'
+                : job.delegated
+                  ? '小瓦 · ' + (job.amended ? '修订' : '') + label
+                  : label + '制作'}
         </b>
         <span role="status">
-          {job.paused
-            ? '已请求暂停，当前步骤结束后生效'
-            : done && follow && !child
-              ? job.busy
-                ? '正在交接'
-                : '待接续'
-              : child?.phase === 'review'
-                ? '待确认入库'
-                : labels[target.phase]}
+          {job.chatDelivered
+            ? '已交付到群聊'
+            : job.paused
+              ? '已请求暂停，当前步骤结束后生效'
+              : done && follow && !child
+                ? job.busy
+                  ? '正在交接'
+                  : '待接续'
+                : child?.phase === 'review'
+                  ? '待确认入库'
+                  : labels[target.phase]}
         </span>
       </div>
+      {job.groupOwner && !showResult && job.outputTitle && <strong>{job.outputTitle}</strong>}
       {showResult && <DelegatedResult job={job} api={api} sessionId={sessionId} />}
       {job.memoryIssue && <small role="alert">{job.memoryIssue}</small>}
-      {job.groupOwner && (
-        <small>
-          {job.groupOwner} → {job.botName}
-          {job.usedSkills?.length ? ' · ' + job.usedSkills.join('、') : ''}
-        </small>
-      )}
       {phase !== 'blocked' && (
-        <>
+        <TaskProcess fold={job.groupOwner}>
+          {job.groupOwner && !!job.usedSkills?.length && (
+            <small>已加载技能 · {job.usedSkills.join('、')}</small>
+          )}
           {job.library && (
             <Step
               done={job.sources > 0}
@@ -242,21 +255,26 @@ export function TurnTask({ job, open, api, sessionId, reload }) {
           <Step
             done={done || job.phase === 'review'}
             title={
-              showResult
-                ? done
-                  ? '已核对并新建画布卡片'
-                  : '正文已就绪，未写入画布'
-                : '制作' + label + (job.pageCount ? ' · ' + job.pageCount + ' 页' : '')
+              job.chatDelivered
+                ? '完成' + label
+                : showResult
+                  ? done
+                    ? '已核对并新建画布卡片'
+                    : '正文已就绪，未写入画布'
+                  : '制作' + label + (job.pageCount ? ' · ' + job.pageCount + ' 页' : '')
             }
             detail={[
               job.botName,
-              done ? 'V' + job.number : job.step,
-              job.destination || '仅生成预览',
+              done ? job.number && 'V' + job.number : job.step,
+              !job.chatDelivered && (job.destination || (phase === 'review' && '仅生成预览')),
             ]
               .filter(Boolean)
               .join(' · ')}
             run={() => details(job)}
           />
+          {job.ownerApproved && (
+            <Step done title="验收通过" detail={job.groupOwner} run={() => details(job)} />
+          )}
           {follow && (
             <Step
               done={child?.phase === 'review' || child?.phase === 'completed'}
@@ -273,19 +291,19 @@ export function TurnTask({ job, open, api, sessionId, reload }) {
               run={child ? () => details(child) : undefined}
             />
           )}
-        </>
-      )}
-      {job.phase !== 'blocked' && (
-        <details className="wt-reason">
-          <summary>选用依据</summary>
-          {job.library && <p>只查课件机器人已授权的资料库，引用可在课件详情中核对。</p>}
-          {job.stock && <p>使用当前选择的本地行情快照。交易日与周期见任务详情。</p>}
-          <p>
-            {job.kind === 'lesson' ? '工作台生成可编辑 PPT。' : '工作台接收文稿。'}
-            {job.auto ? '按当前项目已有授权新建画布卡片。' : '确认交付前，内容留在预览。'}
-          </p>
-          {job.follow && <p>命题助手只读已交付的课件版本，入库前可逐题查看原文。</p>}
-        </details>
+          {!job.chatDelivered && (
+            <details className="wt-reason">
+              <summary>选用依据</summary>
+              {job.library && <p>只查课件机器人已授权的资料库，引用可在课件详情中核对。</p>}
+              {job.stock && <p>使用当前选择的本地行情快照。交易日与周期见任务详情。</p>}
+              <p>
+                {job.kind === 'lesson' ? '工作台生成可编辑 PPT。' : '工作台接收文稿。'}
+                {job.auto ? '按当前项目已有授权新建画布卡片。' : '确认交付前，内容留在预览。'}
+              </p>
+              {job.follow && <p>命题助手只读已交付的课件版本，入库前可逐题查看原文。</p>}
+            </details>
+          )}
+        </TaskProcess>
       )}
       {problem && <p role="alert">{problem}</p>}
       <div className="wt-step-actions">
@@ -302,7 +320,7 @@ export function TurnTask({ job, open, api, sessionId, reload }) {
                 {job.paused ? '继续' : '暂停后续步骤'}
               </Button>
             )}
-            {done && (
+            {done && !job.chatDelivered && (
               <Button size="sm" disabled={busy} onClick={visit}>
                 在画布中查看
               </Button>
@@ -338,11 +356,14 @@ function PlanProblem({ job, back, busy, error, open, retry }) {
   return (
     <article
       className="wt-turn-task wt-plan-problem"
-      aria-label="小瓦任务进度"
+      aria-label={(job.groupOwner || '小瓦') + '任务进度'}
       data-state={back ? undefined : 'failed'}
     >
       <div className="wt-plan-heading">
-        <b>{step ? step + '超出委托范围' : '计划需要调整'}</b>
+        <b>
+          {job.groupOwner && job.groupOwner + ' · '}
+          {step ? step + '超出委托范围' : '计划需要调整'}
+        </b>
         <span role="status">画布未改动</span>
       </div>
       <small>{job.destination}</small>
@@ -428,6 +449,16 @@ export function ProjectCard({ job, open, call, reload, back }) {
     phase !== 'review' &&
     project.steps.length >= 3 &&
     project.steps.every((s) => kinds[s.outputKind] && s.items?.length)
+  const fold = job.groupOwner && !back
+  // 确认前要能看清计划，已交付的原稿链接和需手动处理的步骤也留在卡面。
+  const inProcess = (step) =>
+    fold &&
+    !numbered &&
+    phase !== 'review' &&
+    !step.outputs.length &&
+    !step.interaction &&
+    !step.canFill &&
+    step.state !== 'blocked'
   const paused = project.state === 'paused'
   async function doAction(action, output, sourceJob, supplement) {
     if (busy) return
@@ -475,11 +506,14 @@ export function ProjectCard({ job, open, call, reload, back }) {
   return (
     <article
       className="wt-turn-task"
-      aria-label="小瓦任务进度"
+      aria-label={(job.groupOwner || '小瓦') + '任务进度'}
       data-state={back ? undefined : phase}
     >
       <div className="wt-plan-heading">
-        <b>{project.title || '小小瓦 · 创作工作台'}</b>
+        <b>
+          {job.groupOwner && job.groupOwner + ' · '}
+          {project.title || (job.groupOwner ? '创作工作台' : '小小瓦 · 创作工作台')}
+        </b>
         <span role="status" data-state={back ? phase : undefined}>
           {paused
             ? '已暂停'
@@ -506,12 +540,6 @@ export function ProjectCard({ job, open, call, reload, back }) {
           .join(' · ')}
       </small>
       {back && job.supplement && <p>补充要求 · {job.supplement}</p>}
-      {(back || job.groupOwner) && (
-        <p>
-          {job.groupOwner || '小瓦'} · {project.lead} · 小小瓦
-        </p>
-      )}
-      {!!job.usedSkills?.length && <small>规划已加载 · {job.usedSkills.join('、')}</small>}
       {project.boards && !job.blocked && phase === 'review' && (
         <div className="wt-step-actions" role="group" aria-label="选择本次交付画布">
           {project.boards.map((b) => (
@@ -552,65 +580,89 @@ export function ProjectCard({ job, open, call, reload, back }) {
           ))}
         </div>
       )}
-      {(project.inputs?.length > 0 || project.model) && !job.blocked && (
-        <details>
-          <summary>
-            {[
-              project.inputs?.length && '沿用 ' + project.inputs.length + ' 张原稿',
-              project.model && '规划模型 ' + project.model,
-            ]
-              .filter(Boolean)
-              .join(' · ')}
-          </summary>
-          {project.inputs?.map((r) => (
-            <Step
-              key={r.versionId}
-              done
-              title={'剧本 · 第 ' + r.items.join('、') + ' 条'}
-              detail={'V' + r.number}
-              run={() => doAction('job', r)}
-            />
-          ))}
-          {project.steps.map((s, i) => (
-            <React.Fragment key={i}>
-              <small>
-                第 {i + 1} 步 ·{' '}
-                {[
-                  s.worker,
-                  s.items?.length && range(s.items),
-                  s.model?.model && '指定 ' + s.model.model,
-                  s.skills?.length && '所选技能 ' + s.skills.join('、'),
+      <TaskProcess fold={fold}>
+        {(back || job.groupOwner) && (
+          <p>
+            {job.groupOwner || '小瓦'} · {project.lead} · 小小瓦
+          </p>
+        )}
+        {!!job.usedSkills?.length && <small>规划已加载 · {job.usedSkills.join('、')}</small>}
+        {fold &&
+          project.steps
+            .filter(inProcess)
+            .map((step, index) => (
+              <Step
+                key={step.stepId || index}
+                done={step.state === 'done'}
+                title={step.title}
+                detail={[
+                  step.worker,
+                  step.state === 'working' ? '执行中' : step.state === 'checking' ? '验收中' : null,
                 ]
                   .filter(Boolean)
                   .join(' · ')}
-              </small>
-              {numbered && !!s.skipped?.length && (
-                <small>未使用的技能 · {s.skipped.join('、')}</small>
-              )}
-              {s.executions?.map((e) => (
-                <small key={e.taskId}>
+              />
+            ))}
+        {(project.inputs?.length > 0 || project.model) && !job.blocked && (
+          <details>
+            <summary>
+              {[
+                project.inputs?.length && '沿用 ' + project.inputs.length + ' 张原稿',
+                project.model && '规划模型 ' + project.model,
+              ]
+                .filter(Boolean)
+                .join(' · ')}
+            </summary>
+            {project.inputs?.map((r) => (
+              <Step
+                key={r.versionId}
+                done
+                title={'剧本 · 第 ' + r.items.join('、') + ' 条'}
+                detail={'V' + r.number}
+                run={() => doAction('job', r)}
+              />
+            ))}
+            {project.steps.map((s, i) => (
+              <React.Fragment key={i}>
+                <small>
+                  第 {i + 1} 步 ·{' '}
                   {[
-                    e.models?.length &&
-                      '实际模型 ' + e.models.map((m) => m.provider + '/' + m.model).join('、'),
-                    e.loaded?.length && '已加载 ' + e.loaded.join('、'),
-                    e.returned?.length && '工具已返回 ' + e.returned.join('、'),
+                    s.worker,
+                    s.items?.length && range(s.items),
+                    s.model?.model && '指定 ' + s.model.model,
+                    s.skills?.length && '所选技能 ' + s.skills.join('、'),
                   ]
                     .filter(Boolean)
                     .join(' · ')}
                 </small>
-              ))}
-            </React.Fragment>
-          ))}
-        </details>
-      )}
-      {!!job.quotes?.length && (
-        <details>
-          <summary>已核对的资料摘录</summary>
-          {job.quotes.map((quote, i) => (
-            <p key={i}>{quote}</p>
-          ))}
-        </details>
-      )}
+                {(numbered || inProcess(s)) && !!s.skipped?.length && (
+                  <small>未使用的技能 · {s.skipped.join('、')}</small>
+                )}
+                {s.executions?.map((e) => (
+                  <small key={e.taskId}>
+                    {[
+                      e.models?.length &&
+                        '实际模型 ' + e.models.map((m) => m.provider + '/' + m.model).join('、'),
+                      e.loaded?.length && '已加载 ' + e.loaded.join('、'),
+                      e.returned?.length && '工具已返回 ' + e.returned.join('、'),
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </small>
+                ))}
+              </React.Fragment>
+            ))}
+          </details>
+        )}
+        {!!job.quotes?.length && (
+          <details>
+            <summary>已核对的资料摘录</summary>
+            {job.quotes.map((quote, i) => (
+              <p key={i}>{quote}</p>
+            ))}
+          </details>
+        )}
+      </TaskProcess>
       {numbered ? (
         <NumberedProgress
           steps={project.steps}
@@ -619,48 +671,51 @@ export function ProjectCard({ job, open, call, reload, back }) {
           visit={(o) => doAction('job', o)}
         />
       ) : (
-        project.steps.map((s, i) => (
-          <React.Fragment key={i}>
-            <Step
-              done={s.state === 'done'}
-              title={s.title + (s.items?.length ? ' · 第 ' + s.items.join('、') + ' 条' : '')}
-              detail={[
-                s.worker,
-                s.verified?.length && '已核 ' + s.verified.length + '/' + s.items.length,
-                s.outputs[0]?.items?.length > 0 &&
-                  s.outputs.length > 1 &&
-                  '第 ' + s.outputs[0].items.join('、') + ' 条',
-                s.interaction
-                  ? '待处理'
-                  : s.state === 'working'
-                    ? '执行中'
-                    : s.state === 'blocked'
-                      ? '需处理'
-                      : s.state === 'checking'
-                        ? '验收中'
-                        : s.outputs.length
-                          ? 'V' + s.outputs[0].number
-                          : '待执行',
-              ]
-                .filter(Boolean)
-                .join(' · ')}
-              run={s.outputs.length ? () => doAction('job', s.outputs[0]) : undefined}
-            />
-            {s.outputs.slice(1).map((o, n) => (
-              <Button key={o.versionId} size="sm" onClick={() => doAction('job', o)}>
-                {o.items?.length ? '第 ' + o.items.join('、') + ' 条' : '成果 ' + (n + 2)} · V
-                {o.number}
-              </Button>
-            ))}
-            {!!s.skipped?.length && <small>未使用的技能 · {s.skipped.join('、')}</small>}
-            {job.instructions?.[i] && (
-              <details>
-                <summary>步骤要求</summary>
-                <p>{job.instructions[i]}</p>
-              </details>
-            )}
-          </React.Fragment>
-        ))
+        project.steps.map(
+          (s, i) =>
+            !inProcess(s) && (
+              <React.Fragment key={i}>
+                <Step
+                  done={s.state === 'done'}
+                  title={s.title + (s.items?.length ? ' · 第 ' + s.items.join('、') + ' 条' : '')}
+                  detail={[
+                    s.worker,
+                    s.verified?.length && '已核 ' + s.verified.length + '/' + s.items.length,
+                    s.outputs[0]?.items?.length > 0 &&
+                      s.outputs.length > 1 &&
+                      '第 ' + s.outputs[0].items.join('、') + ' 条',
+                    s.interaction
+                      ? '待处理'
+                      : s.state === 'working'
+                        ? '执行中'
+                        : s.state === 'blocked'
+                          ? '需处理'
+                          : s.state === 'checking'
+                            ? '验收中'
+                            : s.outputs.length
+                              ? 'V' + s.outputs[0].number
+                              : '待执行',
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
+                  run={s.outputs.length ? () => doAction('job', s.outputs[0]) : undefined}
+                />
+                {s.outputs.slice(1).map((o, n) => (
+                  <Button key={o.versionId} size="sm" onClick={() => doAction('job', o)}>
+                    {o.items?.length ? '第 ' + o.items.join('、') + ' 条' : '成果 ' + (n + 2)} · V
+                    {o.number}
+                  </Button>
+                ))}
+                {!!s.skipped?.length && <small>未使用的技能 · {s.skipped.join('、')}</small>}
+                {job.instructions?.[i] && (
+                  <details>
+                    <summary>步骤要求</summary>
+                    <p>{job.instructions[i]}</p>
+                  </details>
+                )}
+              </React.Fragment>
+            ),
+        )
       )}
       {(error || job.blocked || job.error) && (
         <p role="alert">{error || job.blocked || job.error}</p>

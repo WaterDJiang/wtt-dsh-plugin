@@ -2,7 +2,7 @@ import { directiveText } from './story-scope.mjs'
 import { planTurn, withoutMentions, conversationText } from './team-routing.mjs'
 import { deliveryIntent, projectCandidate, taskCommand } from './routes.mjs'
 import { taskKinds, forTask } from './profiles.mjs'
-import { delegatedConsultation, delegationDirective } from './delegation.mjs'
+import { delegatedConsultation, delegationDirective, withoutRoutineChecks } from './delegation.mjs'
 
 export const changesOriginal = (text) =>
   /清除|清空|清理掉|删掉|删除|移除|覆盖|替换原|清掉|抹掉|回收站/.test(text)
@@ -14,9 +14,13 @@ export const stopRelay = (text) =>
 
 // 只剥离有明确后续动作的研讨前缀。后面的文字仍走同一套否定和授权校验。
 function deliveryRequest(text, delegated) {
+  const instruction = delegated ? delegationDirective(text) : text
   if (
     /只(?:想|需要|要)?(?:先)?(?:讨论|研讨|聊|分析|给建议|评审|提建议|提意见)|仅(?:供)?(?:研讨|讨论)|不(?:用|要|必|需)?(?:实际)?执行|等我确认|说说看|先别|先不做|暂不执行/.test(
-      delegated ? delegationDirective(text) : text,
+      instruction,
+    ) ||
+    /(?:等|待|需要?|由)我(?:的)?(?:同意|看过|批准|点头|通知|指令|决定)|(?:确认|审核|同意|批准)(?:通过)?[后了](?:才|再)?(?:写|做|执行|开始|生成|制作|动手)|打款|转账|支付费用|发出去|对外发送/u.test(
+      instruction,
     )
   )
     return ''
@@ -33,20 +37,52 @@ function deliveryRequest(text, delegated) {
   )
     return ''
   if (!parts[2].trim()) return ''
-  return parts[2].trim() + (parts[1].trim() ? '\n研讨主题：' + parts[1].trim() : '')
+  return parts[2].trim() + (parts[1].trim() ? '\n主题：' + parts[1].trim() : '')
+}
+
+// 群主称呼和点名是路由信息。只处理已核实的前缀，保留正文里同名的主题、否定和确认条件。
+function groupRequest(text, plan) {
+  let request = withoutMentions(text, plan.tagged, true)
+  const addressed = request.replace(/^(?:请|麻烦)\s*/u, '')
+  for (const name of [plan.owner?.name, '群主', '小瓦']) {
+    if (!name || !addressed.startsWith(name) || (name !== '小瓦' && delegatedConsultation(name)))
+      continue
+    const rest = addressed.slice(name.length)
+    if (/^(?:[，,：:\s]|帮我|请|先研讨|先讨论)/u.test(rest))
+      request = rest.replace(/^[，,：:\s]+/u, '')
+    break
+  }
+  if (plan.tagged.length) {
+    const action = request.replace(
+      /^(?:请|麻烦)?(?:帮我)?(?:让|交给|委托给?|安排|由|请|找|派|指派)\s*/u,
+      '',
+    )
+    if (action !== request) {
+      request = action
+      for (const bot of plan.tagged) {
+        if (!request.startsWith(bot.name)) break
+        request = request.slice(bot.name.length).replace(/^[，,、：:\s]+|^(?:和|与|及)\s*/u, '')
+      }
+    }
+    request = request.replace(/^(?:一起|来|负责)\s*/u, '')
+  }
+  if (plan.together)
+    request = request.replace(
+      /^(?:请|帮我|麻烦)?(?:组织|安排|让|召集)?(?:大家|各位|全组|团队)(?:一起|共同|分工)?(?=写|做|撰写|整理|生成|准备|设计|制作|完成|交付|创作)/u,
+      '',
+    )
+  return withoutRoutineChecks(request)
 }
 
 // 只有当前桌面用户的交付意图能进入任务管线。群消息里的模型发言不作为指令。
 export function groupIntent(text, plan, delegate) {
   if (!plan || plan.error || text.length > 2000 || changesOriginal(text)) return
-  const delegated = delegate && !plan.tagged.some((bot) => bot.id !== 'xiaowa')
-  const request = deliveryRequest(text.trim().replace(/^[@＠]?小瓦[，,：:\s]+/u, ''), delegated)
-  if (!request) return
-  let goal = withoutMentions(
-    request.replace(/[@＠]小小瓦(?=[，,:：\s]|$)/gu, '小小瓦'),
-    plan.tagged,
-  ).replace(/^小瓦[，,：:\s]*/, '')
-  if (delegated && delegatedConsultation(goal)) return
+  const raw = text.trim().replace(/[@＠]小小瓦(?=[，,:：\s]|$)/gu, '小小瓦')
+  const request = delegate
+    ? groupRequest(raw, plan)
+    : withoutMentions(raw, plan.tagged).replace(/^小瓦[，,：:\s]*/, '')
+  let goal = deliveryRequest(request, delegate)
+  if (!goal || (delegate && delegatedConsultation(directiveText(goal)))) return
   // 只在明确要求编剧时将交付物限定为文字，不能据此启动视频生成。
   if (
     /短视频/.test(goal) &&
@@ -68,7 +104,7 @@ export function groupIntent(text, plan, delegate) {
     goal = '创作：' + goal
   if (
     /先别|别执行|暂停|取消|不执行|不许执行|不要继续|暂时不做|评价|点评|只评审|只审核/.test(
-      delegated ? delegationDirective(goal) : goal,
+      delegate ? delegationDirective(goal) : goal,
     )
   )
     return
@@ -84,7 +120,7 @@ export function groupIntent(text, plan, delegate) {
     !projectCandidate(goal)
   )
     goal = '请制作：' + goal
-  const directive = directiveText(delegated ? delegationDirective(goal) : goal)
+  const directive = directiveText(delegate ? delegationDirective(goal) : goal)
     .replace(/“[^”]*”|「[^」]*」|『[^』]*』|"[^"]*"|（[^）]*）|\([^)]*\)/gu, ' ')
     .trim()
   if (
@@ -98,8 +134,8 @@ export function groupIntent(text, plan, delegate) {
     .reduce((s, b) => s.replace(b.name, ''), goal)
     .replace(/^(?:让|请|交给|委托|安排|由)\s*(?:来|负责)?/, '')
   let chain = deliveryIntent(goal) || deliveryIntent(namedGoal)
-  // 只让小瓦接管桌面用户直接委托的文稿。点名其他成员、已有多步链沿用原入口。
-  if (!chain && delegated) {
+  // 点名只改变人选，不改变文稿类型。保留已有多步链及工作台的专用能力。
+  if (!chain && delegate) {
     const job = delegate(goal)
     if (job) return { goal: job.goal, kind: job.kind, chain: job, project: false }
   }
@@ -148,14 +184,18 @@ export function groupScope(room, roster, plan, request, settings, services, p, d
   const local = roster.filter((b) => room.members.includes(b.id))
   let lead
   if (intent) {
+    if (!plan.owner?.enabled) throw Error('群主已停用，请先在群设置中更换群主或重新启用')
     const kind = intent.kind
-    const tagged = plan.tagged.filter((b) => b.id !== 'xiaowa')
+    const tagged = plan.tagged.filter((b) => b.id !== 'xiaowa' && b.id !== room.owner)
     const named = tagged.filter((b) => can(b, kind))
-    if (tagged.length && !named.length && !intent.chain?.stages.length)
+    if (
+      tagged.length &&
+      !named.length &&
+      !(intent.chain?.stages.length && tagged.some((b) => can(b, 'writer')))
+    )
       throw Error('点名成员未开启此任务的交付权限，请调整机器人设置或换一位成员')
-    if (named.length > 1 && !intent.chain?.stages.length)
-      throw Error('请指定一位最终交付成员，多人讨论可使用「团队研讨」')
-    lead = named.length === 1 ? named[0] : undefined
+    // 多位均能交稿时遵守用户的点名顺序，其余成员按中间步骤参与。
+    lead = named[0]
     const ensure = (role) => {
       if ([...local, ...guests].some((b) => can(b, role))) return
       const candidate =
@@ -180,16 +220,18 @@ export function groupScope(room, roster, plan, request, settings, services, p, d
     plan.signature,
     guests.map((b) => [b.id, b.revision]),
   ])
-  const textOnly = !!intent?.chain?.delegation
+  const textOnly =
+    !!intent?.chain?.delegation ||
+    !!(delegate && !guests.length && intent?.kind === 'writer' && intent.chain?.stages.length)
   if (textOnly && guests.length && intent.chain.delegation.previous)
     throw Error('原稿的群内创作成员无法接续，不会向群外转交原稿')
+  const binding = intent && settings.binding(room.session)
   const needCanvas = !(
     textOnly &&
-    (guests.length || intent.chain.preview || intent.chain.needsTopic)
+    (guests.length || intent.chain.preview || intent.chain.needsTopic || binding.readOnly)
   )
   if (guests.length && request?.invite !== signature) {
     const choice = { invite: signature, names: guests.map((b) => b.name) }
-    const binding = intent && settings.binding(room.session)
     if (needCanvas && binding?.projectId && !binding.canvas) {
       const available = services.get('canvas').canvases(binding.projectId)
       if (available.length > 1)
@@ -211,7 +253,6 @@ export function groupScope(room, roster, plan, request, settings, services, p, d
       preview: true,
       library: intent.chain.library,
     }
-  const binding = settings.binding(room.session)
   const { revision, projectId } = binding
   let canvas
   if (request?.revision !== undefined && request.revision !== revision)
@@ -238,7 +279,8 @@ export function groupScope(room, roster, plan, request, settings, services, p, d
   const allowed = [...local, ...guests].filter((b) => b.enabled)
   if (intent.chain?.stages.length) {
     const named = plan.tagged
-      .filter((b) => b.id !== lead?.id && can(b, 'writer'))
+      .filter((b) => b.id !== room.owner && b.id !== lead?.id && can(b, 'writer'))
+      .slice(0, intent.chain.stages.length)
       .map((b) => b.name)
     if (named.length) intent.chain.named = named
   }
@@ -246,6 +288,7 @@ export function groupScope(room, roster, plan, request, settings, services, p, d
     work: {
       ...intent,
       owner: plan.owner.name,
+      ...(!guests.length && { supervisor: { id: plan.owner.id, revision: plan.owner.revision } }),
       lead: lead && { id: lead.id, revision: lead.revision },
       members: allowed.map((b) => b.id),
       roomRevision: room.revision,

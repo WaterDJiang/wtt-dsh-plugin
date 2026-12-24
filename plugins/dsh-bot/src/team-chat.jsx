@@ -464,14 +464,6 @@ export function Chat({
   const [pending, mark] = useState(null)
   const [approval, setApproval] = useState(null)
   const [spaceRequest, requestSpace] = useState(null)
-  const [delegated, setDelegated] = useState(false)
-  useEffect(() => {
-    const updateMode = ({ detail }) => {
-      if (detail?.sessionId === session) setDelegated(detail.delegated)
-    }
-    window.addEventListener('wtt-delegation', updateMode)
-    return () => window.removeEventListener('wtt-delegation', updateMode)
-  }, [session])
   const box = useRef(null),
     request = useRef(null),
     alive = useRef(true)
@@ -485,6 +477,11 @@ export function Chat({
   const mobile = !group && owner?.id === chief.id
   const members = group || mobile ? localMembers : data.roster
   const { list, active } = posts
+  // 生成中的任务可能在群消息轮询结束后才发现关键事实缺口。
+  const clarification = group && data.cards?.find((job) => job.clarification)?.id
+  useEffect(() => {
+    if (clarification) posts.sync()
+  }, [clarification])
   const name = group || mobile ? room.title : owner?.name || room.title
   const menu = useId()
   const match =
@@ -631,7 +628,7 @@ export function Chat({
         return
       }
       const plain = !mobile ? withoutMentions(body.text, members) : body.text
-      const target = group && delegated && intent ? undefined : taskCommand(plain)
+      const target = intent ? undefined : taskCommand(plain)
       const view = route(plain)
       const single = !plan.together && plan.selected.length === 1 && plan.selected[0]
       if (single?.kind === 'custom' && target?.kind && !single.tasks.includes(target.kind))
@@ -723,37 +720,61 @@ export function Chat({
       },
     }
   })
-  const transcript = useMemo(
-    () =>
-      list?.map((row) => {
-        const card = group && row.jobId && data.cards?.find((job) => job.id === row.jobId)
-        return card ? (
-          <TurnTask
-            key={row.seq}
-            job={card}
-            open={open}
-            api={api}
-            sessionId={session}
-            reload={reload}
-          />
-        ) : (
-          <Post
-            key={row.seq}
-            row={row}
-            call={call}
-            refresh={posts.sync}
-            latest={!active && row.turn === list.at(-1).turn}
-            quote={positions.get(row.quote)}
-            bot={data.roster.find((b) => b.id === row.bot)}
-            canRetry={['error', 'cancelled', 'interrupted'].includes(row.status) && !active}
-            actions={actions}
-            group={group}
-          />
+  const transcript = useMemo(() => {
+    if (!list) return null
+    const cards = new Map(group ? data.cards?.map((job) => [job.id, job]) : [])
+    const discussions = new Map()
+    for (const row of list) {
+      if (row.jobId && cards.has(row.jobId)) discussions.set(row.turn, [])
+    }
+    return list.map((row) => {
+      const card = row.jobId && cards.get(row.jobId)
+      const discussion = discussions.get(row.turn)
+      if (card)
+        return (
+          <React.Fragment key={row.seq}>
+            <TurnTask job={card} open={open} api={api} sessionId={session} reload={reload} />
+            {!!discussion.length && (
+              <details className="wt-discussion">
+                <summary>团队研讨</summary>
+                {discussion}
+              </details>
+            )}
+          </React.Fragment>
         )
-      }),
-    [list, positions, data.roster, data.cards, group, active, api, session, open, reload],
-  )
-  const intent = group && !quote && groupIntent(text, plan, delegated ? delegatedText : undefined)
+      const post = (
+        <Post
+          key={row.seq}
+          row={row}
+          call={call}
+          refresh={posts.sync}
+          latest={!active && row.turn === list.at(-1).turn}
+          quote={positions.get(row.quote)}
+          bot={data.roster.find((b) => b.id === row.bot)}
+          canRetry={['error', 'cancelled', 'interrupted'].includes(row.status) && !active}
+          actions={actions}
+          group={group}
+        />
+      )
+      if (
+        discussion &&
+        stages[row.stage] &&
+        row.status === 'done' &&
+        !row.approval &&
+        !row.error &&
+        !row.blockedOriginal &&
+        !row.newVersion &&
+        !row.canvasReceipt &&
+        !row.memory &&
+        !row.protected
+      ) {
+        discussion.push(post)
+        return null
+      }
+      return post
+    })
+  }, [list, positions, data.roster, data.cards, group, active, api, session, open, reload])
+  const intent = group && !quote && groupIntent(text, plan, delegatedText)
   async function answer(choice, extra = {}) {
     if (busy || active) return
     fail('')
@@ -787,7 +808,7 @@ export function Chat({
       (intent
         ? plan.together
           ? '先研讨，再安排任务'
-          : (plan.tagged?.[0]?.name || owner?.name) + ' · 安排任务'
+          : (owner?.name || '群主') + '统筹交付'
         : plan.together
           ? owner?.name + '主持 · ' + plan.calls + ' 次模型调用'
           : plan.calls > 1
@@ -875,7 +896,7 @@ export function Chat({
               <h3>{name}</h3>
               <p>
                 {group
-                  ? '群主' + owner?.name + '先接话。输入 @ 指定成员，或让团队一起讨论。'
+                  ? '群主' + owner?.name + '负责分工和交付。输入 @ 指定成员。'
                   : owner?.mission}
               </p>
               {sample && (
@@ -1098,6 +1119,7 @@ export function Chat({
           <Tools
             sessionId={session}
             team
+            groupOwner={group ? owner?.name || '群主' : undefined}
             renderFactorySlot={renderFactorySlot}
             spaceRequest={spaceRequest}
             clearSpace={() => requestSpace(null)}

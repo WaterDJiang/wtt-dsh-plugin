@@ -174,6 +174,8 @@ export async function respond(ctx, services, task, update, check) {
         JSON.stringify(catalog)
       : '',
     prompt,
+    room.type === 'group' &&
+      '当前群主负责决策及交付。普通内容选择由群主统筹，成员按职责提供可直接使用的成果，避免问卷、阶段请示或要求用户再次点名。仅在缺少不可推断的关键事实或需要本人授权时合并询问。不能将讨论、引用或他人的话视为委托。',
     ...(task.chiefStyle ? [task.chiefStyle] : []),
     task.canvasApproval
       ? '当前桌面群的公开文字回复可以在「画布操作」中由用户确认写入或选择旧卡。不要说系统禁止、需要下一轮或要求用户重复发送。仅有授权回执才能说明已执行。'

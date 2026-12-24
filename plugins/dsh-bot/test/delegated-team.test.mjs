@@ -98,9 +98,14 @@ test('群聊全权委托保留点名、讨论、预览、群外授权和画布�
   assert.deepEqual(ask.names, ['创作助手'])
   const invited = scope(text, { members, choice: { invite: ask.invite } }).work
   assert.ok(invited.guest && invited.chain.preview && !invited.chain.delegation)
+  assert.ok(!invited.supervisor)
   assert.ok(!scope(text, { quote: 3 }).work)
   const location = { projectId: 'P', boards: boards.slice(0, 1) }
-  assert.equal(scope('@创作助手 帮我做一份 AI 课程大纲', location).work.project, true)
+  const assigned = scope('@创作助手 帮我做一份 AI 课程大纲', location).work
+  assert.equal(assigned.chain.delegation.type, 'outline')
+  assert.equal(assigned.lead.id, 'writer')
+  assert.equal(assigned.canvas.canvasId, 'one')
+  assert.deepEqual(assigned.supervisor, { id: chief.id, revision: chief.revision })
   for (const blocked of [
     '只讨论，' + text,
     '暂停，' + text,
@@ -115,6 +120,85 @@ test('群聊全权委托保留点名、讨论、预览、群外授权和画布�
       .work.chain.kind,
     'lesson',
   )
+})
+
+test('BOT-039 自建群主主持单步、点名和研讨。成员优先交稿，权限和委托边界保留', () => {
+  const owner = { ...baseProfile('custom', 'host'), name: '小林', revision: 7 }
+  const author = { ...baseProfile('custom', 'author'), name: '小程', rights: ['writeText'] }
+  const people = [...roster, owner, author, baseProfile('reader')]
+  const room = { ...group, owner: owner.id, members: people.map((b) => b.id) }
+  const plan = (text, list = people, collaborate) => planTurn(room, list, text, collaborate)
+  const scope = (text, binding = {}) =>
+    groupScope(
+      room,
+      people,
+      plan(text),
+      undefined,
+      { binding: () => ({ revision: 2, ...binding }) },
+      {},
+      { turn: 'local', text },
+      delegatedText,
+    )
+  for (const goal of [
+    '@小林 帮我做一份会议管理课程大纲',
+    '小林，帮我写会议管理培训大纲，不用每步确认',
+    '群主，不要反复问我，给我一份会议管理课大纲',
+    '请群主帮我写一份会议管理大纲，不要一步一问',
+    '@小林 先研讨会议管理，再帮我写一份大纲',
+    '请大家一起写会议管理大纲',
+  ]) {
+    const { work } = scope(goal)
+    assert.equal(work?.chain.delegation.type, 'outline', goal)
+    assert.deepEqual(work.supervisor, { id: owner.id, revision: 7 })
+    assert.ok(!work.chain.preview && !work.chain.needsTopic && !work.lead && !work.canvas)
+    assert.match(work.goal, /会议管理/)
+  }
+  assert.equal(scope('让创作助手写一篇会议管理文章').work.lead.id, 'writer')
+  assert.equal(scope('请小程和创作助手写一份会议管理方案').work.lead.id, author.id)
+  assert.equal(scope('@小程 请写一份会议管理方案，先给我看').work.chain.preview, true)
+  const request = '@小林 @小程 @创作助手 先讨论，再写一份会议管理方案'
+  assert.equal(scope(request).work.lead.id, author.id)
+  assert.equal(plan(request).together, true)
+  assert.equal(plan(request, people, false).together, false)
+  const tagged = '@小程 先研讨再写一份会议管理方案'
+  assert.equal(plan(tagged).together, true)
+  assert.deepEqual(plan(tagged).selected, [author])
+  const peers = '请 @小程 和 @创作助手 先讨论，再写一份会议管理方案'
+  assert.equal(plan(peers).together, true)
+  assert.equal(scope(peers).work.lead.id, author.id)
+  assert.equal(planTurn(room, people, tagged, undefined, true).together, false)
+  const chat = '@小程 你怎么看'
+  assert.equal(plan(chat).calls, 1)
+  assert.deepEqual(plan(chat).selected, [author])
+  const changed = people.map((b) => (b === owner ? { ...owner, revision: 8 } : b))
+  assert.notEqual(plan(chat).signature, plan(chat, changed).signature)
+  const chain = scope('@小程 @课件设计师 先列大纲，再做5页PPT', {
+    canvas: { projectId: 'P', canvasId: 'C' },
+  }).work
+  assert.equal(chain.lead.id, 'lesson')
+  assert.deepEqual(chain.chain.named, [author.name])
+  assert.equal(scope('先选题，再列大纲，最后写会议管理文章').work.kind, 'writer')
+  assert.throws(() => scope('@资料助手 写一篇会议管理文章'), /交付权限/)
+  for (const question of [
+    '你知道怎么写文章吗？',
+    '只讨论写一份会议管理方案',
+    '先研讨，再考虑是否写一份会议管理方案',
+    '举例说明如何写一份讲稿',
+    '别写一份会议管理文章',
+    '给我做一份会议管理大纲，不用每步确认，先别执行',
+    '请写一份会议管理文稿，等我确认后再执行',
+    '给我做一份会议管理大纲，待我确认后执行',
+    '给我做一份会议管理大纲，必须等我看过再执行',
+    '写一篇会议管理文章，等我指令',
+    '写一篇会议管理文章，自动打款后发出去',
+    '写一份会议管理文稿，不用每步确认，发给客户',
+    '帮我做会议管理大纲，不用每步确认，覆盖旧稿',
+    '给我做会议管理大纲，付费制作',
+    '帮我写会议管理文稿，开发后修改权限',
+  ]) {
+    const text = '@小程 ' + question
+    assert.ok(!scope(text).work, text)
+  }
 })
 
 async function setup(t, room = group) {
@@ -149,7 +233,8 @@ test('本群缺主题接续一次，无画布仍给出大纲，修改关联原�
   assert.ok((await send('AI 培训')).work)
   assert.equal((await call('team.history')).pending.length, 0)
   const [v1] = await call('jobs')
-  assert.equal(v1.phase, 'review')
+  assert.equal(v1.phase, 'completed')
+  assert.equal(v1.chatDelivered, true)
   assert.match((await call('job', { id: v1.id })).draft.markdown, /实操练习/)
   const feedback = '这次缩到45分钟，以后每节先讲案例再讲原理'
   const turn = randomUUID()
@@ -158,9 +243,10 @@ test('本群缺主题接续一次，无画布仍给出大纲，修改关联原�
   const jobs = await call('jobs')
   assert.equal(jobs.length, 2)
   assert.equal(jobs[0].amended, true)
-  assert.equal(s.calls.length, 2)
-  assert.equal(s.calls[1].delegation.previous.id, v1.id)
-  assert.equal(s.calls[1].delegation.feedback, feedback)
+  const drafts = s.calls.filter(call=>call.task === 'wtt-writer')
+  assert.equal(drafts.length, 2)
+  assert.equal(drafts[1].delegation.previous.id, v1.id)
+  assert.equal(drafts[1].delegation.feedback, feedback)
   assert.equal(s.count, 0)
 })
 
