@@ -1701,8 +1701,8 @@
         "en": "WTT Bot"
       },
       "description": {
-        "zh": "小瓦调度机器人和插件，支持私聊、群聊和任务委托。可删除群聊，恢复时保留历史和群记忆。",
-        "en": "Delegate work to bots and plugins in chats and groups. Remove a group and restore its history and shared memories."
+        "zh": "小瓦调度机器人与插件，支持私聊和群聊。群主负责分工、核验和交付，可点名成员执行。",
+        "en": "Chat with bots and delegate tasks to plugins. Group owners coordinate members, check results and deliver the work."
       },
       "author": "Wattter (WTT)",
       "homepage": "https://github.com/WaterDJiang/wtt-dsh-plugin/tree/main/plugins/dsh-bot",
@@ -1757,6 +1757,19 @@
         "sortKeys": {}
       },
       "versions": [
+        {
+          "version": "0.28.0",
+          "publishTimestamp": 1798114724,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/WaterDJiang/wtt-dsh-plugin",
+            "commit": "d57c4b7e54691f9826c0bdcd4669ae049ac96497",
+            "path": "plugins/dsh-bot"
+          },
+          "engines": {
+            "dsh": ">=0.3.0-rc.2"
+          }
+        },
         {
           "version": "0.27.0",
           "publishTimestamp": 1798106170,
