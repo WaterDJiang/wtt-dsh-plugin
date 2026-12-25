@@ -72,7 +72,6 @@
 .wt-section,
 .wt-row,
 .wt-person,
-.wt-create,
 .wt-manage,
 .wt-members,
 .wt-byline,
@@ -124,7 +123,6 @@
   color: var(--wt-secondary);
 }
 .wt-person,
-.wt-create,
 .wt-manage,
 .wt-example,
 .wt-byline button,
@@ -142,7 +140,6 @@
   padding: 8px 9px;
 }
 .wt-person,
-.wt-create,
 .wt-manage {
   min-height: 44px;
   width: 100%;
@@ -161,17 +158,11 @@
   margin-left: auto;
   flex: none;
 }
-.wt-create,
 .wt-manage {
   padding-left: 14px;
   color: var(--wt-secondary);
 }
-.wt-create {
-  background: var(--wt-light);
-  color: var(--wt-ink);
-}
 .wt-person:hover,
-.wt-create:hover,
 .wt-manage:hover,
 .wt-example:not(:disabled):hover,
 .wt-menu button:hover {
@@ -237,12 +228,6 @@
   margin-inline-end: auto;
   padding-inline: 4px;
   color: var(--wt-error);
-}
-.wt-directory button.wt-deleted-groups {
-  margin-inline-start: auto;
-  padding-inline: 4px;
-  font-size: 12px;
-  color: var(--wt-secondary);
 }
 .wt-restore-group button {
   flex: none;
@@ -839,7 +824,7 @@
   }
 }
 
-/* 团队和历史分别滚动，成员多时仍能直接回到以前的对话。 */
+/* 目录与搜索共用一个滚动区域。 */
 .wt-sidebar .wt-head {
   padding: 0;
   gap: 5px;
@@ -855,14 +840,39 @@
 }
 .wt-sidebar .wt-start:hover { background: var(--wt-hover); }
 .wt-sidebar .wt-search input::placeholder { color: var(--wt-secondary); opacity: 1; }
-.wt-search { flex: none; min-width: 0; }
-.wt-search > *, .wt-search input { width: 100%; min-width: 0; box-sizing: border-box; }
-.wt-directory {
-  flex: 0 1 auto;
-  max-height: 55%;
-  padding-block: 0 4px;
+.wt-search { display: flex; align-items: center; gap: 2px; flex: none; min-width: 0; }
+.wt-search > :first-child, .wt-search input { width: 100%; min-width: 0; box-sizing: border-box; }
+.wt-search > button { flex: none; padding-inline: 6px; }
+.wt-directory { scrollbar-width: thin; padding: 0 2px; }
+.wt-directory .wt-section { margin: 4px 0 0; gap: 1px; padding: 0; height: 32px; }
+.wt-directory .wt-section button, .wt-toggle-team {
+  padding-inline: 7px;
+  color: var(--wt-secondary);
 }
-.wt-directory .wt-section { margin-top: 7px; }
+.wt-directory .wt-match, .wt-directory p {
+  margin: 8px 6px 4px;
+  color: var(--wt-secondary);
+  font-size: 13px;
+  font-weight: 500;
+}
+.wt-directory > p { margin: 0 0 6px 28px; font-size: 12px; }
+.wt-toggle-team {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 6px;
+  height: 100%;
+  font: inherit;
+  font-weight: 500;
+  font-size: 13px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  cursor: pointer;
+}
+.wt-toggle-team[aria-expanded=false] svg { transform: rotate(-90deg); }
+.wt-toggle-team small { margin-left: auto; color: var(--wt-blue); }
+.wt-toggle-team:hover { background: var(--wt-hover); color: var(--wt-ink); }
 .wt-directory .wt-chief-row {
   display: flex;
   align-items: center;
@@ -879,44 +889,16 @@
   padding-inline: 7px;
   color: var(--wt-secondary);
 }
-.wt-toggle-team {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex: none;
-  padding: 4px 9px;
-  font: inherit;
-  font-size: 13px;
-  color: var(--wt-secondary);
-  border: none;
-  border-radius: 7px;
-  background: transparent;
-  cursor: pointer;
-}
-.wt-toggle-team:hover { background: var(--wt-hover); }
-.wt-drawer .wt-directory { max-height: 44%; }
 .wt-history .wt-past-row > span:last-child { flex: none; }
 .wt-history .wt-past-row > span:last-child button { padding-inline: 7px; }
-.wt-directory .wt-person, .wt-directory .wt-create {
+.wt-directory .wt-person {
   padding: 5px 7px;
   min-height: 39px;
 }
-.wt-history {
-  display: flex;
-  flex: 1 1 160px;
-  flex-direction: column;
-  min-height: min(106px, 23%);
-  border-top: 1px solid var(--wt-rule);
-}
-.wt-history .wt-section { margin-top: 6px; }
-.wt-history .wt-section button { font-size: 12px; color: var(--wt-secondary); }
-.wt-past {
-  min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  scrollbar-width: thin;
-  padding: 1px 3px;
-}
+.wt-history { flex: none; }
+.wt-history .wt-section { padding-left: 6px; }
+.wt-history .wt-section button { font-size: 12px; }
+.wt-past { padding: 1px 3px; }
 .wt-past h4, .wt-past p {
   font-size: 12px;
   font-weight: 400;

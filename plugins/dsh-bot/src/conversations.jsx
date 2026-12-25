@@ -132,7 +132,7 @@ export function Conversations({
   return (
     <section className="wt-history" aria-label="历史对话">
       <div className="wt-section">
-        <h3>{archive ? '已归档' : '历史对话'}</h3>
+        <h3>{archive ? '已归档' : '小瓦的对话'}</h3>
         <Button
           size="sm"
           variant="ghost"

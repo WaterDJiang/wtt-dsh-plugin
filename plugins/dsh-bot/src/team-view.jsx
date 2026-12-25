@@ -3,6 +3,7 @@ import {
   Button,
   Input,
   Modal,
+  IconCloseOutlineRegular as Close,
   IconPanelLeftOutlineRegular as Panel,
   IconSettingsOutlineRegular as Settings,
 } from '@deepseek-ai/dsh-client-ui-primitives'
@@ -255,15 +256,64 @@ function Directory({
   read,
   channels,
 }) {
-  const mobiles = data.rooms.filter((r) => r.type === 'dm' && r.owner === chief.id)
-  const [term, search] = useState('')
-  const [teamOpen, expand] = useState(true)
-  const groups = data.rooms.filter((r) => r.type === 'group')
+  const key = 'wtt-bot.sections.' + history.workspace
+  const [opened, setOpened] = useState(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(key))
+      return {
+        team: saved?.team !== false,
+        groups: saved?.groups === true,
+        direct: saved?.direct === true,
+      }
+    } catch {
+      return { team: true, groups: false, direct: false }
+    }
+  })
+  const [term, search] = useState(null)
+  const searching = term !== null
+  const query = term?.trim().toLowerCase()
+  const matches = (name) => !query || name.toLowerCase().includes(query)
+  const mobiles = data.rooms.filter(
+    (r) => r.type === 'dm' && r.owner === chief.id && matches(r.title),
+  )
+  const groups = data.rooms.filter((r) => r.type === 'group' && matches(r.title))
   const assistant = data.roster.find((b) => b.id === chief.id) ?? chief
-  const matches = (name) => name.toLowerCase().includes(term.trim().toLowerCase())
+  const showChief = matches([chief.name, assistant.alias].join(' '))
+  function unread(room) {
+    return (
+      room?.last > 0 &&
+      room.session !== current?.session &&
+      room.last > (read.get(room.session) ?? room.last)
+    )
+  }
+  function section(id, title, rooms, actions) {
+    if (searching) return <h3 className="wt-match">{title}</h3>
+    const expanded = opened[id]
+    const notice =
+      !expanded && (rooms.some(unread) ? '新消息' : rooms.some((r) => r.running) ? '回复中' : '')
+    return (
+      <div className="wt-section">
+        <button
+          type="button"
+          className="wt-toggle-team"
+          aria-expanded={expanded}
+          onClick={() => {
+            const next = { ...opened, [id]: !expanded }
+            setOpened(next)
+            try {
+              localStorage.setItem(key, JSON.stringify(next))
+            } catch {}
+          }}
+        >
+          <Glyph name="down" size={15} />
+          {title}
+          {notice && <small>{notice}</small>}
+        </button>
+        {actions}
+      </div>
+    )
+  }
   function row(bot, room, label, active = false) {
-    const last = room?.last || 0
-    const unread = room && !active && last > 0 && last > (read.get(room.session) ?? last)
     return (
       <button
         type="button"
@@ -273,14 +323,17 @@ function Directory({
         disabled={disabled || (!bot?.enabled && bot && !room)}
         className="wt-person"
         aria-current={active ? 'page' : undefined}
-        onClick={() => pick(bot, room)}
+        onClick={() => {
+          search(null)
+          pick(bot, room)
+        }}
         title={bot?.alias ? bot.alias + ' · ' + bot.name : bot?.name || room.title}
       >
         <Face bot={bot} />
         <span>{bot?.alias || bot?.name || room.title}</span>
         {room?.running ? (
           <small>回复中</small>
-        ) : unread ? (
+        ) : unread(room) ? (
           <small>新消息</small>
         ) : (
           label && <small>{label}</small>
@@ -293,12 +346,20 @@ function Directory({
     .filter(
       (b) =>
         (b.enabled || data.rooms.some((r) => r.type === 'dm' && r.owner === b.id)) &&
-        matches(b.name),
+        matches([b.name, b.alias].join(' ')),
     )
   return (
     <>
       <div className="wt-head">
-        <Button size="sm" className="wt-start" onClick={fresh} disabled={disabled}>
+        <Button
+          size="sm"
+          className="wt-start"
+          onClick={() => {
+            search(null)
+            fresh()
+          }}
+          disabled={disabled}
+        >
           <Glyph name="add" size={17} />
           新建对话
         </Button>
@@ -306,115 +367,165 @@ function Directory({
           <Panel size={17} />
         </Button>
       </div>
-      <Button size="sm" variant="ghost" className="wt-records" onClick={records}>
-        <Glyph name="history" />
-        任务记录
-      </Button>
       <div className="wt-search">
         <Input
           aria-label="搜索对话和团队"
           type="search"
           placeholder="搜索对话和团队"
-          value={term}
+          value={term ?? ''}
+          onFocus={() => search((value) => value ?? '')}
           onChange={(e) => search(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === 'Escape' && term) {
+            if (e.key === 'Escape' && !e.nativeEvent.isComposing && searching) {
+              e.preventDefault()
               e.stopPropagation()
-              search('')
+              e.currentTarget.blur()
+              search(null)
             }
           }}
         />
+        {searching && (
+          <Button
+            size="sm"
+            variant="ghost"
+            aria-label="退出搜索"
+            title="退出搜索"
+            onClick={() => search(null)}
+          >
+            <Close size={15} />
+          </Button>
+        )}
       </div>
-      {!term && (
-        <button
-          className="wt-toggle-team"
-          type="button"
-          aria-expanded={teamOpen}
-          onClick={() => expand(!teamOpen)}
-        >
-          我的团队 <Glyph name={teamOpen ? 'down' : 'next'} size={14} />
-        </button>
-      )}
-      {(teamOpen || term) && (
-        <div className="wt-directory">
-          {matches([chief.name, assistant.alias].join(' ')) && (
-            <div className="wt-chief-row">
-              {row(assistant, null, assistant.alias ? '小瓦' : '总助手', !current)}
+      <div className="wt-directory" key={searching ? 'search' : 'team'}>
+        {(!searching || (query && (showChief || mobiles.length > 0))) && (
+          <>
+            {section('team', '我的团队', mobiles)}
+            {(searching || opened.team) && (
+              <>
+                {showChief && (
+                  <div className="wt-chief-row">
+                    {row(assistant, null, assistant.alias ? '小瓦' : '总助手', !current)}
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      aria-label="小瓦设置"
+                      title="小瓦设置"
+                      disabled={disabled}
+                      onClick={() => manage(chief.id)}
+                    >
+                      <Settings size={16} />
+                    </Button>
+                  </div>
+                )}
+                {mobiles.map((mobile) =>
+                  row(
+                    {
+                      ...chief,
+                      id: mobile.title === '小瓦 · 微信' ? 'wx-chief' : 'im-' + mobile.session,
+                      name: mobile.title,
+                    },
+                    mobile,
+                    data.receiver === mobile.session || data.external?.includes(mobile.session)
+                      ? '接待中'
+                      : '',
+                    current?.session === mobile.session,
+                  ),
+                )}
+              </>
+            )}
+          </>
+        )}
+        {(!searching || (query && groups.length > 0)) && (
+          <>
+            {section(
+              'groups',
+              '群聊',
+              groups,
+              <>
+                {!!data.deletedGroups?.length && (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    aria-label="已删除群聊"
+                    title="已删除群聊"
+                    disabled={disabled}
+                    onClick={deleted}
+                  >
+                    <Glyph name="restore" />
+                  </Button>
+                )}
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  aria-label="新建群聊"
+                  title="新建群聊"
+                  disabled={disabled}
+                  onClick={create}
+                >
+                  <Glyph name="add" size={17} />
+                </Button>
+              </>,
+            )}
+            {(searching || opened.groups) &&
+              (groups.length ? (
+                groups.map((r) =>
+                  row(null, r, r.members.length + ' 位', current?.session === r.session),
+                )
+              ) : (
+                <p>暂无群聊</p>
+              ))}
+          </>
+        )}
+        {(!searching || (query && visible.length > 0)) && (
+          <>
+            {section(
+              'direct',
+              '私聊',
+              data.rooms.filter((r) => r.type === 'dm' && r.owner !== chief.id),
               <Button
                 size="sm"
                 variant="ghost"
-                aria-label="小瓦设置"
-                title="小瓦设置"
+                aria-label="新建机器人"
+                title="新建机器人"
                 disabled={disabled}
-                onClick={() => manage(chief.id)}
+                onClick={addBot}
               >
-                <Settings size={16} />
-              </Button>
-            </div>
-          )}
-          {mobiles
-            .filter((m) => matches(m.title))
-            .map((mobile) =>
-              row(
-                {
-                  ...chief,
-                  id: mobile.title === '小瓦 · 微信' ? 'wx-chief' : 'im-' + mobile.session,
-                  name: mobile.title,
-                },
-                mobile,
-                data.receiver === mobile.session || data.external?.includes(mobile.session)
-                  ? '接待中'
-                  : '',
-                current?.session === mobile.session,
-              ),
+                <Glyph name="add" size={17} />
+              </Button>,
             )}
-          {(!term || groups.some((r) => matches(r.title))) && (
-            <div className="wt-section">
-              <h3>群聊</h3>
-              {!term && !!data.deletedGroups?.length && (
-                <Button
-                  size="sm"
-                  className="wt-deleted-groups"
-                  disabled={disabled}
-                  onClick={deleted}
-                >
-                  已删除群聊
-                </Button>
-              )}
-              {!!groups.length && (
-                <Button size="sm" aria-label="新建群聊" title="新建群聊" onClick={create}>
-                  <Glyph name="add" />
-                </Button>
-              )}
-            </div>
-          )}
-          {groups
-            .filter((r) => matches(r.title))
-            .map((r) => row(null, r, r.members.length + ' 位', current?.session === r.session))}
-          {!term && !groups.length && (
-            <button type="button" className="wt-create" onClick={create}>
-              <Glyph name="add" />
-              新建群聊
-            </button>
-          )}
-          {(!term || visible.length > 0) && (
-            <div className="wt-section">
-              <h3>私聊</h3>
-            </div>
-          )}
-          {visible.map((b) => {
-            const room = data.rooms.find((r) => r.type === 'dm' && r.owner === b.id)
-            return row(
-              b,
-              room,
-              !b.enabled ? '已停用' : '',
-              current?.type === 'dm' && current.owner === b.id,
-            )
-          })}
-          {!term && !visible.length && <p>暂无可用机器人</p>}
-        </div>
-      )}
-      <Conversations {...history} disabled={disabled} term={term} ids={data.conversations} />
+            {(searching || opened.direct) && (
+              <>
+                {visible.map((b) => {
+                  const room = data.rooms.find((r) => r.type === 'dm' && r.owner === b.id)
+                  return row(
+                    b,
+                    room,
+                    !b.enabled ? '已停用' : '',
+                    current?.type === 'dm' && current.owner === b.id,
+                  )
+                })}
+                {!visible.length && <p>暂无可用机器人</p>}
+              </>
+            )}
+          </>
+        )}
+        {searching && (
+          <Conversations
+            {...history}
+            dismiss={() => {
+              search(null)
+              history.dismiss()
+            }}
+            disabled={disabled}
+            term={term}
+            ids={data.conversations}
+          />
+        )}
+      </div>
+      <Button size="sm" variant="ghost" className="wt-records" onClick={records}>
+        <Glyph name="history" />
+        任务记录
+      </Button>
       <Management {...history} {...{ manage, channels, addBot, capabilities, learning, notify }} />
     </>
   )
@@ -645,6 +756,7 @@ function Team({
   }, [data, reload])
   const dir = data && (
     <Directory
+      key={workspace}
       history={{ ctx, api, sessionId, workspace, activate, dismiss: () => show(null) }}
       fresh={() => select(null, null, true)}
       {...{ data, read, current: room, pick: select, disabled: busy }}

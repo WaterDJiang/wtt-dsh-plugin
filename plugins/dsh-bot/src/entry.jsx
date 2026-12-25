@@ -20,6 +20,7 @@ const paths = {
   next: 'M5 12h14M13 6l6 6-6 6',
   add: 'M5 12h14M12 5v14',
   dots: 'M5 12h.3M12 12h.3M19 12h.3',
+  restore: 'M3 4h18v4H3zM5 8v12h14V8M12 17v-6m-3 3 3-3 3 3',
   history: 'M3 5v5h5M3 10a9 9 0 1 1 2 8M12 7v5l3 2',
   bots: 'M7 7h10q3 0 3 3v7q0 3-3 3H7q-3 0-3-3v-7q0-3 3-3zM12 7V3M10 3h4M9 12v2M15 12v2M2 12v3M22 12v3',
   folder: 'M2 6q0-2 2-2h5l3 3h8q2 0 2 2v9q0 2-2 2H4q-2 0-2-2Z',
