@@ -3786,6 +3786,11 @@ function LearningPanel({ ctx, useMobile, useDocumentPortal, call, perform, busy,
   (0, import_react7.useEffect)(() => {
     refresh();
   }, [refresh]);
+  (0, import_react7.useEffect)(() => {
+    if (!view?.running) return;
+    const timer = setTimeout(refresh, 2e3);
+    return () => clearTimeout(timer);
+  }, [view, refresh]);
   const run = (op, extra = {}) => perform(async () => {
     tell("");
     try {
@@ -3793,10 +3798,12 @@ function LearningPanel({ ctx, useMobile, useDocumentPortal, call, perform, busy,
       show(v);
       set(null);
       fail("");
-      tell(op === "save" ? "\u5DF2\u4FDD\u5B58\u5B66\u4E60\u8BBE\u7F6E" : "\u590D\u76D8\u5B8C\u6210");
+      tell(
+        op === "save" ? "\u5DF2\u4FDD\u5B58\u5B66\u4E60\u8BBE\u7F6E" : v.reports[0]?.error ? "\u90E8\u5206\u5B8C\u6210\uFF0C\u5DF2\u5904\u7406 " + (v.reports[0].count - v.reports[0].pending) + " \u6761" : "\u590D\u76D8\u5B8C\u6210"
+      );
     } catch (e) {
       await refresh();
-      throw e;
+      if (op !== "review" || !e.message?.includes("\u590D\u76D8\u672A\u5B8C\u6210")) fail(e.message);
     }
   });
   const cfg = draft || view?.config;
@@ -3848,10 +3855,14 @@ function LearningPanel({ ctx, useMobile, useDocumentPortal, call, perform, busy,
           {
             disabled: busy || !!draft || !cfg.on || view.running || !view.queued,
             run: () => run("review"),
-            children: view.running ? "\u590D\u76D8\u4E2D" : "\u7ACB\u5373\u590D\u76D8"
+            children: view.running || busy && !draft ? "\u590D\u76D8\u4E2D" : view.queued && view.retryAt ? "\u91CD\u8BD5\u5F85\u5904\u7406\u9879" : "\u7ACB\u5373\u590D\u76D8"
           }
         ),
         children: [
+          view.queued > 0 && !!view.retryAt && /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("small", { children: [
+            "\u4E0B\u6B21\u7A7A\u95F2\u91CD\u8BD5 \xB7 ",
+            date2(view.retryAt)
+          ] }),
           !view.reports.length && /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("small", { children: "\u6682\u65E0\u590D\u76D8\u8BB0\u5F55" }),
           view.reports.map((r, i) => /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("article", { children: [
             /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("small", { children: [
@@ -3860,7 +3871,17 @@ function LearningPanel({ ctx, useMobile, useDocumentPortal, call, perform, busy,
               r.count,
               " \u6761\u6D88\u606F"
             ] }),
-            /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(ErrorText, { children: r.error }),
+            r.error && (!r.code ? /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("div", { children: "\u65E7\u7248\u590D\u76D8\u672A\u5B8C\u6210\uFF0C\u672A\u8BB0\u5F55\u5177\u4F53\u539F\u56E0" }) : /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)(import_jsx_runtime7.Fragment, { children: [
+              /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(ErrorText, { children: r.error }),
+              r.issues?.map((item) => /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { children: [
+                "\u7B2C ",
+                item.index + 1,
+                " \u6761 \xB7 ",
+                date2(item.created),
+                " \xB7 ",
+                item.reason
+              ] }, item.index))
+            ] })),
             !r.error && !r.events.length && /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("div", { children: "\u6CA1\u6709\u65B0\u589E\u8BB0\u5FC6" }),
             r.events.map(({ topic, event, body }) => /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { children: [
               /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("strong", { children: topic }),

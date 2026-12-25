@@ -1347,6 +1347,10 @@ async function learner(t) {
           ...f.change,
         }))
         if (f.during) await f.during()
+        if (f.response) {
+          yield* f.response(result)
+          return
+        }
         yield { type: 'text-delta', text: JSON.stringify(result) }
       },
     }
@@ -1670,4 +1674,102 @@ test('六类短对话各五轮，核查不抢答，点名和研讨按参与者�
       if (i === 3) assert.ok(text.includes(rows[0].name))
       if (i === 5) assert.equal(new Set(rows.map((r) => r.bot)).size, 2)
     }
+})
+
+test('BOT-045 · 部分证据截断只保留问题项，重试不重复写入', async (t) => {
+  const { f, learn, say, notes, runs } = await learner(t),
+    id = await f.create()
+  await say(id, '以后固定用表格说明')
+  await say(id, '以后不要用红色封面')
+  f.response = ([a, b]) => [
+    { type: 'text-delta', text: JSON.stringify([a, { ...b, quote: '用红色封面' }]) },
+  ]
+  const v = await learn(id, 'review')
+  assert.equal(v.queued, 1)
+  assert.ok(v.retryAt > Date.now())
+  assert.equal(v.reports[0].issues[0].index, 1)
+  assert.match(v.reports[0].issues[0].reason, /完整原句/)
+  assert.equal(v.reports[0].events.length, 1)
+  assert.equal([...notes.values()][0].length, 1)
+  f.response = undefined
+  const done = await learn(id, 'review')
+  assert.equal(runs[1].lines.length, 1)
+  assert.equal(done.queued, 0)
+  assert.equal(done.retryAt, undefined)
+  assert.equal([...notes.values()][0].length, 2)
+})
+test('BOT-045 · 多句同源只作一张核对卡，同句重复判断不得写入', async (t) => {
+  const { f, learn, say, notes } = await learner(t),
+    id = await f.create()
+  await say(id, '以后先给结论。以后不要用红色封面。')
+  const answer =
+    (indices) =>
+    ([a]) => [
+      {
+        type: 'text-delta',
+        text: JSON.stringify(indices.map((sentence) => ({ ...a, quote: undefined, sentence }))),
+      },
+    ]
+  f.response = answer([0, 0])
+  await assert.rejects(learn(id, 'review'), /复盘未完成/)
+  assert.equal((await learn(id)).queued, 1)
+  f.response = answer([0, 1])
+  const v = await learn(id, 'review')
+  const [{ event }] = v.reports[0].events
+  assert.equal(event.state, 'suggest')
+  assert.deepEqual(event.items, ['以后先给结论', '以后不要用红色封面'])
+  assert.equal(notes.size, 0)
+})
+test('BOT-045 · 中断、空输出、鉴权、限流、非法编号与格式不吞队列或记录模型原文', async (t) => {
+  const { f, learn, say, notes } = await learner(t),
+    id = await f.create()
+  await say(id, '以后固定先给结论')
+  const text = (text) => ({ type: 'text-delta', text })
+  for (const [code, parts] of [
+    ['limit', [text('[]'), { type: 'finish', reason: { kind: 'max-tokens' } }]],
+    [
+      'auth',
+      [
+        {
+          type: 'finish',
+          reason: { kind: 'error', failure: { status: 403, message: 'private-raw' } },
+        },
+      ],
+    ],
+    ['rate', [{ type: 'finish', reason: { kind: 'error', failure: { status: 429 } } }]],
+    ['empty', []],
+    ['index', [text('[{"index":7}]')]],
+    ['format', [text('private-raw')]],
+  ]) {
+    f.response = () => parts
+    await assert.rejects(learn(id, 'review'), /复盘未完成/)
+    const v = await learn(id)
+    assert.equal(v.reports[0].code, code)
+    assert.equal(v.queued, 1)
+    assert.ok(!JSON.stringify(v.reports).includes('private-raw'))
+  }
+  f.response = () => [text('[]')]
+  assert.equal((await learn(id, 'review')).queued, 0)
+  assert.equal(notes.size, 0)
+})
+test('BOT-045 · 单条保存未确认可用原回执重试，不影响其余原句', async (t) => {
+  const { f, learn, say, notes } = await learner(t),
+    id = await f.create()
+  await say(id, '以后固定先给结论')
+  await say(id, '以后固定使用蓝色封面')
+  const orig = f.ctx.wttKnowledgeV1.dialogue
+  let failed = false
+  f.ctx.wttKnowledgeV1.dialogue = async (p) => {
+    if (p.op === 'receipt') return null
+    if (p.op === 'add' && !failed) {
+      failed = true
+      throw Error('private-raw')
+    }
+    return orig(p)
+  }
+  const r = await learn(id, 'review')
+  assert.equal(r.queued, 1)
+  assert.match(r.reports[0].issues[0].reason, /写入/)
+  assert.equal((await learn(id, 'review')).queued, 0)
+  assert.equal([...notes.values()][0].length, 2)
 })

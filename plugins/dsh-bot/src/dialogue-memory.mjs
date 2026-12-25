@@ -233,6 +233,7 @@ export function dialogueMemory(db, services, sessions, settings) {
     if (
       old &&
       old.state !== 'pending' &&
+      !(intent.learned && old.learned && old.state === 'error') &&
       !(intent.learned && old.state === 'suggest' && !old.learned)
     )
       return old
@@ -329,7 +330,10 @@ export function dialogueMemory(db, services, sessions, settings) {
           /* 保留第一次失败原因 */
         }
       }
-      return finish({ state: 'error', text: '未确认保存 · ' + e.message })
+      return finish({
+        state: 'error',
+        text: intent.learned ? '复盘保存失败，请重试' : '未确认保存 · ' + e.message,
+      })
     }
   }
   function receipt(refs) {
@@ -422,11 +426,12 @@ export function dialogueMemory(db, services, sessions, settings) {
     if (roomFor(session)?.revision !== room.revision) throw Error('群成员已变化')
     return refs.map(({ id, updated }) => ({ id, updated }))
   }
-  async function recover() {
+  async function recover(onlySession) {
     const rows = db
       .prepare("SELECT * FROM bot_memory_turn WHERE json_extract(data,'$.state')='pending'")
       .all()
     for (const { session, turn, source, data } of rows) {
+      if (onlySession && onlySession !== session) continue
       if (Date.now() - JSON.parse(data).created < 30000) continue
       try {
         const refs = await call(session, 'receipt', { source, key: source })
