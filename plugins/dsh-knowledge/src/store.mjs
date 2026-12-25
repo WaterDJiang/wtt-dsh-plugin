@@ -1,3 +1,4 @@
+import { schema, records } from './structured.mjs'
 import { dialogueNotes } from './dialogue-notes.mjs'
 import { DatabaseSync } from 'node:sqlite'
 import { randomUUID, createHash } from 'node:crypto'
@@ -31,6 +32,7 @@ export function openStore(home, reader = false) {
   if (!reader)
     db.exec(`
  PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;
+ ${schema}
  CREATE TABLE IF NOT EXISTS libraries(id INTEGER PRIMARY KEY AUTOINCREMENT,scope TEXT NOT NULL,name TEXT NOT NULL,root TEXT,enabled INTEGER DEFAULT 1,summary TEXT DEFAULT '{}',updated INTEGER DEFAULT 0,UNIQUE(scope,name));
  CREATE TABLE IF NOT EXISTS docs(id INTEGER PRIMARY KEY,lib INTEGER REFERENCES libraries ON DELETE CASCADE,path TEXT NOT NULL,title TEXT,hash TEXT,stamp TEXT,blob TEXT,links TEXT,direct INTEGER,linked INTEGER,UNIQUE(lib,path));
  CREATE TABLE IF NOT EXISTS passages(id INTEGER PRIMARY KEY,doc INTEGER REFERENCES docs ON DELETE CASCADE,heading TEXT,body TEXT,page INTEGER,first INTEGER,last INTEGER);
@@ -618,10 +620,16 @@ export function openStore(home, reader = false) {
       notes: notes.filter((n) => noteVisible.get(n.id, ...scopes, n.body)),
     }
   }
+  const record=records({get,all,run,tx,clean})
   const dialogue = dialogueNotes({get,all,run,tx,clean,sha,words,noteBucket})
   async function execute(p) {
     const scope = clean(p.scope, 512)
     switch (p.action) {
+      case 'records':
+      case 'recordSearch':
+      case 'recordSave':
+      case 'recordGrant':
+      case 'recordDelete': return record(scope,p)
       case 'dialogue': return dialogue(scope,p)
       case 'catalog': return snapshot(scope, 0, true)
       case 'status':

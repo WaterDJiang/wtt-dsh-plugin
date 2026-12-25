@@ -1,3 +1,4 @@
+import { structuredService } from './structured.mjs'
 import { knowledgeProvider } from './bot-bridge.mjs'
 import { Worker } from 'node:worker_threads'
 import { join, resolve, basename, extname } from 'node:path'
@@ -53,7 +54,7 @@ function channel(home, reader) {
     close: () => thread.terminate(),
   }
 }
-const reads = new Set(['search', 'list', 'watch', 'status', 'catalog'])
+const reads = new Set(['search', 'list', 'watch', 'status', 'catalog','records','recordSearch'])
 export function service(home) {
   mkdirSync(home, { recursive: true, mode: 0o700 })
   home = realpathSync(home)
@@ -86,6 +87,7 @@ export function service(home) {
     // A new file cannot revoke existing citations. Removals, rights and replacements can.
     const invalidates =
       [
+        'recordDelete','recordSave','recordGrant',
         'remove',
         'forgetFile',
         'forget',
@@ -299,7 +301,22 @@ export function apply(ctx) {
     join(process.env.DSH_HOME || join(homedir(), '.dsh'), name),
   )
   const provider = knowledgeProvider(ctx, api)
-  ctx.provide?.('wttKnowledgeV1', {...provider,agent:knowledgeActions(ctx,api,provider)})
+  ctx.provide?.('wttStructuredV1',structuredService(ctx,api))
+  // Keep existing project and personal lookups. Legacy private rows are migration input only.
+  const {dialogue,remember,forget,...documents}=provider
+  const agent=knowledgeActions(ctx,api,provider)
+  const visible=actions=>Object.fromEntries(Object.entries(actions).filter(([key])=>!['remember','forget','memories'].includes(key)))
+  ctx.provide?.('wttKnowledgeV1', {
+    ...documents,actions:visible(provider.actions),
+    memories(args,signal){
+      if(!['project','personal'].includes(args.scope)) throw Error('专属记忆由 WTT Bot 管理')
+      return provider.memories(args,signal)
+    },
+    agent:{actions:visible(agent.actions), invoke(action,...args){
+      if(!Object.hasOwn(this.actions,action)) throw Error('该操作未开放')
+      return agent.invoke(action,...args)
+    }}
+  })
   api.ready.catch((e) => ctx.logger?.warn?.('知识库后台启动失败', e.message))
   let syncing = false
   const interval = setInterval(async () => {
@@ -382,6 +399,7 @@ export function apply(ctx) {
   let uploading = false
   const allowed = new Set([
     'share',
+    'records','recordSave','recordGrant','recordDelete',
     'relocate',
     'cancel',
     'create',
@@ -414,6 +432,10 @@ export function apply(ctx) {
           const raw = await req.text()
           if (raw.length > 28100000) throw Error('文件超过 20 MiB')
           const p = JSON.parse(raw)
+          if(p.action==='status' && p.scope==='*' && !workspaces(ctx).length) {
+            const controller=ctx.get('workspaceController')
+            await controller?.initializeDefault?.(req.signal)
+          }
           const ws = workspaces(ctx)
           if (
             !allowed.has(p.action) ||

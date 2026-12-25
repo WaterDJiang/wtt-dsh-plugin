@@ -5,6 +5,7 @@ import {
   Modal,
   Switch,
 } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Records } from './records.jsx'
 import logo from './assets/wattter-agent.png'
 const id = 'wtt-knowledge',
   title = 'WTT 记忆知识库'
@@ -733,6 +734,7 @@ function App({ renderFactorySlot, botTarget }) {
                 <strong>全局 · 所有项目</strong>
                 <small>通用手册、个人偏好</small>
               </button>
+              {!data.workspaces.length && <Btn onClick={()=>run(async()=>{const status=await api('*','status');show(status)})}>在 DSH 创建工作区后刷新</Btn>}
               {data.workspaces.map((w) => (
                 <button
                   className="kb-card kb-item"
@@ -757,7 +759,7 @@ function App({ renderFactorySlot, botTarget }) {
         {scope && (
           <fieldset disabled={!!busy || readyScope !== scope}>
             <nav>
-              {['资料库', '记忆'].map((t) => (
+              {['资料库', '记忆', '结构化资料'].map((t) => (
                 <button
                   key={t}
                   aria-pressed={tab === t}
@@ -768,14 +770,14 @@ function App({ renderFactorySlot, botTarget }) {
                   }}
                 >
                   {t}
-                  <small>
+                  {t!=='结构化资料' && <small>
                     {t === '资料库'
                       ? data.libraries.length
                       : data.noteCount || 0}
-                  </small>
+                  </small>}
                 </button>
               ))}
-              <div className="kb-setting">
+              {tab!=='结构化资料'&&<div className="kb-setting">
                 <div>
                   <div className="kb-setting-title">
                     对话时自动查资料和记忆
@@ -814,8 +816,9 @@ function App({ renderFactorySlot, botTarget }) {
                       mutate('auto', { enabled })
                   }}
                 />
-              </div>
+              </div>}
             </nav>
+            {tab==='结构化资料' ? (scope==='*'?<p>请选择具体工作区管理结构化资料。</p>:<Records key={scope} call={call} Btn={Btn} Input={Input}/>):<>
             {home && !result && (
               <div className="kb-entries">
                 <Entry
@@ -1258,6 +1261,7 @@ function App({ renderFactorySlot, botTarget }) {
                 />
               </>
             )}
+          </>}
           </fieldset>
         )}
         <dialog

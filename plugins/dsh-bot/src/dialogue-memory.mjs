@@ -127,7 +127,7 @@ export function dialogueMemory(db, services, sessions, settings) {
   }
   function call(session, op, fields = {}, signal) {
     const resolved = target(session)
-    const kb = services.get('knowledge', 'dialogue')
+    const kb = services.resources?.() ?? services.get('knowledge', 'dialogue')
     if (
       !['recall', 'history', 'list', 'receipt'].includes(op) &&
       settings.binding(session).readOnly
@@ -169,7 +169,12 @@ export function dialogueMemory(db, services, sessions, settings) {
   async function preferences(session, query, signal, actor, mainText = false) {
     signal?.throwIfAborted()
     const scope = delegatedScope(session, actor, mainText)
-    if (!scope || scope.disabled || !services.find('knowledge')?.dialogue) return []
+    if (
+      !scope ||
+      scope.disabled ||
+      !(services.resources?.() ?? services.find('knowledge'))?.dialogue
+    )
+      return []
     const result = await call(session, 'recall', { query }, signal)
     signal?.throwIfAborted()
     if (scope.key !== delegatedScope(session, actor, mainText)?.key)
@@ -403,7 +408,7 @@ export function dialogueMemory(db, services, sessions, settings) {
     if (
       room?.type !== 'group' ||
       !JSON.parse(room.members).includes(botId) ||
-      !services.find('knowledge')?.dialogue
+      !(services.resources?.() ?? services.find('knowledge'))?.dialogue
     )
       return []
     const result = await call(session, 'recall', { query }, signal)

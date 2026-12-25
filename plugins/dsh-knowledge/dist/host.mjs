@@ -1,7 +1,51 @@
+// src/structured.mjs
+function structuredService(ctx, api) {
+  const caller = Symbol.for("cordis.caller");
+  function identity(self, workspace) {
+    const name2 = self?.[caller]?.fiber?.name;
+    if (!name2 || name2 === "root" || !workspace || workspace === "*" || !ctx.get("workspaceRegistry")?.get(workspace))
+      throw Error("\u65E0\u6CD5\u6838\u5B9E\u8C03\u7528\u63D2\u4EF6\u6216\u5DE5\u4F5C\u533A");
+    return name2;
+  }
+  return {
+    [Symbol.for("cordis.tracker")]: { noShadow: true },
+    api: 1,
+    revision: () => api.epoch,
+    async search({ workspace, query, id }, signal) {
+      const plugin = identity(this, workspace);
+      const before = api.epoch;
+      const result = await api.call(
+        { action: "recordSearch", scope: workspace, plugin, query, id },
+        signal
+      );
+      signal?.throwIfAborted();
+      if (before !== api.epoch || plugin !== identity(this, workspace))
+        throw Error("\u8D44\u6599\u6388\u6743\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u8BD5");
+      return result.items;
+    },
+    async deposit({ workspace, title, body, confirmed }, signal) {
+      if (identity(this, workspace) !== "wtt-bot" || confirmed !== true)
+        throw Error("\u4EC5\u652F\u6301\u4ECE Bot \u8BBE\u7F6E\u624B\u52A8\u6C89\u6DC0");
+      return api.call(
+        {
+          action: "recordSave",
+          origin: "wtt-bot",
+          scope: workspace,
+          confirmed,
+          type: "\u504F\u597D",
+          title,
+          body
+        },
+        signal
+      );
+    }
+  };
+}
+
 // package.json
 var package_default = {
   name: "@wtt/dsh-knowledge",
-  version: "0.6.0",
+  version: "0.7.0",
   description: "\u53EA\u8BFB\u8FDE\u63A5\u672C\u5730 Wiki\uFF0C\u5BFC\u5165 PDF\u3001Office \u548C\u6587\u672C\uFF0C\u6309\u9879\u76EE\u68C0\u7D22\u3001\u5171\u4EAB\u8D44\u6599\u5E76\u4FDD\u5B58\u5BF9\u8BDD\u8BB0\u5FC6\u3002",
   private: true,
   type: "module",
@@ -285,7 +329,7 @@ function channel(home, reader) {
     close: () => thread.terminate()
   };
 }
-var reads = /* @__PURE__ */ new Set(["search", "list", "watch", "status", "catalog"]);
+var reads = /* @__PURE__ */ new Set(["search", "list", "watch", "status", "catalog", "records", "recordSearch"]);
 function service(home) {
   mkdirSync(home, { recursive: true, mode: 448 });
   home = realpathSync(home);
@@ -314,6 +358,9 @@ function service(home) {
     }
     if (reads.has(p.action)) return reader.call(p);
     const invalidates = [
+      "recordDelete",
+      "recordSave",
+      "recordGrant",
       "remove",
       "forgetFile",
       "forget",
@@ -472,7 +519,22 @@ function apply(ctx) {
     join2(process.env.DSH_HOME || join2(homedir(), ".dsh"), name)
   );
   const provider = knowledgeProvider(ctx, api);
-  ctx.provide?.("wttKnowledgeV1", { ...provider, agent: knowledgeActions(ctx, api, provider) });
+  ctx.provide?.("wttStructuredV1", structuredService(ctx, api));
+  const { dialogue, remember, forget, ...documents } = provider;
+  const agent = knowledgeActions(ctx, api, provider);
+  const visible = (actions2) => Object.fromEntries(Object.entries(actions2).filter(([key]) => !["remember", "forget", "memories"].includes(key)));
+  ctx.provide?.("wttKnowledgeV1", {
+    ...documents,
+    actions: visible(provider.actions),
+    memories(args, signal) {
+      if (!["project", "personal"].includes(args.scope)) throw Error("\u4E13\u5C5E\u8BB0\u5FC6\u7531 WTT Bot \u7BA1\u7406");
+      return provider.memories(args, signal);
+    },
+    agent: { actions: visible(agent.actions), invoke(action, ...args) {
+      if (!Object.hasOwn(this.actions, action)) throw Error("\u8BE5\u64CD\u4F5C\u672A\u5F00\u653E");
+      return agent.invoke(action, ...args);
+    } }
+  });
   api.ready.catch((e) => ctx.logger?.warn?.("\u77E5\u8BC6\u5E93\u540E\u53F0\u542F\u52A8\u5931\u8D25", e.message));
   let syncing = false;
   const interval = setInterval(async () => {
@@ -514,10 +576,10 @@ function apply(ctx) {
         description: label,
         input: { hint: cmd === "wtt-search" ? "\u5173\u952E\u8BCD" : "\u9879\u76EE\u8BB0\u5FC6\u5185\u5BB9" },
         recordInput: false,
-        async handler({ agent, rawInput, signal }) {
+        async handler({ agent: agent2, rawInput, signal }) {
           try {
-            if (ctx.get?.("wttBotSessions")?.owns(agent.id)) throw Error("\u8BF7\u4ECE WTT Bot \u9009\u62E9\u673A\u5668\u4EBA\u548C\u83B7\u51C6\u7684\u8D44\u6599\u8303\u56F4");
-            const id = scopeFor(ctx, agent);
+            if (ctx.get?.("wttBotSessions")?.owns(agent2.id)) throw Error("\u8BF7\u4ECE WTT Bot \u9009\u62E9\u673A\u5668\u4EBA\u548C\u83B7\u51C6\u7684\u8D44\u6599\u8303\u56F4");
+            const id = scopeFor(ctx, agent2);
             if (cmd === "wtt-remember") {
               if (!id) throw Error("\u8BF7\u5148\u5728 DSH \u4E2D\u6253\u5F00\u5DF2\u767B\u8BB0\u7684\u9879\u76EE");
               await api.call({
@@ -555,6 +617,10 @@ function apply(ctx) {
   let uploading = false;
   const allowed = /* @__PURE__ */ new Set([
     "share",
+    "records",
+    "recordSave",
+    "recordGrant",
+    "recordDelete",
     "relocate",
     "cancel",
     "create",
@@ -584,6 +650,10 @@ function apply(ctx) {
           const raw = await req.text();
           if (raw.length > 281e5) throw Error("\u6587\u4EF6\u8D85\u8FC7 20 MiB");
           const p = JSON.parse(raw);
+          if (p.action === "status" && p.scope === "*" && !workspaces(ctx).length) {
+            const controller = ctx.get("workspaceController");
+            await controller?.initializeDefault?.(req.signal);
+          }
           const ws = workspaces(ctx);
           if (!allowed.has(p.action) || !(p.scope === "*" || ws.some((w) => w.id === p.scope)))
             throw Error("\u9879\u76EE\u4E0D\u53EF\u7528\uFF0C\u8BF7\u5237\u65B0");

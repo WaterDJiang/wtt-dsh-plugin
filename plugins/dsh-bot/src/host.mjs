@@ -12,6 +12,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 
+import { openMemory } from './private-memory.mjs'
 export const name = 'wtt-bot'
 export const inject = [
   'connection',
@@ -350,7 +351,8 @@ export function apply(ctx) {
   mkdirSync(dir, { recursive: true })
   const db = new DatabaseSync(join(dir, 'sessions.sqlite'))
   const sessions = registry(ctx, db)
-  const hub = controller(ctx, db, sessions)
+  const local = openMemory(dir)
+  const hub = controller(ctx, db, sessions, undefined, local)
   hub.startLearning()
   ctx.inject(['tools'], (c) => c.effect(() => c.tools.register(hub.services.plugins.tool)))
   ctx.provide('wttBotSessions', { owns: sessions.owns, allowsStep: hub.allowsStep })
@@ -362,6 +364,7 @@ export function apply(ctx) {
   })
   ctx.on('dispose', () => {
     hub.close()
+    local.close()
     db.close()
   })
   // 先让时间等宿主中间件补充上下文，再决定是否由本轮受邀成员独立作答。
@@ -417,6 +420,7 @@ export function apply(ctx) {
               'deleteProfile',
               'restoreProfile',
               'manageMemories',
+              'promoteMemory',
               'saveMemory',
               'forgetMemory',
               'learning',

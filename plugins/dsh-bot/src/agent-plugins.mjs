@@ -100,7 +100,7 @@ export function agentPlugins(ctx, services, sessions, settings) {
       keys
         .filter((k) => !plugin || plugin === k)
         .flatMap((k) => {
-          const p = services.find(k)
+          const p = (k === 'knowledge' && services.resources?.()) || services.find(k)
           if (!p?.agent) return []
           const entries = Object.entries(p.agent.actions)
           return [
@@ -228,7 +228,9 @@ export function agentPlugins(ctx, services, sessions, settings) {
     c.signal.throwIfAborted()
     if (!action || action === 'catalog') return catalog(plugin)
     if (!keys.includes(plugin) || typeof action !== 'string') throw Error('请指定有效插件和操作')
-    const api = services.get(plugin)
+    const current = () =>
+      (plugin === 'knowledge' && services.resources?.()) || services.find(plugin)
+    const api = current() || services.get(plugin)
     const schema = api.agent?.actions
     if (!schema || !Object.hasOwn(schema, action)) throw Error('此版本未接入该操作')
     const a = schema[action]
@@ -248,7 +250,7 @@ export function agentPlugins(ctx, services, sessions, settings) {
     const verify = () => {
       c.signal.throwIfAborted()
       c.check?.()
-      if (services.find(plugin) !== api || JSON.stringify(get()) !== JSON.stringify(initial))
+      if (current() !== api || JSON.stringify(get()) !== JSON.stringify(initial))
         throw Error('插件或目标已变化，请重新确认')
     }
     verify()

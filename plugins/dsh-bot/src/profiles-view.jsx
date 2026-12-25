@@ -25,11 +25,11 @@ import {
   ErrorText,
 } from './task-common.jsx'
 import { Generation, SkillPicker, DeleteProfile } from './profile-tools.jsx'
-import { ChiefSettings } from './chief-settings.jsx'
+import { ChiefSettings, Promote } from './chief-settings.jsx'
 import { Glyph, Face } from './entry.jsx'
 import { suggestedMission } from './routes.mjs'
 
-function Notes({ bot, call, perform, busy }) {
+function Notes({ bot, call, perform, busy, structured }) {
   const [draft, set] = useState({ body: '' })
   const [number, refresh] = useState(0)
   const [notice, notify] = useState('')
@@ -46,7 +46,7 @@ function Notes({ bot, call, perform, busy }) {
   }
   return (
     <Block>
-      <small>保存在本机「WTT 记忆知识库」，仅属于当前工作区的{bot.name}。群聊不自动读取。</small>
+      <small>保存在本机 WTT Bot，仅属于当前工作区的{bot.name}。群聊不自动读取。</small>
       {value?.length === 0 && <small>还没有专属记忆</small>}
       <ErrorText>{error}</ErrorText>
       {value?.map((n) => (
@@ -67,6 +67,9 @@ function Notes({ bot, call, perform, busy }) {
                 <Btn quiet run={() => set({ id: n.id, body: n.body, previous: n.body })}>
                   编辑
                 </Btn>
+                {structured && (
+                  <Promote key={n.updated} note={n} {...{ bot, call, perform, busy }} />
+                )}
                 <Btn quiet run={() => ask(n.id)}>
                   遗忘
                 </Btn>
@@ -330,10 +333,14 @@ export function Manage(props) {
       <summary>管理专属记忆</summary>
       {!bot.id ? (
         <small>创建机器人后可添加记忆</small>
-      ) : capabilities.some((c) => c.key === 'knowledge' && c.version) ? (
-        reading && <Notes key={bot.id} {...{ bot, call, perform, busy }} />
       ) : (
-        <small>请安装并启用 WTT 记忆知识库</small>
+        reading && (
+          <Notes
+            key={bot.id}
+            structured={capabilities.some((c) => c.structured)}
+            {...{ bot, call, perform, busy }}
+          />
+        )
       )}
     </details>
   )
@@ -361,6 +368,7 @@ export function Manage(props) {
                     revision: bot.revision,
                     skills: bot.skills,
                     recall: bot.recall,
+                    structured: bot.structured !== false,
                     persona: bot.persona || {},
                     ...(!bot.recall &&
                       bot.inheritDelegated === false && { disableTaskRecall: true }),

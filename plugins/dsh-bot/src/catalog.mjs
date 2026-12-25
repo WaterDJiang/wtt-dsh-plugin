@@ -1,3 +1,4 @@
+import { memoryResources } from './private-memory.mjs'
 import { randomUUID } from 'node:crypto'
 import { readTogether } from './work-graph.mjs'
 import { roles, allowed, baseProfile, validateProfile } from './profiles.mjs'
@@ -11,7 +12,17 @@ const providers = {
   knowledge: ['wttKnowledgeV1', 'wtt-knowledge'],
 }
 
-export function directory(ctx) {
+export function directory(ctx, local) {
+  let last, combined
+  function resources() {
+    const external = find('knowledge')
+    if (!local) return external
+    if (!combined || last !== external) {
+      last = external
+      combined = memoryResources(local, ctx, external)
+    }
+    return combined
+  }
   function find(key) {
     const [service, id] = providers[key]
     const api = ctx.get(service)
@@ -35,11 +46,12 @@ export function directory(ctx) {
         name,
         version: api?.version,
         actions: api?.actions,
+        structured: key === 'knowledge' && ctx.get('wttStructuredV1')?.api === 1,
         settings: api?.settings,
         view: api?.view,
       }
     })
-  return { get, find, catalog }
+  return { get, find, catalog, resources }
 }
 
 export function preferences(db, services) {
@@ -58,7 +70,15 @@ export function preferences(db, services) {
       ? { revision: row.revision, persona: {}, ...JSON.parse(row.skills) }
       : { revision: 0, skills: [], recall: false, persona: {} }
   }
-  function saveDefaults(workspace, revision, skills, recall, persona, disableTaskRecall) {
+  function saveDefaults(
+    workspace,
+    revision,
+    skills,
+    recall,
+    persona,
+    disableTaskRecall,
+    structured,
+  ) {
     const old = defaults(workspace)
     if (old.revision !== revision) throw Error('小瓦的设置已变化，请刷新')
     // 旧客户端只提交技能和读取开关。仅修改人格不能改动此前按当次委托生效的记忆范围。
@@ -77,6 +97,7 @@ export function preferences(db, services) {
         skills,
         recall,
         persona: saved,
+        ...((structured ?? old.structured) === false && { structured: false }),
         ...(inheritDelegated && { inheritDelegated }),
       }),
     )
@@ -234,8 +255,8 @@ export async function retrieve(services, workspace, profile, { query, optional =
     (l) => l.mode !== 'optional' || optional.includes(l.id),
   )
   if (libraries.length) allowed(profile, 'library')
-  const knowledge = services.find('knowledge')
-  if (!knowledge && libraries.length) throw Error('请启用记忆知识库')
+  const knowledge = services.resources?.() ?? services.find('knowledge')
+  if (!knowledge?.search && libraries.length) throw Error('请启用记忆知识库')
   if (!knowledge) return { evidence: [], notes: [] }
   const epoch = knowledge.revision()
   const evidence = [],
@@ -282,6 +303,8 @@ export async function retrieve(services, workspace, profile, { query, optional =
         signal,
       )
       notes.push(...rows.slice(0, 4))
+      if (scope === 'project' && knowledge.shared)
+        notes.push(...(await knowledge.shared(workspace, query, signal)))
     }
   if (knowledge.revision() !== epoch) throw Error('资料或记忆授权已变化，请重试')
   return { evidence, notes, epoch }

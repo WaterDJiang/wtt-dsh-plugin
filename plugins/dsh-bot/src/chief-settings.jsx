@@ -111,7 +111,35 @@ function Persona({ bot, patch, busy }) {
   )
 }
 
-function Portrait({ bot, call, busy, perform, nonce, draft, edit }) {
+export function Promote({ bot, note, call, perform, busy }) {
+  const [status, set] = useState('')
+  if (status) return <small role="status">{status}</small>
+  return (
+    <Btn
+      quiet
+      disabled={busy}
+      run={() => {
+        if (
+          window.confirm(
+            '把这条记忆复制到当前工作区的知识库？默认不共享，之后两边分别管理。\n\n' + note.body,
+          )
+        )
+          perform(async () => {
+            const r = await call('promoteMemory', {
+              ...botArgs(bot),
+              confirmed: true,
+              id: note.id,
+              updated: note.updated,
+            })
+            set(r.existing ? '知识库已有此条' : '已沉淀到知识库')
+          })
+      }}
+    >
+      沉淀到知识库
+    </Btn>
+  )
+}
+function Portrait({ bot, call, busy, structured, perform, nonce, draft, edit }) {
   const [round, refresh] = useState(0)
   const [notice, tell] = useState('')
   const [confirm, ask] = useState(null)
@@ -228,6 +256,9 @@ function Portrait({ bot, call, busy, perform, nonce, draft, edit }) {
                       >
                         编辑
                       </Btn>
+                      {structured && (
+                        <Promote key={note.updated} {...{ bot, note, call, perform, busy }} />
+                      )}
                       <Btn quiet disabled={busy || !!draft.id} run={() => ask(note)}>
                         遗忘
                       </Btn>
@@ -290,6 +321,14 @@ export function ChiefSettings({ bot, patch, skills, data, call, perform, busy, o
                 disabled={busy}
                 on={(recall) => patch({ recall })}
               />
+              {data.capabilities.some((c) => c.structured) && (
+                <Toggle
+                  label="主对话引用知识库授权的结构化资料"
+                  value={bot.structured !== false}
+                  disabled={busy}
+                  on={(structured) => patch({ structured })}
+                />
+              )}
               {!bot.recall &&
                 bot.inheritDelegated !== false &&
                 (!bot.revision || bot.inheritDelegated) && (
@@ -304,11 +343,11 @@ export function ChiefSettings({ bot, patch, skills, data, call, perform, busy, o
                 按小瓦已保存的专属记忆归类。添加、修改和遗忘直接更新原记忆，不会开启自动读取。
               </small>
             </Block>
-            {data.capabilities.some((c) => c.key === 'knowledge' && c.version) ? (
-              <Portrait {...{ bot, call, perform, busy, draft, edit }} nonce={data.nonce} />
-            ) : (
-              <small>请安装并启用 WTT 记忆知识库</small>
-            )}
+            <Portrait
+              {...{ bot, call, perform, busy, draft, edit }}
+              structured={data.capabilities.some((c) => c.structured)}
+              nonce={data.nonce}
+            />
           </>
         )}
       </div>

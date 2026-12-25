@@ -566,3 +566,27 @@
 .wtt-kb-popup .kb-pick-files:hover {
   background: color-mix(in srgb, var(--blue) 12%, transparent);
 }
+.wtt-kb .kb-records, .wtt-kb .kb-records section, .wtt-kb .kb-records label {
+  display: grid;
+  min-width: 0;
+  gap: 12px;
+}
+.wtt-kb .kb-records section {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 16px;
+  background: var(--paper);
+  overflow-wrap: anywhere;
+}
+.wtt-kb .kb-records summary { cursor: pointer; color: var(--blue); }
+.wtt-kb .kb-records .kb-row { flex-wrap: wrap; }
+.wtt-kb .kb-records :is(input[name="recipient"],textarea,select) {
+  min-width: 0;
+  flex: 1 1 150px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 8px;
+  color: inherit;
+  background: var(--bg);
+  font: inherit;
+}

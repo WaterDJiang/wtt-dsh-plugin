@@ -424,7 +424,10 @@ export function jobs(ctx, db, sessions, services, settings, matchesIM) {
       return false
     try {
       coordinator.guard(job, undefined, true)
-      if (job.evidence.length && job.project.epoch !== services.find('knowledge')?.revision())
+      if (
+        job.evidence.length &&
+        job.project.epoch !== (services.resources?.() ?? services.find('knowledge'))?.revision()
+      )
         return false
       return true
     } catch {

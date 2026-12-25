@@ -1,6 +1,6 @@
 {
   "name": "@wtt/dsh-knowledge",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "只读连接本地 Wiki，导入 PDF、Office 和文本，按项目检索、共享资料并保存对话记忆。",
   "private": true,
   "type": "module",

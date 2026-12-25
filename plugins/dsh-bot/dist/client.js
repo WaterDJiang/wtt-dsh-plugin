@@ -4244,7 +4244,33 @@ function Persona({ bot, patch, busy }) {
     field("teamwork", "\u56E2\u961F\u7BA1\u7406", "\u6309\u4E13\u957F\u5206\u5DE5\uFF0C\u91CD\u8981\u6587\u7A3F\u8BF7\u53E6\u4E00\u4F4D\u6210\u5458\u590D\u6838\u3002", 2)
   ] });
 }
-function Portrait({ bot, call, busy, perform, nonce, draft, edit }) {
+function Promote({ bot, note, call, perform, busy }) {
+  const [status, set] = (0, import_react8.useState)("");
+  if (status) return /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("small", { role: "status", children: status });
+  return /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(
+    Btn,
+    {
+      quiet: true,
+      disabled: busy,
+      run: () => {
+        if (window.confirm(
+          "\u628A\u8FD9\u6761\u8BB0\u5FC6\u590D\u5236\u5230\u5F53\u524D\u5DE5\u4F5C\u533A\u7684\u77E5\u8BC6\u5E93\uFF1F\u9ED8\u8BA4\u4E0D\u5171\u4EAB\uFF0C\u4E4B\u540E\u4E24\u8FB9\u5206\u522B\u7BA1\u7406\u3002\n\n" + note.body
+        ))
+          perform(async () => {
+            const r = await call("promoteMemory", {
+              ...botArgs(bot),
+              confirmed: true,
+              id: note.id,
+              updated: note.updated
+            });
+            set(r.existing ? "\u77E5\u8BC6\u5E93\u5DF2\u6709\u6B64\u6761" : "\u5DF2\u6C89\u6DC0\u5230\u77E5\u8BC6\u5E93");
+          });
+      },
+      children: "\u6C89\u6DC0\u5230\u77E5\u8BC6\u5E93"
+    }
+  );
+}
+function Portrait({ bot, call, busy, structured, perform, nonce, draft, edit }) {
   const [round, refresh] = (0, import_react8.useState)(0);
   const [notice, tell] = (0, import_react8.useState)("");
   const [confirm, ask2] = (0, import_react8.useState)(null);
@@ -4343,6 +4369,7 @@ function Portrait({ bot, call, busy, perform, nonce, draft, edit }) {
               children: "\u7F16\u8F91"
             }
           ),
+          structured && /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(Promote, { ...{ bot, note, call, perform, busy } }, note.updated),
           /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(Btn, { quiet: true, disabled: busy || !!draft.id, run: () => ask2(note), children: "\u9057\u5FD8" })
         ] })
       ] })
@@ -4395,6 +4422,15 @@ function ChiefSettings({ bot, patch, skills, data, call, perform, busy, openLear
                     on: (recall) => patch({ recall })
                   }
                 ),
+                data.capabilities.some((c) => c.structured) && /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(
+                  Toggle,
+                  {
+                    label: "\u4E3B\u5BF9\u8BDD\u5F15\u7528\u77E5\u8BC6\u5E93\u6388\u6743\u7684\u7ED3\u6784\u5316\u8D44\u6599",
+                    value: bot.structured !== false,
+                    disabled: busy,
+                    on: (structured) => patch({ structured })
+                  }
+                ),
                 !bot.recall && bot.inheritDelegated !== false && (!bot.revision || bot.inheritDelegated) && /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("div", { className: "wb-row", children: [
                   /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("small", { children: "\u5168\u6743\u59D4\u6258\u4ECD\u6309\u5F53\u6B21\u6388\u6743\u4F7F\u7528\u4EFB\u52A1\u504F\u597D" }),
                   /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(Btn, { disabled: busy, run: () => patch({ inheritDelegated: false }), children: "\u59D4\u6258\u65F6\u4E5F\u4E0D\u8BFB\u53D6" })
@@ -4403,7 +4439,14 @@ function ChiefSettings({ bot, patch, skills, data, call, perform, busy, openLear
               ]
             }
           ),
-          data.capabilities.some((c) => c.key === "knowledge" && c.version) ? /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(Portrait, { ...{ bot, call, perform, busy, draft, edit }, nonce: data.nonce }) : /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("small", { children: "\u8BF7\u5B89\u88C5\u5E76\u542F\u7528 WTT \u8BB0\u5FC6\u77E5\u8BC6\u5E93" })
+          /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(
+            Portrait,
+            {
+              ...{ bot, call, perform, busy, draft, edit },
+              structured: data.capabilities.some((c) => c.structured),
+              nonce: data.nonce
+            }
+          )
         ] })
       }
     )
@@ -4412,7 +4455,7 @@ function ChiefSettings({ bot, patch, skills, data, call, perform, busy, openLear
 
 // src/profiles-view.jsx
 var import_jsx_runtime9 = require("react/jsx-runtime");
-function Notes({ bot, call, perform, busy }) {
+function Notes({ bot, call, perform, busy, structured }) {
   const [draft, set] = (0, import_react9.useState)({ body: "" });
   const [number, refresh] = (0, import_react9.useState)(0);
   const [notice, notify] = (0, import_react9.useState)("");
@@ -4430,7 +4473,7 @@ function Notes({ bot, call, perform, busy }) {
   };
   return /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)(Block, { children: [
     /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("small", { children: [
-      "\u4FDD\u5B58\u5728\u672C\u673A\u300CWTT \u8BB0\u5FC6\u77E5\u8BC6\u5E93\u300D\uFF0C\u4EC5\u5C5E\u4E8E\u5F53\u524D\u5DE5\u4F5C\u533A\u7684",
+      "\u4FDD\u5B58\u5728\u672C\u673A WTT Bot\uFF0C\u4EC5\u5C5E\u4E8E\u5F53\u524D\u5DE5\u4F5C\u533A\u7684",
       bot.name,
       "\u3002\u7FA4\u804A\u4E0D\u81EA\u52A8\u8BFB\u53D6\u3002"
     ] }),
@@ -4443,6 +4486,7 @@ function Notes({ bot, call, perform, busy }) {
         /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(Btn, { quiet: true, run: () => ask2(""), children: "\u53D6\u6D88" })
       ] }) : /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)(import_jsx_runtime9.Fragment, { children: [
         /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(Btn, { quiet: true, run: () => set({ id: n.id, body: n.body, previous: n.body }), children: "\u7F16\u8F91" }),
+        structured && /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(Promote, { note: n, ...{ bot, call, perform, busy } }, n.updated),
         /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(Btn, { quiet: true, run: () => ask2(n.id), children: "\u9057\u5FD8" })
       ] }) })
     ] }, n.id)),
@@ -4683,7 +4727,14 @@ function Manage(props) {
       },
       children: [
         /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("summary", { children: "\u7BA1\u7406\u4E13\u5C5E\u8BB0\u5FC6" }),
-        !bot.id ? /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("small", { children: "\u521B\u5EFA\u673A\u5668\u4EBA\u540E\u53EF\u6DFB\u52A0\u8BB0\u5FC6" }) : capabilities2.some((c) => c.key === "knowledge" && c.version) ? reading && /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(Notes, { ...{ bot, call, perform, busy } }, bot.id) : /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("small", { children: "\u8BF7\u5B89\u88C5\u5E76\u542F\u7528 WTT \u8BB0\u5FC6\u77E5\u8BC6\u5E93" })
+        !bot.id ? /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("small", { children: "\u521B\u5EFA\u673A\u5668\u4EBA\u540E\u53EF\u6DFB\u52A0\u8BB0\u5FC6" }) : reading && /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(
+          Notes,
+          {
+            structured: capabilities2.some((c) => c.structured),
+            ...{ bot, call, perform, busy }
+          },
+          bot.id
+        )
       ]
     },
     "memory-" + key
@@ -4712,6 +4763,7 @@ function Manage(props) {
                 revision: bot.revision,
                 skills: bot.skills,
                 recall: bot.recall,
+                structured: bot.structured !== false,
                 persona: bot.persona || {},
                 ...!bot.recall && bot.inheritDelegated === false && { disableTaskRecall: true }
               });

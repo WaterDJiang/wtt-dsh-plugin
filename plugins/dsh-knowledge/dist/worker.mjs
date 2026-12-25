@@ -1,6 +1,151 @@
 // src/worker.mjs
 import { parentPort, workerData } from "node:worker_threads";
 
+// src/structured.mjs
+var types = [
+  "\u4EBA\u7269",
+  "\u5BA2\u6237",
+  "\u7EC4\u7EC7",
+  "\u9879\u76EE",
+  "\u4E8B\u4EF6",
+  "\u4E8B\u5B9E",
+  "\u7ECF\u9A8C",
+  "\u504F\u597D"
+];
+var schema = `
+ CREATE TABLE IF NOT EXISTS records(
+ id INTEGER PRIMARY KEY AUTOINCREMENT,scope TEXT NOT NULL,type TEXT NOT NULL,title TEXT NOT NULL,
+ body TEXT NOT NULL,fields TEXT NOT NULL,source TEXT NOT NULL,updated INTEGER NOT NULL);
+ CREATE INDEX IF NOT EXISTS record_scope ON records(scope,updated DESC);
+ CREATE TABLE IF NOT EXISTS record_grants(
+ record INTEGER REFERENCES records ON DELETE CASCADE,plugin TEXT NOT NULL,PRIMARY KEY(record,plugin));
+ CREATE TABLE IF NOT EXISTS record_links(
+ record INTEGER REFERENCES records ON DELETE CASCADE,target INTEGER REFERENCES records ON DELETE CASCADE,PRIMARY KEY(record,target));
+`;
+function records({ get, all, run, clean: clean2, tx }) {
+  const find = (scope, id) => get("SELECT * FROM records WHERE scope=? AND id=?", scope, id);
+  const allowed = (id, plugin) => get("SELECT 1 FROM record_grants WHERE record=? AND plugin=?", id, plugin);
+  function view(row, plugin) {
+    const links = all("SELECT target FROM record_links WHERE record=?", row.id).map((r) => r.target).filter((id) => !plugin || allowed(id, plugin));
+    const grants = plugin ? {} : {
+      plugins: all(
+        "SELECT plugin FROM record_grants WHERE record=? ORDER BY plugin",
+        row.id
+      ).map((r) => r.plugin)
+    };
+    return { ...row, ...grants, fields: JSON.parse(row.fields), links };
+  }
+  function read(scope, p, plugin) {
+    const query = String(p.query || "").slice(0, 1600).normalize("NFKC").toLowerCase().trim();
+    const terms = [
+      ...new Set(
+        query.match(/[a-z0-9_-]{2,}|[\p{Script=Han}]{2,}/gu)?.flatMap(
+          (s) => s.length < 3 || /^[a-z0-9_-]/.test(s) ? [s] : Array.from(
+            { length: s.length - 1 },
+            (_, i) => s.slice(i, i + 2)
+          )
+        ) || []
+      )
+    ].slice(0, 120);
+    const rows = plugin ? all(
+      "SELECT r.* FROM records r JOIN record_grants g ON g.record=r.id WHERE r.scope=? AND g.plugin=? ORDER BY r.updated DESC,r.id DESC",
+      scope,
+      plugin
+    ) : all(
+      "SELECT * FROM records WHERE scope=? ORDER BY updated DESC,id DESC",
+      scope
+    );
+    const matches = [];
+    for (const row of rows) {
+      if (p.id !== void 0 && p.id !== row.id) continue;
+      const text = [row.title, row.type, row.body, row.fields].join(" ").normalize("NFKC").toLowerCase();
+      const score = !query ? 1 : text.includes(query) ? 1e3 : plugin ? terms.filter((t) => text.includes(t)).length : 0;
+      if (score) matches.push({ score, row });
+    }
+    const offset = !plugin && Number.isSafeInteger(p.offset) && p.offset > 0 ? p.offset : 0;
+    return {
+      total: matches.length,
+      items: matches.sort((a, b) => b.score - a.score).slice(offset, offset + (plugin ? 12 : 50)).map((m) => view(m.row, plugin))
+    };
+  }
+  return (scope, p) => {
+    if (scope === "*" || /^wtt-(bot|group)\//.test(scope))
+      throw Error("\u8BF7\u9009\u62E9\u5177\u4F53\u5DE5\u4F5C\u533A");
+    if (p.action === "recordSearch") return read(scope, p, clean2(p.plugin));
+    if (p.action === "records") return read(scope, p);
+    if (p.confirmed !== true) throw Error("\u8BF7\u5148\u786E\u8BA4\u672C\u6B21\u64CD\u4F5C");
+    return tx(() => {
+      const old = p.id == null ? null : find(scope, p.id);
+      if ((p.id != null || p.action !== "recordSave") && (!old || old.updated !== p.updated))
+        throw Error("\u8D44\u6599\u5DF2\u53D8\u5316\uFF0C\u8BF7\u5237\u65B0\u540E\u6838\u5BF9");
+      const updated = Math.max(Date.now(), (old?.updated || 0) + 1);
+      if (p.action === "recordDelete") {
+        run("DELETE FROM records WHERE scope=? AND id=?", scope, old.id);
+        return { removed: true };
+      }
+      if (p.action === "recordGrant") {
+        const plugin = clean2(p.plugin, 100);
+        if (!/^(?:@[\w.-]+\/)?[a-z0-9][a-z0-9._-]*$/.test(plugin) || typeof p.enabled !== "boolean" || plugin === "root")
+          throw Error("\u8BF7\u586B\u5199\u6709\u6548\u63D2\u4EF6\u6807\u8BC6");
+        run(
+          p.enabled ? "INSERT OR IGNORE INTO record_grants VALUES(?,?)" : "DELETE FROM record_grants WHERE record=? AND plugin=?",
+          old.id,
+          plugin
+        );
+        run("UPDATE records SET updated=? WHERE id=?", updated, old.id);
+        return view(find(scope, old.id));
+      }
+      if (p.action !== "recordSave" || !types.includes(p.type))
+        throw Error("\u8D44\u6599\u7C7B\u578B\u65E0\u6548");
+      const fields = p.fields ?? {}, links = p.links ?? [];
+      if (typeof fields !== "object" || Array.isArray(fields) || Object.keys(fields).length > 24 || Object.entries(fields).some(
+        ([k, v]) => clean2(k, 60) !== k || typeof v !== "string" || v.length > 400
+      ))
+        throw Error("\u5C5E\u6027\u9700\u4E3A\u952E\u503C\u6587\u672C\uFF0C\u6700\u591A 24 \u9879\uFF0C\u6BCF\u9879 400 \u5B57");
+      if (!Array.isArray(links) || links.length > 24 || links.some(
+        (id2) => !Number.isSafeInteger(id2) || id2 === old?.id || !find(scope, id2)
+      ))
+        throw Error("\u5173\u8054\u8D44\u6599\u987B\u5C5E\u4E8E\u540C\u4E00\u5DE5\u4F5C\u533A\uFF0C\u4E0D\u80FD\u5173\u8054\u81EA\u8EAB");
+      const values = [
+        p.type,
+        clean2(p.title),
+        clean2(p.body, 4e3),
+        JSON.stringify(fields),
+        updated
+      ];
+      let id = old?.id;
+      if (old) {
+        run(
+          "UPDATE records SET type=?,title=?,body=?,fields=?,updated=? WHERE id=?",
+          ...values,
+          id
+        );
+        run("DELETE FROM record_links WHERE record=?", id);
+        run("DELETE FROM record_grants WHERE record=?", id);
+      } else {
+        const source = p.origin === "wtt-bot" ? "wtt-bot" : "panel";
+        if (source === "wtt-bot") {
+          const previous = get(
+            "SELECT id FROM records WHERE scope=? AND source='wtt-bot' AND body=?",
+            scope,
+            values[2]
+          );
+          if (previous) return { id: previous.id, existing: true };
+        }
+        id = run(
+          "INSERT INTO records(type,title,body,fields,updated,scope,source) VALUES(?,?,?,?,?,?,?)",
+          ...values,
+          scope,
+          source
+        ).lastInsertRowid;
+      }
+      for (const target of new Set(links))
+        run("INSERT INTO record_links VALUES(?,?)", id, target);
+      return { id, updated };
+    });
+  };
+}
+
 // src/dialogue-notes.mjs
 function dialogueNotes({ get, all, run, tx, clean: clean2, sha: sha2, words: words2, noteBucket }) {
   const note = (scope, id) => get("SELECT id,body,updated,origin FROM notes WHERE scope=? AND id=?", scope, id);
@@ -317,7 +462,7 @@ async function discover(root, cache = /* @__PURE__ */ new Map()) {
     }
   }
   const indexRel = relative(root, entry);
-  const records = [];
+  const records2 = [];
   for (const file of found) {
     const key = relative(root, file);
     if (file === entry || /(^|[\\/])(indexes|views)[\\/]/i.test(key) || /^index\.md$/i.test(basename(file)))
@@ -326,14 +471,14 @@ async function discover(root, cache = /* @__PURE__ */ new Map()) {
       key
     ))
       continue;
-    records.push({
+    records2.push({
       key,
       direct: direct.has(file),
       linked: linked.has(file),
       links: [...links.get(file) || []].slice(0, 50).map((t) => relative(root, t))
     });
   }
-  return { records, indexRel, indexStamp, missing: [...missing].slice(0, 20) };
+  return { records: records2, indexRel, indexStamp, missing: [...missing].slice(0, 20) };
 }
 
 // src/text.mjs
@@ -556,6 +701,7 @@ function openStore(home, reader = false) {
   if (!reader)
     db.exec(`
  PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;
+ ${schema}
  CREATE TABLE IF NOT EXISTS libraries(id INTEGER PRIMARY KEY AUTOINCREMENT,scope TEXT NOT NULL,name TEXT NOT NULL,root TEXT,enabled INTEGER DEFAULT 1,summary TEXT DEFAULT '{}',updated INTEGER DEFAULT 0,UNIQUE(scope,name));
  CREATE TABLE IF NOT EXISTS docs(id INTEGER PRIMARY KEY,lib INTEGER REFERENCES libraries ON DELETE CASCADE,path TEXT NOT NULL,title TEXT,hash TEXT,stamp TEXT,blob TEXT,links TEXT,direct INTEGER,linked INTEGER,UNIQUE(lib,path));
  CREATE TABLE IF NOT EXISTS passages(id INTEGER PRIMARY KEY,doc INTEGER REFERENCES docs ON DELETE CASCADE,heading TEXT,body TEXT,page INTEGER,first INTEGER,last INTEGER);
@@ -676,13 +822,13 @@ function openStore(home, reader = false) {
         l.id
       ).map((r) => [r.path, r])
     );
-    const { records, indexRel, missing, indexStamp } = await discover(
+    const { records: records2, indexRel, missing, indexStamp } = await discover(
       l.root,
       force ? /* @__PURE__ */ new Map() : old
     );
     const errors = [];
     let changed = 0;
-    for (const info of records) {
+    for (const info of records2) {
       const key = info.key, prev = old.get(key);
       try {
         const st = await checked(l.root, key), stamp = stampOf(st);
@@ -767,11 +913,11 @@ function openStore(home, reader = false) {
       l.id
     ))
       throw Error("\u8BE5\u76EE\u5F55\u5DF2\u7ECF\u8FDE\u63A5");
-    const { records, indexRel, indexStamp, missing } = await discover(root);
+    const { records: records2, indexRel, indexStamp, missing } = await discover(root);
     const previous = all("SELECT path,hash FROM docs WHERE lib=?", l.id);
-    const byKey = new Map(records.map((r) => [r.key, r]));
+    const byKey = new Map(records2.map((r) => [r.key, r]));
     const mismatch = () => Error("\u76EE\u5F55\u5185\u5BB9\u4E0E\u539F\u5E93\u4E0D\u4E00\u81F4\uFF0C\u8BF7\u68C0\u67E5\u4F4D\u7F6E\u6216\u4F5C\u4E3A\u65B0\u5E93\u8FDE\u63A5");
-    if (previous.length !== records.length || !previous.length) throw mismatch();
+    if (previous.length !== records2.length || !previous.length) throw mismatch();
     for (const row of previous) {
       const info = byKey.get(row.path);
       if (!info) throw mismatch();
@@ -787,7 +933,7 @@ function openStore(home, reader = false) {
       const update = db.prepare(
         "UPDATE docs SET stamp=?,direct=?,linked=?,links=? WHERE lib=? AND path=?"
       );
-      for (const r of records)
+      for (const r of records2)
         update.run(
           r.stamp,
           Number(r.direct),
@@ -804,7 +950,7 @@ function openStore(home, reader = false) {
         l.id
       );
     });
-    return { moved: records.length };
+    return { moved: records2.length };
   }
   async function discard(l, blob) {
     if (!/^[0-9a-f-]{36}\.[a-z]+$/.test(blob)) throw Error("\u65E0\u6548\u7684\u526F\u672C\u7F16\u53F7");
@@ -1082,10 +1228,17 @@ function openStore(home, reader = false) {
       notes: notes.filter((n) => noteVisible.get(n.id, ...scopes, n.body))
     };
   }
+  const record = records({ get, all, run, tx, clean });
   const dialogue = dialogueNotes({ get, all, run, tx, clean, sha, words, noteBucket });
   async function execute(p) {
     const scope = clean(p.scope, 512);
     switch (p.action) {
+      case "records":
+      case "recordSearch":
+      case "recordSave":
+      case "recordGrant":
+      case "recordDelete":
+        return record(scope, p);
       case "dialogue":
         return dialogue(scope, p);
       case "catalog":

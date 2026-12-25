@@ -289,7 +289,8 @@ export function policy(ctx, sessions, services, settings, verifyTeam, matchesIM)
     const profile = check(job, signal, checkBinding)
     const refs = [...job.inherited, ...job.evidence.filter((row) => row.lib)]
     if (!refs.length && expectedEpoch === undefined) return
-    const kb = services.get('knowledge', 'preview')
+    const kb = services.resources?.() ?? services.get('knowledge', 'preview')
+    if (refs.length && !kb.preview) throw Error('请启用知识库核对原文')
     const epoch = expectedEpoch ?? kb.revision()
     const seen = new Set(),
       lookups = []
@@ -302,7 +303,7 @@ export function policy(ctx, sessions, services, settings, verifyTeam, matchesIM)
       seen.add(key)
     }
     await readTogether(lookups, (ref) => kb.preview(ref, signal), signal)
-    if (kb !== services.find('knowledge') || epoch !== kb.revision())
+    if (kb !== (services.resources?.() ?? services.find('knowledge')) || epoch !== kb.revision())
       throw Error('资料或授权已变化，请重新核对')
     check(job, signal, checkBinding)
   }
@@ -400,6 +401,19 @@ export function policy(ctx, sessions, services, settings, verifyTeam, matchesIM)
     ) {
       const shared = await services.memory.recall(job.sessionId, profile.id, job.goal, signal)
       if (shared.length) knowledge.notes.push(...shared)
+    }
+    if (
+      job.chatOnly &&
+      !omitMemory &&
+      !job.platform &&
+      !job.channel &&
+      !job.team?.roomRevision &&
+      settings.defaults(workspace).structured !== false &&
+      sessions.native?.(job.sessionId) &&
+      !knowledge.notes.some((n) => n.scope === 'structured')
+    ) {
+      const extra = await services.resources?.()?.shared?.(workspace, job.goal, signal)
+      if (extra?.length) knowledge.notes.push(...extra)
     }
     if (job.requireLibrary && !knowledge.evidence.length)
       throw Error('所选资料库未命中原文，未生成成果。请核对检索词和资料范围')

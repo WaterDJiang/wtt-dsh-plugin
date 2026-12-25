@@ -24,7 +24,7 @@ const prompt = [
 
 export async function verifySources(services, workspace, guard, signal, expected) {
   const { refs, preferences = [], botId, query } = guard
-  const kb = services.get('knowledge')
+  const kb = services.resources?.() ?? services.get('knowledge')
   const epoch = expected ?? kb.revision()
   const seen = new Set()
   for (const { lib, path, hash } of refs) {
@@ -48,7 +48,7 @@ export async function verifySources(services, workspace, guard, signal, expected
       )
         throw Error('记忆已变化，请重新核对')
     }
-  if (kb !== services.find('knowledge') || epoch !== kb.revision())
+  if (kb !== (services.resources?.() ?? services.find('knowledge')) || epoch !== kb.revision())
     throw Error('资料或记忆已变化，请重新核对')
 }
 
@@ -141,7 +141,7 @@ export async function respond(ctx, services, task, update, check) {
   }
   const verify = async () => {
     signal.throwIfAborted()
-    if (reused.size && services.find('knowledge')?.revision() !== epoch)
+    if (reused.size && (services.resources?.() ?? services.find('knowledge'))?.revision() !== epoch)
       throw Error('群记忆已更新，请重试')
     if (guard) await verifySources(services, workspace, guard, signal, epoch)
     check()
