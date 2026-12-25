@@ -5,10 +5,11 @@ import { Imports, Composer } from './materials.jsx';
 import { CourseMarkdown } from './markdown.jsx';
 import { DailyPanel, Example, LessonResult } from './coaching.jsx';
 import { coaching } from './coaching.mjs';
+import { Mistakes } from './mistakes.jsx';
 import { AnswerSheet } from './study-desk.jsx';
 import { Question, Source } from './practice.jsx';
 import { ProfileBar, LearningMapPanel } from './learning-map.jsx';
-import { MODEL_BATCH_SIZE, types, progress, roundScore } from './exam.mjs';
+import { MODEL_BATCH_SIZE, RETRY_SIZE, RETRY_TITLE, types, progress, roundScore } from './exam.mjs';
 import { Projects, CopyMaterials, ReusePaper } from './projects.jsx';
 import { ModelControl } from './model-control.jsx';
 import manifest from '../package.json';
@@ -54,6 +55,7 @@ function App({ ctx, useMobile, useDocumentPortal, botTarget }) {
     [course, setCourse] = useState(''),
     [state, S] = useState(null),
     [tab, T] = useState('考试'),
+    [studyView, setStudyView] = useState('学习地图'),
     [examView, setExamView] = useState('开始'),
     [reviewView, setReviewView] = useState('错题集'),
     [materialRole, setMaterialRole] = useState('course'),
@@ -64,8 +66,7 @@ function App({ ctx, useMobile, useDocumentPortal, botTarget }) {
   const [error, E] = useState(''),
     [busy, B] = useState(false),
     [name, N] = useState(''),
-    [creating, C] = useState(false),
-    [filter, M] = useState('待复习');
+    [creating, C] = useState(false);
   const [generationStatus, setGenerationStatus] = useState('');
   const [searchPaper, setSearchPaper] = useState('');
   const [selection, chooseModel] = useState(() => {
@@ -81,7 +82,7 @@ function App({ ctx, useMobile, useDocumentPortal, botTarget }) {
   const [reviewing, setReviewing] = useState(false);
   useEffect(() => {
     panelRef.current?.scrollTo(0, 0);
-  }, [page, tab, examView, reviewView, rid, pos, course]);
+  }, [page, tab, examView, studyView, reviewView, rid, pos, course]);
   const run = async (fn) => {
     if (lock.current) return;
     lock.current = true;
@@ -114,7 +115,7 @@ function App({ ctx, useMobile, useDocumentPortal, botTarget }) {
     C(false);
     N('');
     setSearchPaper('');
-    M('待复习');
+    setStudyView('学习地图');
     setExamView('开始');
     setReviewView('错题集');
     setMaterialRole('course');
@@ -193,6 +194,8 @@ function App({ ctx, useMobile, useDocumentPortal, botTarget }) {
   function enter(r) {
     setReviewing(false);
     T(r.lesson ? '学习' : '考试');
+    if (r.mode === 'daily' || r.mode === 'weekly') setStudyView('今日专项');
+    if (r.mode === 'topicPractice') setStudyView('学习地图');
     R(r.id);
     const idx = r.ids.findIndex(
       (id) => !r.answers[id] || r.answers[id].correct === null,
@@ -201,12 +204,13 @@ function App({ ctx, useMobile, useDocumentPortal, botTarget }) {
     const showExample = r.lesson?.example && !Object.keys(r.answers).length && !r.help;
     P(idx < 0 ? 'result' : showExample ? 'example' : 'quiz');
   }
-  async function start(action, paper, topic) {
-    const { id } = await call(action, { paper, topic });
+  async function start(action, fields) {
+    const { id } = await call(action, fields);
     const s = await refresh();
     enter(s.rounds.find((r) => r.id === id));
   }
-  const attempt = (a, p, t) => run(() => start(a, p, t));
+  const attempt = (action, paper, topic) => run(() => start(action, { paper, topic }));
+  const retry = smallGroup => run(() => start('retry', { smallGroup }));
   const mutation = (action, fields) =>
     run(async () => {
       const { dueIds, ...answer } = await call(action, fields);
@@ -219,7 +223,15 @@ function App({ ctx, useMobile, useDocumentPortal, botTarget }) {
         return { ...prev, dueIds: dueIds ?? prev.dueIds, rounds, ...progress(prev.questions, rounds) };
       });
     });
-  const review = round && !round.lesson && (
+  const inMistakes = tab === '考试' && examView === '复习' && reviewView === '错题集';
+  const remaining = state?.mistakes.filter(m => m.pending).length;
+  const review = round?.mode === 'retry' && round.title === RETRY_TITLE ? (
+    <div className="ex-actions">
+      <Btn onClick={() => jump(0)}>回看本轮</Btn>
+      {remaining ? <Btn primary onClick={() => retry(true)}>再练 {Math.min(remaining, RETRY_SIZE)} 题</Btn>
+        : <Btn primary onClick={() => { setExamView('复习'); setReviewView('错题集'); nav('考试'); }}>查看已订正题目</Btn>}
+    </div>
+  ) : round && !round.lesson && (
     <div className="ex-actions">
       <Btn
         onClick={() => jump(0)}
@@ -379,7 +391,10 @@ function App({ ctx, useMobile, useDocumentPortal, botTarget }) {
             })}
             onRemove={(fields, done) => run(async () => {
               await api('deleteProject', fields);
-              if (fields.mode === 'purge') localStorage.removeItem('wtt-exam-draw-' + fields.course);
+              if (fields.mode === 'purge') {
+                localStorage.removeItem('wtt-exam-draw-' + fields.course);
+                localStorage.removeItem('wtt-exam-point-' + fields.course);
+              }
               const next = await load();
               if (!next.courses.some((p) => p.id === course)) {
                 if (next.courses.length) await open(next.courses[0].id);
@@ -417,14 +432,15 @@ function App({ ctx, useMobile, useDocumentPortal, botTarget }) {
               ))}
             </nav> : <div className="ex-back">
               <button type="button" className="ex-link" onClick={() => reviewing && page === 'quiz' ? P('result') : nav(tab)}>
-                ‹ 返回{reviewing && page === 'quiz' ? '答题卡' : tab}
+                ‹ 返回{reviewing && page === 'quiz' ? '答题卡' : inMistakes && focused ? '错题集' : tab}
               </button>
               {focused && <small>{catalog.courses.find(c => c.id === course)?.name}</small>}
             </div>}
-            {tab === '考试' && page === 'home' && examView !== '开始' && <div className="ex-switch" role="group" aria-label="考试功能">
+            {tab === '考试' && page === 'home' && examView === '试卷与记录' && <div className="ex-switch" role="group" aria-label="考试功能">
               {['开始', '试卷与记录', '复习'].map((v) => <button type="button" key={v} aria-pressed={examView === v} onClick={() => setExamView(v)}>{v}</button>)}
             </div>}
             {tab === '考试' && examView === '复习' && page === 'home' && <div className="ex-actions ex-review-links">
+              <button type="button" className="ex-link" onClick={() => setExamView('开始')}>‹ 返回考试</button>
               {['错题集', '收藏夹', '知识点表现'].map((v) => <button type="button" className="ex-link" key={v} aria-pressed={reviewView === v} onClick={() => setReviewView(v)}>{v}{v === '收藏夹' && state.bookmarks?.length ? ` · ${state.bookmarks.length}` : ''}</button>)}
             </div>}
             {page === 'reuse' && paper ? (
@@ -568,22 +584,13 @@ function App({ ctx, useMobile, useDocumentPortal, botTarget }) {
                 {review}
               </section>
             ) : report ? (
-              <div className="ex-stack">
-              {hasCourse || state.questions.length ? <DailyPanel report={report} qs={qs} state={state} attempt={attempt}
-                act={act} refresh={refresh} bank={() => nav('题库')} /> : null}
-              <section className="ex-box ex-stack">
-                <LearningMapPanel topicStats={report.byTopic} topics={report.topics}
-                  practiceLocal={topic => attempt('topicPractice', undefined, topic)}
-                  key={course}
-                  state={state}
-                  act={act}
-                  model={modelControl}
-                  refresh={refresh}
-                  onImport={() => nav('知识库')}
-                  onPracticeTopic={(topic) => attempt('strengthen', undefined, topic)}
-                />
-              </section>
-              </div>
+              <LearningMapPanel key={course} course={course} report={report} view={studyView}
+                setView={setStudyView} state={state} act={act} model={modelControl} refresh={refresh}
+                onImport={() => nav('知识库')} bank={() => nav('题库')}
+                practice={topic => attempt('topicPractice', undefined, topic)}>
+                <DailyPanel report={report} qs={qs} state={state} attempt={attempt}
+                  act={act} refresh={refresh} bank={() => nav('题库')} />
+              </LearningMapPanel>
             ) : tab === '题库' ? (
               <BankPanel key={course} state={state} act={act} model={modelControl} refresh={refresh}
                 library={() => nav('知识库')} />
@@ -606,49 +613,13 @@ function App({ ctx, useMobile, useDocumentPortal, botTarget }) {
               <ExamStart key={course} state={state} course={course} act={act} finish={finishPaper}
                 scores={scores} enter={enter} attempt={attempt}
                 records={() => setExamView('试卷与记录')}
-                review={view => { M('待复习'); setReviewView(view); setExamView('复习'); }}
+                review={view => { setReviewView(view); setExamView('复习'); }}
                 setup={() => nav(hasCourse ? '题库' : '知识库')}
                 enterRound={async (id) => { const updated = await refresh(); enter(updated.rounds.find((r) => r.id === id)); }} />
             ) : examView === '复习' && reviewView === '错题集' ? (
-              <section className="ex-box ex-stack">
-                {!!state.dueIds?.length && (
-                  <div className="ex-mastery-summary">
-                    <div className="ex-row">
-                      <div>
-                        <strong>今日待复习　<span className="ex-num">{state.dueIds.length} 题</span></strong>
-                        <small>按间隔重复计划到期，及时巩固记忆最牢</small>
-                      </div>
-                      <Btn primary onClick={() => attempt('dueReview')}>开始到期复习</Btn>
-                    </div>
-                  </div>
-                )}
-                <div className="ex-row">
-                  <h2>错题集</h2>
-                  {filter === '待复习' && state.mistakes.some(m => m.pending) &&
-                    <Btn primary onClick={() => attempt('retry')}>开始错题重练</Btn>}
-                  <select
-                    aria-label="订正状态"
-                    value={filter}
-                    onChange={(e) => M(e.target.value)}
-                  >
-                    <option>待复习</option>
-                    <option>已订正</option>
-                  </select>
-                </div>
-                {!state.mistakes.some(
-                  (m) => m.pending === (filter === '待复习'),
-                ) && <p>暂无{filter}的题目。</p>}
-                {state.mistakes
-                  .filter((m) => m.pending === (filter === '待复习'))
-                  .map((m) => (
-                    <div className="ex-file" key={m.id}>
-                      <b>{qs.get(m.id).stem}</b>
-                      <small>
-                        {m.topic} · 错 {m.errors} 次
-                      </small>
-                    </div>
-                  ))}
-              </section>
+              <Mistakes key={course} state={state} qs={qs} act={act} enter={enter}
+                start={retry}
+                back={() => setExamView('开始')} />
             ) : examView === '复习' && reviewView === '收藏夹' ? (
               <section className="ex-box ex-stack">
                 <div className="ex-row">

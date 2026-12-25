@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { basename, extname, join } from 'node:path';
 import { mkdirSync } from 'node:fs';
 import {
-  MODEL_BATCH_SIZE, norm,
+  MODEL_BATCH_SIZE, RETRY_SIZE, RETRY_TITLE, norm,
   isImageName,
   sections,
   types,
@@ -890,6 +890,10 @@ export function openStore(dir, ctx) {
             .filter((m) => m.pending && (!p.topic || p.topic === m.topic))
             .map((m) => m.id);
           title = '错题重练';
+          if (p.smallGroup === true) {
+            ids = ids.slice(0, RETRY_SIZE);
+            title = RETRY_TITLE;
+          }
         }
         if (p.action === 'strengthen') {
           const topic = p.topic || state.topics[0]?.topic;

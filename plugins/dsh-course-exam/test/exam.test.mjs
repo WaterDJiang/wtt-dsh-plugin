@@ -974,3 +974,34 @@ test('间隔重复调度与题目收藏支持到期复习、取消收藏与永�
   assert.deepEqual((await act('state')).bookmarks,[]);
   await assert.rejects(act('bookmarkRetry'),/暂无已收藏/);
 });
+
+test('错题小练最多 5 题，按错次排序，保留整组重练并排除已订正题', async t => {
+  const {call, reopen} = fixture(t, () => []);
+  const {id:course} = await call('demo');
+  const act = (action,fields) => call(action,{course,...fields});
+  const {questions} = await act('state');
+  const counts = {single:3, multi:1, judge:1, essay:1};
+  const {round} = await act('drawBank',{counts,startNow:true});
+  for (const q of questions) {
+    const value = q.type === 'essay' ? '待补充' : [q.answer[0] === 0 ? 1 : 0];
+    await act('submit',{round,q:q.id,value});
+    if (q.type === 'essay') await act('self',{round,q:q.id,checks:q.rubric.map(() => false)});
+  }
+  const {id:full} = await act('retry');
+  assert.equal((await act('state')).rounds[0].ids.length,6);
+  const first = questions[0];
+  await act('submit',{round:full,q:first.id,value:[0]});
+  const before = await act('state');
+  const {id:group} = await act('retry',{smallGroup:true});
+  reopen();
+  const current = (await act('state')).rounds[0];
+  assert.deepEqual(current.ids,before.mistakes.slice(0,5).map(m => m.id));
+  assert.equal(current.ids[0],first.id);
+  for (const id of current.ids) {
+    const q = questions.find(q => q.id === id);
+    await act('submit',{round:group,q:id,value:q.type === 'essay' ? '已补充' : q.answer});
+    if (q.type === 'essay') await act('self',{round:group,q:id,checks:q.rubric.map(() => true)});
+  }
+  await act('retry',{smallGroup:true});
+  assert.deepEqual((await act('state')).rounds[0].ids,[before.mistakes[5].id]);
+});

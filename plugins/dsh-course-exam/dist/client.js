@@ -35,7 +35,7 @@ __export(client_exports, {
   name: () => name
 });
 module.exports = __toCommonJS(client_exports);
-var import_react7 = __toESM(require("react"), 1);
+var import_react8 = __toESM(require("react"), 1);
 
 // src/controls.jsx
 var import_dsh_client_ui_primitives = require("@deepseek-ai/dsh-client-ui-primitives");
@@ -61,6 +61,8 @@ var types = {
   judge: "\u5224\u65AD",
   essay: "\u8BAE\u8BBA"
 };
+var RETRY_SIZE = 5;
+var RETRY_TITLE = "\u9519\u9898\u5C0F\u7EC3";
 var MAX_PAPER_SIZE = 60;
 var MODEL_BATCH_SIZE = 16;
 function validCounts(counts) {
@@ -82,8 +84,8 @@ function unlabelledType(text) {
   const [stem, answer = ""] = text.split(answerLabel);
   if (/^(?:正确|错误|对|错|[√×✓✗])(?:[\s。.,，]|$)/.test(answer.trim())) return "judge";
   if (/(?:^|\s)A[.、):\s]+(?:正确|对)\s+(?:B[.、):\s]+)(?:错误|错)(?:\s|$)/i.test(stem)) return "judge";
-  const letters2 = answer.trim().match(/^([A-J](?:[\s、,，和及]*[A-J])*)(?=[\s。.;；(（]|$)/i);
-  if (letters2) return new Set(letters2[1].toUpperCase().match(/[A-J]/g)).size > 1 ? "multi" : "single";
+  const letters3 = answer.trim().match(/^([A-J](?:[\s、,，和及]*[A-J])*)(?=[\s。.;；(（]|$)/i);
+  if (letters3) return new Set(letters3[1].toUpperCase().match(/[A-J]/g)).size > 1 ? "multi" : "single";
   const options = [...stem.matchAll(/(?:^|\s)([A-J])(?:[.、):]\s*|\s+)/gim)];
   if (new Set(options.map((m) => m[1].toUpperCase())).size >= 2) {
     return /多选|哪些|哪几|选出所有/.test(stem.split(/(?:^|\s)A[.、):\s]/i)[0]) ? "multi" : "single";
@@ -635,7 +637,7 @@ function ProfileBar({ profile, act, refresh }) {
     ] })
   ] });
 }
-function TopicExplainer({ topic, questionId, sourceKeys, profile, act, compact = false }) {
+function TopicExplainer({ topic, questionId, sourceKeys, profile, act, compact = false, practice, children }) {
   const [open, setOpen] = (0, import_react.useState)(false);
   const [tier, setTier] = (0, import_react.useState)(profile?.tier || "adult");
   const [content, setContent] = (0, import_react.useState)("");
@@ -649,15 +651,26 @@ function TopicExplainer({ topic, questionId, sourceKeys, profile, act, compact =
         tier: targetTier,
         force
       });
+      setTier(targetTier);
       setContent(res.content);
       setCached(!!res.cached);
       setOpen(true);
     });
   }
-  return /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "ex-explainer", children: [
+  const actions = (0, import_react.useRef)(null);
+  (0, import_react.useEffect)(() => {
+    if (compact || !content) return;
+    const panel2 = actions.current?.closest(".ex-reader");
+    if (panel2 && panel2.scrollTop) panel2.scrollTop = 0;
+  }, [compact, open, content]);
+  return /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "ex-explainer", ref: actions, children: [
     /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "ex-actions", children: [
-      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(Btn, { onClick: () => open && content ? setOpen(false) : request(tier, false), children: open && content ? "\u6536\u8D77\u8BB2\u89E3" : compact ? "\u6362\u4E2A\u65B9\u5F0F\u8BB2" : "AI \u901A\u4FD7\u8BB2\u89E3" }),
-      open && /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(import_jsx_runtime4.Fragment, { children: [
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(Btn, { "aria-expanded": open, onClick: () => content ? setOpen(!open) : request(), children: compact ? open ? "\u6536\u8D77\u8BB2\u89E3" : "\u6362\u4E2A\u65B9\u5F0F\u8BB2" : open ? "\u770B\u8BFE\u7A0B\u539F\u6587" : "AI \u901A\u4FD7\u8BB2\u89E3" }),
+      practice
+    ] }),
+    open && content ? /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "ex-explainer-body", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "ex-actions", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("small", { children: cached ? "\u6765\u81EA\u672C\u5730\u7F13\u5B58" : "\u521A\u521A\u751F\u6210" }),
         /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
           "select",
           {
@@ -665,163 +678,296 @@ function TopicExplainer({ topic, questionId, sourceKeys, profile, act, compact =
             value: tier,
             onChange: (e) => {
               const next = e.target.value;
-              setTier(next);
               request(next, false);
             },
             children: TIERS.map(([key, label]) => /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("option", { value: key, children: label }, key))
           }
         ),
         /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(Btn, { onClick: () => request(tier, true), children: "\u91CD\u65B0\u751F\u6210" })
-      ] })
-    ] }),
-    open && content && /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "ex-explainer-body", children: [
-      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("small", { children: cached ? "\u6765\u81EA\u672C\u5730\u7F13\u5B58" : "\u521A\u521A\u751F\u6210" }),
+      ] }),
       /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(CourseMarkdown, { text: content })
-    ] })
+    ] }) : children
   ] });
 }
-function masteryBadge(stat) {
-  if (!stat || !stat.practiced) return { status: "idle", label: "\u25CB \u672A\u5F00\u59CB", cls: "ex-badge-idle" };
-  const rate = stat.independent / stat.practiced;
-  if (rate >= 0.8) return { status: "good", label: `\u2713 \u5DF2\u638C\u63E1 \xB7 ${Math.round(rate * 100)}%`, cls: "ex-badge-good" };
-  return { status: "warn", label: `\u25CF \u5F85\u5DE9\u56FA \xB7 ${Math.round(rate * 100)}%`, cls: "ex-badge-warn" };
+function mastery(stat) {
+  if (!stat?.practiced) return { state: "idle", icon: "\u25CB", label: "\u672A\u7EC3\u5BA2\u89C2\u9898" };
+  return stat.independent / stat.practiced >= 0.8 ? { state: "good", icon: "\u2713", label: "\u5DF2\u638C\u63E1" } : { state: "warn", icon: "\u25D0", label: "\u5F85\u5DE9\u56FA" };
 }
-function LocalTopics({ topics, state, practice }) {
-  const [search, setSearch] = (0, import_react.useState)("");
-  const [limit, setLimit] = (0, import_react.useState)(5);
-  const pending = new Set(state.rounds.filter((r) => r.mode === "topicPractice" && r.ids.some((id) => r.answers[id]?.correct == null)).map((r) => r.lesson?.topic));
-  const rows = topics.filter((t) => t.topic.toLowerCase().includes(search.trim().toLowerCase()));
-  return /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "ex-topic-list", children: [
-    topics.length > 5 && /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
-      "input",
-      {
-        "aria-label": "\u641C\u7D22\u8003\u70B9",
-        type: "search",
-        placeholder: "\u641C\u7D22\u8003\u70B9",
-        value: search,
-        onChange: (e) => {
-          setLimit(5);
-          setSearch(e.target.value);
-        }
-      }
-    ),
-    !rows.length && /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("small", { children: "\u6CA1\u627E\u5230\u5339\u914D\u7684\u8003\u70B9\uFF0C\u6362\u4E2A\u5173\u952E\u8BCD\u8BD5\u8BD5\u3002" }),
-    rows.slice(0, limit).map((t) => /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "ex-history", children: [
-      /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { children: [
-        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("b", { children: t.topic }),
-        /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("small", { children: [
-          t.rows.length,
-          " \u9053\u9898\u3000",
-          t.pending ? "\u5F85\u8BA2\u6B63" : t.assisted ? "\u9700\u72EC\u7ACB\u590D\u4E60" : t.practiced ? "\u72EC\u7ACB\u7B54\u5BF9 " + t.independent + " / " + t.practiced + " \u9053\u5BA2\u89C2\u9898" : "\u672A\u7EC3\u5BA2\u89C2\u9898"
-        ] })
-      ] }),
-      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(Btn, { "aria-label": "\u7EC3\u4E60\u8003\u70B9 " + t.topic, onClick: () => practice(t.topic), children: pending.has(t.topic) ? "\u7EE7\u7EED\u7EC3\u4E60" : "\u7EC3 " + Math.min(t.rows.length, 3) + " \u9898" })
-    ] }, t.topic)),
-    rows.length > limit && /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("button", { className: "ex-link", type: "button", onClick: () => setLimit(limit + 10), children: [
-      "\u67E5\u770B\u66F4\u591A\u8003\u70B9\uFF08\u5269\u4F59 ",
-      rows.length - limit,
-      "\uFF09"
-    ] })
-  ] });
-}
-function LearningMapPanel({ topicStats, topics, practiceLocal, state, act, model, refresh, onImport, onPracticeTopic }) {
-  const hasCourse = state.docs.some((d) => d.role === "course" && d.markdown.trim());
-  const map = state.knowledgeMap;
-  const questionCountByTopic = /* @__PURE__ */ new Map();
-  for (const q of state.questions) {
-    if (q.topic) questionCountByTopic.set(q.topic, (questionCountByTopic.get(q.topic) || 0) + 1);
-  }
-  const allPoints = map?.units?.flatMap((u) => u.points) ?? [];
-  const counts = { good: 0, warn: 0, idle: 0 };
-  for (const pt of allPoints) counts[masteryBadge(topicStats.get(pt.topic)).status]++;
-  const masteredPct = allPoints.length ? Math.round(counts.good / allPoints.length * 100) : 0;
-  return /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "ex-stack", children: [
-    /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "ex-row", children: [
-      /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { children: [
-        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("h2", { children: !map && topics.length ? "\u6309\u8003\u70B9\u7EC3\u4E60" : "\u5B66\u4E60\u5730\u56FE" }),
-        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("small", { children: map ? "\u6309\u5DF2\u7EC3\u5BA2\u89C2\u9898\u6700\u8FD1\u4E00\u6B21\u72EC\u7ACB\u7B54\u5BF9\u7684\u6BD4\u4F8B\u8BA1\u7B97\u638C\u63E1\u5EA6" : topics.length ? "\u5171 " + topics.length + " \u4E2A\u8003\u70B9\uFF0C\u8584\u5F31\u9879\u4F18\u5148" : "\u6309\u8BFE\u7A0B\u68B3\u7406\u8003\u70B9\uFF0C\u9010\u4E2A\u8BB2\u89E3\u548C\u7EC3\u4E60" })
-      ] }),
-      hasCourse && /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "ex-actions", children: [
-        model,
-        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
-          Btn,
-          {
-            disabled: !hasCourse,
-            onClick: () => act.run(async () => {
-              await act.call("generateMap", { force: !!map });
-              await refresh();
-            }),
-            children: map ? "\u91CD\u65B0\u751F\u6210\u5730\u56FE" : "AI \u751F\u6210\u5B66\u4E60\u5730\u56FE"
-          }
-        )
+function Reading({ docs, keys, quote }) {
+  const sources = (0, import_react.useMemo)(() => {
+    const pages = /* @__PURE__ */ new Map();
+    return keys.flatMap((key) => {
+      const [version, index] = key.split("#").map(Number);
+      const doc = docs.find((d) => d.version === version && d.role === "course");
+      if (!doc) return [];
+      if (!pages.has(version)) pages.set(version, sections(doc.markdown));
+      const section = pages.get(version)[index - 1];
+      return section ? [{ ...section, name: doc.name, key }] : [];
+    });
+  }, [docs, keys]);
+  if (!sources.length) return quote ? /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "ex-reading", children: [
+    /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("h3", { children: "\u51FA\u9898\u4F9D\u636E" }),
+    /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(CourseMarkdown, { text: quote })
+  ] }) : null;
+  return /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "ex-reading", children: [
+    /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("h3", { children: "\u8BFE\u7A0B\u539F\u6587" }),
+    sources.map((s) => /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { children: [
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(CourseMarkdown, { text: s.text }),
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("small", { children: [
+        s.name,
+        "\u3000\xA7",
+        s.index,
+        " ",
+        s.title
       ] })
-    ] }),
-    !hasCourse && /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "ex-empty", children: [
-      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("p", { children: "\u8FD8\u6CA1\u6709\u53EF\u7528\u7684\u8BFE\u7A0B\u8D44\u6599\u3002\u5148\u5BFC\u5165\u8BB2\u4E49\u6216\u8BFE\u672C\u5185\u5BB9\uFF0C\u5373\u53EF\u81EA\u52A8\u62C6\u89E3\u5B66\u4E60\u5730\u56FE\u3002" }),
-      onImport && /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(Btn, { primary: true, onClick: onImport, children: "\u53BB\u5BFC\u5165\u8BFE\u7A0B\u8D44\u6599" })
-    ] }),
-    !map && topics.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(LocalTopics, { topics, state, practice: practiceLocal }),
-    !!allPoints.length && /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "ex-mastery-summary", "aria-label": "\u8BFE\u7A0B\u638C\u63E1\u8FDB\u5EA6", children: [
-      /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "ex-row", children: [
-        /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("strong", { children: [
-          "\u6574\u4F53\u638C\u63E1\u5EA6\u3000",
-          /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("span", { className: "ex-num", children: [
-            masteredPct,
+    ] }, s.key))
+  ] });
+}
+function StudyBook({ units, state, course, act, practice, bank, mapped }) {
+  const memory = "wtt-exam-point-" + course;
+  const points = units.flatMap((u) => u.points);
+  const [selected, select] = (0, import_react.useState)(() => localStorage.getItem(memory));
+  const current = points.find((p) => p.key === selected) ?? points[0];
+  const unit = units[current.unit];
+  const [expanded, expand] = (0, import_react.useState)(current.unit);
+  const [directory, showDirectory] = (0, import_react.useState)(false);
+  const [search, setSearch] = (0, import_react.useState)("");
+  const tree = (0, import_react.useRef)(null);
+  const reader = (0, import_react.useRef)(null);
+  const query = search.trim().toLowerCase();
+  const position = points.indexOf(current);
+  const mastered = units.reduce((n, u) => n + u.mastered, 0);
+  const ratio = Math.round(100 * mastered / points.length);
+  const { topic, stat, badge } = current;
+  const unfinished = state.rounds.find((r) => r.mode === "topicPractice" && r.lesson?.topic === topic && r.ids.some((id) => r.answers[id]?.correct == null));
+  const count = stat?.rows.length ?? 0;
+  (0, import_react.useEffect)(() => {
+    if (reader.current) reader.current.scrollTop = 0;
+  }, [current.key]);
+  (0, import_react.useEffect)(() => {
+    const active = tree.current?.querySelector("[aria-current]");
+    if (active) {
+      const box = active.getBoundingClientRect(), panel2 = tree.current.getBoundingClientRect();
+      if (box.top < panel2.top || box.bottom > panel2.bottom)
+        tree.current.scrollTop += box.top - panel2.top - panel2.height / 3;
+    }
+  }, [current.key, directory, query, expanded]);
+  function choose(point) {
+    select(point.key);
+    localStorage.setItem(memory, point.key);
+    expand(point.unit);
+    setSearch("");
+    showDirectory(false);
+    requestAnimationFrame(() => reader.current?.focus({ preventScroll: true }));
+  }
+  const exercise = count ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(Btn, { primary: true, onClick: () => {
+    localStorage.setItem(memory, current.key);
+    practice(topic);
+  }, children: unfinished ? "\u7EE7\u7EED\u5FAE\u7EC3" : "\u968F\u5802\u5FAE\u7EC3 \xB7 " + Math.min(count, 3) + " \u9898" }) : /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(Btn, { onClick: bank, children: "\u53BB\u9898\u5E93\u8865\u9898" });
+  const matches = units.map((u) => !query || u.title.toLowerCase().includes(query) ? u.points : u.points.filter((p) => p.topic.toLowerCase().includes(query)));
+  const reading = /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(Reading, { docs: state.docs, keys: current.sourceKeys, quote: stat?.rows[0]?.quote });
+  return /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "ex-atlas", "data-directory": directory, children: [
+    /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("aside", { className: "ex-course-index", "aria-label": "\u77E5\u8BC6\u70B9\u76EE\u5F55", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "ex-index-head", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "ex-row", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("strong", { children: mapped ? "\u8BFE\u7A0B\u76EE\u5F55" : "\u9898\u5E93\u8003\u70B9" }),
+          /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("button", { type: "button", className: "ex-link ex-mobile-directory", onClick: () => {
+            showDirectory(false);
+            requestAnimationFrame(() => reader.current?.focus({ preventScroll: true }));
+          }, children: "\u8FD4\u56DE\u9605\u8BFB" })
+        ] }),
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "ex-row", title: "\u5DF2\u7EC3\u5BA2\u89C2\u9898\u4E2D\u81F3\u5C11 80% \u6700\u8FD1\u4E00\u6B21\u72EC\u7ACB\u7B54\u5BF9\uFF0C\u8BB0\u4E3A\u5DF2\u638C\u63E1", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("small", { children: [
+            "\u5DF2\u638C\u63E1 ",
+            mastered,
+            " / ",
+            points.length
+          ] }),
+          /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("small", { children: [
+            ratio,
             "%"
           ] })
         ] }),
-        /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("small", { className: "ex-num", children: [
-          "\u2713 \u5DF2\u638C\u63E1 ",
-          counts.good,
-          "\u3000\xB7\u3000\u25CF \u5F85\u5DE9\u56FA ",
-          counts.warn,
-          "\u3000\xB7\u3000\u25CB \u672A\u5F00\u59CB ",
-          counts.idle
-        ] })
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "ex-progress-track", role: "progressbar", "aria-label": "\u8BFE\u7A0B\u638C\u63E1\u8FDB\u5EA6", "aria-valuenow": ratio, "aria-valuemin": 0, "aria-valuemax": 100, children: /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "ex-progress-fill", style: { width: ratio + "%" } }) }),
+        points.length > 5 && /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+          "input",
+          {
+            type: "search",
+            "aria-label": "\u641C\u7D22\u77E5\u8BC6\u70B9",
+            placeholder: "\u641C\u7D22\u77E5\u8BC6\u70B9",
+            value: search,
+            onChange: (e) => setSearch(e.target.value)
+          }
+        )
       ] }),
-      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "ex-progress-track", role: "progressbar", "aria-valuenow": masteredPct, "aria-valuemin": 0, "aria-valuemax": 100, children: /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "ex-progress-fill", style: { width: `${masteredPct}%` } }) })
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "ex-index-scroll", ref: tree, children: [
+        units.map((u, i) => {
+          if (!matches[i].length) return null;
+          const open = !mapped || !!query || expanded === i;
+          return /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { children: [
+            mapped && /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(
+              "button",
+              {
+                type: "button",
+                className: "ex-chapter",
+                title: u.summary,
+                "aria-expanded": open,
+                disabled: !!query,
+                onClick: () => expand(open ? -1 : i),
+                children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { "aria-hidden": "true", children: open ? "\u2304" : "\u203A" }),
+                  u.title,
+                  /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("small", { "aria-label": "\u5DF2\u638C\u63E1 " + u.mastered + " \u4E2A\uFF0C\u5171 " + u.points.length + " \u4E2A", children: [
+                    u.mastered,
+                    " / ",
+                    u.points.length
+                  ] })
+                ]
+              }
+            ),
+            open && matches[i].map((point) => /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(
+              "button",
+              {
+                type: "button",
+                className: "ex-node",
+                "aria-current": point === current ? "step" : void 0,
+                onClick: () => choose(point),
+                children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { className: "ex-node-dot", "data-level": point.badge.state, "aria-label": point.badge.label, children: point.badge.icon }),
+                  point.topic
+                ]
+              },
+              point.key
+            ))
+          ] }, i);
+        }),
+        !matches.some((rows) => rows.length) && /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("small", { role: "status", children: "\u6CA1\u6709\u5339\u914D\u7684\u77E5\u8BC6\u70B9" })
+      ] })
     ] }),
-    map?.units?.map((unit, ui) => /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("details", { className: "ex-unit", open: ui === 0, children: [
-      /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("summary", { className: "ex-unit-head", children: [
-        /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { children: [
-          /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("strong", { children: unit.title }),
-          unit.summary && /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("small", { children: unit.summary })
-        ] }),
-        /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("small", { className: "ex-num", children: [
-          unit.points.length,
-          " \u4E2A\u77E5\u8BC6\u70B9"
+    /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("section", { className: "ex-reader", ref: reader, "aria-label": "\u77E5\u8BC6\u70B9\u9605\u8BFB", tabIndex: -1, children: [
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "ex-route", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("button", { type: "button", className: "ex-link ex-mobile-directory", onClick: () => {
+          expand(current.unit);
+          setSearch("");
+          showDirectory(true);
+          requestAnimationFrame(() => tree.current?.querySelector("[aria-current]")?.focus({ preventScroll: true }));
+        }, children: "\u2630 \u76EE\u5F55" }),
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("small", { title: unit.summary, children: unit.title }),
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "ex-actions", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(Btn, { disabled: !position, "aria-label": "\u4E0A\u4E00\u4E2A\u77E5\u8BC6\u70B9", onClick: () => choose(points[position - 1]), children: "\u2039" }),
+          /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("small", { children: [
+            position + 1,
+            " / ",
+            points.length
+          ] }),
+          /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(Btn, { disabled: position + 1 === points.length, "aria-label": "\u4E0B\u4E00\u4E2A\u77E5\u8BC6\u70B9", onClick: () => choose(points[position + 1]), children: "\u203A" })
         ] })
       ] }),
-      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "ex-unit-points", children: unit.points.map((pt, pi) => {
-        const stat = topicStats.get(pt.topic);
-        const badge = masteryBadge(stat);
-        const qCount = questionCountByTopic.get(pt.topic) || 0;
-        return /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "ex-point", children: [
-          /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "ex-row", children: [
-            /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { children: [
-              /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("b", { children: pt.topic }),
-              /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { className: "ex-badge " + badge.cls, children: badge.label }),
-              /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("small", { className: "ex-num", children: [
-                "\u9898\u5E93 ",
-                qCount,
-                " \u9898"
-              ] })
-            ] }),
-            onPracticeTopic && qCount > 0 && /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(Btn, { onClick: () => onPracticeTopic(pt.topic), children: "\u968F\u5802\u5FAE\u7EC3" })
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "ex-reading-title", "aria-live": "polite", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("h2", { children: topic }),
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("small", { children: [
+          /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("span", { "data-level": badge.state, children: [
+            badge.icon,
+            " ",
+            badge.label
           ] }),
-          pt.summary && /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("p", { className: "ex-point-summary", children: pt.summary }),
-          /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
-            TopicExplainer,
-            {
-              topic: pt.topic,
-              sourceKeys: pt.sourceKeys,
-              profile: state.profile,
-              act
-            }
-          )
-        ] }, pi);
-      }) })
-    ] }, ui))
+          !!stat?.practiced && /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("span", { children: [
+            "\u72EC\u7ACB\u7B54\u5BF9 ",
+            stat.independent,
+            " / ",
+            stat.practiced,
+            " \u9053\u5BA2\u89C2\u9898"
+          ] }),
+          /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { children: count ? "\u9898\u5E93 " + count + " \u9898" : "\u6682\u65E0\u5BF9\u5E94\u9898\u76EE" })
+        ] })
+      ] }),
+      current.summary && /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("p", { className: "ex-synopsis", children: current.summary }),
+      state.docs.some((d) => d.role === "course" && d.markdown.trim()) ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+        TopicExplainer,
+        {
+          topic,
+          sourceKeys: current.sourceKeys,
+          profile: state.profile,
+          act,
+          practice: exercise,
+          children: reading
+        },
+        current.key
+      ) : /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(import_jsx_runtime4.Fragment, { children: [
+        exercise,
+        reading
+      ] })
+    ] })
+  ] });
+}
+function LearningMapPanel({ course, report, view, setView, state, act, model, refresh, onImport, practice, bank, children }) {
+  const map = state.knowledgeMap;
+  const hasCourse = state.docs.some((d) => d.role === "course" && d.markdown.trim());
+  const [settings, toggle] = (0, import_react.useState)(false);
+  const units = (0, import_react.useMemo)(() => {
+    const data = map?.units ?? [{ title: "\u6309\u8584\u5F31\u7A0B\u5EA6\u6392\u5E8F", points: report.topics.map((t) => ({ topic: t.topic })) }];
+    return data.map((u, i) => {
+      const points = u.points.map((p, j) => {
+        const stat = report.byTopic.get(p.topic);
+        const keys = p.sourceKeys ?? [...new Set((stat?.rows || []).map((q) => q.source?.key).filter(Boolean))].slice(0, 4);
+        const key = JSON.stringify([u.title, p.topic, ...map ? [i, j] : []]);
+        return { ...p, unit: i, key, stat, badge: mastery(stat), sourceKeys: keys };
+      });
+      return { ...u, points, mastered: points.filter((p) => p.badge.state === "good").length };
+    });
+  }, [map, report]);
+  const ready = !!units[0]?.points.length;
+  const generate = /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(Btn, { primary: !ready, onClick: () => act.run(async () => {
+    await act.call("generateMap", { force: !!map });
+    await refresh();
+    toggle(false);
+  }), children: map ? "\u91CD\u65B0\u751F\u6210\u5730\u56FE" : "AI \u751F\u6210\u5B66\u4E60\u5730\u56FE" });
+  return /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(import_jsx_runtime4.Fragment, { children: [
+    /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "ex-study-top", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "ex-switch", role: "group", "aria-label": "\u5B66\u4E60\u65B9\u5F0F", children: ["\u5B66\u4E60\u5730\u56FE", "\u4ECA\u65E5\u4E13\u9879"].map((name2) => /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+        "button",
+        {
+          type: "button",
+          "aria-pressed": view === name2,
+          onClick: () => {
+            setView(name2);
+            toggle(false);
+          },
+          children: name2
+        },
+        name2
+      )) }),
+      hasCourse && ready && view === "\u5B66\u4E60\u5730\u56FE" && /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("button", { type: "button", className: "ex-link", "aria-expanded": settings, onClick: () => toggle(!settings), children: [
+        settings ? "\u6536\u8D77\u8BBE\u7F6E" : map ? "\u5730\u56FE\u8BBE\u7F6E" : "\u751F\u6210\u5B66\u4E60\u5730\u56FE",
+        " ",
+        settings ? "\u2303" : "\u2304"
+      ] })
+    ] }),
+    view === "\u4ECA\u65E5\u4E13\u9879" ? children : /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(import_jsx_runtime4.Fragment, { children: [
+      settings && /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "ex-map-settings ex-actions", children: [
+        model,
+        generate
+      ] }),
+      ready ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+        StudyBook,
+        {
+          units,
+          course,
+          state,
+          act,
+          practice,
+          bank,
+          mapped: !!map
+        },
+        map ? "map" : "topics"
+      ) : /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("section", { className: "ex-box ex-stack", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("h2", { children: hasCourse ? "\u6574\u7406\u8BFE\u7A0B\u77E5\u8BC6\u70B9" : "\u5148\u5BFC\u5165\u8BFE\u7A0B\u8D44\u6599" }),
+        hasCourse ? /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "ex-actions", children: [
+          model,
+          generate
+        ] }) : /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(Btn, { primary: true, onClick: onImport, children: "\u53BB\u5BFC\u5165\u8BFE\u7A0B\u8D44\u6599" })
+      ] })
+    ] })
   ] });
 }
 
@@ -1858,14 +2004,194 @@ function LessonResult({ round, qs, act, refresh, enter, back }) {
   ] });
 }
 
-// src/projects.jsx
+// src/mistakes.jsx
 var import_react5 = require("react");
 var import_jsx_runtime9 = require("react/jsx-runtime");
+var letters2 = (values) => values.map((i) => String.fromCharCode(65 + i)).join("\u3001");
+function LastError({ q, rounds, act }) {
+  let last;
+  for (const r of rounds) {
+    const answer = r.answers[q.id];
+    if (answer?.correct === false && answer.seq > (last?.seq ?? -1))
+      last = { ...answer, round: r.id };
+  }
+  if (!last) return null;
+  const essay = q.type === "essay";
+  return /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { className: "ex-correction", children: [
+    !essay && q.options.map((text, i) => /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { children: [
+      letters2([i]),
+      "\uFF0E",
+      text
+    ] }, i)),
+    /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { className: "ex-comparison", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { children: [
+        /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("small", { children: "\u4E0A\u6B21\u9519\u7B54" }),
+        essay ? last.value : letters2(last.value)
+      ] }),
+      /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { children: [
+        /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("small", { children: essay ? "\u53C2\u8003\u7B54\u6848" : "\u6B63\u786E\u7B54\u6848" }),
+        essay ? q.reference : letters2(q.answer)
+      ] })
+    ] }),
+    /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("p", { children: q.explanation }),
+    /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(Source, { q, act }),
+    /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(FollowUp, { q, round: last.round, act })
+  ] });
+}
+function Mistakes({ state, qs, act, start, enter, back }) {
+  const all = state.mistakes;
+  const pendingIds = new Set(all.filter((m) => m.pending).map((m) => m.id));
+  const pending = pendingIds.size;
+  const solved = all.length - pending;
+  const [todo, setTodo] = (0, import_react5.useState)(pending > 0);
+  const [search, setSearch] = (0, import_react5.useState)("");
+  const [page, setPage] = (0, import_react5.useState)(0);
+  const [open, setOpen] = (0, import_react5.useState)(null);
+  const list = (0, import_react5.useRef)(null);
+  const query = search.trim().toLowerCase();
+  const matches = all.filter((m) => m.pending === todo && qs.has(m.id) && (!query || (qs.get(m.id).stem + " " + m.topic).toLowerCase().includes(query)));
+  const pages = Math.ceil(matches.length / RETRY_SIZE);
+  const offset = page * RETRY_SIZE;
+  const group = state.rounds.find((r) => r.mode === "retry" && r.title === RETRY_TITLE && r.ids.some((id) => r.answers[id]?.correct == null) && r.ids.every((id) => r.answers[id]?.correct != null || pendingIds.has(id)));
+  const remaining = group?.ids.filter((id) => group.answers[id]?.correct == null).length;
+  function show(n) {
+    setOpen(null);
+    setPage(n);
+  }
+  function turn(n) {
+    show(n);
+    requestAnimationFrame(() => {
+      list.current?.focus({ preventScroll: true });
+      list.current?.scrollIntoView({ block: "start" });
+    });
+  }
+  return /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("section", { className: "ex-mistakes", children: [
+    /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { className: "ex-retry-banner", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("svg", { viewBox: "0 0 112 96", fill: "none", "aria-hidden": "true", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("g", { transform: "rotate(-13 50 53)", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("rect", { x: "13", y: "15", width: "64", height: "69", rx: "8", fill: "#89b4ff" }),
+          /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("path", { d: "M24 28l9 9m0-9-9 9", stroke: "#254da4", strokeWidth: "4", strokeLinecap: "round" })
+        ] }),
+        /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("g", { transform: "rotate(9 62 48)", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("rect", { x: "34", y: "11", width: "61", height: "75", rx: "7", fill: "#e5efff" }),
+          /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("rect", { x: "34", y: "7", width: "61", height: "75", rx: "7", fill: "#fff" }),
+          /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("path", { d: "M46 24h26", stroke: "#2455ca", strokeWidth: "5", strokeLinecap: "round" }),
+          /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("path", { d: "M46 37h37M46 47h21M46 57h14", stroke: "#b6ccef", strokeWidth: "4", strokeLinecap: "round" }),
+          /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("path", { d: "M78 7v21l5-4 5 4V7", fill: "#f7bc58" })
+        ] }),
+        /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("circle", { cx: "84", cy: "68", r: "21", fill: "#137965", stroke: "#d5ffef", strokeWidth: "3" }),
+        /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("path", { d: "M74 68l7 7 13-15", stroke: "#fff", strokeWidth: "4", strokeLinecap: "round", strokeLinejoin: "round" })
+      ] }),
+      /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { children: [
+        /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("h2", { children: group ? "\u7EE7\u7EED\u4E0A\u6B21\u7684\u9519\u9898\u7EC3\u4E60" : pending ? pending + " \u9053\u9519\u9898\u5F85\u8BA2\u6B63" : solved ? "\u9519\u9898\u5DF2\u5168\u90E8\u8BA2\u6B63" : "\u8FD8\u6CA1\u6709\u9519\u9898" }),
+        /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("p", { children: group ? "\u5DF2\u5B8C\u6210 " + (group.ids.length - remaining) + " / " + group.ids.length + " \u9898" : pending > RETRY_SIZE ? "\u4F18\u5148\u7EC3\u4E60\u51FA\u9519\u6B21\u6570\u6700\u591A\u7684\u9898\u76EE" : pending ? "\u72EC\u7ACB\u7B54\u5BF9\u540E\u79FB\u5165\u300C\u5DF2\u8BA2\u6B63\u300D" : solved ? "\u53EF\u4EE5\u56DE\u770B\u4E0A\u6B21\u7684\u4F5C\u7B54\u548C\u89E3\u6790" : "\u7B54\u9519\u7684\u9898\u76EE\u4F1A\u81EA\u52A8\u6536\u5F55\u5230\u8FD9\u91CC" })
+      ] }),
+      /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(Btn, { primary: true, onClick: () => group ? enter(group) : pending ? start(true) : back(), children: group ? "\u7EE7\u7EED\u7EC3\u4E60" : pending ? "\u91CD\u7EC3 " + Math.min(pending, RETRY_SIZE) + " \u9898" : "\u8FD4\u56DE\u8003\u8BD5\u9996\u9875" })
+    ] }),
+    !!all.length && /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { ref: list, tabIndex: -1, className: "ex-error-list", "aria-label": "\u9519\u9898\u5217\u8868", role: "region", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { className: "ex-error-tools", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("div", { role: "group", "aria-label": "\u8BA2\u6B63\u72B6\u6001", children: [true, false].map((v) => /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)(
+          "button",
+          {
+            type: "button",
+            "aria-pressed": todo === v,
+            onClick: () => {
+              setTodo(v);
+              setSearch("");
+              show(0);
+            },
+            children: [
+              v ? "\u5F85\u8BA2\u6B63" : "\u5DF2\u8BA2\u6B63",
+              " ",
+              /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("span", { children: v ? pending : solved })
+            ]
+          },
+          String(v)
+        )) }),
+        /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(
+          "input",
+          {
+            type: "search",
+            "aria-label": "\u641C\u7D22\u9898\u5E72\u6216\u77E5\u8BC6\u70B9",
+            placeholder: "\u641C\u7D22\u9898\u5E72\u6216\u77E5\u8BC6\u70B9",
+            value: search,
+            onChange: (e) => {
+              setSearch(e.target.value);
+              show(0);
+            }
+          }
+        )
+      ] }),
+      !matches.length && /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("p", { role: "status", children: query ? "\u6CA1\u6709\u5339\u914D\u7684\u9898\u76EE" : todo ? "\u6682\u65E0\u5F85\u8BA2\u6B63\u7684\u9898\u76EE" : "\u8FD8\u6CA1\u6709\u5DF2\u8BA2\u6B63\u7684\u9898\u76EE" }),
+      matches.slice(offset, offset + RETRY_SIZE).map((m) => {
+        const q = qs.get(m.id);
+        const expanded = m.id === open;
+        return /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("article", { children: [
+          /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)(
+            "button",
+            {
+              type: "button",
+              className: "ex-error-item",
+              "aria-expanded": expanded,
+              onClick: (e) => {
+                setOpen(expanded ? null : m.id);
+                const el = e.currentTarget;
+                if (!expanded) requestAnimationFrame(() => {
+                  const article = el.closest("article");
+                  const panel2 = el.closest(".wtt-exam");
+                  if (article && panel2 && article.getBoundingClientRect().bottom > panel2.getBoundingClientRect().bottom)
+                    el.scrollIntoView({ block: "start" });
+                  else el.scrollIntoView({ block: "nearest" });
+                });
+              },
+              children: [
+                /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("span", { children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("strong", { children: q.stem }),
+                  /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("small", { children: [
+                    types[q.type],
+                    "\u9898",
+                    /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("span", { children: m.topic || "\u672A\u5206\u7C7B" }),
+                    "\u9519 ",
+                    m.errors,
+                    " \u6B21"
+                  ] })
+                ] }),
+                /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("span", { className: "ex-see-error", children: expanded ? "\u6536\u8D77" : "\u770B\u89E3\u6790" }),
+                /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("svg", { "aria-hidden": "true", width: "20", height: "20", viewBox: "0 0 20 20", fill: "none", children: /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("path", { d: "M5 8l5 5 5-5", stroke: "currentColor", strokeWidth: "1.7", strokeLinecap: "round", strokeLinejoin: "round" }) })
+              ]
+            }
+          ),
+          expanded && /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(LastError, { q, rounds: state.rounds, act })
+        ] }, m.id);
+      }),
+      pages > 1 && /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { className: "ex-error-pager", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(Btn, { disabled: !page, onClick: () => turn(page - 1), children: "\u4E0A\u4E00\u9875" }),
+        /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("small", { role: "status", children: [
+          "\u7B2C ",
+          page + 1,
+          " / ",
+          pages,
+          " \u9875"
+        ] }),
+        /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(Btn, { disabled: page + 1 >= pages, onClick: () => turn(page + 1), children: "\u4E0B\u4E00\u9875" })
+      ] }),
+      todo && !query && pending > RETRY_SIZE && /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("button", { className: "ex-link ex-all-retry", type: "button", onClick: () => start(false), children: [
+        "\u91CD\u7EC3\u5168\u90E8 ",
+        pending,
+        " \u9898"
+      ] })
+    ] })
+  ] });
+}
+
+// src/projects.jsx
+var import_react6 = require("react");
+var import_jsx_runtime10 = require("react/jsx-runtime");
 function Projects({ projects, deleted, current, onOpen, onRename, onCreate, onRemove, onRestore }) {
-  const [query, setQuery] = (0, import_react5.useState)(""), [editing, setEditing] = (0, import_react5.useState)(""), [name2, setName] = (0, import_react5.useState)("");
-  const [archived, showArchived] = (0, import_react5.useState)(false);
-  const [removing, setRemoving] = (0, import_react5.useState)(null);
-  const [purge, setPurge] = (0, import_react5.useState)(false);
+  const [query, setQuery] = (0, import_react6.useState)(""), [editing, setEditing] = (0, import_react6.useState)(""), [name2, setName] = (0, import_react6.useState)("");
+  const [archived, showArchived] = (0, import_react6.useState)(false);
+  const [removing, setRemoving] = (0, import_react6.useState)(null);
+  const [purge, setPurge] = (0, import_react6.useState)(false);
   function confirmRemoval(project) {
     setEditing("");
     setRemoving(project);
@@ -1874,12 +2200,12 @@ function Projects({ projects, deleted, current, onOpen, onRename, onCreate, onRe
   const rows = (archived ? deleted : projects).filter(
     (p) => p.name.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())
   );
-  return /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("section", { className: "ex-box ex-stack", children: [
-    /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { className: "ex-row", children: [
-      /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("h2", { children: "\u8003\u8BD5\u9879\u76EE" }),
-      /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(Btn, { primary: true, onClick: onCreate, children: "\u65B0\u5EFA\u9879\u76EE" })
+  return /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("section", { className: "ex-box ex-stack", children: [
+    /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "ex-row", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("h2", { children: "\u8003\u8BD5\u9879\u76EE" }),
+      /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(Btn, { primary: true, onClick: onCreate, children: "\u65B0\u5EFA\u9879\u76EE" })
     ] }),
-    !!(deleted.length || archived) && /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("div", { className: "ex-switch", role: "group", "aria-label": "\u9879\u76EE\u72B6\u6001", children: [[false, "\u4F7F\u7528\u4E2D"], [true, "\u5DF2\u5220\u9664\u9879\u76EE"]].map(([value, label]) => /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)(
+    !!(deleted.length || archived) && /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("div", { className: "ex-switch", role: "group", "aria-label": "\u9879\u76EE\u72B6\u6001", children: [[false, "\u4F7F\u7528\u4E2D"], [true, "\u5DF2\u5220\u9664\u9879\u76EE"]].map(([value, label]) => /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)(
       "button",
       {
         "aria-pressed": archived === value,
@@ -1897,7 +2223,7 @@ function Projects({ projects, deleted, current, onOpen, onRename, onCreate, onRe
       },
       label
     )) }),
-    /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(
+    /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(
       "input",
       {
         type: "search",
@@ -1907,11 +2233,11 @@ function Projects({ projects, deleted, current, onOpen, onRename, onCreate, onRe
         onChange: (e) => setQuery(e.target.value)
       }
     ),
-    rows.map((p) => /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { className: "ex-row", children: [
-      /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { children: [
-        editing === p.id ? /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("label", { children: [
+    rows.map((p) => /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "ex-row", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { children: [
+        editing === p.id ? /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("label", { children: [
           "\u65B0\u9879\u76EE\u540D\u79F0",
-          /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(
+          /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(
             "input",
             {
               maxLength: 120,
@@ -1920,8 +2246,8 @@ function Projects({ projects, deleted, current, onOpen, onRename, onCreate, onRe
               onChange: (e) => setName(e.target.value)
             }
           )
-        ] }) : /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("b", { children: p.name }),
-        /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("small", { children: [
+        ] }) : /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("b", { children: p.name }),
+        /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("small", { children: [
           p.files,
           " \u4EFD\u6750\u6599 \xB7 ",
           p.papers,
@@ -1929,12 +2255,12 @@ function Projects({ projects, deleted, current, onOpen, onRename, onCreate, onRe
           p.id === current ? " \xB7 \u5F53\u524D\u9879\u76EE" : ""
         ] })
       ] }),
-      /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("div", { className: "ex-actions", children: removing?.id === p.id ? null : archived ? /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)(import_jsx_runtime9.Fragment, { children: [
-        /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(Btn, { onClick: () => onRestore(p.id), children: "\u6062\u590D\u9879\u76EE" }),
-        /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(Btn, { onClick: () => confirmRemoval(p), children: "\u5F7B\u5E95\u5220\u9664" })
-      ] }) : editing === p.id ? /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)(import_jsx_runtime9.Fragment, { children: [
-        /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(Btn, { onClick: () => setEditing(""), children: "\u53D6\u6D88" }),
-        /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(
+      /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("div", { className: "ex-actions", children: removing?.id === p.id ? null : archived ? /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)(import_jsx_runtime10.Fragment, { children: [
+        /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(Btn, { onClick: () => onRestore(p.id), children: "\u6062\u590D\u9879\u76EE" }),
+        /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(Btn, { onClick: () => confirmRemoval(p), children: "\u5F7B\u5E95\u5220\u9664" })
+      ] }) : editing === p.id ? /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)(import_jsx_runtime10.Fragment, { children: [
+        /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(Btn, { onClick: () => setEditing(""), children: "\u53D6\u6D88" }),
+        /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(
           Btn,
           {
             primary: true,
@@ -1943,8 +2269,8 @@ function Projects({ projects, deleted, current, onOpen, onRename, onCreate, onRe
             children: "\u4FDD\u5B58\u540D\u79F0"
           }
         )
-      ] }) : /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)(import_jsx_runtime9.Fragment, { children: [
-        /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(
+      ] }) : /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)(import_jsx_runtime10.Fragment, { children: [
+        /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(
           Btn,
           {
             onClick: () => {
@@ -1954,16 +2280,16 @@ function Projects({ projects, deleted, current, onOpen, onRename, onCreate, onRe
             children: "\u91CD\u547D\u540D"
           }
         ),
-        /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(Btn, { onClick: () => onOpen(p.id), children: "\u6253\u5F00\u9879\u76EE" }),
-        /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(Btn, { onClick: () => confirmRemoval(p), children: "\u5220\u9664\u9879\u76EE" })
+        /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(Btn, { onClick: () => onOpen(p.id), children: "\u6253\u5F00\u9879\u76EE" }),
+        /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(Btn, { onClick: () => confirmRemoval(p), children: "\u5220\u9664\u9879\u76EE" })
       ] }) }),
-      removing?.id === p.id && /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("section", { className: "ex-inset ex-stack ex-delete", "aria-label": "\u786E\u8BA4\u5220\u9664\u9879\u76EE", children: [
-        /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("h3", { children: [
+      removing?.id === p.id && /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("section", { className: "ex-inset ex-stack ex-delete", "aria-label": "\u786E\u8BA4\u5220\u9664\u9879\u76EE", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("h3", { children: [
           "\u5220\u9664\u300C",
           p.name,
           "\u300D\uFF1F"
         ] }),
-        /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("small", { children: [
+        /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("small", { children: [
           p.files,
           " \u4EFD\u6750\u6599 \xB7 ",
           p.questions,
@@ -1971,8 +2297,8 @@ function Projects({ projects, deleted, current, onOpen, onRename, onCreate, onRe
           p.papers,
           " \u5957\u8BD5\u5377"
         ] }),
-        !archived && /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("label", { className: "ex-check", children: [
-          /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(
+        !archived && /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("label", { className: "ex-check", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(
             "input",
             {
               type: "checkbox",
@@ -1982,13 +2308,13 @@ function Projects({ projects, deleted, current, onOpen, onRename, onCreate, onRe
           ),
           "\u540C\u65F6\u6C38\u4E45\u6E05\u7A7A\u63D2\u4EF6\u5185\u5168\u90E8\u6570\u636E"
         ] }),
-        /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("p", { children: [
+        /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("p", { children: [
           purge ? "\u63D2\u4EF6\u5185\u7684\u539F\u4EF6\u526F\u672C\u3001\u5168\u90E8 Markdown \u7248\u672C\u3001\u9898\u5E93\u3001\u8BD5\u5377\u548C\u4F5C\u7B54\u8BB0\u5F55\u5C06\u6C38\u4E45\u5220\u9664\uFF0C\u65E0\u6CD5\u6062\u590D\u3002" : "\u9879\u76EE\u5C06\u79FB\u5165\u300C\u5DF2\u5220\u9664\u9879\u76EE\u300D\uFF0C\u53EF\u6062\u590D\u5168\u90E8\u5185\u5BB9\u3002",
           " \u78C1\u76D8\u4E0A\u7684\u6E90\u6587\u4EF6\u4FDD\u7559\u5728\u539F\u4F4D\u7F6E\u3002"
         ] }),
-        /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { className: "ex-actions", children: [
-          /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(Btn, { autoFocus: true, onClick: () => setRemoving(null), children: "\u53D6\u6D88" }),
-          /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(Btn, { className: purge ? "ex-danger" : void 0, onClick: () => onRemove({
+        /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "ex-actions", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(Btn, { autoFocus: true, onClick: () => setRemoving(null), children: "\u53D6\u6D88" }),
+          /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(Btn, { className: purge ? "ex-danger" : void 0, onClick: () => onRemove({
             course: p.id,
             name: removing.name,
             archived,
@@ -1997,36 +2323,36 @@ function Projects({ projects, deleted, current, onOpen, onRename, onCreate, onRe
         ] })
       ] })
     ] }, p.id)),
-    !rows.length && /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("p", { children: "\u6CA1\u6709\u5339\u914D\u7684\u9879\u76EE\u3002" })
+    !rows.length && /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("p", { children: "\u6CA1\u6709\u5339\u914D\u7684\u9879\u76EE\u3002" })
   ] });
 }
 function CopyMaterials({ projects, current, act, onDone }) {
-  const [from, setFrom] = (0, import_react5.useState)(""), [files, setFiles] = (0, import_react5.useState)([]), [selected, setSelected] = (0, import_react5.useState)([]);
+  const [from, setFrom] = (0, import_react6.useState)(""), [files, setFiles] = (0, import_react6.useState)([]), [selected, setSelected] = (0, import_react6.useState)([]);
   async function read(id) {
     setFrom(id);
     setFiles([]);
     setSelected([]);
     if (id) setFiles((await act.call("projectFiles", { from: id })).files);
   }
-  return /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("section", { className: "ex-box ex-stack", children: [
-    /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("h2", { children: "\u4ECE\u5176\u4ED6\u9879\u76EE\u590D\u7528\u6750\u6599" }),
-    /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("label", { children: [
+  return /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("section", { className: "ex-box ex-stack", children: [
+    /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("h2", { children: "\u4ECE\u5176\u4ED6\u9879\u76EE\u590D\u7528\u6750\u6599" }),
+    /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("label", { children: [
       "\u6765\u6E90\u9879\u76EE",
-      /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)(
+      /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)(
         "select",
         {
           value: from,
           onChange: (e) => act.run(() => read(e.target.value)),
           children: [
-            /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("option", { value: "", children: "\u9009\u62E9\u9879\u76EE" }),
-            projects.filter((p) => p.id !== current).map((p) => /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("option", { value: p.id, children: p.name }, p.id))
+            /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("option", { value: "", children: "\u9009\u62E9\u9879\u76EE" }),
+            projects.filter((p) => p.id !== current).map((p) => /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("option", { value: p.id, children: p.name }, p.id))
           ]
         }
       )
     ] }),
-    from && !files.length && /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("small", { children: "\u8FD9\u4E2A\u9879\u76EE\u8FD8\u6CA1\u6709\u53EF\u590D\u5236\u7684\u6750\u6599\u3002" }),
-    files.map((f) => /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("label", { className: "ex-check", children: [
-      /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(
+    from && !files.length && /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("small", { children: "\u8FD9\u4E2A\u9879\u76EE\u8FD8\u6CA1\u6709\u53EF\u590D\u5236\u7684\u6750\u6599\u3002" }),
+    files.map((f) => /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("label", { className: "ex-check", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(
         "input",
         {
           type: "checkbox",
@@ -2040,9 +2366,9 @@ function CopyMaterials({ projects, current, act, onDone }) {
       " \xB7 ",
       f.role === "course" ? "\u8BFE\u7A0B\u8D44\u6599" : "\u6837\u9898\u683C\u5F0F"
     ] }, f.version)),
-    /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { className: "ex-actions", children: [
-      /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(Btn, { onClick: () => onDone(false), children: "\u53D6\u6D88" }),
-      /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(
+    /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "ex-actions", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(Btn, { onClick: () => onDone(false), children: "\u53D6\u6D88" }),
+      /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(
         Btn,
         {
           primary: true,
@@ -2058,8 +2384,8 @@ function CopyMaterials({ projects, current, act, onDone }) {
   ] });
 }
 function ReusePaper({ paper, questions, act, finish, cancel, model }) {
-  const [mode, setMode] = (0, import_react5.useState)("existing"), [title, setTitle] = (0, import_react5.useState)(paper.title.slice(0, 110) + " \xB7 B\u5377"), [ids, setIds] = (0, import_react5.useState)(paper.ids);
-  const [counts, setCounts] = (0, import_react5.useState)(
+  const [mode, setMode] = (0, import_react6.useState)("existing"), [title, setTitle] = (0, import_react6.useState)(paper.title.slice(0, 110) + " \xB7 B\u5377"), [ids, setIds] = (0, import_react6.useState)(paper.ids);
+  const [counts, setCounts] = (0, import_react6.useState)(
     () => Object.fromEntries(
       Object.keys(types).map((t) => [
         t,
@@ -2068,15 +2394,15 @@ function ReusePaper({ paper, questions, act, finish, cancel, model }) {
     )
   );
   const total = Object.values(counts).reduce((a, b) => a + b, 0);
-  return /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("section", { className: "ex-box ex-stack", children: [
-    /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("h2", { children: "\u590D\u7528\u8BD5\u5377" }),
-    /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("small", { children: [
+  return /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("section", { className: "ex-box ex-stack", children: [
+    /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("h2", { children: "\u590D\u7528\u8BD5\u5377" }),
+    /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("small", { children: [
       "\u6765\u6E90\u5377 \xB7 ",
       paper.title
     ] }),
-    /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("label", { children: [
+    /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("label", { children: [
       "\u65B0\u5377\u540D\u79F0",
-      /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(
+      /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(
         "input",
         {
           value: title,
@@ -2085,11 +2411,11 @@ function ReusePaper({ paper, questions, act, finish, cancel, model }) {
         }
       )
     ] }),
-    /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("div", { className: "ex-actions", children: [
+    /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("div", { className: "ex-actions", children: [
       ["existing", "\u9009\u539F\u9898\u53E6\u5B58"],
       ["fresh", "\u540C\u6750\u6599\u51FA\u65B0\u9898"]
-    ].map(([id, label]) => /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("label", { className: "ex-check", children: [
-      /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(
+    ].map(([id, label]) => /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("label", { className: "ex-check", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(
         "input",
         {
           type: "radio",
@@ -2100,8 +2426,8 @@ function ReusePaper({ paper, questions, act, finish, cancel, model }) {
       ),
       label
     ] }, id)) }),
-    mode === "existing" ? /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("div", { children: paper.ids.map((id, i) => /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("label", { className: "ex-check", children: [
-      /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(
+    mode === "existing" ? /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("div", { children: paper.ids.map((id, i) => /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("label", { className: "ex-check", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(
         "input",
         {
           type: "checkbox",
@@ -2114,11 +2440,11 @@ function ReusePaper({ paper, questions, act, finish, cancel, model }) {
       i + 1,
       ". ",
       questions.get(id)?.stem
-    ] }, id)) }) : /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)(import_jsx_runtime9.Fragment, { children: [
-      /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("small", { children: "\u6CBF\u7528\u539F\u5377\u9009\u7528\u7684\u6750\u6599\u7248\u672C\u4E0E\u6BB5\u843D\u3002" }),
-      /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("div", { className: "ex-counts", children: Object.entries(types).map(([type, label]) => /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("label", { children: [
+    ] }, id)) }) : /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)(import_jsx_runtime10.Fragment, { children: [
+      /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("small", { children: "\u6CBF\u7528\u539F\u5377\u9009\u7528\u7684\u6750\u6599\u7248\u672C\u4E0E\u6BB5\u843D\u3002" }),
+      /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("div", { className: "ex-counts", children: Object.entries(types).map(([type, label]) => /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("label", { children: [
         label,
-        /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(
+        /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(
           "input",
           {
             type: "number",
@@ -2130,7 +2456,7 @@ function ReusePaper({ paper, questions, act, finish, cancel, model }) {
           }
         )
       ] }, type)) }),
-      /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("small", { children: [
+      /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("small", { children: [
         total,
         " / ",
         MAX_PAPER_SIZE,
@@ -2138,9 +2464,9 @@ function ReusePaper({ paper, questions, act, finish, cancel, model }) {
       ] }),
       model
     ] }),
-    /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { className: "ex-actions", children: [
-      /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(Btn, { onClick: cancel, children: "\u8FD4\u56DE\u8BD5\u5377" }),
-      /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(
+    /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "ex-actions", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(Btn, { onClick: cancel, children: "\u8FD4\u56DE\u8BD5\u5377" }),
+      /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(
         Btn,
         {
           primary: true,
@@ -2164,23 +2490,23 @@ function ReusePaper({ paper, questions, act, finish, cancel, model }) {
 }
 
 // src/model-control.jsx
-var import_react6 = __toESM(require("react"), 1);
-var import_jsx_runtime10 = require("react/jsx-runtime");
+var import_react7 = __toESM(require("react"), 1);
+var import_jsx_runtime11 = require("react/jsx-runtime");
 var slot = "conversation.input.model";
 var noop = () => () => {
 };
 function ModelControl({ ctx, useMobile, useDocumentPortal, selection, defaultModel, choose, load }) {
-  const Menu = (0, import_react6.useSyncExternalStore)(
+  const Menu = (0, import_react7.useSyncExternalStore)(
     (fn) => ctx.slots.subscribe(slot, fn),
     () => ctx.slots.entriesOfSlot(slot)[0]?.component ?? null
   );
-  (0, import_react6.useSyncExternalStore)(
+  (0, import_react7.useSyncExternalStore)(
     (fn) => ctx.locale.subscribe(fn),
     () => ctx.locale.getSnapshot()
   );
-  const t = (0, import_react6.useMemo)(() => ctx.locale.bind("model"), [ctx]);
-  const [catalog, setCatalog] = (0, import_react6.useState)(null), [error, setError] = (0, import_react6.useState)("");
-  const reload = (0, import_react6.useCallback)(async () => {
+  const t = (0, import_react7.useMemo)(() => ctx.locale.bind("model"), [ctx]);
+  const [catalog, setCatalog] = (0, import_react7.useState)(null), [error, setError] = (0, import_react7.useState)("");
+  const reload = (0, import_react7.useCallback)(async () => {
     try {
       setCatalog(await load());
       setError("");
@@ -2188,11 +2514,11 @@ function ModelControl({ ctx, useMobile, useDocumentPortal, selection, defaultMod
       setError(e.message);
     }
   }, []);
-  (0, import_react6.useEffect)(() => {
+  (0, import_react7.useEffect)(() => {
     reload();
   }, [reload]);
   const current = selection ?? catalog?.default ?? null;
-  const directory = (0, import_react6.useMemo)(() => {
+  const directory = (0, import_react7.useMemo)(() => {
     const groups = catalog?.groups ?? [];
     const snap = {
       current,
@@ -2205,8 +2531,8 @@ function ModelControl({ ctx, useMobile, useDocumentPortal, selection, defaultMod
     };
     return { subscribe: noop, getSnapshot: () => snap };
   }, [current, catalog, error]);
-  return /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "ex-actions", children: [
-    Menu ? /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(
+  return /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "ex-actions", children: [
+    Menu ? /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(
       Menu,
       {
         available: true,
@@ -2223,16 +2549,16 @@ function ModelControl({ ctx, useMobile, useDocumentPortal, selection, defaultMod
         resolveText: (x) => ctx.locale.resolveText(x),
         renderSlot: (_, __, opts) => opts?.fallback ?? null
       }
-    ) : /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("small", { children: selection?.model || defaultModel || "\u9700\u914D\u7F6E DSH \u9ED8\u8BA4\u6587\u672C\u6A21\u578B" }),
-    selection && /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("button", { type: "button", className: "ex-link", onClick: () => choose(null), children: "\u8DDF\u968F\u9ED8\u8BA4\u6A21\u578B" }),
-    error && /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("small", { children: error })
+    ) : /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("small", { children: selection?.model || defaultModel || "\u9700\u914D\u7F6E DSH \u9ED8\u8BA4\u6587\u672C\u6A21\u578B" }),
+    selection && /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("button", { type: "button", className: "ex-link", onClick: () => choose(null), children: "\u8DDF\u968F\u9ED8\u8BA4\u6A21\u578B" }),
+    error && /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("small", { children: error })
   ] });
 }
 
 // package.json
 var package_default = {
   name: "@wtt/dsh-course-exam",
-  version: "0.11.0",
+  version: "0.12.0",
   private: true,
   description: "\u628A\u8BFE\u7A0B\u8BB2\u4E49\u548C\u53EF\u9009\u6837\u9898\u505A\u6210\u53EF\u53CD\u590D\u7EC3\u4E60\u7684\u9898\u5E93\u3002\u6BCF\u5929\u9488\u5BF9\u8584\u5F31\u8003\u70B9\u7EC3\u51E0\u9898\uFF0C\u4E5F\u80FD\u62BD\u5377\u81EA\u6D4B\u3001\u4E2D\u9014\u7EED\u8003\uFF0C\u4EA4\u9898\u540E\u67E5\u770B\u89E3\u6790\u548C\u539F\u6587\uFF0C\u6216\u5411 AI \u8FFD\u95EE\u3002",
   type: "module",
@@ -2298,7 +2624,7 @@ var package_default = {
 var wattter_agent_default = "data:image/png;base64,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";
 
 // src/client.jsx
-var import_jsx_runtime11 = require("react/jsx-runtime");
+var import_jsx_runtime12 = require("react/jsx-runtime");
 var panel = "wtt-course-exam";
 var displayName = "WTT \u9898\u5E93";
 var tabs = ["\u5B66\u4E60", "\u8003\u8BD5", "\u9898\u5E93", "\u77E5\u8BC6\u5E93"];
@@ -2334,27 +2660,27 @@ async function api(action, fields = {}, onProgress) {
   return data;
 }
 function Brand() {
-  return /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("img", { src: wattter_agent_default, width: 18, height: 18, alt: "", draggable: false });
+  return /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("img", { src: wattter_agent_default, width: 18, height: 18, alt: "", draggable: false });
 }
 function App({ ctx, useMobile, useDocumentPortal, botTarget }) {
-  const [catalog, setCatalog] = (0, import_react7.useState)({ courses: [], deleted: [], model: "" }), [course, setCourse] = (0, import_react7.useState)(""), [state, S] = (0, import_react7.useState)(null), [tab, T] = (0, import_react7.useState)("\u8003\u8BD5"), [examView, setExamView] = (0, import_react7.useState)("\u5F00\u59CB"), [reviewView, setReviewView] = (0, import_react7.useState)("\u9519\u9898\u96C6"), [materialRole, setMaterialRole] = (0, import_react7.useState)("course"), [page, P] = (0, import_react7.useState)("home"), [paperId, F] = (0, import_react7.useState)(""), [rid, R] = (0, import_react7.useState)(""), [pos, I] = (0, import_react7.useState)(0);
-  const [error, E] = (0, import_react7.useState)(""), [busy, B] = (0, import_react7.useState)(false), [name2, N] = (0, import_react7.useState)(""), [creating, C] = (0, import_react7.useState)(false), [filter, M] = (0, import_react7.useState)("\u5F85\u590D\u4E60");
-  const [generationStatus, setGenerationStatus] = (0, import_react7.useState)("");
-  const [searchPaper, setSearchPaper] = (0, import_react7.useState)("");
-  const [selection, chooseModel] = (0, import_react7.useState)(() => {
+  const [catalog, setCatalog] = (0, import_react8.useState)({ courses: [], deleted: [], model: "" }), [course, setCourse] = (0, import_react8.useState)(""), [state, S] = (0, import_react8.useState)(null), [tab, T] = (0, import_react8.useState)("\u8003\u8BD5"), [studyView, setStudyView] = (0, import_react8.useState)("\u5B66\u4E60\u5730\u56FE"), [examView, setExamView] = (0, import_react8.useState)("\u5F00\u59CB"), [reviewView, setReviewView] = (0, import_react8.useState)("\u9519\u9898\u96C6"), [materialRole, setMaterialRole] = (0, import_react8.useState)("course"), [page, P] = (0, import_react8.useState)("home"), [paperId, F] = (0, import_react8.useState)(""), [rid, R] = (0, import_react8.useState)(""), [pos, I] = (0, import_react8.useState)(0);
+  const [error, E] = (0, import_react8.useState)(""), [busy, B] = (0, import_react8.useState)(false), [name2, N] = (0, import_react8.useState)(""), [creating, C] = (0, import_react8.useState)(false);
+  const [generationStatus, setGenerationStatus] = (0, import_react8.useState)("");
+  const [searchPaper, setSearchPaper] = (0, import_react8.useState)("");
+  const [selection, chooseModel] = (0, import_react8.useState)(() => {
     try {
       return JSON.parse(localStorage.getItem("wtt-exam-model") || "null");
     } catch {
       return null;
     }
   });
-  const lock = (0, import_react7.useRef)(false);
-  const panelRef = (0, import_react7.useRef)(null);
+  const lock = (0, import_react8.useRef)(false);
+  const panelRef = (0, import_react8.useRef)(null);
   const focused = ["quiz", "example", "result"].includes(page);
-  const [reviewing, setReviewing] = (0, import_react7.useState)(false);
-  (0, import_react7.useEffect)(() => {
+  const [reviewing, setReviewing] = (0, import_react8.useState)(false);
+  (0, import_react8.useEffect)(() => {
     panelRef.current?.scrollTo(0, 0);
-  }, [page, tab, examView, reviewView, rid, pos, course]);
+  }, [page, tab, examView, studyView, reviewView, rid, pos, course]);
   const run = async (fn) => {
     if (lock.current) return;
     lock.current = true;
@@ -2387,7 +2713,7 @@ function App({ ctx, useMobile, useDocumentPortal, botTarget }) {
     C(false);
     N("");
     setSearchPaper("");
-    M("\u5F85\u590D\u4E60");
+    setStudyView("\u5B66\u4E60\u5730\u56FE");
     setExamView("\u5F00\u59CB");
     setReviewView("\u9519\u9898\u96C6");
     setMaterialRole("course");
@@ -2403,7 +2729,7 @@ function App({ ctx, useMobile, useDocumentPortal, botTarget }) {
     setCatalog(data);
     return data;
   }
-  (0, import_react7.useEffect)(() => {
+  (0, import_react8.useEffect)(() => {
     run(async () => {
       const data = await load();
       const id = localStorage.getItem("wtt-exam-last");
@@ -2413,8 +2739,8 @@ function App({ ctx, useMobile, useDocumentPortal, botTarget }) {
         );
     });
   }, []);
-  const visited = (0, import_react7.useRef)(null);
-  (0, import_react7.useEffect)(() => {
+  const visited = (0, import_react8.useRef)(null);
+  (0, import_react8.useEffect)(() => {
     if (!botTarget?.paperId || lock.current || busy || botTarget.ticket === visited.current) return;
     visited.current = botTarget.ticket;
     if (creating || ["quiz", "example", "compose", "copyFiles", "reuse"].includes(page)) {
@@ -2465,6 +2791,8 @@ function App({ ctx, useMobile, useDocumentPortal, botTarget }) {
   function enter(r) {
     setReviewing(false);
     T(r.lesson ? "\u5B66\u4E60" : "\u8003\u8BD5");
+    if (r.mode === "daily" || r.mode === "weekly") setStudyView("\u4ECA\u65E5\u4E13\u9879");
+    if (r.mode === "topicPractice") setStudyView("\u5B66\u4E60\u5730\u56FE");
     R(r.id);
     const idx = r.ids.findIndex(
       (id) => !r.answers[id] || r.answers[id].correct === null
@@ -2473,12 +2801,13 @@ function App({ ctx, useMobile, useDocumentPortal, botTarget }) {
     const showExample = r.lesson?.example && !Object.keys(r.answers).length && !r.help;
     P(idx < 0 ? "result" : showExample ? "example" : "quiz");
   }
-  async function start(action, paper2, topic) {
-    const { id } = await call(action, { paper: paper2, topic });
+  async function start(action, fields) {
+    const { id } = await call(action, fields);
     const s = await refresh();
     enter(s.rounds.find((r) => r.id === id));
   }
-  const attempt = (a, p, t) => run(() => start(a, p, t));
+  const attempt = (action, paper2, topic) => run(() => start(action, { paper: paper2, topic }));
+  const retry = (smallGroup) => run(() => start("retry", { smallGroup }));
   const mutation = (action, fields) => run(async () => {
     const { dueIds, ...answer } = await call(action, fields);
     S((prev) => {
@@ -2488,15 +2817,28 @@ function App({ ctx, useMobile, useDocumentPortal, botTarget }) {
       return { ...prev, dueIds: dueIds ?? prev.dueIds, rounds, ...progress(prev.questions, rounds) };
     });
   });
-  const review = round && !round.lesson && /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "ex-actions", children: [
-    /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(
+  const inMistakes = tab === "\u8003\u8BD5" && examView === "\u590D\u4E60" && reviewView === "\u9519\u9898\u96C6";
+  const remaining = state?.mistakes.filter((m) => m.pending).length;
+  const review = round?.mode === "retry" && round.title === RETRY_TITLE ? /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { className: "ex-actions", children: [
+    /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(Btn, { onClick: () => jump(0), children: "\u56DE\u770B\u672C\u8F6E" }),
+    remaining ? /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)(Btn, { primary: true, onClick: () => retry(true), children: [
+      "\u518D\u7EC3 ",
+      Math.min(remaining, RETRY_SIZE),
+      " \u9898"
+    ] }) : /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(Btn, { primary: true, onClick: () => {
+      setExamView("\u590D\u4E60");
+      setReviewView("\u9519\u9898\u96C6");
+      nav("\u8003\u8BD5");
+    }, children: "\u67E5\u770B\u5DF2\u8BA2\u6B63\u9898\u76EE" })
+  ] }) : round && !round.lesson && /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { className: "ex-actions", children: [
+    /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(
       Btn,
       {
         onClick: () => jump(0),
         children: "\u56DE\u770B\u672C\u8F6E"
       }
     ),
-    /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(
+    /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(
       Btn,
       {
         disabled: !state.mistakes.some((m) => m.pending),
@@ -2504,9 +2846,9 @@ function App({ ctx, useMobile, useDocumentPortal, botTarget }) {
         children: "\u91CD\u7EC3\u9519\u9898"
       }
     ),
-    /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(Btn, { primary: true, onClick: () => attempt("strengthen", round.paper), children: "\u5F3A\u5316\u8584\u5F31\u70B9" })
+    /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(Btn, { primary: true, onClick: () => attempt("strengthen", round.paper), children: "\u5F3A\u5316\u8584\u5F31\u70B9" })
   ] });
-  const modelControl = /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(
+  const modelControl = /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(
     ModelControl,
     {
       ctx,
@@ -2531,24 +2873,24 @@ function App({ ctx, useMobile, useDocumentPortal, botTarget }) {
   const visiblePapers = (state?.papers || []).filter(
     (p) => p.title.toLocaleLowerCase().includes(searchPaper.trim().toLocaleLowerCase())
   );
-  return /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("main", { ref: panelRef, className: "wtt-exam" + (focused ? " ex-focus" : ""), children: [
-    !focused && /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("header", { className: "ex-head", children: [
-      /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "ex-brand", children: [
-        /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(Brand, {}),
-        /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("h1", { title: state && `\u754C\u9762 v${package_default.version} \xB7 \u51FA\u9898\u670D\u52A1 ${state.hostVersion || "\u65E7\u7248"}`, children: displayName })
+  return /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("main", { ref: panelRef, className: "wtt-exam" + (focused ? " ex-focus" : ""), children: [
+    !focused && /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("header", { className: "ex-head", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { className: "ex-brand", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(Brand, {}),
+        /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("h1", { title: state && `\u754C\u9762 v${package_default.version} \xB7 \u51FA\u9898\u670D\u52A1 ${state.hostVersion || "\u65E7\u7248"}`, children: displayName })
       ] }),
-      /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "ex-actions", children: [
-        catalog.courses.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(
+      /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { className: "ex-actions", children: [
+        catalog.courses.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(
           "select",
           {
             "aria-label": "\u5F53\u524D\u8003\u8BD5\u9879\u76EE",
             disabled: busy,
             value: course,
             onChange: (e) => run(() => open(e.target.value)),
-            children: catalog.courses.map((c) => /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("option", { value: c.id, children: c.name }, c.id))
+            children: catalog.courses.map((c) => /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("option", { value: c.id, children: c.name }, c.id))
           }
         ),
-        (course || catalog.deleted?.length > 0) && /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(
+        (course || catalog.deleted?.length > 0) && /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(
           Btn,
           {
             disabled: busy,
@@ -2562,10 +2904,10 @@ function App({ ctx, useMobile, useDocumentPortal, botTarget }) {
         )
       ] })
     ] }),
-    error && /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "ex-error", role: "alert", children: [
+    error && /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { className: "ex-error", role: "alert", children: [
       error,
       " ",
-      /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(
+      /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(
         Btn,
         {
           onClick: () => run(async () => {
@@ -2576,13 +2918,13 @@ function App({ ctx, useMobile, useDocumentPortal, botTarget }) {
         }
       )
     ] }),
-    busy && /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("div", { role: "status", className: "ex-busy", children: generationStatus || "\u6B63\u5728\u5904\u7406\u2026" }),
-    /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("fieldset", { disabled: busy, className: "ex-body", children: [
-      (creating || !course && !busy && page !== "projects") && /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("section", { className: "ex-box ex-stack", children: [
-        /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("h2", { children: "\u65B0\u5EFA\u9879\u76EE" }),
-        /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("label", { children: [
+    busy && /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("div", { role: "status", className: "ex-busy", children: generationStatus || "\u6B63\u5728\u5904\u7406\u2026" }),
+    /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("fieldset", { disabled: busy, className: "ex-body", children: [
+      (creating || !course && !busy && page !== "projects") && /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("section", { className: "ex-box ex-stack", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("h2", { children: "\u65B0\u5EFA\u9879\u76EE" }),
+        /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("label", { children: [
           "\u9879\u76EE\u540D\u79F0",
-          /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(
+          /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(
             "input",
             {
               value: name2,
@@ -2592,8 +2934,8 @@ function App({ ctx, useMobile, useDocumentPortal, botTarget }) {
             }
           )
         ] }),
-        /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "ex-actions", children: [
-          /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(
+        /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { className: "ex-actions", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(
             Btn,
             {
               primary: true,
@@ -2609,7 +2951,7 @@ function App({ ctx, useMobile, useDocumentPortal, botTarget }) {
               children: "\u521B\u5EFA\u9879\u76EE"
             }
           ),
-          /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(
+          /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(
             Btn,
             {
               onClick: () => run(async () => {
@@ -2621,10 +2963,10 @@ function App({ ctx, useMobile, useDocumentPortal, botTarget }) {
               children: "\u8BD5\u505A\u5185\u7F6E\u793A\u4F8B"
             }
           ),
-          (course || page === "projects") && /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(Btn, { onClick: () => C(false), children: "\u53D6\u6D88" })
+          (course || page === "projects") && /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(Btn, { onClick: () => C(false), children: "\u53D6\u6D88" })
         ] })
       ] }),
-      page === "projects" && !creating && /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(
+      page === "projects" && !creating && /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(
         Projects,
         {
           projects: catalog.courses,
@@ -2637,7 +2979,10 @@ function App({ ctx, useMobile, useDocumentPortal, botTarget }) {
           }),
           onRemove: (fields, done) => run(async () => {
             await api("deleteProject", fields);
-            if (fields.mode === "purge") localStorage.removeItem("wtt-exam-draw-" + fields.course);
+            if (fields.mode === "purge") {
+              localStorage.removeItem("wtt-exam-draw-" + fields.course);
+              localStorage.removeItem("wtt-exam-point-" + fields.course);
+            }
             const next = await load();
             if (!next.courses.some((p) => p.id === course)) {
               if (next.courses.length) await open(next.courses[0].id);
@@ -2661,8 +3006,8 @@ function App({ ctx, useMobile, useDocumentPortal, botTarget }) {
           })
         }
       ),
-      state && !creating && page !== "projects" && /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)(import_jsx_runtime11.Fragment, { children: [
-        page === "home" ? /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("nav", { "aria-label": "\u4E1A\u52A1\u6A21\u5757", children: tabs.map((t) => /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(
+      state && !creating && page !== "projects" && /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)(import_jsx_runtime12.Fragment, { children: [
+        page === "home" ? /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("nav", { "aria-label": "\u4E1A\u52A1\u6A21\u5757", children: tabs.map((t) => /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(
           "button",
           {
             type: "button",
@@ -2674,19 +3019,22 @@ function App({ ctx, useMobile, useDocumentPortal, botTarget }) {
             children: t
           },
           t
-        )) }) : /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "ex-back", children: [
-          /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("button", { type: "button", className: "ex-link", onClick: () => reviewing && page === "quiz" ? P("result") : nav(tab), children: [
+        )) }) : /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { className: "ex-back", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("button", { type: "button", className: "ex-link", onClick: () => reviewing && page === "quiz" ? P("result") : nav(tab), children: [
             "\u2039 \u8FD4\u56DE",
-            reviewing && page === "quiz" ? "\u7B54\u9898\u5361" : tab
+            reviewing && page === "quiz" ? "\u7B54\u9898\u5361" : inMistakes && focused ? "\u9519\u9898\u96C6" : tab
           ] }),
-          focused && /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("small", { children: catalog.courses.find((c) => c.id === course)?.name })
+          focused && /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("small", { children: catalog.courses.find((c) => c.id === course)?.name })
         ] }),
-        tab === "\u8003\u8BD5" && page === "home" && examView !== "\u5F00\u59CB" && /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("div", { className: "ex-switch", role: "group", "aria-label": "\u8003\u8BD5\u529F\u80FD", children: ["\u5F00\u59CB", "\u8BD5\u5377\u4E0E\u8BB0\u5F55", "\u590D\u4E60"].map((v) => /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("button", { type: "button", "aria-pressed": examView === v, onClick: () => setExamView(v), children: v }, v)) }),
-        tab === "\u8003\u8BD5" && examView === "\u590D\u4E60" && page === "home" && /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("div", { className: "ex-actions ex-review-links", children: ["\u9519\u9898\u96C6", "\u6536\u85CF\u5939", "\u77E5\u8BC6\u70B9\u8868\u73B0"].map((v) => /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("button", { type: "button", className: "ex-link", "aria-pressed": reviewView === v, onClick: () => setReviewView(v), children: [
-          v,
-          v === "\u6536\u85CF\u5939" && state.bookmarks?.length ? ` \xB7 ${state.bookmarks.length}` : ""
-        ] }, v)) }),
-        page === "reuse" && paper ? /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(
+        tab === "\u8003\u8BD5" && page === "home" && examView === "\u8BD5\u5377\u4E0E\u8BB0\u5F55" && /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("div", { className: "ex-switch", role: "group", "aria-label": "\u8003\u8BD5\u529F\u80FD", children: ["\u5F00\u59CB", "\u8BD5\u5377\u4E0E\u8BB0\u5F55", "\u590D\u4E60"].map((v) => /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("button", { type: "button", "aria-pressed": examView === v, onClick: () => setExamView(v), children: v }, v)) }),
+        tab === "\u8003\u8BD5" && examView === "\u590D\u4E60" && page === "home" && /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { className: "ex-actions ex-review-links", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("button", { type: "button", className: "ex-link", onClick: () => setExamView("\u5F00\u59CB"), children: "\u2039 \u8FD4\u56DE\u8003\u8BD5" }),
+          ["\u9519\u9898\u96C6", "\u6536\u85CF\u5939", "\u77E5\u8BC6\u70B9\u8868\u73B0"].map((v) => /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("button", { type: "button", className: "ex-link", "aria-pressed": reviewView === v, onClick: () => setReviewView(v), children: [
+            v,
+            v === "\u6536\u85CF\u5939" && state.bookmarks?.length ? ` \xB7 ${state.bookmarks.length}` : ""
+          ] }, v))
+        ] }),
+        page === "reuse" && paper ? /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(
           ReusePaper,
           {
             paper,
@@ -2697,7 +3045,7 @@ function App({ ctx, useMobile, useDocumentPortal, botTarget }) {
             cancel: () => P("home")
           },
           paper.id
-        ) : page === "copyFiles" ? /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(
+        ) : page === "copyFiles" ? /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(
           CopyMaterials,
           {
             current: course,
@@ -2709,7 +3057,7 @@ function App({ ctx, useMobile, useDocumentPortal, botTarget }) {
             }
           },
           course
-        ) : page === "compose" ? /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(
+        ) : page === "compose" ? /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(
           Composer,
           {
             refresh,
@@ -2719,48 +3067,48 @@ function App({ ctx, useMobile, useDocumentPortal, botTarget }) {
             finish: finishPaper
           },
           course
-        ) : page === "preview" && paper ? /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("section", { className: "ex-box", children: [
-          /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "ex-row", children: [
-            /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("h2", { children: paper.title }),
-            /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "ex-actions", children: [
-              /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(Btn, { onClick: () => P("reuse"), children: "\u590D\u7528\u8BD5\u5377" }),
-              /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(Btn, { primary: true, onClick: () => attempt("start", paper.id), children: "\u5F00\u59CB\u81EA\u6D4B" })
+        ) : page === "preview" && paper ? /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("section", { className: "ex-box", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { className: "ex-row", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("h2", { children: paper.title }),
+            /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { className: "ex-actions", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(Btn, { onClick: () => P("reuse"), children: "\u590D\u7528\u8BD5\u5377" }),
+              /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(Btn, { primary: true, onClick: () => attempt("start", paper.id), children: "\u5F00\u59CB\u81EA\u6D4B" })
             ] })
           ] }),
-          /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("small", { children: [
+          /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("small", { children: [
             "\u6EE1\u5206 100 \u5206\uFF0C\u6BCF\u9898\u7B49\u6743\u3002\u591A\u9009\u987B\u5168\u90E8\u9009\u5BF9\u3002",
             paper.ids.some((id) => qs.get(id)?.type === "essay") && "\u8BAE\u8BBA\u9898\u6309\u81EA\u8BC4\u8981\u70B9\u6BD4\u4F8B\u5F97\u5206\u3002"
           ] }),
-          !!sampleConfigs.length && /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("details", { children: [
-            /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("summary", { children: "\u5BF9\u7167\u6837\u9898\u683C\u5F0F" }),
-            sampleRules && /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("dl", { children: Object.entries({ skills: "\u8003\u67E5\u65B9\u5F0F", difficulty: "\u96BE\u5EA6", stemStyle: "\u8BBE\u95EE\u7ED3\u6784", distractors: "\u5E72\u6270\u9879\u8BBE\u8BA1" }).map(([key, label]) => /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)(import_react7.default.Fragment, { children: [
-              /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("dt", { children: label }),
-              /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("dd", { children: sampleRules[key] })
+          !!sampleConfigs.length && /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("details", { children: [
+            /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("summary", { children: "\u5BF9\u7167\u6837\u9898\u683C\u5F0F" }),
+            sampleRules && /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("dl", { children: Object.entries({ skills: "\u8003\u67E5\u65B9\u5F0F", difficulty: "\u96BE\u5EA6", stemStyle: "\u8BBE\u95EE\u7ED3\u6784", distractors: "\u5E72\u6270\u9879\u8BBE\u8BA1" }).map(([key, label]) => /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)(import_react8.default.Fragment, { children: [
+              /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("dt", { children: label }),
+              /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("dd", { children: sampleRules[key] })
             ] }, key)) }),
-            sampleConfigs.map((c) => /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(Sample, { version: c.version, act }, c.version))
+            sampleConfigs.map((c) => /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(Sample, { version: c.version, act }, c.version))
           ] }),
           paper.ids.map((id, i) => {
             const q = qs.get(id);
-            return /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("details", { children: [
-              /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("summary", { children: [
+            return /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("details", { children: [
+              /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("summary", { children: [
                 i + 1,
                 ". ",
                 q.stem
               ] }),
-              /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("p", { children: [
+              /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("p", { children: [
                 types[q.type],
                 " \xB7 ",
                 q.topic
               ] }),
-              q.options.map((o, j) => /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("p", { children: [
+              q.options.map((o, j) => /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("p", { children: [
                 String.fromCharCode(65 + j),
                 ". ",
                 o
               ] }, j)),
-              /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("b", { children: q.reference || q.answer.map((j) => String.fromCharCode(65 + j)).join("\u3001") }),
-              /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("p", { children: q.explanation }),
-              /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(Source, { act, q }),
-              /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(
+              /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("b", { children: q.reference || q.answer.map((j) => String.fromCharCode(65 + j)).join("\u3001") }),
+              /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("p", { children: q.explanation }),
+              /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(Source, { act, q }),
+              /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(
                 Btn,
                 {
                   onClick: () => run(async () => {
@@ -2776,7 +3124,7 @@ function App({ ctx, useMobile, useDocumentPortal, botTarget }) {
               )
             ] }, id);
           })
-        ] }) : page === "example" && round ? /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(Example, { q: qs.get(round.lesson.example), act, next: () => P("quiz") }) : page === "quiz" && round ? /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(
+        ] }) : page === "example" && round ? /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(Example, { q: qs.get(round.lesson.example), act, next: () => P("quiz") }) : page === "quiz" && round ? /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(
           Question,
           {
             round: rid,
@@ -2805,39 +3153,39 @@ function App({ ctx, useMobile, useDocumentPortal, botTarget }) {
             next: () => pos + 1 === round.ids.length ? P("result") : I(pos + 1)
           },
           rid + ":" + pos
-        ) : page === "result" && round ? /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("section", { className: "ex-box ex-stack ex-result", children: [
-          /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(AnswerSheet, { round, qs, score: scores.get(rid), jump }),
-          round.lesson && /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(LessonResult, { round, qs, act, refresh, enter, back: () => nav("\u5B66\u4E60") }),
+        ) : page === "result" && round ? /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("section", { className: "ex-box ex-stack ex-result", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(AnswerSheet, { round, qs, score: scores.get(rid), jump }),
+          round.lesson && /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(LessonResult, { round, qs, act, refresh, enter, back: () => nav("\u5B66\u4E60") }),
           review
-        ] }) : report ? /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "ex-stack", children: [
-          hasCourse || state.questions.length ? /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(
-            DailyPanel,
-            {
-              report,
-              qs,
-              state,
-              attempt,
-              act,
-              refresh,
-              bank: () => nav("\u9898\u5E93")
-            }
-          ) : null,
-          /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("section", { className: "ex-box ex-stack", children: /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(
-            LearningMapPanel,
-            {
-              topicStats: report.byTopic,
-              topics: report.topics,
-              practiceLocal: (topic) => attempt("topicPractice", void 0, topic),
-              state,
-              act,
-              model: modelControl,
-              refresh,
-              onImport: () => nav("\u77E5\u8BC6\u5E93"),
-              onPracticeTopic: (topic) => attempt("strengthen", void 0, topic)
-            },
-            course
-          ) })
-        ] }) : tab === "\u9898\u5E93" ? /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(
+        ] }) : report ? /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(
+          LearningMapPanel,
+          {
+            course,
+            report,
+            view: studyView,
+            setView: setStudyView,
+            state,
+            act,
+            model: modelControl,
+            refresh,
+            onImport: () => nav("\u77E5\u8BC6\u5E93"),
+            bank: () => nav("\u9898\u5E93"),
+            practice: (topic) => attempt("topicPractice", void 0, topic),
+            children: /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(
+              DailyPanel,
+              {
+                report,
+                qs,
+                state,
+                attempt,
+                act,
+                refresh,
+                bank: () => nav("\u9898\u5E93")
+              }
+            )
+          },
+          course
+        ) : tab === "\u9898\u5E93" ? /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(
           BankPanel,
           {
             state,
@@ -2847,16 +3195,16 @@ function App({ ctx, useMobile, useDocumentPortal, botTarget }) {
             library: () => nav("\u77E5\u8BC6\u5E93")
           },
           course
-        ) : tab === "\u77E5\u8BC6\u5E93" ? /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("section", { className: "ex-box ex-stack", children: [
-          /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "ex-row", children: [
-            /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("h2", { children: "\u9879\u76EE\u77E5\u8BC6\u5E93" }),
-            catalog.courses.length > 1 && /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(Btn, { onClick: () => P("copyFiles"), children: "\u590D\u7528\u5176\u4ED6\u9879\u76EE\u8D44\u6599" })
+        ) : tab === "\u77E5\u8BC6\u5E93" ? /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("section", { className: "ex-box ex-stack", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { className: "ex-row", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("h2", { children: "\u9879\u76EE\u77E5\u8BC6\u5E93" }),
+            catalog.courses.length > 1 && /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(Btn, { onClick: () => P("copyFiles"), children: "\u590D\u7528\u5176\u4ED6\u9879\u76EE\u8D44\u6599" })
           ] }),
-          /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(ProfileBar, { profile: state.profile, act, refresh }, course + ":" + state.profile?.tier + ":" + state.profile?.note),
-          /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("div", { className: "ex-switch", role: "group", "aria-label": "\u8D44\u6599\u5206\u7C7B", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(ProfileBar, { profile: state.profile, act, refresh }, course + ":" + state.profile?.tier + ":" + state.profile?.note),
+          /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("div", { className: "ex-switch", role: "group", "aria-label": "\u8D44\u6599\u5206\u7C7B", children: [
             ["course", "\u8BFE\u7A0B\u8D44\u6599 \xB7 " + state.docs.filter((d) => d.role === "course").length],
             ["sample", "\u6837\u9898\u683C\u5F0F \xB7 " + state.docs.filter((d) => d.role === "sample").length]
-          ].map(([role, label]) => /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(
+          ].map(([role, label]) => /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(
             "button",
             {
               "aria-pressed": materialRole === role,
@@ -2865,8 +3213,8 @@ function App({ ctx, useMobile, useDocumentPortal, botTarget }) {
             },
             role
           )) }),
-          /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(Imports, { docs: state.docs, role: materialRole, act, refresh }, course + materialRole)
-        ] }) : examView === "\u5F00\u59CB" ? /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(
+          /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(Imports, { docs: state.docs, role: materialRole, act, refresh }, course + materialRole)
+        ] }) : examView === "\u5F00\u59CB" ? /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(
           ExamStart,
           {
             state,
@@ -2878,7 +3226,6 @@ function App({ ctx, useMobile, useDocumentPortal, botTarget }) {
             attempt,
             records: () => setExamView("\u8BD5\u5377\u4E0E\u8BB0\u5F55"),
             review: (view) => {
-              M("\u5F85\u590D\u4E60");
               setReviewView(view);
               setExamView("\u590D\u4E60");
             },
@@ -2889,91 +3236,56 @@ function App({ ctx, useMobile, useDocumentPortal, botTarget }) {
             }
           },
           course
-        ) : examView === "\u590D\u4E60" && reviewView === "\u9519\u9898\u96C6" ? /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("section", { className: "ex-box ex-stack", children: [
-          !!state.dueIds?.length && /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("div", { className: "ex-mastery-summary", children: /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "ex-row", children: [
-            /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { children: [
-              /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("strong", { children: [
-                "\u4ECA\u65E5\u5F85\u590D\u4E60\u3000",
-                /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("span", { className: "ex-num", children: [
-                  state.dueIds.length,
-                  " \u9898"
-                ] })
-              ] }),
-              /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("small", { children: "\u6309\u95F4\u9694\u91CD\u590D\u8BA1\u5212\u5230\u671F\uFF0C\u53CA\u65F6\u5DE9\u56FA\u8BB0\u5FC6\u6700\u7262" })
-            ] }),
-            /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(Btn, { primary: true, onClick: () => attempt("dueReview"), children: "\u5F00\u59CB\u5230\u671F\u590D\u4E60" })
-          ] }) }),
-          /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "ex-row", children: [
-            /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("h2", { children: "\u9519\u9898\u96C6" }),
-            filter === "\u5F85\u590D\u4E60" && state.mistakes.some((m) => m.pending) && /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(Btn, { primary: true, onClick: () => attempt("retry"), children: "\u5F00\u59CB\u9519\u9898\u91CD\u7EC3" }),
-            /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)(
-              "select",
-              {
-                "aria-label": "\u8BA2\u6B63\u72B6\u6001",
-                value: filter,
-                onChange: (e) => M(e.target.value),
-                children: [
-                  /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("option", { children: "\u5F85\u590D\u4E60" }),
-                  /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("option", { children: "\u5DF2\u8BA2\u6B63" })
-                ]
-              }
-            )
+        ) : examView === "\u590D\u4E60" && reviewView === "\u9519\u9898\u96C6" ? /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(
+          Mistakes,
+          {
+            state,
+            qs,
+            act,
+            enter,
+            start: retry,
+            back: () => setExamView("\u5F00\u59CB")
+          },
+          course
+        ) : examView === "\u590D\u4E60" && reviewView === "\u6536\u85CF\u5939" ? /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("section", { className: "ex-box ex-stack", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { className: "ex-row", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("h2", { children: "\u6536\u85CF\u5939" }),
+            !!state.bookmarks?.length && /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(Btn, { primary: true, onClick: () => attempt("bookmarkRetry"), children: "\u91CD\u7EC3\u6536\u85CF\u9898" })
           ] }),
-          !state.mistakes.some(
-            (m) => m.pending === (filter === "\u5F85\u590D\u4E60")
-          ) && /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("p", { children: [
-            "\u6682\u65E0",
-            filter,
-            "\u7684\u9898\u76EE\u3002"
-          ] }),
-          state.mistakes.filter((m) => m.pending === (filter === "\u5F85\u590D\u4E60")).map((m) => /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "ex-file", children: [
-            /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("b", { children: qs.get(m.id).stem }),
-            /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("small", { children: [
-              m.topic,
-              " \xB7 \u9519 ",
-              m.errors,
-              " \u6B21"
-            ] })
-          ] }, m.id))
-        ] }) : examView === "\u590D\u4E60" && reviewView === "\u6536\u85CF\u5939" ? /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("section", { className: "ex-box ex-stack", children: [
-          /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "ex-row", children: [
-            /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("h2", { children: "\u6536\u85CF\u5939" }),
-            !!state.bookmarks?.length && /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(Btn, { primary: true, onClick: () => attempt("bookmarkRetry"), children: "\u91CD\u7EC3\u6536\u85CF\u9898" })
-          ] }),
-          !state.bookmarks?.length && /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("p", { children: "\u7B54\u9898\u65F6\u70B9\u51FB\u300C\u2606 \u6536\u85CF\u300D\uFF0C\u53EF\u628A\u8499\u5BF9\u6216\u7ECF\u5178\u7684\u9898\u76EE\u96C6\u4E2D\u5230\u8FD9\u91CC\u590D\u4E60\u3002" }),
+          !state.bookmarks?.length && /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("p", { children: "\u7B54\u9898\u65F6\u70B9\u51FB\u300C\u2606 \u6536\u85CF\u300D\uFF0C\u53EF\u628A\u8499\u5BF9\u6216\u7ECF\u5178\u7684\u9898\u76EE\u96C6\u4E2D\u5230\u8FD9\u91CC\u590D\u4E60\u3002" }),
           (state.bookmarks ?? []).map((id) => {
             const q = qs.get(id);
             if (!q) return null;
-            return /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "ex-row", children: [
-              /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { children: [
-                /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("b", { children: q.stem }),
-                /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("small", { children: [
+            return /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { className: "ex-row", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { children: [
+                /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("b", { children: q.stem }),
+                /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("small", { children: [
                   q.topic || "\u672A\u5206\u7C7B",
                   " \xB7 ",
                   types[q.type],
                   "\u9898"
                 ] })
               ] }),
-              /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(Btn, { onClick: () => run(async () => {
+              /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(Btn, { onClick: () => run(async () => {
                 await call("toggleBookmark", { q: id });
                 await refresh();
               }), children: "\u53D6\u6D88\u6536\u85CF" })
             ] }, id);
           })
-        ] }) : examView === "\u590D\u4E60" ? /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("section", { className: "ex-box", children: [
-          /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("h2", { children: "\u77E5\u8BC6\u70B9\u8868\u73B0" }),
-          !state.topics.length && /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("p", { children: "\u751F\u6210\u8BD5\u5377\u540E\uFF0C\u8FD9\u91CC\u4F1A\u5217\u51FA\u8BFE\u7A0B\u8003\u70B9\u3002" }),
-          state.topics.map((t) => /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "ex-row", children: [
-            /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { children: [
-              /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("b", { children: t.topic }),
-              /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("small", { children: [
+        ] }) : examView === "\u590D\u4E60" ? /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("section", { className: "ex-box", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("h2", { children: "\u77E5\u8BC6\u70B9\u8868\u73B0" }),
+          !state.topics.length && /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("p", { children: "\u751F\u6210\u8BD5\u5377\u540E\uFF0C\u8FD9\u91CC\u4F1A\u5217\u51FA\u8BFE\u7A0B\u8003\u70B9\u3002" }),
+          state.topics.map((t) => /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { className: "ex-row", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { children: [
+              /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("b", { children: t.topic }),
+              /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("small", { children: [
                 "\u65B0\u9898\u9996\u7B54\u3000",
                 pct(t.right, t.first),
                 "\u3000\xB7\u3000\u9519\u9898\u91CD\u7EC3",
                 pct(t.corrected, t.retry)
               ] })
             ] }),
-            /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(
+            /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(
               Btn,
               {
                 onClick: () => attempt("strengthen", void 0, t.topic),
@@ -2981,13 +3293,13 @@ function App({ ctx, useMobile, useDocumentPortal, botTarget }) {
               }
             )
           ] }, t.topic))
-        ] }) : /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("section", { className: "ex-box", children: [
-          /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "ex-row", children: [
-            /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("h2", { children: "\u6211\u7684\u8BD5\u5377" }),
-            /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(Btn, { onClick: () => hasCourse ? P("compose") : nav("\u77E5\u8BC6\u5E93"), children: hasCourse ? "\u6309\u6750\u6599\u547D\u5236\u8BD5\u5377" : "\u5BFC\u5165\u8BFE\u7A0B\u8D44\u6599" })
+        ] }) : /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("section", { className: "ex-box", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { className: "ex-row", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("h2", { children: "\u6211\u7684\u8BD5\u5377" }),
+            /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(Btn, { onClick: () => hasCourse ? P("compose") : nav("\u77E5\u8BC6\u5E93"), children: hasCourse ? "\u6309\u6750\u6599\u547D\u5236\u8BD5\u5377" : "\u5BFC\u5165\u8BFE\u7A0B\u8D44\u6599" })
           ] }),
-          !state.papers.length && !hasCourse && /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("p", { children: "\u5148\u5BFC\u5165\u8BFE\u7A0B\u8D44\u6599\uFF0C\u5373\u53EF\u751F\u6210\u8BD5\u5377\u3002" }),
-          state.papers.length > 1 && /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(
+          !state.papers.length && !hasCourse && /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("p", { children: "\u5148\u5BFC\u5165\u8BFE\u7A0B\u8D44\u6599\uFF0C\u5373\u53EF\u751F\u6210\u8BD5\u5377\u3002" }),
+          state.papers.length > 1 && /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(
             "input",
             {
               "aria-label": "\u641C\u7D22\u8BD5\u5377",
@@ -2997,11 +3309,11 @@ function App({ ctx, useMobile, useDocumentPortal, botTarget }) {
               onChange: (e) => setSearchPaper(e.target.value)
             }
           ),
-          !!state.papers.length && !visiblePapers.length && /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("p", { children: "\u6CA1\u6709\u5339\u914D\u7684\u8BD5\u5377\u3002" }),
-          visiblePapers.map((p) => /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "ex-row", children: [
-            /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { children: [
-              /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("b", { children: p.title }),
-              /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("small", { children: [
+          !!state.papers.length && !visiblePapers.length && /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("p", { children: "\u6CA1\u6709\u5339\u914D\u7684\u8BD5\u5377\u3002" }),
+          visiblePapers.map((p) => /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { className: "ex-row", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { children: [
+              /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("b", { children: p.title }),
+              /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("small", { children: [
                 p.ids.length,
                 " \u9898 \xB7 \u6EE1\u5206 100 \u5206",
                 lastPaperScore.has(p.id) && ` \xB7 \u4E0A\u6B21\u81EA\u6D4B ${lastPaperScore.get(p.id)} \u5206`,
@@ -3010,8 +3322,8 @@ function App({ ctx, useMobile, useDocumentPortal, botTarget }) {
                 )?.title ?? "\u539F\u5377") + "\u300B" : ""
               ] })
             ] }),
-            /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "ex-actions", children: [
-              /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(
+            /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { className: "ex-actions", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(
                 Btn,
                 {
                   onClick: () => {
@@ -3021,18 +3333,18 @@ function App({ ctx, useMobile, useDocumentPortal, botTarget }) {
                   children: "\u6838\u5BF9\u8BD5\u5377"
                 }
               ),
-              /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(Btn, { onClick: () => attempt("start", p.id), children: "\u5F00\u59CB\u81EA\u6D4B" })
+              /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(Btn, { onClick: () => attempt("start", p.id), children: "\u5F00\u59CB\u81EA\u6D4B" })
             ] })
           ] }, p.id)),
-          !!state.rounds.length && /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)(import_jsx_runtime11.Fragment, { children: [
-            /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("h3", { children: "\u7EC3\u4E60\u8BB0\u5F55" }),
-            state.rounds.map((r) => /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "ex-row", children: [
-              /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("span", { children: [
+          !!state.rounds.length && /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)(import_jsx_runtime12.Fragment, { children: [
+            /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("h3", { children: "\u7EC3\u4E60\u8BB0\u5F55" }),
+            state.rounds.map((r) => /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { className: "ex-row", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("span", { children: [
                 r.title,
                 " \xB7 ",
                 scores.get(r.id).complete ? `\u5F97\u5206 ${scores.get(r.id).points} / 100 \u5206` : `\u5DF2\u8BC4 ${scores.get(r.id).graded}/${r.ids.length} \u9898 \xB7 \u5DF2\u5F97 ${scores.get(r.id).points} \u5206`
               ] }),
-              /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(Btn, { onClick: () => enter(r), children: scores.get(r.id).complete ? "\u67E5\u770B\u7ED3\u679C" : "\u7EE7\u7EED\u7EC3\u4E60" })
+              /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(Btn, { onClick: () => enter(r), children: scores.get(r.id).complete ? "\u67E5\u770B\u7ED3\u679C" : "\u7EE7\u7EED\u7EC3\u4E60" })
             ] }, r.id))
           ] })
         ] })
@@ -3041,8 +3353,8 @@ function App({ ctx, useMobile, useDocumentPortal, botTarget }) {
   ] });
 }
 function Sample({ version, act }) {
-  const [text, setText] = (0, import_react7.useState)("");
-  return text ? /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(CourseMarkdown, { text }) : /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(
+  const [text, setText] = (0, import_react8.useState)("");
+  return text ? /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(CourseMarkdown, { text }) : /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(
     Btn,
     {
       onClick: () => act.run(
@@ -3057,7 +3369,7 @@ var inject = ["slots", "layout", "locale"];
 function apply(ctx) {
   ctx.slots.inject(
     "main",
-    () => ctx.slots.register({ name: "main", key: panel }, ({ useMobile, useDocumentPortal, botTarget }) => /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(App, { ctx, botTarget, useMobile, useDocumentPortal }))
+    () => ctx.slots.register({ name: "main", key: panel }, ({ useMobile, useDocumentPortal, botTarget }) => /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(App, { ctx, botTarget, useMobile, useDocumentPortal }))
   );
   ctx.slots.inject(
     "sidebar.panellist",
@@ -3068,4 +3380,4 @@ function apply(ctx) {
   );
 }
 
-const plugin=module.exports;return {...plugin,apply(ctx){ctx.effect(()=>{const style=document.createElement('style');style.textContent=".wtt-exam {\n  --ex-line: var(--dsw-alias-border-l2, #d4d8df);\n  --ex-bg: var(--dsw-alias-bg-layer-1, #fff);\n  --ex-ink: var(--dsw-alias-label-primary, #202935);\n  --ex-muted: var(--dsw-alias-label-secondary, #586570);\n  --ex-brand: var(--dsw-alias-link, #2765b3);\n  height: 100%;\n  overflow: auto;\n  box-sizing: border-box;\n  padding: clamp(14px, 3vw, 38px);\n  background: var(--dsw-alias-bg-base, #f5f7fa);\n  color: var(--ex-ink);\n  font-family: inherit;\n  font-size: 16px;\n  line-height: 1.7;\n  font-variant-numeric: tabular-nums;\n  container-type: inline-size;\n}\n.wtt-exam *,\n.wtt-exam *::before {\n  box-sizing: border-box;\n}\n.wtt-exam :is(h1, h2, h3, h4, p) {\n  margin: 0;\n}\n.wtt-exam h1 {\n  font-size: 20px;\n  font-weight: 650;\n}\n.wtt-exam h2 {\n  font-size: 24px;\n  font-weight: 650;\n  line-height: 1.45;\n}\n.wtt-exam h3 {\n  font-size: 16px;\n  margin: 6px 0 12px;\n}\n.wtt-exam h4 {\n  font-size: 14px;\n}\n.wtt-exam :is(p, small, summary, label) {\n  line-height: 1.6;\n}\n.wtt-exam small {\n  display: block;\n  color: var(--ex-muted);\n  font-size: 13px;\n}\n.ex-head,\n.ex-body,\n.ex-error,\n.ex-busy {\n  max-width: 1080px;\n  margin: auto;\n}\n.ex-head,\n.ex-row,\n.ex-brand,\n.ex-actions {\n  display: flex;\n  align-items: center;\n  gap: 10px;\n}\n.ex-head,\n.ex-row {\n  justify-content: space-between;\n  flex-wrap: wrap;\n}\n.ex-head {\n  margin-bottom: 22px;\n}\n.ex-brand {\n  white-space: nowrap;\n}\n.ex-actions {\n  flex-wrap: wrap;\n}\n.ex-body {\n  border: 0;\n  padding: 0;\n  min-inline-size: 0;\n}\n.ex-body nav {\n  display: flex;\n  gap: 3px;\n  border-bottom: 1px solid var(--ex-line);\n  margin-bottom: 20px;\n  overflow-x: auto;\n}\n.ex-body nav button,\n.ex-link,\n.ex-file button {\n  font: inherit;\n  color: inherit;\n  border: 0;\n  background: transparent;\n  cursor: pointer;\n}\n.ex-body nav button {\n  padding: 10px 13px;\n  white-space: nowrap;\n  border-bottom: 2px solid transparent;\n}\n.ex-body nav [aria-current] {\n  color: var(--ex-brand);\n  border-color: var(--ex-brand);\n  font-weight: 600;\n}\n.ex-box {\n  background: var(--ex-bg);\n  border: 1px solid var(--ex-line);\n  border-radius: 12px;\n  padding: clamp(15px, 2vw, 26px);\n  min-width: 0;\n  overflow-wrap: anywhere;\n}\n.ex-box .ex-row {\n  padding: 12px 0;\n  border-bottom: 1px solid var(--ex-line);\n}\n.ex-box .ex-row:last-child {\n  border-bottom: 0;\n}\n.ex-box .ex-row:first-child {\n  padding-top: 0;\n}\n.ex-box p {\n  margin: 9px 0;\n}\n.ex-columns,\n.ex-counts {\n  display: grid;\n  grid-template-columns: repeat(2, minmax(0, 1fr));\n  gap: 16px;\n}\n.ex-counts {\n  grid-template-columns: repeat(4, minmax(0, 1fr));\n}\n.ex-stack, .ex-question, .ex-feedback {\n  display: grid;\n  grid-template-columns: minmax(0, 1fr);\n  align-content: start;\n  gap: 16px;\n}\n.ex-question { max-width: 780px; margin-inline: auto; }\n.ex-question h2 { font-size: clamp(20px, 3cqw, 25px); line-height: 1.6; }\n.ex-question .ex-option, .ex-feedback p { font-size: 17px; line-height: 1.75; }\n.ex-stack > button, .ex-question > button, .ex-feedback > button { justify-self: start; }\n.wtt-exam\n  :is(\n    input:not([type='checkbox'], [type='radio'], [type='file']),\n    select,\n    textarea\n  ) {\n  background: var(--ex-bg);\n  color: var(--ex-ink);\n  border: 1px solid var(--ex-line);\n  padding: 7px 10px;\n  border-radius: 6px;\n  font: inherit;\n  max-width: 100%;\n}\n.wtt-exam label > input:not([type='checkbox'], [type='radio']),\n.wtt-exam textarea {\n  display: block;\n  width: 100%;\n}\n.wtt-exam textarea {\n  resize: vertical;\n  min-height: 100px;\n}\n.wtt-exam :focus-visible {\n  outline: 2px solid var(--ex-brand);\n  outline-offset: 2px;\n}\n.ex-file {\n  border-top: 1px solid var(--ex-line);\n  padding: 11px 0;\n  margin-top: 9px;\n}\n.ex-file button,\n.ex-link {\n  color: var(--ex-brand);\n  padding: 0;\n  text-align: left;\n}\n.ex-tail {\n  margin-top: 16px;\n}\n.ex-check,\n.ex-option {\n  display: flex;\n  align-items: flex-start;\n  gap: 9px;\n  padding: 6px 0;\n  cursor: pointer;\n}\n.ex-option {\n  border: 1px solid var(--ex-line);\n  border-radius: 8px;\n  padding: 12px;\n}\n.ex-option b {\n  margin-left: auto;\n  font-size: 13px;\n}\n.ex-option input,\n.ex-check input {\n  margin-top: 5px;\n  accent-color: var(--ex-brand);\n}\n.ex-right {\n  border-color: var(--dsw-alias-state-success-primary, #428561);\n}\n.ex-wrong,\n.ex-error {\n  border-color: var(--dsw-alias-state-error-primary, #ad524d);\n}\n.ex-score {\n  font-size: 1.4em;\n  font-variant-numeric: tabular-nums;\n}\n.ex-feedback {\n  border-top: 1px solid var(--ex-line);\n  padding-top: 16px;\n}\n.ex-feedback h3,\n.ex-feedback p {\n  margin: 0;\n}\n.wtt-exam .ex-incorrect,\n.wtt-exam .ex-option.ex-wrong b {\n  color: var(--dsw-alias-state-error-primary, #c74642);\n}\n.ex-follow-body {\n  margin-top: 12px;\n  padding: 16px;\n  border-radius: 10px;\n  background: color-mix(in srgb, var(--ex-brand) 5%, var(--ex-bg));\n  gap: 12px;\n}\n.wtt-exam .ex-follow textarea { min-height: 72px; width: 100%; resize: vertical; }\n.ex-follow-body > .ex-actions { justify-content: flex-end; }\n.ex-turn { display: grid; gap: 10px; min-width: 0; }\n.ex-prompt {\n  justify-self: end;\n  max-width: 90%;\n  white-space: pre-wrap;\n  padding: 8px 14px;\n  border-radius: 14px 14px 3px 14px;\n  background: color-mix(in srgb, var(--ex-brand) 12%, var(--ex-bg));\n}\n.wtt-exam details {\n  padding: 10px 0;\n}\n.wtt-exam summary {\n  cursor: pointer;\n}\n.wtt-exam pre,\n.wtt-exam blockquote {\n  white-space: pre-wrap;\n  max-height: 300px;\n  overflow: auto;\n  margin: 8px 0;\n  padding: 12px;\n  background: var(--dsw-alias-bg-layer-2, var(--ex-bg));\n  border-left: 3px solid var(--ex-line);\n}\n.ex-sections {\n  max-height: 180px;\n  overflow: auto;\n}\n.ex-error,\n.ex-busy {\n  padding: 10px 0;\n}\n.ex-error {\n  color: var(--dsw-alias-state-error-primary, #ad524d);\n}\n@container (max-width:560px) {\n  .ex-columns {\n    grid-template-columns: 1fr;\n  }\n  .ex-counts {\n    grid-template-columns: repeat(2, 1fr);\n  }\n  .ex-body nav button {\n    padding: 8px;\n  }\n  .ex-head {\n    gap: 14px;\n  }\n}\n.ex-right {\n  border-color: color-mix(\n    in srgb,\n    var(--dsw-alias-state-success-primary, #428561) 42%,\n    var(--ex-line)\n  );\n}\n.ex-wrong {\n  border-color: color-mix(\n    in srgb,\n    var(--dsw-alias-state-error-primary, #ad524d) 55%,\n    var(--ex-line)\n  );\n}\n\n.ex-body nav { gap: 20px; }\n.ex-body nav button { padding-inline: 6px; font-size: 17px; }\n.ex-body nav button:focus-visible { outline-offset: -3px; }\n.ex-box h3 { font-weight: 600; }\n.ex-box .ex-stack > p, .ex-exam-start > p { margin: 0; }\n.ex-box :is(input, select, textarea) { min-width: 0; }\n.wtt-exam :is(select, input[type=number], input[type=search]) { font-size: 15px; }\n.wtt-exam label > :is(input:not([type=checkbox], [type=radio]), select, textarea) { margin-top: 4px; }\n.ex-body .ex-box button:not(.ex-link, .ex-stem), .ex-head button { font-family: inherit; }\n.ex-back, .ex-review-links { margin-block-end: 14px; }\n.ex-review-links button { padding: 4px 8px; }\n.ex-review-links [aria-pressed=false] { color: var(--ex-muted); }\n.ex-review-links [aria-pressed=true] { text-decoration: underline; text-underline-offset: 5px; }\n.ex-switch { display: inline-flex; justify-self: start; flex-wrap: wrap; gap: 3px; padding: 3px; border-radius: 9px; background: var(--dsw-alias-bg-layer-2, var(--ex-bg)); border: 1px solid var(--ex-line); }\n.ex-body > .ex-switch { margin-bottom: 16px; }\n.ex-switch button { font: inherit; font-size: 14px; padding: 5px 12px; border: 0; background: transparent; border-radius: 6px; color: var(--ex-muted); cursor: pointer; }\n.ex-switch [aria-pressed=true] { background: var(--ex-bg); color: var(--ex-ink); font-weight: 650; box-shadow: 0 0 0 1px var(--ex-line); }\n\n.ex-metric { color: var(--ex-muted); }\n.ex-metric strong { font-size: 42px; line-height: 1.15; font-weight: 600; color: var(--ex-ink); }\n.ex-stack > details, .ex-question .ex-feedback { border-top: 1px solid var(--ex-line); }\n.wtt-exam details[open] > summary { margin-bottom: 12px; }\n.ex-inset { padding: 16px; border-radius: 8px; background: var(--dsw-alias-bg-layer-2, var(--ex-bg)); }\n.ex-inset :is(input[type=number], select) { max-width: 22rem; }\n.ex-option:has(input:checked:not(:disabled)) { border-color: var(--ex-brand); background: color-mix(in srgb, var(--ex-brand) 8%, var(--ex-bg)); }\n.ex-library .ex-stack { margin-top: 12px; }\n.ex-file > .ex-stem { color: var(--ex-ink); font-weight: 550; line-height: 1.7; }\n.ex-stem:hover { text-decoration: underline; text-underline-offset: 3px; }\n.ex-inset, .ex-file > small { margin-top: 5px; }\n@container (max-width: 560px) {\n  .ex-head { margin-bottom: 12px; }\n  .ex-box { padding: 16px; }\n  .ex-body nav { margin-bottom: 14px; }\n  .ex-question { gap: 12px; }\n  .ex-switch button { padding-inline: 9px; }\n}\n\n.ex-delete { flex-basis: 100%; }\n.wtt-exam .ex-delete .ex-danger { color: var(--dsw-alias-state-error-primary, #aa3232); }\n\n/* Course excerpts use the same Markdown primitive as the DSH document viewer. */\n.ex-source { min-width: 0; border: 1px solid var(--ex-line); border-radius: 10px; background: var(--ex-bg); }\n.wtt-exam .ex-source-toggle {\n  display: grid;\n  grid-template-columns: auto minmax(0, 1fr) auto;\n  align-items: center;\n  gap: 12px;\n  width: 100%;\n  padding: 10px 14px;\n  border: 0;\n  border-radius: 9px;\n  background: transparent;\n  color: var(--ex-ink);\n  font: inherit;\n  font-size: 14px;\n  font-weight: 600;\n  text-align: start;\n  cursor: pointer;\n}\n.ex-source-toggle:hover { background: color-mix(in srgb, var(--ex-brand) 5%, transparent); }\n.ex-source-toggle::after {\n  content: '';\n  width: 7px;\n  height: 7px;\n  margin-inline: 4px;\n  border: solid var(--ex-muted);\n  border-width: 0 1.5px 1.5px 0;\n  transform: rotate(45deg);\n}\n.ex-source-toggle[aria-expanded=true]::after { transform: rotate(225deg); }\n.ex-source-location { color: var(--ex-muted); font-weight: 400; font-size: 13px; }\n.ex-source-reading { border-top: 1px solid var(--ex-line); padding: clamp(12px, 2cqw, 22px); }\n.wtt-exam .ex-source-reading > h4 { margin: 0 0 12px; font-size: 18px; line-height: 1.45; font-weight: 650; }\n.ex-markdown { min-width: 0; max-width: 100%; overflow-x: auto; color: var(--ex-ink); }\n.wtt-exam .ex-markdown table {\n  width: 100%;\n  border-collapse: collapse;\n  font-size: 15px;\n  color: var(--ex-ink);\n}\n.wtt-exam .ex-markdown table :is(th, td) {\n  padding: 9px 12px;\n  line-height: 1.55;\n  border: 1px solid var(--ex-line);\n}\n.wtt-exam .ex-markdown table th {\n  background: var(--dsw-alias-bg-layer-2, var(--ex-bg));\n  font-weight: 600;\n}\n.wtt-exam .ex-markdown pre { white-space: revert-layer; max-height: none; padding: 0; border: 0; background: transparent; }\n.wtt-exam .ex-markdown blockquote { white-space: normal; max-height: none; }\n@container (max-width: 560px) {\n  .wtt-exam .ex-source-toggle { grid-template-columns: minmax(0, 1fr) auto; gap: 2px 8px; }\n  .ex-source-location { grid-column: 1; }\n  .ex-source-toggle::after { grid-column: 2; grid-row: 1 / 3; }\n}\n.ex-profile-bar {\n  border: 1px solid var(--ex-line);\n  border-radius: 10px;\n  padding: 12px;\n  display: grid;\n  gap: 8px;\n}\n.ex-profile-fields {\n  display: grid;\n  grid-template-columns: minmax(180px, auto) minmax(0, 1fr) auto;\n  gap: 8px;\n  align-items: center;\n}\n.ex-unit {\n  border: 1px solid var(--ex-line);\n  border-radius: 10px;\n  padding: 12px;\n  display: grid;\n  gap: 10px;\n}\n.ex-unit-head {\n  display: flex;\n  justify-content: space-between;\n  align-items: center;\n  gap: 8px;\n  cursor: pointer;\n  list-style: none;\n  min-height: 36px;\n}\n.ex-unit-head > div { display: grid; gap: 2px; }\n.ex-unit-head::-webkit-details-marker { display: none; }\n.ex-unit-points { display: grid; gap: 10px; margin-top: 8px; }\n.ex-point {\n  border-top: 1px solid var(--ex-line);\n  padding-top: 10px;\n  display: grid;\n  gap: 6px;\n}\n.ex-point-summary { margin: 0; color: var(--ex-muted); font-size: 14px; line-height: 1.55; }\n.ex-mastery-summary {\n  border: 1px solid var(--ex-line);\n  border-radius: 10px;\n  padding: 12px;\n  display: grid;\n  gap: 8px;\n}\n.ex-progress-track {\n  height: 8px;\n  border-radius: 999px;\n  background: var(--ex-line);\n  overflow: hidden;\n}\n.ex-progress-fill {\n  height: 100%;\n  border-radius: 999px;\n  background: #2563eb;\n  transition: width 240ms ease-out;\n}\n.ex-num { font-variant-numeric: tabular-nums; }\n.ex-empty { display: grid; gap: 10px; justify-items: start; }\n.ex-badge {\n  display: inline-block;\n  margin-inline: 8px;\n  padding: 2px 8px;\n  border-radius: 999px;\n  font-size: 12px;\n  font-weight: 600;\n}\n.ex-badge-good { background: #e6f4ea; color: #137333; }\n.ex-badge-warn { background: #fef7e0; color: #9a5200; }\n.ex-badge-idle { background: var(--ex-line); color: var(--ex-muted); }\n@media (prefers-reduced-motion: reduce) {\n  .ex-progress-fill { transition: none; }\n}\n.ex-explainer { display: grid; gap: 8px; margin-top: 4px; }\n.ex-explainer-body {\n  border: 1px solid var(--ex-line);\n  border-radius: 8px;\n  padding: 10px 12px;\n  display: grid;\n  gap: 6px;\n}\n@container (max-width: 560px) {\n  .ex-profile-fields { grid-template-columns: minmax(0, 1fr); }\n}\n\n.wtt-exam .ex-kicker { color: var(--ex-brand); font-weight: 600; font-size: 14px; }\n.wtt-exam .ex-print summary { color: var(--ex-muted); font-size: 14px; }\n.wtt-exam :is(.ex-print,.ex-example) summary { cursor: pointer; }\n.wtt-exam :is(.ex-print,.ex-example)[open] summary { margin-bottom: 12px; }\n.wtt-exam .ex-coach-note {\n  border-inline-start: 3px solid var(--ex-brand);\n  background: color-mix(in srgb, var(--ex-brand) 6%, var(--ex-bg));\n  padding: 12px 16px;\n  border-radius: 0 8px 8px 0;\n}\n\n/* Practice entry and review */\n.wtt-exam .ex-desk {\n  display: grid;\n  grid-template-columns: minmax(0, 2.1fr) minmax(252px, 1fr);\n  border: 1px solid var(--ex-line);\n  background: var(--ex-bg);\n  border-radius: 18px;\n  overflow-wrap: anywhere;\n}\n.wtt-exam .ex-cover {\n  isolation: isolate;\n  position: relative;\n  overflow: hidden;\n  display: grid;\n  align-content: center;\n  min-height: 244px;\n  border-radius: 17px;\n  background: #132b59;\n  color: #fff;\n  padding: clamp(24px, 3.6cqw, 40px);\n}\n.wtt-exam .ex-desk .ex-cover { border-radius: 17px 0 0 17px; }\n.wtt-exam .ex-workbook {\n  position: absolute; z-index: -1; width: 37%; max-height: 94%; top: 50%; right: 2%; transform: translateY(-50%);\n}\n.wtt-exam .ex-cover-copy { max-width: 66%; }\n.wtt-exam .ex-cover-copy small { color: #bfd8ff; font-size: 15px; font-weight: 550; }\n.wtt-exam .ex-cover h2 { font-size: clamp(26px,3.3cqw,34px); line-height: 1.28; color: white; margin: 8px 0 10px; text-wrap: balance; }\n.wtt-exam .ex-cover p { color: #d4e3ff; font-size: 14px; line-height: 1.7; }\n.wtt-exam .ex-cover .ex-actions { margin-top: 24px; gap: 18px; }\n.wtt-exam .ex-cover button:not(.ex-cover-link) {\n  color: #132b59; background: #fff; font: inherit; font-weight: 650; border-radius: 9px;\n  height: 44px; padding-inline: 23px; border: none;\n}\n.wtt-exam .ex-cover button:not(.ex-cover-link):hover { background: #e2edff; }\n.wtt-exam .ex-cover button:focus-visible { outline-color: #f7bc58; }\n.wtt-exam .ex-cover-link {\n  background: none; border: 0; padding: 6px 0; cursor: pointer; font: inherit; font-size: 14px; color: #ebf1ff;\n}\n.wtt-exam .ex-cover-copy > .ex-cover-link { margin-inline-start: 16px; }\n.wtt-exam :is(.ex-cover-link,.ex-link):hover { text-decoration: underline; text-underline-offset: 4px; }\n.wtt-exam .ex-rail { display: grid; align-content: center; padding: 22px clamp(20px,2.6cqw,30px); }\n.wtt-exam .ex-rail .ex-row { margin-bottom: 10px; }\n.wtt-exam .ex-rail .ex-link, .wtt-exam .ex-recent .ex-link { font-size: 14px; min-height: 36px; }\n.wtt-exam .ex-rail-link, .wtt-exam .ex-path li {\n  display: flex; align-items: center; min-height: 50px; gap: 12px; color: var(--ex-ink); font: inherit; font-size: 15px;\n}\n.wtt-exam .ex-rail-link { border: none; border-top: 1px solid var(--ex-line); cursor: pointer; background: transparent; padding: 0; }\n.wtt-exam .ex-rail-link:disabled { color: var(--ex-muted); cursor: default; }\n.wtt-exam .ex-rail-link:is(:hover,:focus-visible):enabled { color: var(--ex-brand); }\n.wtt-exam .ex-rail-link svg { color: var(--ex-brand); }\n.wtt-exam .ex-rail-link i { font-style: normal; font-size: 20px; color: var(--ex-muted); }\n.wtt-exam .ex-rail-link:disabled i { visibility: hidden; }\n.wtt-exam .ex-rail-link span, .wtt-exam .ex-path small { margin-inline-start: auto; color: var(--ex-muted); font-size: 14px; }\n.wtt-exam .ex-path { padding: 0; margin: 0; }\n.wtt-exam .ex-path li { position: relative; }\n.wtt-exam .ex-path li:not(:last-child)::before { content: \"\"; position: absolute; height: calc(100% - 19px); top: calc(50% + 10px); left: 8px; border-left: 2px dotted var(--ex-line); }\n.wtt-exam .ex-path i { display: grid; place-content: center; font-size: 13px; font-style: normal; width: 18px; height: 18px; border: 2px solid var(--ex-line); border-radius: 50%; }\n.wtt-exam .ex-path [aria-current] { color: var(--ex-brand); font-weight: 650; }\n.wtt-exam .ex-path [aria-current] i { border-color: currentColor; background: currentColor; box-shadow: inset 0 0 0 3px var(--ex-bg); }\n.wtt-exam .ex-path .is-done i { background: #137965; border-color: #137965; color: white; }\n.wtt-exam .ex-desk-tools { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; flex-wrap: wrap; }\n.wtt-exam .ex-totals { font-size: 14px; color: var(--ex-muted); }\n.wtt-exam .ex-totals b { color: var(--ex-ink); }\n.wtt-exam .ex-print { margin-inline-start: auto; }\n.wtt-exam .ex-history { display: flex; align-items: center; gap: 18px; padding-block: 17px; border-bottom: 1px solid var(--ex-line); }\n.wtt-exam .ex-history > div { flex: 1; overflow-wrap: anywhere; }\n.wtt-exam .ex-history small { margin-top: 3px; }\n.wtt-exam .ex-recent { margin-top: 12px; }\n.wtt-exam .ex-recent h2 { font-size: 20px; }\n.wtt-exam .ex-recent > .ex-row { border-bottom: 1px solid var(--ex-line); padding-block-end: 8px; }\n.wtt-exam .ex-recent > small { margin-top: 12px; }\n.wtt-exam .ex-week { border-inline-start: 3px solid var(--ex-brand); padding: 8px 14px; border-bottom: 0; }\n.wtt-exam .ex-back { display: flex; align-items: center; gap: 14px; justify-content: space-between; }\n.wtt-exam .ex-back button { min-height: 36px; flex-shrink: 0; }\n.wtt-exam .ex-back small { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }\n.wtt-exam.ex-focus { scroll-padding-block: 14px 95px; padding-block: 14px; }\n.wtt-exam.ex-focus :is(.ex-body,.ex-busy,.ex-error) { max-width: 780px; }\n.wtt-exam .ex-solving { padding-bottom: 0; gap: 12px; overflow: clip; }\n.wtt-exam .ex-solving > .ex-row { padding-block: 0; border: 0; }\n.wtt-exam .ex-solving .ex-progress-track { height: 5px; background: var(--ex-line); }\n.wtt-exam .ex-solving h2 { margin-bottom: 6px; }\n.wtt-exam .ex-solving h2:focus { outline: none; }\n.wtt-exam .ex-solving .ex-option { position: relative; align-items: center; gap: 14px; padding: 12px 16px; min-height: 56px; }\n.wtt-exam .ex-option input { position: absolute; width: 1px; height: 1px; opacity: 0; }\n.wtt-exam .ex-option:has(:focus-visible) { outline: 2px solid var(--ex-brand); outline-offset: 2px; }\n.wtt-exam .ex-option:has(input:disabled) { cursor: default; }\n.wtt-exam .ex-option:has(input:enabled):hover { border-color: var(--ex-brand); }\n.wtt-exam .ex-option .ex-letter { display: grid; place-content: center; width: 30px; height: 30px; border-radius: 50%; flex: none; border: 1px solid var(--ex-line); font-size: 14px; font-weight: 600; }\n.wtt-exam .ex-option:has(input[type=checkbox]) .ex-letter { border-radius: 7px; }\n.wtt-exam .ex-option:has(:checked) .ex-letter { background: #2455ca; border-color: transparent; color: white; }\n.wtt-exam .ex-option.ex-right .ex-letter { background: #137965; border-color: transparent; color: white; }\n.wtt-exam .ex-option.ex-wrong .ex-letter { border-color: currentColor; }\n.wtt-exam .ex-option.ex-wrong:has(:checked) .ex-letter { background: #b3363b; }\n.wtt-exam .ex-option b { flex: none; }\n.wtt-exam .ex-feedback { scroll-margin-top: 10px; }\n.wtt-exam .ex-feedback h3 { font-size: 19px; margin: 0; }\n.wtt-exam .ex-solve-bar {\n  display: flex; align-items: center; justify-content: space-between; gap: 12px; background: var(--ex-bg);\n  position: sticky; bottom: -14px; z-index: 1; border-top: 1px solid var(--ex-line); padding-block: 13px;\n}\n.wtt-exam .ex-solve-bar button { min-width: 115px; height: 44px; font-size: 16px; border-radius: 9px; }\n.wtt-exam .ex-grade { color: var(--ex-muted); }\n.wtt-exam .ex-grade b { font-size: 34px; color: var(--ex-ink); font-weight: 650; }\n.wtt-exam .ex-sheet { display: flex; gap: 8px; flex-wrap: wrap; }\n.wtt-exam .ex-sheet button { display: flex; align-items: center; justify-content: center; gap: 4px; min-width: 49px; min-height: 42px; font: inherit; color: var(--ex-ink); background: color-mix(in srgb, var(--mark) 9%, var(--ex-bg)); border: 1px solid color-mix(in srgb, var(--mark) 45%, var(--ex-line)); border-radius: 8px; cursor: pointer; }\n.wtt-exam .ex-sheet button:is(:hover,:focus-visible) { border-color: var(--ex-brand); }\n.wtt-exam .ex-sheet [data-mark=miss] { --mark: #da5757; }\n.wtt-exam .ex-sheet [data-mark=help] { --mark: #d79a38; }\n.wtt-exam .ex-sheet [data-mark=right] { --mark: #279c7f; }\n@container (max-width: 740px) {\n  .wtt-exam .ex-desk { grid-template-columns: minmax(0, 1fr); }\n  .wtt-exam .ex-desk .ex-cover { border-radius: 17px 17px 0 0; min-height: 200px; }\n  .wtt-exam .ex-rail { padding: 16px 22px; }\n  .wtt-exam .ex-rail-link, .wtt-exam .ex-path li { min-height: 43px; }\n  .wtt-exam .ex-rail .ex-row { margin-bottom: 4px; }\n  .wtt-exam .ex-history { gap: 10px; }\n}\n@container (max-width: 480px) {\n  .wtt-exam .ex-cover-copy { max-width: none; }\n  .wtt-exam .ex-workbook { top: 68px; width: 103px; right: 8px; }\n  .wtt-exam .ex-cover-copy :is(h2,p) { max-width: calc(100% - 78px); }\n  .wtt-exam .ex-cover .ex-actions { gap: 12px; margin-top: 16px; }\n  .wtt-exam .ex-head select { max-width: min(65cqw, 230px); }\n  .wtt-exam .ex-head .ex-actions { max-width: 100%; gap: 6px; }\n  .wtt-exam .ex-body nav { justify-content: space-between; gap: 0; }\n  .wtt-exam .ex-body nav button { padding-inline: 4px; font-size: 16px; }\n  .wtt-exam .ex-solving .ex-option { gap: 9px; padding: 10px 12px; }\n  .wtt-exam .ex-grade b { font-size: 28px; }\n}\n@media (prefers-reduced-motion: reduce) {\n  .wtt-exam .ex-progress-fill { transition: none; }\n}\n\n.wtt-exam .ex-help-tools { display: flex; gap: 10px; align-items: start; flex-wrap: wrap; }\n.wtt-exam .ex-help-tools .ex-explainer { margin: 0; }\n.wtt-exam .ex-help-tools > :is(.ex-follow:has([aria-expanded=true]), .ex-explainer:has(.ex-explainer-body)) { width: 100%; min-width: 0; }\n.wtt-exam .ex-topic-list input { width: 100%; }\n.wtt-exam .ex-topic-list .ex-history:first-child { padding-top: 0; }\n.wtt-exam .ex-topic-list .ex-history:last-child { padding-bottom: 0; border: none; }\n.wtt-exam .ex-topic-list .ex-link { margin-top: 14px; font-size: 14px; }\n.wtt-exam .ex-sheet [data-mark=help] span { font-size: 12px; }\n.wtt-exam .ex-sheet [data-mark=help] { padding-inline: 10px; }\n.wtt-exam .ex-unit-head::before { content: '›'; font-size: 18px; color: var(--ex-muted); }\n.wtt-exam .ex-unit[open] .ex-unit-head::before { transform: rotate(90deg); }\n.wtt-exam .ex-unit-head > div { flex: 1; }\n.wtt-exam .ex-unit-head > small { flex-shrink: 0; }\n";document.head.append(style);return ()=>style.remove()});return plugin.apply(ctx)}}}});
+const plugin=module.exports;return {...plugin,apply(ctx){ctx.effect(()=>{const style=document.createElement('style');style.textContent=".wtt-exam {\n  --ex-line: var(--dsw-alias-border-l2, #d4d8df);\n  --ex-bg: var(--dsw-alias-bg-layer-1, #fff);\n  --ex-ink: var(--dsw-alias-label-primary, #202935);\n  --ex-muted: var(--dsw-alias-label-secondary, #586570);\n  --ex-brand: var(--dsw-alias-link, #2765b3);\n  height: 100%;\n  overflow: auto;\n  box-sizing: border-box;\n  padding: clamp(14px, 3vw, 38px);\n  background: var(--dsw-alias-bg-base, #f5f7fa);\n  color: var(--ex-ink);\n  font-family: inherit;\n  font-size: 16px;\n  line-height: 1.7;\n  font-variant-numeric: tabular-nums;\n  container-type: inline-size;\n}\n.wtt-exam *,\n.wtt-exam *::before {\n  box-sizing: border-box;\n}\n.wtt-exam :is(h1, h2, h3, h4, p) {\n  margin: 0;\n}\n.wtt-exam h1 {\n  font-size: 20px;\n  font-weight: 650;\n}\n.wtt-exam h2 {\n  font-size: 24px;\n  font-weight: 650;\n  line-height: 1.45;\n}\n.wtt-exam h3 {\n  font-size: 16px;\n  margin: 6px 0 12px;\n}\n.wtt-exam h4 {\n  font-size: 14px;\n}\n.wtt-exam :is(p, small, summary, label) {\n  line-height: 1.6;\n}\n.wtt-exam small {\n  display: block;\n  color: var(--ex-muted);\n  font-size: 13px;\n}\n.ex-head,\n.ex-body,\n.ex-error,\n.ex-busy {\n  max-width: 1080px;\n  margin: auto;\n}\n.ex-head,\n.ex-row,\n.ex-brand,\n.ex-actions {\n  display: flex;\n  align-items: center;\n  gap: 10px;\n}\n.ex-head,\n.ex-row {\n  justify-content: space-between;\n  flex-wrap: wrap;\n}\n.ex-head {\n  margin-bottom: 22px;\n}\n.ex-brand {\n  white-space: nowrap;\n}\n.ex-actions {\n  flex-wrap: wrap;\n}\n.ex-body {\n  border: 0;\n  padding: 0;\n  min-inline-size: 0;\n}\n.ex-body nav {\n  display: flex;\n  gap: 3px;\n  border-bottom: 1px solid var(--ex-line);\n  margin-bottom: 20px;\n  overflow-x: auto;\n}\n.ex-body nav button,\n.ex-link,\n.ex-file button {\n  font: inherit;\n  color: inherit;\n  border: 0;\n  background: transparent;\n  cursor: pointer;\n}\n.ex-body nav button {\n  padding: 10px 13px;\n  white-space: nowrap;\n  border-bottom: 2px solid transparent;\n}\n.ex-body nav [aria-current] {\n  color: var(--ex-brand);\n  border-color: var(--ex-brand);\n  font-weight: 600;\n}\n.ex-box {\n  background: var(--ex-bg);\n  border: 1px solid var(--ex-line);\n  border-radius: 12px;\n  padding: clamp(15px, 2vw, 26px);\n  min-width: 0;\n  overflow-wrap: anywhere;\n}\n.ex-box .ex-row {\n  padding: 12px 0;\n  border-bottom: 1px solid var(--ex-line);\n}\n.ex-box .ex-row:last-child {\n  border-bottom: 0;\n}\n.ex-box .ex-row:first-child {\n  padding-top: 0;\n}\n.ex-box p {\n  margin: 9px 0;\n}\n.ex-columns,\n.ex-counts {\n  display: grid;\n  grid-template-columns: repeat(2, minmax(0, 1fr));\n  gap: 16px;\n}\n.ex-counts {\n  grid-template-columns: repeat(4, minmax(0, 1fr));\n}\n.ex-stack, .ex-question, .ex-feedback {\n  display: grid;\n  grid-template-columns: minmax(0, 1fr);\n  align-content: start;\n  gap: 16px;\n}\n.ex-question { max-width: 780px; margin-inline: auto; }\n.ex-question h2 { font-size: clamp(20px, 3cqw, 25px); line-height: 1.6; }\n.ex-question .ex-option, .ex-feedback p { font-size: 17px; line-height: 1.75; }\n.ex-stack > button, .ex-question > button, .ex-feedback > button { justify-self: start; }\n.wtt-exam\n  :is(\n    input:not([type='checkbox'], [type='radio'], [type='file']),\n    select,\n    textarea\n  ) {\n  background: var(--ex-bg);\n  color: var(--ex-ink);\n  border: 1px solid var(--ex-line);\n  padding: 7px 10px;\n  border-radius: 6px;\n  font: inherit;\n  max-width: 100%;\n}\n.wtt-exam label > input:not([type='checkbox'], [type='radio']),\n.wtt-exam textarea {\n  display: block;\n  width: 100%;\n}\n.wtt-exam textarea {\n  resize: vertical;\n  min-height: 100px;\n}\n.wtt-exam :focus-visible {\n  outline: 2px solid var(--ex-brand);\n  outline-offset: 2px;\n}\n.ex-file {\n  border-top: 1px solid var(--ex-line);\n  padding: 11px 0;\n  margin-top: 9px;\n}\n.ex-file button,\n.ex-link {\n  color: var(--ex-brand);\n  padding: 0;\n  text-align: left;\n}\n.ex-tail {\n  margin-top: 16px;\n}\n.ex-check,\n.ex-option {\n  display: flex;\n  align-items: flex-start;\n  gap: 9px;\n  padding: 6px 0;\n  cursor: pointer;\n}\n.ex-option {\n  border: 1px solid var(--ex-line);\n  border-radius: 8px;\n  padding: 12px;\n}\n.ex-option b {\n  margin-left: auto;\n  font-size: 13px;\n}\n.ex-option input,\n.ex-check input {\n  margin-top: 5px;\n  accent-color: var(--ex-brand);\n}\n.ex-right {\n  border-color: var(--dsw-alias-state-success-primary, #428561);\n}\n.ex-wrong,\n.ex-error {\n  border-color: var(--dsw-alias-state-error-primary, #ad524d);\n}\n.ex-score {\n  font-size: 1.4em;\n  font-variant-numeric: tabular-nums;\n}\n.ex-feedback {\n  border-top: 1px solid var(--ex-line);\n  padding-top: 16px;\n}\n.ex-feedback h3,\n.ex-feedback p {\n  margin: 0;\n}\n.wtt-exam .ex-incorrect,\n.wtt-exam .ex-option.ex-wrong b {\n  color: var(--dsw-alias-state-error-primary, #c74642);\n}\n.ex-follow-body {\n  margin-top: 12px;\n  padding: 16px;\n  border-radius: 10px;\n  background: color-mix(in srgb, var(--ex-brand) 5%, var(--ex-bg));\n  gap: 12px;\n}\n.wtt-exam .ex-follow textarea { min-height: 72px; width: 100%; resize: vertical; }\n.ex-follow-body > .ex-actions { justify-content: flex-end; }\n.ex-turn { display: grid; gap: 10px; min-width: 0; }\n.ex-prompt {\n  justify-self: end;\n  max-width: 90%;\n  white-space: pre-wrap;\n  padding: 8px 14px;\n  border-radius: 14px 14px 3px 14px;\n  background: color-mix(in srgb, var(--ex-brand) 12%, var(--ex-bg));\n}\n.wtt-exam details {\n  padding: 10px 0;\n}\n.wtt-exam summary {\n  cursor: pointer;\n}\n.wtt-exam pre,\n.wtt-exam blockquote {\n  white-space: pre-wrap;\n  max-height: 300px;\n  overflow: auto;\n  margin: 8px 0;\n  padding: 12px;\n  background: var(--dsw-alias-bg-layer-2, var(--ex-bg));\n  border-left: 3px solid var(--ex-line);\n}\n.ex-sections {\n  max-height: 180px;\n  overflow: auto;\n}\n.ex-error,\n.ex-busy {\n  padding: 10px 0;\n}\n.ex-error {\n  color: var(--dsw-alias-state-error-primary, #ad524d);\n}\n@container (max-width:560px) {\n  .ex-columns {\n    grid-template-columns: 1fr;\n  }\n  .ex-counts {\n    grid-template-columns: repeat(2, 1fr);\n  }\n  .ex-body nav button {\n    padding: 8px;\n  }\n  .ex-head {\n    gap: 14px;\n  }\n}\n.ex-right {\n  border-color: color-mix(\n    in srgb,\n    var(--dsw-alias-state-success-primary, #428561) 42%,\n    var(--ex-line)\n  );\n}\n.ex-wrong {\n  border-color: color-mix(\n    in srgb,\n    var(--dsw-alias-state-error-primary, #ad524d) 55%,\n    var(--ex-line)\n  );\n}\n\n.ex-body nav { gap: 20px; }\n.ex-body nav button { padding-inline: 6px; font-size: 17px; }\n.ex-body nav button:focus-visible { outline-offset: -3px; }\n.ex-box h3 { font-weight: 600; }\n.ex-box .ex-stack > p, .ex-exam-start > p { margin: 0; }\n.ex-box :is(input, select, textarea) { min-width: 0; }\n.wtt-exam :is(select, input[type=number], input[type=search]) { font-size: 15px; }\n.wtt-exam label > :is(input:not([type=checkbox], [type=radio]), select, textarea) { margin-top: 4px; }\n.ex-body .ex-box button:not(.ex-link, .ex-stem), .ex-head button { font-family: inherit; }\n.ex-back, .ex-review-links { margin-block-end: 14px; }\n.ex-review-links button { padding: 4px 8px; }\n.ex-review-links [aria-pressed=false] { color: var(--ex-muted); }\n.ex-review-links [aria-pressed=true] { text-decoration: underline; text-underline-offset: 5px; }\n.ex-switch { display: inline-flex; justify-self: start; flex-wrap: wrap; gap: 3px; padding: 3px; border-radius: 9px; background: var(--dsw-alias-bg-layer-2, var(--ex-bg)); border: 1px solid var(--ex-line); }\n.ex-body > .ex-switch { margin-bottom: 16px; }\n.ex-switch button { font: inherit; font-size: 14px; padding: 5px 12px; border: 0; background: transparent; border-radius: 6px; color: var(--ex-muted); cursor: pointer; }\n.ex-switch [aria-pressed=true] { background: var(--ex-bg); color: var(--ex-ink); font-weight: 650; box-shadow: 0 0 0 1px var(--ex-line); }\n\n.ex-metric { color: var(--ex-muted); }\n.ex-metric strong { font-size: 42px; line-height: 1.15; font-weight: 600; color: var(--ex-ink); }\n.ex-stack > details, .ex-question .ex-feedback { border-top: 1px solid var(--ex-line); }\n.wtt-exam details[open] > summary { margin-bottom: 12px; }\n.ex-inset { padding: 16px; border-radius: 8px; background: var(--dsw-alias-bg-layer-2, var(--ex-bg)); }\n.ex-inset :is(input[type=number], select) { max-width: 22rem; }\n.ex-option:has(input:checked:not(:disabled)) { border-color: var(--ex-brand); background: color-mix(in srgb, var(--ex-brand) 8%, var(--ex-bg)); }\n.ex-library .ex-stack { margin-top: 12px; }\n.ex-file > .ex-stem { color: var(--ex-ink); font-weight: 550; line-height: 1.7; }\n.ex-stem:hover { text-decoration: underline; text-underline-offset: 3px; }\n.ex-inset, .ex-file > small { margin-top: 5px; }\n@container (max-width: 560px) {\n  .ex-head { margin-bottom: 12px; }\n  .ex-box { padding: 16px; }\n  .ex-body nav { margin-bottom: 14px; }\n  .ex-question { gap: 12px; }\n  .ex-switch button { padding-inline: 9px; }\n}\n\n.ex-delete { flex-basis: 100%; }\n.wtt-exam .ex-delete .ex-danger { color: var(--dsw-alias-state-error-primary, #aa3232); }\n\n/* Course excerpts use the same Markdown primitive as the DSH document viewer. */\n.ex-source { min-width: 0; border: 1px solid var(--ex-line); border-radius: 10px; background: var(--ex-bg); }\n.wtt-exam .ex-source-toggle {\n  display: grid;\n  grid-template-columns: auto minmax(0, 1fr) auto;\n  align-items: center;\n  gap: 12px;\n  width: 100%;\n  padding: 10px 14px;\n  border: 0;\n  border-radius: 9px;\n  background: transparent;\n  color: var(--ex-ink);\n  font: inherit;\n  font-size: 14px;\n  font-weight: 600;\n  text-align: start;\n  cursor: pointer;\n}\n.ex-source-toggle:hover { background: color-mix(in srgb, var(--ex-brand) 5%, transparent); }\n.ex-source-toggle::after {\n  content: '';\n  width: 7px;\n  height: 7px;\n  margin-inline: 4px;\n  border: solid var(--ex-muted);\n  border-width: 0 1.5px 1.5px 0;\n  transform: rotate(45deg);\n}\n.ex-source-toggle[aria-expanded=true]::after { transform: rotate(225deg); }\n.ex-source-location { color: var(--ex-muted); font-weight: 400; font-size: 13px; }\n.ex-source-reading { border-top: 1px solid var(--ex-line); padding: clamp(12px, 2cqw, 22px); }\n.wtt-exam .ex-source-reading > h4 { margin: 0 0 12px; font-size: 18px; line-height: 1.45; font-weight: 650; }\n.ex-markdown { min-width: 0; max-width: 100%; overflow-x: auto; color: var(--ex-ink); }\n.wtt-exam .ex-markdown table {\n  width: 100%;\n  border-collapse: collapse;\n  font-size: 15px;\n  color: var(--ex-ink);\n}\n.wtt-exam .ex-markdown table :is(th, td) {\n  padding: 9px 12px;\n  line-height: 1.55;\n  border: 1px solid var(--ex-line);\n}\n.wtt-exam .ex-markdown table th {\n  background: var(--dsw-alias-bg-layer-2, var(--ex-bg));\n  font-weight: 600;\n}\n.wtt-exam .ex-markdown pre { white-space: revert-layer; max-height: none; padding: 0; border: 0; background: transparent; }\n.wtt-exam .ex-markdown blockquote { white-space: normal; max-height: none; }\n@container (max-width: 560px) {\n  .wtt-exam .ex-source-toggle { grid-template-columns: minmax(0, 1fr) auto; gap: 2px 8px; }\n  .ex-source-location { grid-column: 1; }\n  .ex-source-toggle::after { grid-column: 2; grid-row: 1 / 3; }\n}\n.ex-profile-bar {\n  border: 1px solid var(--ex-line);\n  border-radius: 10px;\n  padding: 12px;\n  display: grid;\n  gap: 8px;\n}\n.ex-profile-fields {\n  display: grid;\n  grid-template-columns: minmax(180px, auto) minmax(0, 1fr) auto;\n  gap: 8px;\n  align-items: center;\n}\n.ex-progress-track {\n  height: 8px;\n  border-radius: 999px;\n  background: var(--ex-line);\n  overflow: hidden;\n}\n.ex-progress-fill {\n  height: 100%;\n  border-radius: 999px;\n  background: #2563eb;\n  transition: width 240ms ease-out;\n}\n.ex-num { font-variant-numeric: tabular-nums; }\n.ex-empty { display: grid; gap: 10px; justify-items: start; }\n@media (prefers-reduced-motion: reduce) {\n  .ex-progress-fill { transition: none; }\n}\n.ex-explainer { display: grid; gap: 8px; margin-top: 4px; }\n.ex-explainer-body {\n  border: 1px solid var(--ex-line);\n  border-radius: 8px;\n  padding: 10px 12px;\n  display: grid;\n  gap: 6px;\n}\n@container (max-width: 560px) {\n  .ex-profile-fields { grid-template-columns: minmax(0, 1fr); }\n}\n\n.wtt-exam .ex-kicker { color: var(--ex-brand); font-weight: 600; font-size: 14px; }\n.wtt-exam .ex-print summary { color: var(--ex-muted); font-size: 14px; }\n.wtt-exam :is(.ex-print,.ex-example) summary { cursor: pointer; }\n.wtt-exam :is(.ex-print,.ex-example)[open] summary { margin-bottom: 12px; }\n.wtt-exam .ex-coach-note {\n  border-inline-start: 3px solid var(--ex-brand);\n  background: color-mix(in srgb, var(--ex-brand) 6%, var(--ex-bg));\n  padding: 12px 16px;\n  border-radius: 0 8px 8px 0;\n}\n\n/* Practice entry and review */\n.wtt-exam .ex-desk {\n  display: grid;\n  grid-template-columns: minmax(0, 2.1fr) minmax(252px, 1fr);\n  border: 1px solid var(--ex-line);\n  background: var(--ex-bg);\n  border-radius: 18px;\n  overflow-wrap: anywhere;\n}\n.wtt-exam .ex-cover {\n  isolation: isolate;\n  position: relative;\n  overflow: hidden;\n  display: grid;\n  align-content: center;\n  min-height: 244px;\n  border-radius: 17px;\n  background: #132b59;\n  color: #fff;\n  padding: clamp(24px, 3.6cqw, 40px);\n}\n.wtt-exam .ex-desk .ex-cover { border-radius: 17px 0 0 17px; }\n.wtt-exam .ex-workbook {\n  position: absolute; z-index: -1; width: 37%; max-height: 94%; top: 50%; right: 2%; transform: translateY(-50%);\n}\n.wtt-exam .ex-cover-copy { max-width: 66%; }\n.wtt-exam .ex-cover-copy small { color: #bfd8ff; font-size: 15px; font-weight: 550; }\n.wtt-exam .ex-cover h2 { font-size: clamp(26px,3.3cqw,34px); line-height: 1.28; color: white; margin: 8px 0 10px; text-wrap: balance; }\n.wtt-exam .ex-cover p { color: #d4e3ff; font-size: 14px; line-height: 1.7; }\n.wtt-exam .ex-cover .ex-actions { margin-top: 24px; gap: 18px; }\n.wtt-exam .ex-cover button:not(.ex-cover-link) {\n  color: #132b59; background: #fff; font: inherit; font-weight: 650; border-radius: 9px;\n  height: 44px; padding-inline: 23px; border: none;\n}\n.wtt-exam .ex-cover button:not(.ex-cover-link):hover { background: #e2edff; }\n.wtt-exam .ex-cover button:focus-visible { outline-color: #f7bc58; }\n.wtt-exam .ex-cover-link {\n  background: none; border: 0; padding: 6px 0; cursor: pointer; font: inherit; font-size: 14px; color: #ebf1ff;\n}\n.wtt-exam .ex-cover-copy > .ex-cover-link { margin-inline-start: 16px; }\n.wtt-exam :is(.ex-cover-link,.ex-link):hover { text-decoration: underline; text-underline-offset: 4px; }\n.wtt-exam .ex-rail { display: grid; align-content: center; padding: 22px clamp(20px,2.6cqw,30px); }\n.wtt-exam .ex-rail .ex-row { margin-bottom: 10px; }\n.wtt-exam .ex-rail .ex-link, .wtt-exam .ex-recent .ex-link { font-size: 14px; min-height: 36px; }\n.wtt-exam .ex-rail-link, .wtt-exam .ex-path li {\n  display: flex; align-items: center; min-height: 50px; gap: 12px; color: var(--ex-ink); font: inherit; font-size: 15px;\n}\n.wtt-exam .ex-rail-link { border: none; border-top: 1px solid var(--ex-line); cursor: pointer; background: transparent; padding: 0; }\n.wtt-exam .ex-rail-link:disabled { color: var(--ex-muted); cursor: default; }\n.wtt-exam .ex-rail-link:is(:hover,:focus-visible):enabled { color: var(--ex-brand); }\n.wtt-exam .ex-rail-link svg { color: var(--ex-brand); }\n.wtt-exam .ex-rail-link i { font-style: normal; font-size: 20px; color: var(--ex-muted); }\n.wtt-exam .ex-rail-link:disabled i { visibility: hidden; }\n.wtt-exam .ex-rail-link span, .wtt-exam .ex-path small { margin-inline-start: auto; color: var(--ex-muted); font-size: 14px; }\n.wtt-exam .ex-path { padding: 0; margin: 0; }\n.wtt-exam .ex-path li { position: relative; }\n.wtt-exam .ex-path li:not(:last-child)::before { content: \"\"; position: absolute; height: calc(100% - 19px); top: calc(50% + 10px); left: 8px; border-left: 2px dotted var(--ex-line); }\n.wtt-exam .ex-path i { display: grid; place-content: center; font-size: 13px; font-style: normal; width: 18px; height: 18px; border: 2px solid var(--ex-line); border-radius: 50%; }\n.wtt-exam .ex-path [aria-current] { color: var(--ex-brand); font-weight: 650; }\n.wtt-exam .ex-path [aria-current] i { border-color: currentColor; background: currentColor; box-shadow: inset 0 0 0 3px var(--ex-bg); }\n.wtt-exam .ex-path .is-done i { background: #137965; border-color: #137965; color: white; }\n.wtt-exam .ex-desk-tools { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; flex-wrap: wrap; }\n.wtt-exam .ex-totals { font-size: 14px; color: var(--ex-muted); }\n.wtt-exam .ex-totals b { color: var(--ex-ink); }\n.wtt-exam .ex-print { margin-inline-start: auto; }\n.wtt-exam .ex-history { display: flex; align-items: center; gap: 18px; padding-block: 17px; border-bottom: 1px solid var(--ex-line); }\n.wtt-exam .ex-history > div { flex: 1; overflow-wrap: anywhere; }\n.wtt-exam .ex-history small { margin-top: 3px; }\n.wtt-exam .ex-recent { margin-top: 12px; }\n.wtt-exam .ex-recent h2 { font-size: 20px; }\n.wtt-exam .ex-recent > .ex-row { border-bottom: 1px solid var(--ex-line); padding-block-end: 8px; }\n.wtt-exam .ex-recent > small { margin-top: 12px; }\n.wtt-exam .ex-week { border-inline-start: 3px solid var(--ex-brand); padding: 8px 14px; border-bottom: 0; }\n.wtt-exam .ex-back { display: flex; align-items: center; gap: 14px; justify-content: space-between; }\n.wtt-exam .ex-back button { min-height: 36px; flex-shrink: 0; }\n.wtt-exam .ex-back small { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }\n.wtt-exam.ex-focus { scroll-padding-block: 14px 95px; padding-block: 14px; }\n.wtt-exam.ex-focus :is(.ex-body,.ex-busy,.ex-error) { max-width: 780px; }\n.wtt-exam .ex-solving { padding-bottom: 0; gap: 12px; overflow: clip; }\n.wtt-exam .ex-solving > .ex-row { padding-block: 0; border: 0; }\n.wtt-exam .ex-solving .ex-progress-track { height: 5px; background: var(--ex-line); }\n.wtt-exam .ex-solving h2 { margin-bottom: 6px; }\n.wtt-exam .ex-solving h2:focus { outline: none; }\n.wtt-exam .ex-solving .ex-option { position: relative; align-items: center; gap: 14px; padding: 12px 16px; min-height: 56px; }\n.wtt-exam .ex-option input { position: absolute; width: 1px; height: 1px; opacity: 0; }\n.wtt-exam .ex-option:has(:focus-visible) { outline: 2px solid var(--ex-brand); outline-offset: 2px; }\n.wtt-exam .ex-option:has(input:disabled) { cursor: default; }\n.wtt-exam .ex-option:has(input:enabled):hover { border-color: var(--ex-brand); }\n.wtt-exam .ex-option .ex-letter { display: grid; place-content: center; width: 30px; height: 30px; border-radius: 50%; flex: none; border: 1px solid var(--ex-line); font-size: 14px; font-weight: 600; }\n.wtt-exam .ex-option:has(input[type=checkbox]) .ex-letter { border-radius: 7px; }\n.wtt-exam .ex-option:has(:checked) .ex-letter { background: #2455ca; border-color: transparent; color: white; }\n.wtt-exam .ex-option.ex-right .ex-letter { background: #137965; border-color: transparent; color: white; }\n.wtt-exam .ex-option.ex-wrong .ex-letter { border-color: currentColor; }\n.wtt-exam .ex-option.ex-wrong:has(:checked) .ex-letter { background: #b3363b; }\n.wtt-exam .ex-option b { flex: none; }\n.wtt-exam .ex-feedback { scroll-margin-top: 10px; }\n.wtt-exam .ex-feedback h3 { font-size: 19px; margin: 0; }\n.wtt-exam .ex-solve-bar {\n  display: flex; align-items: center; justify-content: space-between; gap: 12px; background: var(--ex-bg);\n  position: sticky; bottom: -14px; z-index: 1; border-top: 1px solid var(--ex-line); padding-block: 13px;\n}\n.wtt-exam .ex-solve-bar button { min-width: 115px; height: 44px; font-size: 16px; border-radius: 9px; }\n.wtt-exam .ex-grade { color: var(--ex-muted); }\n.wtt-exam .ex-grade b { font-size: 34px; color: var(--ex-ink); font-weight: 650; }\n.wtt-exam .ex-sheet { display: flex; gap: 8px; flex-wrap: wrap; }\n.wtt-exam .ex-sheet button { display: flex; align-items: center; justify-content: center; gap: 4px; min-width: 49px; min-height: 42px; font: inherit; color: var(--ex-ink); background: color-mix(in srgb, var(--mark) 9%, var(--ex-bg)); border: 1px solid color-mix(in srgb, var(--mark) 45%, var(--ex-line)); border-radius: 8px; cursor: pointer; }\n.wtt-exam .ex-sheet button:is(:hover,:focus-visible) { border-color: var(--ex-brand); }\n.wtt-exam .ex-sheet [data-mark=miss] { --mark: #da5757; }\n.wtt-exam .ex-sheet [data-mark=help] { --mark: #d79a38; }\n.wtt-exam .ex-sheet [data-mark=right] { --mark: #279c7f; }\n@container (max-width: 740px) {\n  .wtt-exam .ex-desk { grid-template-columns: minmax(0, 1fr); }\n  .wtt-exam .ex-desk .ex-cover { border-radius: 17px 17px 0 0; min-height: 200px; }\n  .wtt-exam .ex-rail { padding: 16px 22px; }\n  .wtt-exam .ex-rail-link, .wtt-exam .ex-path li { min-height: 43px; }\n  .wtt-exam .ex-rail .ex-row { margin-bottom: 4px; }\n  .wtt-exam .ex-history { gap: 10px; }\n}\n@container (max-width: 480px) {\n  .wtt-exam .ex-cover-copy { max-width: none; }\n  .wtt-exam .ex-workbook { top: 68px; width: 103px; right: 8px; }\n  .wtt-exam .ex-cover-copy :is(h2,p) { max-width: calc(100% - 78px); }\n  .wtt-exam .ex-cover .ex-actions { gap: 12px; margin-top: 16px; }\n  .wtt-exam .ex-head select { max-width: min(65cqw, 230px); }\n  .wtt-exam .ex-head .ex-actions { max-width: 100%; gap: 6px; }\n  .wtt-exam .ex-body nav { justify-content: space-between; gap: 0; }\n  .wtt-exam .ex-body nav button { padding-inline: 4px; font-size: 16px; }\n  .wtt-exam .ex-solving .ex-option { gap: 9px; padding: 10px 12px; }\n  .wtt-exam .ex-grade b { font-size: 28px; }\n}\n@media (prefers-reduced-motion: reduce) {\n  .wtt-exam .ex-progress-fill { transition: none; }\n}\n\n.wtt-exam .ex-help-tools { display: flex; gap: 10px; align-items: start; flex-wrap: wrap; }\n.wtt-exam .ex-help-tools .ex-explainer { margin: 0; }\n.wtt-exam .ex-help-tools > :is(.ex-follow:has([aria-expanded=true]), .ex-explainer:has(.ex-explainer-body)) { width: 100%; min-width: 0; }\n.wtt-exam .ex-sheet [data-mark=help] span { font-size: 12px; }\n.wtt-exam .ex-sheet [data-mark=help] { padding-inline: 10px; }\n/* 错题集 */\n.wtt-exam .ex-review-links { gap: 8px; font-size: 15px; }\n.wtt-exam .ex-review-links button:first-child { color: var(--ex-muted); padding-inline-start: 0; margin-right: auto; }\n.wtt-exam .ex-review-links [aria-pressed=true] { color: var(--ex-ink); font-weight: 650; text-decoration: none; }\n.wtt-exam .ex-retry-banner {\n  display: flex; gap: clamp(14px,2.4cqw,28px); align-items: center;\n  background: #132b59; color: white; padding: 20px clamp(20px,3cqw,36px);\n  border-radius: 16px;\n}\n.wtt-exam .ex-retry-banner svg { width: 102px; flex: none; }\n.wtt-exam .ex-retry-banner h2 { font-size: clamp(21px,2.8cqw,26px); line-height: 1.4; color: white; }\n.wtt-exam .ex-retry-banner p { margin-top: 5px; font-size: 14px; color: #c9ddfc; }\n.wtt-exam .ex-retry-banner button {\n  margin-inline-start: auto; padding: 0 23px; height: 44px; color: #132b59; background: white;\n  border: 0; font: inherit; font-weight: 650; cursor: pointer; border-radius: 10px;\n}\n.wtt-exam .ex-retry-banner button:hover { background: #dceaff; }\n.wtt-exam .ex-retry-banner button:focus-visible { outline-color: #f7bc58; }\n.wtt-exam .ex-error-list { margin-top: 22px; }\n.wtt-exam .ex-error-tools, .wtt-exam .ex-error-tools > div,\n.wtt-exam .ex-error-item, .wtt-exam .ex-error-pager { display: flex; align-items: center; gap: 16px; }\n.wtt-exam .ex-error-tools { justify-content: space-between; padding-bottom: 10px; flex-wrap: wrap; }\n.wtt-exam .ex-error-tools button, .wtt-exam .ex-error-item {\n  font: inherit; cursor: pointer; border: 0; background: transparent; color: var(--ex-muted); padding: 0;\n}\n.wtt-exam .ex-error-tools button { padding-block: 5px; border-bottom: 2px solid transparent; }\n.wtt-exam .ex-error-tools [aria-pressed=true] { color: var(--ex-brand); border-color: currentColor; font-weight: 650; }\n.wtt-exam .ex-error-tools input[type=search] { width: 234px; padding: 7px 12px; font-size: 14px; border-radius: 9px; }\n.wtt-exam .ex-error-list article { border-top: 1px solid var(--ex-line); }\n.wtt-exam .ex-error-item { width: 100%; justify-content: space-between; text-align: left; padding: 13px 6px; }\n.wtt-exam .ex-error-item > span:first-child { min-width: 0; margin-right: auto; }\n.wtt-exam .ex-see-error { flex: none; font-size: 14px; margin-right: -10px; }\n.wtt-exam .ex-error-item:is(:hover,:focus-visible) .ex-see-error { color: var(--ex-brand); }\n.wtt-exam .ex-error-item strong { display: block; font-weight: 450; color: var(--ex-ink); overflow-wrap: anywhere; }\n.wtt-exam .ex-error-item[aria-expanded=false] strong {\n  display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden;\n}\n.wtt-exam .ex-error-item:is(:hover,:focus-visible) { background: color-mix(in srgb, var(--ex-brand) 6%, transparent); }\n.wtt-exam .ex-error-item:is(:hover,:focus-visible,[aria-expanded=true]) strong { color: var(--ex-brand); }\n.wtt-exam .ex-error-item svg { flex: none; }\n.wtt-exam .ex-error-item[aria-expanded=true] svg { transform: rotate(180deg); }\n.wtt-exam .ex-error-item small { display: flex; align-items: center; gap: 12px; white-space: nowrap; margin-top: 3px; }\n.wtt-exam .ex-error-item small span { overflow: hidden; text-overflow: ellipsis; }\n.wtt-exam .ex-correction {\n  padding: 16px; background: var(--ex-bg); border-radius: 10px; margin-bottom: 14px; overflow-wrap: anywhere;\n}\n.wtt-exam .ex-correction .ex-source { margin-block: 14px 10px; }\n.wtt-exam .ex-error-list:focus { outline: none; }\n.wtt-exam .ex-error-item, .wtt-exam .ex-error-list { scroll-margin-top: 12px; }\n.wtt-exam .ex-comparison { padding: 12px 16px; background: color-mix(in srgb,var(--ex-brand) 6%,transparent); border-radius: 9px; display: flex; flex-wrap: wrap; gap: 12px 44px; margin-block: 15px; }\n.wtt-exam .ex-comparison > div { white-space: pre-wrap; min-width: 0; }\n.wtt-exam .ex-comparison > div:last-child { font-weight: 600; }\n.wtt-exam .ex-error-pager { justify-content: center; border-top: 1px solid var(--ex-line); padding: 14px 0; }\n.wtt-exam .ex-all-retry { display: block; margin-inline: auto; font-size: 14px; }\n@container (max-width: 620px) {\n  .wtt-exam .ex-retry-banner svg, .wtt-exam .ex-see-error { display: none; }\n  .wtt-exam .ex-error-item[aria-expanded=false] strong { -webkit-line-clamp: 2; }\n  .wtt-exam .ex-error-tools { gap: 10px; }\n  .wtt-exam .ex-error-tools input[type=search] { width: 100%; }\n  .wtt-exam .ex-review-links { gap: 2px; font-size: 14px; }\n  .wtt-exam .ex-review-links button { padding-inline: 4px; }\n}\n@container (max-width: 460px) {\n  .wtt-exam .ex-retry-banner { display: grid; grid-template-columns: 1fr; padding: 18px; }\n  .wtt-exam .ex-retry-banner button { width: 100%; }\n  .wtt-exam .ex-error-item { padding-inline: 0; gap: 6px; }\n}\n\n/* 学习地图 */\n.wtt-exam:has(.ex-atlas) { container-type: size; }\n.wtt-exam .ex-study-top, .wtt-exam .ex-route {\n  display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;\n  font-size: 14px; margin-bottom: 16px;\n}\n.wtt-exam .ex-map-settings { margin-bottom: 16px; justify-content: flex-end; }\n.wtt-exam .ex-atlas {\n  display: grid; grid-template-columns: clamp(236px, 29%, 320px) minmax(0,1fr);\n  height: clamp(420px, 100cqh - 203px, 820px);\n  border: 1px solid var(--ex-line); border-radius: 15px; background: var(--ex-bg);\n  overflow: hidden; overflow-wrap: anywhere;\n  --atlas-blue: #2455ca;\n  --atlas-tint: color-mix(in srgb, var(--ex-brand) 11%, var(--ex-bg));\n}\n.wtt-exam .ex-course-index {\n  display: flex; flex-direction: column; min-height: 0; min-width: 0; border-right: 1px solid var(--ex-line);\n  background: color-mix(in srgb, var(--ex-brand) 3%, var(--ex-bg));\n}\n.wtt-exam .ex-index-head { padding: 20px; }\n.wtt-exam .ex-index-head strong { font-size: 18px; }\n.wtt-exam .ex-index-head small { margin: 8px 0; }\n.wtt-exam .ex-index-head input[type=search] { width: 100%; margin-top: 18px; font-size: 14px; padding: 7px 10px; }\n.wtt-exam .ex-index-head .ex-progress-track { height: 5px; }\n.wtt-exam .ex-index-scroll { padding: 0 11px 20px; }\n.wtt-exam .ex-index-scroll, .wtt-exam .ex-reader { overflow-y: auto; min-width: 0; }\n.wtt-exam .ex-index-scroll > div + div { margin-top: 4px; }\n.wtt-exam :is(.ex-chapter,.ex-node) {\n  display: flex; align-items: center; text-align: left; width: 100%; position: relative;\n  gap: 10px; padding: 9px; border: none; background: transparent; cursor: pointer;\n  color: var(--ex-ink); font: inherit; font-size: 15px; line-height: 1.5; border-radius: 8px;\n}\n.wtt-exam .ex-chapter { font-weight: 600; padding-block: 11px; }\n.wtt-exam .ex-chapter > span { color: var(--ex-muted); width: 12px; text-align: center; flex: none; }\n.wtt-exam .ex-chapter small { margin-inline-start: auto; flex: none; font-weight: 400; }\n.wtt-exam .ex-chapter:disabled { cursor: default; opacity: 1; }\n.wtt-exam .ex-chapter ~ .ex-node { padding-left: 28px; }\n.wtt-exam .ex-chapter ~ .ex-node::before {\n  content: ''; position: absolute; left: 15px; top: 0; height: 100%; border-left: 1px solid var(--ex-line);\n}\n.wtt-exam .ex-chapter ~ .ex-node:last-child::before { height: 50%; }\n.wtt-exam .ex-chapter ~ .ex-node::after {\n  content: ''; position: absolute; left: 15px; top: 50%; width: 9px; border-top: 1px solid var(--ex-line);\n}\n.wtt-exam .ex-node-dot { flex: none; width: 17px; text-align: center; font-size: 16px; font-weight: 650; }\n.wtt-exam .ex-atlas [data-level=good] { color: light-dark(#13735e, #68d4b7); }\n.wtt-exam .ex-atlas [data-level=warn] { color: light-dark(#99500a, #ffbc68); }\n.wtt-exam .ex-atlas [data-level=idle] { color: var(--ex-muted); }\n.wtt-exam :is(.ex-node,.ex-chapter):enabled:hover { background: color-mix(in srgb, var(--ex-brand) 6%, transparent); }\n.wtt-exam .ex-node[aria-current] { color: var(--ex-brand); background: var(--atlas-tint); font-weight: 600; }\n.wtt-exam .ex-reader { padding: clamp(22px,3.4cqw,42px); padding-top: 22px; }\n.wtt-exam .ex-reader:focus { outline: none; }\n.wtt-exam .ex-route { flex-wrap: nowrap; margin-bottom: 25px; }\n.wtt-exam .ex-route > small { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }\n.wtt-exam .ex-route > div { flex: none; }\n.wtt-exam .ex-route button:not(.ex-link) { font-size: 20px; min-width: 32px; height: 32px; }\n.wtt-exam .ex-reading-title h2 { font-size: clamp(23px,2.75cqw,30px); line-height: 1.4; text-wrap: pretty; }\n.wtt-exam .ex-reading-title small { display: flex; flex-wrap: wrap; gap: 2px 16px; margin-top: 8px; font-size: 14px; }\n.wtt-exam .ex-synopsis { font-size: 17px; margin-top: 22px; line-height: 1.8; }\n.wtt-exam .ex-reader .ex-explainer { display: block; min-width: 0; }\n.wtt-exam .ex-reader .ex-explainer > .ex-actions {\n  padding-block: 17px; position: sticky; top: -22px; z-index: 1; background: var(--ex-bg); border-bottom: 1px solid var(--ex-line);\n}\n.wtt-exam .ex-reader .ex-explainer > .ex-actions button { height: 39px; padding-inline: 16px; border-radius: 9px; font: inherit; font-size: 15px; font-weight: 550; }\n.wtt-exam .ex-reader .ex-explainer > .ex-actions button:first-child { min-width: 7.7em; }\n.wtt-exam .ex-reader .ex-explainer > .ex-actions button:last-child:not(:first-child) {\n  background: var(--atlas-blue); color: white; border: 1px solid transparent;\n}\n.wtt-exam .ex-reader .ex-explainer > .ex-actions button:last-child:hover { filter: brightness(1.12); }\n.wtt-exam .ex-reader .ex-explainer-body { padding: 20px 0; border: none; }\n.wtt-exam .ex-reader .ex-markdown, .wtt-exam .ex-reader .ex-markdown :is(p, li) { font-size: 16px; line-height: 1.85; }\n.wtt-exam .ex-reader .ex-markdown table :is(th, td) { font-size: 14px; }\n.wtt-exam .ex-reader .ex-explainer-body select { min-width: 0; }\n.wtt-exam .ex-reading h3 { font-size: 17px; margin: 24px 0 12px; }\n.wtt-exam .ex-reading > div + div { margin-top: 24px; }\n.wtt-exam .ex-reading > div > small { margin-top: 12px; }\n.wtt-exam .ex-mobile-directory { display: none; }\n@container (max-width: 720px) {\n  .wtt-exam .ex-atlas { grid-template-columns: minmax(0,1fr); height: auto; }\n  .wtt-exam .ex-course-index { border: none; }\n  .wtt-exam .ex-atlas[data-directory=false] .ex-course-index,\n  .wtt-exam .ex-atlas[data-directory=true] .ex-reader { display: none; }\n  .wtt-exam .ex-mobile-directory { display: inline-flex; flex: none; font-size: 14px; }\n  .wtt-exam .ex-reader { padding: 16px; max-height: max(440px, 100cqh - 210px); }\n  .wtt-exam .ex-index-scroll { max-height: max(300px, 100cqh - 368px); }\n  .wtt-exam .ex-route { margin-bottom: 14px; }\n  .wtt-exam .ex-reader .ex-explainer > .ex-actions { top: -16px; gap: 8px; }\n  .wtt-exam .ex-reader .ex-explainer > .ex-actions button { font-size: 14px; padding-inline: 11px; }\n  .wtt-exam .ex-synopsis { margin-top: 14px; font-size: 16px; }\n}\n";document.head.append(style);return ()=>style.remove()});return plugin.apply(ctx)}}}});

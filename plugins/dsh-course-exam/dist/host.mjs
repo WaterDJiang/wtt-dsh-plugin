@@ -197,6 +197,8 @@ var types = {
   judge: "\u5224\u65AD",
   essay: "\u8BAE\u8BBA"
 };
+var RETRY_SIZE = 5;
+var RETRY_TITLE = "\u9519\u9898\u5C0F\u7EC3";
 var MAX_PAPER_SIZE = 60;
 var MODEL_BATCH_SIZE = 16;
 function validCounts(counts) {
@@ -823,7 +825,7 @@ async function explainTopicWithModel(ctx, { topic, sources, question = null, pro
 // package.json
 var package_default = {
   name: "@wtt/dsh-course-exam",
-  version: "0.11.0",
+  version: "0.12.0",
   private: true,
   description: "\u628A\u8BFE\u7A0B\u8BB2\u4E49\u548C\u53EF\u9009\u6837\u9898\u505A\u6210\u53EF\u53CD\u590D\u7EC3\u4E60\u7684\u9898\u5E93\u3002\u6BCF\u5929\u9488\u5BF9\u8584\u5F31\u8003\u70B9\u7EC3\u51E0\u9898\uFF0C\u4E5F\u80FD\u62BD\u5377\u81EA\u6D4B\u3001\u4E2D\u9014\u7EED\u8003\uFF0C\u4EA4\u9898\u540E\u67E5\u770B\u89E3\u6790\u548C\u539F\u6587\uFF0C\u6216\u5411 AI \u8FFD\u95EE\u3002",
   type: "module",
@@ -2032,6 +2034,10 @@ function openStore(dir, ctx) {
         if (p.action === "retry") {
           ids = state.mistakes.filter((m) => m.pending && (!p.topic || p.topic === m.topic)).map((m) => m.id);
           title = "\u9519\u9898\u91CD\u7EC3";
+          if (p.smallGroup === true) {
+            ids = ids.slice(0, RETRY_SIZE);
+            title = RETRY_TITLE;
+          }
         }
         if (p.action === "strengthen") {
           const topic = p.topic || state.topics[0]?.topic;

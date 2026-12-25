@@ -4,6 +4,8 @@ export const types = {
   judge: '判断',
   essay: '议论',
 };
+export const RETRY_SIZE = 5;
+export const RETRY_TITLE = '错题小练';
 export const MAX_PAPER_SIZE = 60;
 export const MODEL_BATCH_SIZE = 16;
 
