@@ -1401,8 +1401,8 @@
         "en": "WTT Question Bank"
       },
       "description": {
-        "zh": "把课程讲义和可选样题做成可反复练习的题库。每天针对薄弱考点练几题，也能抽卷自测、中途续考，交题后查看解析和原文，或向 AI 追问。",
-        "en": "Turn course notes and optional sample questions into a reusable question bank, practise weak topics daily, resume quizzes, and review explanations with source passages and AI follow-ups."
+        "zh": "把讲义和可选样题做成题库，按需抽卷、续考、复习错题。对照原文看 AI 讲解，切换讲法、回看旧版，也能围绕单题继续追问。",
+        "en": "Turn notes and optional samples into quizzes, resume tests, and review mistakes. Compare AI explanations with source passages, switch teaching styles, revisit earlier versions, and ask follow-up questions."
       },
       "author": "Wattter (WTT)",
       "homepage": "https://github.com/WaterDJiang/wtt-dsh-plugin/tree/main/plugins/dsh-course-exam",
@@ -1432,6 +1432,19 @@
         "sortKeys": {}
       },
       "versions": [
+        {
+          "version": "0.13.0",
+          "publishTimestamp": 1798217094,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/WaterDJiang/wtt-dsh-plugin",
+            "commit": "55703713ecde2fb223277099937081c0765db22c",
+            "path": "plugins/dsh-course-exam"
+          },
+          "engines": {
+            "dsh": ">=0.2.1-rc.5"
+          }
+        },
         {
           "version": "0.12.0",
           "publishTimestamp": 1798213929,
