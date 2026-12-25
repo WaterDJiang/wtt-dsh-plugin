@@ -1433,6 +1433,19 @@
       },
       "versions": [
         {
+          "version": "0.12.0",
+          "publishTimestamp": 1798213929,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/WaterDJiang/wtt-dsh-plugin",
+            "commit": "52375676e88fdccbd0de455f6016e54139291269",
+            "path": "plugins/dsh-course-exam"
+          },
+          "engines": {
+            "dsh": ">=0.2.1-rc.5"
+          }
+        },
+        {
           "version": "0.11.0",
           "publishTimestamp": 1798211025,
           "source": {
