@@ -20,9 +20,9 @@ const displayName = 'WTT 题库';
 const tabs = ['学习', '考试', '题库', '知识库'];
 const pct = (n, d) =>
   d ? Math.round((100 * n) / d) + '%（' + n + '/' + d + '）' : '尚未练习';
-async function api(action, fields = {}, onProgress) {
+async function api(action, fields = {}, onProgress, signal) {
   const r = await fetch(new URL('api/wtt-course-exam', document.baseURI), {
-    method: 'POST',
+    method: 'POST', signal,
     headers: { 'content-type': 'application/json', 'x-wtt-exam': '1',
       accept: onProgress ? 'application/x-ndjson' : 'application/json' },
     body: JSON.stringify({ ...fields, action }),
@@ -98,12 +98,12 @@ function App({ ctx, useMobile, useDocumentPortal, botTarget }) {
       setGenerationStatus('');
     }
   };
-  const call = (action, fields = {}) => {
+  const call = (action, fields = {}, signal) => {
     const generating = ['generate', 'fillBank', 'bankVariant', 'practiceVariant'].includes(action) || (action === 'reusePaper' && fields.mode === 'fresh');
-    if ((generating || ['dialogue', 'followUp', 'daily', 'weekly', 'hint', 'topicPractice'].includes(action) || (action === 'drawBank' && fields.startNow)) && state?.hostVersion !== manifest.version)
+    if ((generating || ['explanationHistory', 'explainTopic', 'dialogue', 'followUp', 'daily', 'weekly', 'hint', 'topicPractice'].includes(action) || (action === 'drawBank' && fields.startNow)) && state?.hostVersion !== manifest.version)
       throw Error('桌面出题服务仍在运行旧版。请完全退出 DSH 后重新打开，再生成试卷。');
     const large = generating && Object.values(fields.counts ?? {}).reduce((a, b) => a + b, 0) > MODEL_BATCH_SIZE;
-    return api(action, { course, selection, ...fields }, large || action === 'fillBank' ? setGenerationStatus : undefined);
+    return api(action, { course, selection, ...fields }, large || action === 'fillBank' ? setGenerationStatus : undefined, signal);
   };
   async function refresh(id = course) {
     const next = await api('state', { course: id });

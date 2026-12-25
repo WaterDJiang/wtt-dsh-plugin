@@ -98,6 +98,15 @@ export function openStore(dir, ctx) {
     CREATE TABLE IF NOT EXISTS learner_profiles(course TEXT PRIMARY KEY,tier TEXT NOT NULL,note TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS knowledge_maps(course TEXT,versions TEXT,map_json TEXT NOT NULL,PRIMARY KEY(course,versions));
     CREATE TABLE IF NOT EXISTS topic_explanations(course TEXT,cache_key TEXT,content TEXT NOT NULL,PRIMARY KEY(course,cache_key));
+    CREATE TABLE IF NOT EXISTS explanation_versions(
+      id INTEGER PRIMARY KEY, course TEXT NOT NULL, topic TEXT NOT NULL, question TEXT NOT NULL, tier TEXT NOT NULL,
+      cache_key TEXT NOT NULL, content TEXT NOT NULL, created_at INTEGER);
+    CREATE INDEX IF NOT EXISTS explanation_scope ON explanation_versions(course,topic,question,tier,id);
+    CREATE UNIQUE INDEX IF NOT EXISTS explanation_legacy ON explanation_versions(course,cache_key) WHERE created_at IS NULL;
+    -- Earlier builds stored only the latest content per key, without a timestamp.
+    INSERT OR IGNORE INTO explanation_versions(course,topic,question,tier,cache_key,content)
+      SELECT course, json_extract(cache_key,'$[0]'), json_extract(cache_key,'$[1]'), json_extract(cache_key,'$[3]'), cache_key, content
+      FROM topic_explanations WHERE json_valid(cache_key) AND trim(content) <> '' ORDER BY rowid;
     CREATE TABLE IF NOT EXISTS question_dialogue(course TEXT,q TEXT,turn INTEGER,message TEXT NOT NULL,content TEXT NOT NULL,citations TEXT NOT NULL,PRIMARY KEY(course,q,turn));
     CREATE TABLE IF NOT EXISTS review_schedule(course TEXT,q TEXT,reps INTEGER NOT NULL,interval_days REAL NOT NULL,ease REAL NOT NULL,due_at INTEGER NOT NULL,PRIMARY KEY(course,q));
     CREATE TABLE IF NOT EXISTS bookmarks(course TEXT,q TEXT,created_at INTEGER NOT NULL,PRIMARY KEY(course,q));
@@ -453,7 +462,7 @@ export function openStore(dir, ctx) {
           run(`DELETE FROM material_copies WHERE target=? OR source_version IN
             (SELECT v.id FROM versions v JOIN docs d ON d.id=v.doc WHERE d.course=?)`, c, c);
           run('DELETE FROM versions WHERE doc IN (SELECT id FROM docs WHERE course=?)', c);
-          for (const table of ['bot_imports', 'practice_notes', 'lessons', 'rounds', 'papers', 'questions', 'docs', 'sample_rules', 'learner_profiles', 'knowledge_maps', 'topic_explanations', 'question_dialogue', 'review_schedule', 'bookmarks', 'project_lifecycle'])
+          for (const table of ['bot_imports', 'practice_notes', 'lessons', 'rounds', 'papers', 'questions', 'docs', 'sample_rules', 'learner_profiles', 'knowledge_maps', 'topic_explanations', 'explanation_versions', 'question_dialogue', 'review_schedule', 'bookmarks', 'project_lifecycle'])
             run('DELETE FROM ' + table + ' WHERE course=?', c);
           run('DELETE FROM courses WHERE id=?', c);
         }
@@ -588,6 +597,7 @@ export function openStore(dir, ctx) {
           return { turn, message, ...result };
         });
       }
+      case 'explanationHistory':
       case 'explainTopic': {
         const topic = String(p.topic ?? '').trim().slice(0, 120);
         required(topic, '请指定需要讲解的知识点');
@@ -602,7 +612,7 @@ export function openStore(dir, ctx) {
         let question = null;
         if (p.questionId) {
           const qRow = one('SELECT data FROM questions WHERE id=? AND course=?', p.questionId, c);
-          if (qRow) question = JSON.parse(qRow.data);
+          question = JSON.parse(required(qRow, '找不到当前项目中的题目').data);
         }
         const requestedKeys = Array.isArray(p.sourceKeys) ? p.sourceKeys : [];
         let picked = requestedKeys.map((k) => sourceMap.get(k)).filter(Boolean);
@@ -616,10 +626,34 @@ export function openStore(dir, ctx) {
           picked = allSources.filter((s) => matchingKeys.has(s.key)).slice(0, 4);
         }
         if (!picked.length) picked = allSources.slice(0, 4);
-        const cacheKey = json([topic, question?.id ?? '', picked.map((s) => s.key), tier, note]);
+        const keys = picked.map(s => s.key);
+        const questionId = question?.id ?? '';
+        const cacheKey = json([topic, questionId, keys, tier, note]);
+        const scope = [c, topic, questionId, tier];
+        function history(versionId) {
+          const rows = all(`SELECT id, created_at AS createdAt, cache_key, substr(content,1,100) AS excerpt
+            FROM explanation_versions WHERE course=? AND topic=? AND question=? AND tier=? ORDER BY id DESC`, ...scope);
+          const selected = versionId == null
+            ? rows.find(r => r.cache_key === cacheKey) ?? rows[0]
+            : required(rows.find(r => r.id === versionId), '未找到该讲解版本');
+          const versions = rows.map(({ id, createdAt, cache_key, excerpt }, i) => {
+            const [, , sources, , instructions] = JSON.parse(cache_key);
+            return {
+              id, number: rows.length - i, createdAt,
+              summary: excerpt.replace(/^[#>*\s-]+/, '').split(/[。！？\n]/)[0].slice(0, 36),
+              sourceChanged: json(sources) !== json(keys), noteChanged: instructions !== note,
+            };
+          });
+          return {
+            versions, versionId: selected?.id ?? null, tier,
+            content: selected ? one('SELECT content FROM explanation_versions WHERE id=? AND course=?', selected.id, c).content : '',
+          };
+        }
+        if (p.action === 'explanationHistory') return history(p.versionId);
         if (!p.force) {
-          const cached = one('SELECT content FROM topic_explanations WHERE course=? AND cache_key=?', c, cacheKey);
-          if (cached) return { content: cached.content, cached: true, tier, note };
+          const cached = one(`SELECT content FROM explanation_versions WHERE course=? AND topic=? AND question=? AND tier=?
+            AND cache_key=? ORDER BY id DESC LIMIT 1`, ...scope, cacheKey);
+          if (cached) return p.includeHistory ? history() : { content: cached.content, cached: true, tier, note };
         }
         const content = await explainTopicWithModel(
           ctx,
@@ -628,8 +662,9 @@ export function openStore(dir, ctx) {
         );
         signal.throwIfAborted();
         return commit(() => {
-          run('INSERT OR REPLACE INTO topic_explanations VALUES(?,?,?)', c, cacheKey, content);
-          return { content, cached: false, tier, note };
+          const result = run(`INSERT INTO explanation_versions(course,topic,question,tier,cache_key,content,created_at)
+            VALUES(?,?,?,?,?,?,?)`, ...scope, cacheKey, content, Date.now());
+          return p.includeHistory ? history(result.lastInsertRowid) : { content, cached: false, tier, note };
         });
       }
       case 'projectFiles':

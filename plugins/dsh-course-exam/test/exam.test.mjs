@@ -38,7 +38,7 @@ function fixture(t, make, analyze = () => sampleRuleFixture) {
   return {
     dir,
     ctx,
-    call: (action, fields = {}) => store.dispatch({ action, ...fields }),
+    call: (action, fields = {}, signal) => store.dispatch({ action, ...fields }, signal),
     reopen() {
       store.close();
       store = openStore(dir, ctx);
@@ -1004,4 +1004,91 @@ test('错题小练最多 5 题，按错次排序，保留整组重练并排除�
   }
   await act('retry',{smallGroup:true});
   assert.deepEqual((await act('state')).rounds[0].ids,[before.mistakes[5].id]);
+});
+
+test('升级旧讲解并保留所有新版，按讲法、题目和项目隔离，恢复和清空遵循项目生命周期', async t => {
+  let calls = 0;
+  const { call, dir, reopen } = fixture(t, () => ({ content: '讲解 ' + ++calls + '。后续例子。' }));
+  const { id: course } = await call('demo');
+  const state = await call('state', { course });
+  const q = state.questions[0];
+  const base = { course, topic: q.topic, sourceKeys: [q.source.key] };
+  const history = fields => call('explanationHistory', { ...base, ...fields });
+  const generate = fields => call('explainTopic', { ...base, includeHistory: true, ...fields });
+  const db = new DatabaseSync(join(dir, 'course-exam.sqlite'));
+  t.after(() => db.close());
+  db.prepare('INSERT INTO topic_explanations VALUES(?,?,?)').run(course,
+    JSON.stringify([q.topic, '', base.sourceKeys, 'adult', '']), '旧版讲解');
+  reopen();
+  const legacy = await history();
+  assert.equal(legacy.content, '旧版讲解');
+  assert.equal(legacy.versions[0].createdAt, null);
+  assert.equal((await generate()).content, legacy.content);
+  assert.equal(calls, 0);
+  const v2 = await generate({ force: true });
+  const v3 = await generate({ force: true });
+  assert.deepEqual(v3.versions.map(v => v.number), [3, 2, 1]);
+  assert.ok(v3.versions[0].createdAt > 0);
+  assert.equal(v3.versions[0].summary, '讲解 2');
+  assert.equal((await generate({ tier: 'primary' })).versions.length, 1);
+  assert.equal((await generate({ questionId: q.id })).versions.length, 1);
+  assert.equal((await history({ questionId: state.questions[1].id })).versions.length, 0);
+  reopen();
+  assert.equal((await history()).versionId, v3.versionId);
+  assert.equal((await history({ versionId: v2.versionId })).content, v2.content);
+  assert.equal((await history({ versionId: legacy.versionId })).content, '旧版讲解');
+  assert.equal((await history()).versions.length, 3);
+  assert.equal((await history({ tier: 'primary' })).content, '讲解 3。后续例子。');
+  assert.equal((await call('state', { course })).profile.tier, 'adult');
+  await assert.rejects(history({ tier: 'primary', versionId: v3.versionId }), /未找到/);
+  await assert.rejects(history({ questionId: q.id, versionId: v3.versionId }), /未找到/);
+  const other = await call('create', { name: '另一个项目' });
+  await call('import', {course:other.id, name:'课程.md',role:'course',base64:Buffer.from('课程').toString('base64')});
+  await assert.rejects(history({ course: other.id, versionId: v3.versionId }), /未找到/);
+  await assert.rejects(history({ course: other.id, questionId: q.id }), /找不到/);
+  assert.equal(calls, 4);
+  const deletion = { course, name: state.name ?? (await call('list')).courses.find(c => c.id === course).name, archived: false };
+  await call('deleteProject', { ...deletion, mode: 'keep' });
+  await assert.rejects(history(), /已删除/);
+  await call('restoreProject', { course });
+  assert.equal((await history()).versions.length, 3);
+  await call('deleteProject', { ...deletion, mode: 'purge' });
+  reopen();
+  for (const table of ['topic_explanations', 'explanation_versions'])
+    assert.equal(db.prepare('SELECT count(*) AS n FROM ' + table + ' WHERE course=?').get(course).n, 0);
+});
+
+test('旧资料或要求只作历史回看，生成失败、取消和无效内容均不覆盖旧版', async t => {
+  let calls = 0;
+  const controller = new AbortController();
+  const { call } = fixture(t, () => {
+    calls++;
+    if (calls === 3) return { content: '  ' };
+    if (calls === 4) controller.abort();
+    return { content: '第 ' + calls + ' 次结果' };
+  });
+  const { id: course } = await call('demo');
+  const base = { course, topic: '变更审批' };
+  const history = () => call('explanationHistory', base);
+  const generate = signal => call('explainTopic', { ...base, force: true, includeHistory: true }, signal);
+  assert.equal((await history()).content, '');
+  const first = await generate();
+  await call('saveProfile', {course, tier: 'adult', note: '使用案例'});
+  assert.equal((await history()).versions[0].noteChanged, true);
+  const second = await generate();
+  await call('saveProfile', {course, tier: 'adult', note: ''});
+  assert.equal((await history()).versionId, first.versionId);
+  const doc = (await call('state', { course })).docs.find(d => d.role === 'course');
+  await call('revise', { course, id:doc.id, version:doc.version, markdown: '# 变更审批\n新规则' });
+  const old = await history();
+  assert.equal(old.versionId, second.versionId);
+  assert.ok(old.versions.every(v => v.sourceChanged));
+  assert.equal(calls, 2);
+  await assert.rejects(generate(), /未返回有效讲解/);
+  await assert.rejects(generate(controller.signal), { name: 'AbortError' });
+  assert.deepEqual(await history(), old);
+  const fresh = await generate();
+  assert.equal(fresh.versions.length, 3);
+  assert.equal(fresh.versions[0].sourceChanged, false);
+  assert.equal((await history()).content, fresh.content);
 });

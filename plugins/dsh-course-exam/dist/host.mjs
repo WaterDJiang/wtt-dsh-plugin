@@ -825,9 +825,9 @@ async function explainTopicWithModel(ctx, { topic, sources, question = null, pro
 // package.json
 var package_default = {
   name: "@wtt/dsh-course-exam",
-  version: "0.12.0",
+  version: "0.13.0",
   private: true,
-  description: "\u628A\u8BFE\u7A0B\u8BB2\u4E49\u548C\u53EF\u9009\u6837\u9898\u505A\u6210\u53EF\u53CD\u590D\u7EC3\u4E60\u7684\u9898\u5E93\u3002\u6BCF\u5929\u9488\u5BF9\u8584\u5F31\u8003\u70B9\u7EC3\u51E0\u9898\uFF0C\u4E5F\u80FD\u62BD\u5377\u81EA\u6D4B\u3001\u4E2D\u9014\u7EED\u8003\uFF0C\u4EA4\u9898\u540E\u67E5\u770B\u89E3\u6790\u548C\u539F\u6587\uFF0C\u6216\u5411 AI \u8FFD\u95EE\u3002",
+  description: "\u628A\u8BB2\u4E49\u548C\u53EF\u9009\u6837\u9898\u505A\u6210\u9898\u5E93\uFF0C\u6309\u9700\u62BD\u5377\u3001\u7EED\u8003\u3001\u590D\u4E60\u9519\u9898\u3002\u5BF9\u7167\u539F\u6587\u770B AI \u8BB2\u89E3\uFF0C\u5207\u6362\u8BB2\u6CD5\u3001\u56DE\u770B\u65E7\u7248\uFF0C\u4E5F\u80FD\u56F4\u7ED5\u5355\u9898\u7EE7\u7EED\u8FFD\u95EE\u3002",
   type: "module",
   engines: {
     node: ">=24",
@@ -1250,6 +1250,15 @@ function openStore(dir, ctx) {
     CREATE TABLE IF NOT EXISTS learner_profiles(course TEXT PRIMARY KEY,tier TEXT NOT NULL,note TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS knowledge_maps(course TEXT,versions TEXT,map_json TEXT NOT NULL,PRIMARY KEY(course,versions));
     CREATE TABLE IF NOT EXISTS topic_explanations(course TEXT,cache_key TEXT,content TEXT NOT NULL,PRIMARY KEY(course,cache_key));
+    CREATE TABLE IF NOT EXISTS explanation_versions(
+      id INTEGER PRIMARY KEY, course TEXT NOT NULL, topic TEXT NOT NULL, question TEXT NOT NULL, tier TEXT NOT NULL,
+      cache_key TEXT NOT NULL, content TEXT NOT NULL, created_at INTEGER);
+    CREATE INDEX IF NOT EXISTS explanation_scope ON explanation_versions(course,topic,question,tier,id);
+    CREATE UNIQUE INDEX IF NOT EXISTS explanation_legacy ON explanation_versions(course,cache_key) WHERE created_at IS NULL;
+    -- Earlier builds stored only the latest content per key, without a timestamp.
+    INSERT OR IGNORE INTO explanation_versions(course,topic,question,tier,cache_key,content)
+      SELECT course, json_extract(cache_key,'$[0]'), json_extract(cache_key,'$[1]'), json_extract(cache_key,'$[3]'), cache_key, content
+      FROM topic_explanations WHERE json_valid(cache_key) AND trim(content) <> '' ORDER BY rowid;
     CREATE TABLE IF NOT EXISTS question_dialogue(course TEXT,q TEXT,turn INTEGER,message TEXT NOT NULL,content TEXT NOT NULL,citations TEXT NOT NULL,PRIMARY KEY(course,q,turn));
     CREATE TABLE IF NOT EXISTS review_schedule(course TEXT,q TEXT,reps INTEGER NOT NULL,interval_days REAL NOT NULL,ease REAL NOT NULL,due_at INTEGER NOT NULL,PRIMARY KEY(course,q));
     CREATE TABLE IF NOT EXISTS bookmarks(course TEXT,q TEXT,created_at INTEGER NOT NULL,PRIMARY KEY(course,q));
@@ -1608,7 +1617,7 @@ function openStore(dir, ctx) {
           run(`DELETE FROM material_copies WHERE target=? OR source_version IN
             (SELECT v.id FROM versions v JOIN docs d ON d.id=v.doc WHERE d.course=?)`, c2, c2);
           run("DELETE FROM versions WHERE doc IN (SELECT id FROM docs WHERE course=?)", c2);
-          for (const table of ["bot_imports", "practice_notes", "lessons", "rounds", "papers", "questions", "docs", "sample_rules", "learner_profiles", "knowledge_maps", "topic_explanations", "question_dialogue", "review_schedule", "bookmarks", "project_lifecycle"])
+          for (const table of ["bot_imports", "practice_notes", "lessons", "rounds", "papers", "questions", "docs", "sample_rules", "learner_profiles", "knowledge_maps", "topic_explanations", "explanation_versions", "question_dialogue", "review_schedule", "bookmarks", "project_lifecycle"])
             run("DELETE FROM " + table + " WHERE course=?", c2);
           run("DELETE FROM courses WHERE id=?", c2);
         }
@@ -1746,7 +1755,30 @@ function openStore(dir, ctx) {
           return { turn, message, ...result };
         });
       }
+      case "explanationHistory":
       case "explainTopic": {
+        let history = function(versionId) {
+          const rows = all(`SELECT id, created_at AS createdAt, cache_key, substr(content,1,100) AS excerpt
+            FROM explanation_versions WHERE course=? AND topic=? AND question=? AND tier=? ORDER BY id DESC`, ...scope);
+          const selected = versionId == null ? rows.find((r) => r.cache_key === cacheKey) ?? rows[0] : required(rows.find((r) => r.id === versionId), "\u672A\u627E\u5230\u8BE5\u8BB2\u89E3\u7248\u672C");
+          const versions = rows.map(({ id, createdAt, cache_key, excerpt }, i) => {
+            const [, , sources, , instructions] = JSON.parse(cache_key);
+            return {
+              id,
+              number: rows.length - i,
+              createdAt,
+              summary: excerpt.replace(/^[#>*\s-]+/, "").split(/[。！？\n]/)[0].slice(0, 36),
+              sourceChanged: json(sources) !== json(keys),
+              noteChanged: instructions !== note
+            };
+          });
+          return {
+            versions,
+            versionId: selected?.id ?? null,
+            tier,
+            content: selected ? one("SELECT content FROM explanation_versions WHERE id=? AND course=?", selected.id, c).content : ""
+          };
+        };
         const topic = String(p.topic ?? "").trim().slice(0, 120);
         required(topic, "\u8BF7\u6307\u5B9A\u9700\u8981\u8BB2\u89E3\u7684\u77E5\u8BC6\u70B9");
         const savedProfile = one("SELECT tier,note FROM learner_profiles WHERE course=?", c) || { tier: "adult", note: "" };
@@ -1760,7 +1792,7 @@ function openStore(dir, ctx) {
         let question = null;
         if (p.questionId) {
           const qRow = one("SELECT data FROM questions WHERE id=? AND course=?", p.questionId, c);
-          if (qRow) question = JSON.parse(qRow.data);
+          question = JSON.parse(required(qRow, "\u627E\u4E0D\u5230\u5F53\u524D\u9879\u76EE\u4E2D\u7684\u9898\u76EE").data);
         }
         const requestedKeys = Array.isArray(p.sourceKeys) ? p.sourceKeys : [];
         let picked = requestedKeys.map((k) => sourceMap.get(k)).filter(Boolean);
@@ -1774,10 +1806,15 @@ function openStore(dir, ctx) {
           picked = allSources.filter((s) => matchingKeys.has(s.key)).slice(0, 4);
         }
         if (!picked.length) picked = allSources.slice(0, 4);
-        const cacheKey = json([topic, question?.id ?? "", picked.map((s) => s.key), tier, note]);
+        const keys = picked.map((s) => s.key);
+        const questionId = question?.id ?? "";
+        const cacheKey = json([topic, questionId, keys, tier, note]);
+        const scope = [c, topic, questionId, tier];
+        if (p.action === "explanationHistory") return history(p.versionId);
         if (!p.force) {
-          const cached = one("SELECT content FROM topic_explanations WHERE course=? AND cache_key=?", c, cacheKey);
-          if (cached) return { content: cached.content, cached: true, tier, note };
+          const cached = one(`SELECT content FROM explanation_versions WHERE course=? AND topic=? AND question=? AND tier=?
+            AND cache_key=? ORDER BY id DESC LIMIT 1`, ...scope, cacheKey);
+          if (cached) return p.includeHistory ? history() : { content: cached.content, cached: true, tier, note };
         }
         const content = await explainTopicWithModel(
           ctx,
@@ -1786,8 +1823,9 @@ function openStore(dir, ctx) {
         );
         signal.throwIfAborted();
         return commit(() => {
-          run("INSERT OR REPLACE INTO topic_explanations VALUES(?,?,?)", c, cacheKey, content);
-          return { content, cached: false, tier, note };
+          const result = run(`INSERT INTO explanation_versions(course,topic,question,tier,cache_key,content,created_at)
+            VALUES(?,?,?,?,?,?,?)`, ...scope, cacheKey, content, Date.now());
+          return p.includeHistory ? history(result.lastInsertRowid) : { content, cached: false, tier, note };
         });
       }
       case "projectFiles":

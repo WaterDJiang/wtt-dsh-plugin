@@ -1,8 +1,8 @@
 {
   "name": "@wtt/dsh-course-exam",
-  "version": "0.12.0",
+  "version": "0.13.0",
   "private": true,
-  "description": "把课程讲义和可选样题做成可反复练习的题库。每天针对薄弱考点练几题，也能抽卷自测、中途续考，交题后查看解析和原文，或向 AI 追问。",
+  "description": "把讲义和可选样题做成题库，按需抽卷、续考、复习错题。对照原文看 AI 讲解，切换讲法、回看旧版，也能围绕单题继续追问。",
   "type": "module",
   "engines": {
     "node": ">=24",

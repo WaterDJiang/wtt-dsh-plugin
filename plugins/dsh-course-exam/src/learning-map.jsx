@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { sections } from './exam.mjs';
 import { Btn } from './controls.jsx';
 import { CourseMarkdown } from './markdown.jsx';
@@ -57,65 +57,152 @@ export function ProfileBar({ profile, act, refresh }) {
   );
 }
 
-export function TopicExplainer({ topic, questionId, sourceKeys, profile, act, compact = false, practice, children }) {
-  const [open, setOpen] = useState(false);
-  const [tier, setTier] = useState(profile?.tier || 'adult');
-  const [content, setContent] = useState('');
-  const [cached, setCached] = useState(false);
+const styles = { primary: '讲故事', secondary: '打比方', adult: '举案例' };
 
-  function request(targetTier = tier, force = false) {
-    act.run(async () => {
-      const res = await act.call('explainTopic', {
-        topic,
-        questionId,
-        sourceKeys,
-        tier: targetTier,
-        force,
-      });
-      setTier(targetTier);
-      setContent(res.content);
-      setCached(!!res.cached);
-      setOpen(true);
-    });
-  }
-
-  const actions = useRef(null);
-  useEffect(() => {
-    if (compact || !content) return;
-    const panel = actions.current?.closest('.ex-reader');
-    if (panel && panel.scrollTop) panel.scrollTop = 0;
-  }, [compact, open, content]);
-  return (
-    <div className="ex-explainer" ref={actions}>
-      <div className="ex-actions">
-        <Btn aria-expanded={open} onClick={() => content ? setOpen(!open) : request()}>
-          {compact ? (open ? '收起讲解' : '换个方式讲') : (open ? '看课程原文' : 'AI 通俗讲解')}
-        </Btn>
-        {practice}
-      </div>
-      {open && content ? (
-        <div className="ex-explainer-body">
-          <div className="ex-actions">
-            <small>{cached ? '来自本地缓存' : '刚刚生成'}</small>
-            <select
-              aria-label="切换讲解风格"
-              value={tier}
-              onChange={(e) => {
-                const next = e.target.value;
-                request(next, false);
-              }}
-            >
-              {TIERS.map(([key, label]) => (
-                <option key={key} value={key}>{label}</option>
-              ))}
-            </select>
-            <Btn onClick={() => request(tier, true)}>重新生成</Btn>
-          </div>
-          <CourseMarkdown text={content} />
-        </div>
-      ) : children}
-    </div>
+function VersionTools({ result, pending, load, cancel }) {
+  const [expanded, show] = useState(false);
+  const button = useRef(null);
+  const versions = result?.versions ?? [];
+  const current = versions.find(v => v.id === result?.versionId);
+  const generate = (inside) => (
+    <button type="button" className={'ex-link ex-regenerate' + (inside ? ' ex-inside' : '')}
+      title="使用当前资料和讲法生成新版，保留之前的讲解"
+      onClick={() => { show(false); load({ generate: true }); }}>
+      <svg aria-hidden="true" viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M3 9a7 7 0 1 1 1 5M3 3v6h6" />
+      </svg>重新生成
+    </button>
   );
+  if (pending) return <div className="ex-actions">
+    <span role="status">{pending.generate ? 'AI 生成中…' : '读取中…'}</span>
+    <button type="button" className="ex-link" onClick={cancel}>取消</button>
+  </div>;
+  if (!current) return null;
+  return <div className="ex-version-tools" onBlur={e => {
+    if (!e.currentTarget.contains(e.relatedTarget)) show(false);
+  }} onKeyDown={e => {
+    if (e.key === 'Escape') { show(false); button.current?.focus(); }
+  }}>
+    <button ref={button} type="button" onPointerDown={e => e.currentTarget.focus()} className="ex-link ex-versions" data-single={versions.length === 1}
+      aria-expanded={expanded} onClick={() => show(!expanded)}>
+      <span>第 {current.number} 版</span><span>更多</span> {expanded ? '▴' : '▾'}
+    </button>
+    {generate(false)}
+    {expanded && <div className="ex-version-list" role="group" aria-label="讲解历史">
+      {generate(true)}
+      {versions.length > 1 && versions.map(v =>
+        <button type="button" key={v.id} className="ex-link" aria-current={v.id === current.id || undefined}
+          onClick={() => {
+            show(false);
+            button.current?.focus();
+            if (v.id !== current.id) load({ versionId: v.id });
+          }}>
+          <span>第 {v.number} 版{v.id === current.id && ' ✓'}</span>
+          <small>{v.createdAt ? new Date(v.createdAt).toLocaleString('zh-CN', { hour12: false }) : '升级前保存'}</small>
+          <small>{v.summary}</small>
+        </button>)}
+    </div>}
+  </div>;
+}
+
+export function TopicExplainer({ topic, questionId, sourceKeys, profile, act, compact = false, practice, heading, children, canExplain = true, positionKey }) {
+  const [open, setOpen] = useState(false);
+  const [result, setResult] = useState(null);
+  const [pending, setPending] = useState(null);
+  const [failure, setFailure] = useState(null);
+  const request = useRef(null);
+  const lessonPanel = useRef(null);
+  const original = useRef(null);
+  const explanation = useRef(null);
+  const tier = result?.tier ?? profile?.tier ?? 'adult';
+  const current = result?.versions.find(v => v.id === result.versionId);
+
+  useEffect(() => () => request.current?.abort(), []);
+  useLayoutEffect(() => {
+    if (positionKey && original.current)
+      original.current.scrollTop = Number(sessionStorage.getItem(positionKey)) || 0;
+  }, [positionKey]);
+  useLayoutEffect(() => {
+    if (explanation.current) explanation.current.scrollTop = 0;
+  }, [result?.versionId]);
+  useLayoutEffect(() => {
+    if (compact && open) lessonPanel.current?.scrollIntoView({ block: 'start' });
+  }, [compact, open, result?.versionId]);
+
+  async function load({ target = tier, generate = false, versionId } = {}) {
+    if (request.current) return;
+    const controller = new AbortController();
+    request.current = controller;
+    setPending({ generate });
+    setFailure(null);
+    const args = { topic, questionId, sourceKeys, tier: target };
+    try {
+      let data;
+      if (!generate) {
+        data = await act.call('explanationHistory', { ...args, versionId }, controller.signal);
+        controller.signal.throwIfAborted();
+      }
+      if (!data?.content) {
+        setPending({ generate: true });
+        data = await act.call('explainTopic', { ...args, force: generate, includeHistory: true }, controller.signal);
+      }
+      if (!controller.signal.aborted) setResult(data);
+    } catch (e) {
+      if (!controller.signal.aborted)
+        setFailure({ message: e.message, retry: { target, generate, versionId } });
+    } finally {
+      if (request.current === controller) {
+        request.current = null;
+        setPending(null);
+      }
+    }
+  }
+  function cancel() {
+    request.current?.abort();
+    request.current = null;
+    setPending(null);
+    if (!result) setOpen(false);
+  }
+  const toggle = canExplain && <Btn aria-expanded={open} onClick={() => {
+    if (open) cancel();
+    else if (!result) load();
+    setOpen(!open);
+  }}>
+    {compact ? (open ? '收起讲解' : '换个方式讲') : open ?
+      <><span className="ex-side-close">收起讲解</span><span className="ex-show-source">看课程原文</span></> : 'AI 通俗讲解'}
+  </Btn>;
+  const lesson = <section ref={lessonPanel} className="ex-explainer-body" aria-label="AI 讲解" hidden={!open}>
+    <div className="ex-lesson-tools">
+      <strong>AI 讲解</strong>
+      <VersionTools result={result} pending={pending} load={load} cancel={cancel} />
+      <div className="ex-switch" role="group" aria-label="本次讲解风格">
+        {TIERS.map(([key, label]) => <button type="button" key={key} aria-pressed={tier === key}
+          disabled={!!pending} title={label} onClick={() => { if (tier !== key) load({ target: key }); }}>{styles[key]}</button>)}
+      </div>
+      {failure && <div className="ex-explain-error" role="alert">
+        <span>{failure.message}{result && ' · 已保留原讲解'}</span>
+        <button type="button" className="ex-link" onClick={() => load(failure.retry)}>重试</button>
+      </div>}
+    </div>
+    <div className="ex-lesson-text" ref={explanation}>
+      {(current?.sourceChanged || current?.noteChanged) && <small className="ex-old-version">
+        {[current.sourceChanged && '基于旧资料', current.noteChanged && '讲解要求已变更'].filter(Boolean).join(' · ')}
+      </small>}
+      {result && <CourseMarkdown text={result.content} />}
+    </div>
+  </section>;
+  if (compact) return <div className="ex-explainer">{toggle}{open && lesson}</div>;
+  return <>
+    <div className="ex-reading-head">
+      {heading}
+      <div className="ex-actions">{toggle}{practice}</div>
+    </div>
+    <div className="ex-panes" data-compare={open}>
+      <section className="ex-original" aria-label="知识点原文" ref={original}
+        onScroll={e => sessionStorage.setItem(positionKey, String(e.currentTarget.scrollTop))}>{children}</section>
+      {(open || result) && lesson}
+    </div>
+  </>;
 }
 
 function mastery(stat) {
@@ -137,7 +224,7 @@ function Reading({ docs, keys, quote }) {
       return section ? [{ ...section, name: doc.name, key }] : [];
     });
   }, [docs, keys]);
-  if (!sources.length) return quote ? <div className="ex-reading"><h3>出题依据</h3><CourseMarkdown text={quote} /></div> : null;
+  if (!sources.length) return <div className="ex-reading">{quote ? <><h3>出题依据</h3><CourseMarkdown text={quote} /></> : <small>没有找到这个知识点对应的原文段落。</small>}</div>;
   return <div className="ex-reading">
     <h3>课程原文</h3>
     {sources.map(s => <div key={s.key}>
@@ -155,6 +242,7 @@ function StudyBook({ units, state, course, act, practice, bank, mapped }) {
   const unit = units[current.unit];
   const [expanded, expand] = useState(current.unit);
   const [directory, showDirectory] = useState(false);
+  const [folded, fold] = useState(false);
   const [search, setSearch] = useState('');
   const tree = useRef(null);
   const reader = useRef(null);
@@ -195,7 +283,7 @@ function StudyBook({ units, state, course, act, practice, bank, mapped }) {
   const matches = units.map(u => !query || u.title.toLowerCase().includes(query)
     ? u.points : u.points.filter(p => p.topic.toLowerCase().includes(query)));
   const reading = <Reading docs={state.docs} keys={current.sourceKeys} quote={stat?.rows[0]?.quote} />;
-  return <div className="ex-atlas" data-directory={directory}>
+  return <div className="ex-atlas" data-directory={directory} data-folded={folded}>
     <aside className="ex-course-index" aria-label="知识点目录">
       <div className="ex-index-head">
         <div className="ex-row"><strong>{mapped ? '课程目录' : '题库考点'}</strong>
@@ -241,6 +329,12 @@ function StudyBook({ units, state, course, act, practice, bank, mapped }) {
           showDirectory(true);
           requestAnimationFrame(() => tree.current?.querySelector('[aria-current]')?.focus({ preventScroll: true }));
         }}>☰ 目录</button>
+        <button type="button" className="ex-link ex-directory-toggle" aria-expanded={!folded}
+          onClick={() => fold(!folded)}>
+          <svg viewBox="0 0 20 20" width="17" height="17" aria-hidden="true" stroke="currentColor" strokeWidth="1.6" fill="none">
+            <rect x="2" y="3" width="16" height="14" rx="2"/><path d="M7 3v14"/>
+          </svg>{folded ? '展开目录' : '收起目录'}
+        </button>
         <small title={unit.summary}>{unit.title}</small>
         <div className="ex-actions">
           <Btn disabled={!position} aria-label="上一个知识点" onClick={() => choose(points[position-1])}>‹</Btn>
@@ -248,18 +342,21 @@ function StudyBook({ units, state, course, act, practice, bank, mapped }) {
           <Btn disabled={position+1 === points.length} aria-label="下一个知识点" onClick={() => choose(points[position+1])}>›</Btn>
         </div>
       </div>
-      <div className="ex-reading-title" aria-live="polite">
-        <h2>{topic}</h2>
-        <small>
-          <span data-level={badge.state}>{badge.icon} {badge.label}</span>
-          {!!stat?.practiced && <span>独立答对 {stat.independent} / {stat.practiced} 道客观题</span>}
-          <span>{count ? '题库 ' + count + ' 题' : '暂无对应题目'}</span>
-        </small>
-      </div>
-      {current.summary && <p className="ex-synopsis">{current.summary}</p>}
-      {state.docs.some(d => d.role === 'course' && d.markdown.trim()) ?
-        <TopicExplainer key={current.key} topic={topic} sourceKeys={current.sourceKeys} profile={state.profile}
-          act={act} practice={exercise}>{reading}</TopicExplainer> : <>{exercise}{reading}</>}
+      <TopicExplainer key={current.key} positionKey={memory + current.key + JSON.stringify(current.sourceKeys)} topic={topic} sourceKeys={current.sourceKeys} profile={state.profile}
+        canExplain={state.docs.some(d => d.role === 'course' && d.markdown.trim())}
+        act={act} practice={exercise} heading={
+          <div className="ex-reading-title" aria-live="polite">
+            <h2>{topic}</h2>
+            <small>
+              <span data-level={badge.state}>{badge.icon} {badge.label}</span>
+              {!!stat?.practiced && <span>独立答对 {stat.independent} / {stat.practiced} 道客观题</span>}
+              <span>{count ? '题库 ' + count + ' 题' : '暂无对应题目'}</span>
+            </small>
+          </div>
+        }>
+        {current.summary && <p className="ex-synopsis">{current.summary}</p>}
+        {reading}
+      </TopicExplainer>
     </section>
   </div>;
 }
