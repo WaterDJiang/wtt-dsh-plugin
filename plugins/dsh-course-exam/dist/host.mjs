@@ -74,6 +74,119 @@ function examActions(store) {
 import { join as join2 } from "node:path";
 import { homedir } from "node:os";
 
+// src/coaching.mjs
+var week = 7 * 864e5;
+var day = (time) => new Date(time).toDateString();
+function outcomes(answers) {
+  const totals = { independent: 0, assisted: 0, missed: 0 };
+  for (const a of answers) {
+    if (a.correct == null) continue;
+    totals[!a.correct ? "missed" : a.hints ? "assisted" : "independent"]++;
+  }
+  return totals;
+}
+function coaching(state, now = Date.now()) {
+  const due = new Set(state.dueIds);
+  const byTopic = /* @__PURE__ */ new Map(), latest = /* @__PURE__ */ new Map(), errors = /* @__PURE__ */ new Map();
+  const recent = [], examples = /* @__PURE__ */ new Set();
+  for (const r of state.rounds) {
+    if (r.lesson?.example) examples.add(r.lesson.example);
+    for (const [id, a] of Object.entries(r.answers)) {
+      if (a.correct == null) continue;
+      if (!latest.has(id) || latest.get(id).seq < a.seq) latest.set(id, a);
+      if (!a.correct) errors.set(id, (errors.get(id) || 0) + 1);
+      if (a.at != null && a.at > now - week && a.at <= now) recent.push({ id, ...a });
+    }
+  }
+  const misses = /* @__PURE__ */ new Map();
+  for (const a of recent) if (!a.correct) misses.set(a.id, (misses.get(a.id) || 0) + 1);
+  for (const q of state.questions) {
+    if (!byTopic.has(q.topic)) byTopic.set(q.topic, {
+      topic: q.topic,
+      rows: [],
+      practiced: 0,
+      independent: 0,
+      pending: 0,
+      assisted: 0,
+      missing: 0,
+      extra: 0,
+      recentErrors: 0,
+      due: 0,
+      unseen: 0,
+      last: 0
+    });
+    const t = byTopic.get(q.topic);
+    t.rows.push(q);
+    const a = latest.get(q.id);
+    if (!a) t.unseen += Number(!examples.has(q.id));
+    else {
+      t.last = Math.max(t.last, a.seq);
+      if (q.type !== "essay") {
+        t.practiced++;
+        if (a.correct && !a.hints) t.independent++;
+      }
+      if (!a.correct) {
+        t.pending += errors.get(q.id);
+        if (q.type === "multi" && Array.isArray(a.value)) {
+          if (q.answer.some((i) => !a.value.includes(i))) t.missing++;
+          if (a.value.some((i) => !q.answer.includes(i))) t.extra++;
+        }
+      } else if (a.hints) t.assisted++;
+    }
+    t.recentErrors += misses.get(q.id) || 0;
+    if (due.has(q.id)) t.due++;
+  }
+  const priority = (t) => t.pending ? 4 : t.assisted ? 3 : t.due ? 2 : t.unseen ? 1 : 0;
+  const topics = [...byTopic.values()].sort((a, b) => priority(b) - priority(a) || b.pending - a.pending || b.assisted - a.assisted || a.last - b.last || b.rows.length - a.rows.length);
+  const fresh = (q) => !latest.has(q.id) && !examples.has(q.id);
+  function practiceOrder(q) {
+    const a = latest.get(q.id);
+    return fresh(q) ? 0 : a && !a.correct ? 1 : a?.hints ? 2 : due.has(q.id) ? 3 : 4;
+  }
+  for (const t of topics) t.rows.sort((a, b) => practiceOrder(a) - practiceOrder(b) || (latest.get(a.id)?.seq ?? 0) - (latest.get(b.id)?.seq ?? 0));
+  function previous(mode) {
+    const round = state.rounds.find((r) => r.mode === mode && r.lesson);
+    if (!round) return;
+    const complete = round.ids.every((id) => round.answers[id]?.correct != null);
+    const time = Math.max(round.lesson.started, ...Object.values(round.answers).map((a) => a.at || 0));
+    if (!complete || (mode === "daily" ? day(now) === day(time) : time > now - week))
+      return { ...round.lesson, ids: round.ids, round: round.id, complete };
+  }
+  function dailyPlan(t) {
+    if (!t) return;
+    const detail = [t.missing && "\u6F0F\u9009 " + t.missing + " \u9898", t.extra && "\u8BEF\u9009 " + t.extra + " \u9898"].filter(Boolean);
+    const reason = t.pending ? ["\u5F85\u5DE9\u56FA\u9898\u76EE\u7D2F\u8BA1\u7B54\u9519 " + t.pending + " \u6B21", ...detail].join(" \xB7 ") : t.assisted ? t.assisted + " \u9053\u9898\u66FE\u9760\u63D0\u793A\u7B54\u5BF9" : t.due ? t.due + " \u9053\u9898\u5230\u671F\u590D\u4E60" : t.unseen ? "\u8FD8\u6709 " + t.unseen + " \u9053\u65B0\u9898" : "\u95F4\u9694\u5DE9\u56FA";
+    const problem = (q) => latest.get(q.id)?.correct === false || latest.get(q.id)?.hints;
+    const example = t.rows.length >= 3 ? t.rows.find((q) => latest.get(q.id)?.correct === false && !examples.has(q.id)) || t.rows.find((q) => latest.has(q.id) && !problem(q)) || t.rows.find((q) => !problem(q)) || t.rows.at(-1) : null;
+    const pool = t.rows.filter((q) => q !== example);
+    const check = pool.shift();
+    const retry = pool.find(problem);
+    const rows = (retry ? [retry, ...pool.filter((q) => q !== retry)] : pool).slice(0, 2);
+    rows.push(check);
+    return { topic: t.topic, reason, example: example?.id, ids: rows.map((q) => q.id) };
+  }
+  const repeat = topics.filter((t) => t.recentErrors >= 2).sort((a, b) => b.recentErrors - a.recentErrors).slice(0, 5);
+  const weekly = previous("weekly") || (repeat.length ? {
+    topic: repeat.map((t) => t.topic).join("\u3001"),
+    reason: "\u8FD1 7 \u5929\u540C\u4E00\u8003\u70B9\u7B54\u9519\u81F3\u5C11 2 \u6B21",
+    ids: repeat.flatMap((t) => t.rows.slice(0, repeat.length > 2 ? 1 : 2).map((q) => q.id))
+  } : null);
+  return { daily: previous("daily") || dailyPlan(topics[0]), weekly, byTopic, topics, totals: outcomes(recent) };
+}
+function prompts(q) {
+  const key = q.stem.match(/不属于|不正确|不包括|不符合|除外|首先|第一步|优先|最适合|最可能|至少|至多|只有|必须|无须|一定|哪些|分别|为什么|如何/);
+  return [
+    key ? "\u9898\u76EE\u91CC\u7684\u300C" + key[0] + "\u300D\u9650\u5B9A\u4E86\u4EC0\u4E48\uFF1F\u6362\u4E2A\u8BF4\u6CD5\u590D\u8FF0\u4E00\u904D\u3002" : "\u5148\u4E0D\u770B\u9009\u9879\u3002\u9898\u76EE\u7ED9\u4E86\u54EA\u4E9B\u6761\u4EF6\uFF0C\u6700\u540E\u8981\u6C42\u4F60\u5224\u65AD\u4EC0\u4E48\uFF1F",
+    "\u56DE\u60F3\u300C" + q.topic + "\u300D\u7684\u89C4\u5219\u3002\u9898\u5E72\u4E2D\u7684\u54EA\u4E2A\u6761\u4EF6\u51B3\u5B9A\u4E86\u80FD\u5426\u5E94\u7528\u8FD9\u6761\u89C4\u5219\uFF1F",
+    {
+      multi: "\u9010\u9879\u72EC\u7ACB\u627E\u4F9D\u636E\u3002\u5269\u4E0B\u7684\u9009\u9879\u91CC\uFF0C\u8FD8\u6709\u54EA\u4E00\u9879\u4E5F\u6EE1\u8DB3\u6761\u4EF6\uFF1F",
+      single: "\u6BD4\u8F83\u6700\u96BE\u533A\u5206\u7684\u4E24\u9879\u3002\u54EA\u4E00\u9879\u9700\u8981\u989D\u5916\u5047\u8BBE\u624D\u80FD\u6210\u7ACB\uFF1F",
+      judge: "\u80FD\u4E0D\u80FD\u627E\u5230\u4E00\u4E2A\u6EE1\u8DB3\u5DF2\u77E5\u6761\u4EF6\u3001\u5374\u4E0D\u7B26\u5408\u8FD9\u53E5\u8BDD\u7684\u53CD\u4F8B\uFF1F",
+      essay: "\u628A\u7ED3\u8BBA\u3001\u7406\u7531\u548C\u9898\u76EE\u4E2D\u7684\u4E8B\u5B9E\u8FDE\u8D77\u6765\u3002\u6BCF\u4E00\u6B65\u90FD\u80FD\u8BF4\u51FA\u4F9D\u636E\u5417\uFF1F"
+    }[q.type]
+  ];
+}
+
 // src/bot-bridge.mjs
 import { createHash } from "node:crypto";
 
@@ -296,7 +409,7 @@ function progress(questions, rounds) {
         retry: 0,
         corrected: 0
       });
-  for (const { id, correct, mode, seq } of responses) {
+  for (const { id, correct, mode, seq, hints } of responses) {
     const q = byId.get(id);
     if (!q || correct === null) continue;
     const t = topics.get(q.topic);
@@ -316,7 +429,7 @@ function progress(questions, rounds) {
         id,
         topic: q.topic,
         errors: (prev?.errors || 0) + Number(!correct),
-        pending: !correct,
+        pending: !correct || !!hints && !!prev?.pending,
         seq
       });
     }
@@ -710,7 +823,7 @@ async function explainTopicWithModel(ctx, { topic, sources, question = null, pro
 // package.json
 var package_default = {
   name: "@wtt/dsh-course-exam",
-  version: "0.10.0",
+  version: "0.11.0-rc.2",
   private: true,
   description: "\u628A\u8BFE\u7A0B\u8BB2\u4E49\u53D8\u6210\u81EA\u5DF1\u7684\u7EC3\u4E60\u9898\u5E93\u3002\u4E0A\u4F20\u8D44\u6599\uFF0C\u53EF\u9009\u4E00\u4EFD\u8003\u8BD5\u6837\u9898\uFF0C\u8BA9 AI \u6309\u8BFE\u7A0B\u51FA\u9898\uFF1B\u6BCF\u6B21\u4ECE\u9898\u5E93\u62BD\u4E00\u5957\u65B0\u5377\uFF0C\u4EA4\u9898\u5C31\u80FD\u770B\u7B54\u6848\u3001\u89E3\u6790\u548C\u539F\u6587\uFF0C\u518D\u56F4\u7ED5\u9519\u9898\u548C\u8584\u5F31\u77E5\u8BC6\u70B9\u7EE7\u7EED\u7EC3\u3002",
   type: "module",
@@ -1138,6 +1251,8 @@ function openStore(dir, ctx) {
     CREATE TABLE IF NOT EXISTS question_dialogue(course TEXT,q TEXT,turn INTEGER,message TEXT NOT NULL,content TEXT NOT NULL,citations TEXT NOT NULL,PRIMARY KEY(course,q,turn));
     CREATE TABLE IF NOT EXISTS review_schedule(course TEXT,q TEXT,reps INTEGER NOT NULL,interval_days REAL NOT NULL,ease REAL NOT NULL,due_at INTEGER NOT NULL,PRIMARY KEY(course,q));
     CREATE TABLE IF NOT EXISTS bookmarks(course TEXT,q TEXT,created_at INTEGER NOT NULL,PRIMARY KEY(course,q));
+    CREATE TABLE IF NOT EXISTS lessons(course TEXT,round TEXT PRIMARY KEY,plan TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS practice_notes(course TEXT,round TEXT,q TEXT,steps INTEGER DEFAULT 0,manual INTEGER DEFAULT 0,at INTEGER,PRIMARY KEY(round,q));
     CREATE TABLE IF NOT EXISTS answers(seq INTEGER PRIMARY KEY,round TEXT,q TEXT,value TEXT,correct INTEGER,checks TEXT,UNIQUE(round,q));`);
   const one = (sql, ...args) => db.prepare(sql).get(...args);
   const all = (sql, ...args) => db.prepare(sql).all(...args);
@@ -1195,12 +1310,21 @@ function openStore(dir, ctx) {
       c
     ).map((r) => ({ ...r, ids: JSON.parse(r.ids), answers: {} }));
     const map = new Map(rounds.map((r) => [r.id, r]));
+    for (const row of all("SELECT round,plan FROM lessons WHERE course=?", c)) {
+      map.get(row.round).lesson = JSON.parse(row.plan);
+    }
+    for (const note of all("SELECT round,q,steps,manual FROM practice_notes WHERE course=? AND steps+manual>0", c)) {
+      const r = map.get(note.round);
+      (r.help ??= {})[note.q] = { steps: note.steps, manual: note.manual };
+    }
     for (const a of all(
-      "SELECT a.* FROM answers a JOIN rounds r ON r.id=a.round WHERE r.course=? ORDER BY a.seq",
+      "SELECT a.*,n.steps+n.manual AS hints,n.at FROM answers a JOIN rounds r ON r.id=a.round LEFT JOIN practice_notes n ON n.round=a.round AND n.q=a.q WHERE r.course=? ORDER BY a.seq",
       c
     )) {
       map.get(a.round).answers[a.q] = {
         seq: a.seq,
+        at: a.at,
+        hints: a.hints || 0,
         value: JSON.parse(a.value),
         correct: a.correct === null ? null : !!a.correct,
         checks: JSON.parse(a.checks ?? "null")
@@ -1482,7 +1606,7 @@ function openStore(dir, ctx) {
           run(`DELETE FROM material_copies WHERE target=? OR source_version IN
             (SELECT v.id FROM versions v JOIN docs d ON d.id=v.doc WHERE d.course=?)`, c2, c2);
           run("DELETE FROM versions WHERE doc IN (SELECT id FROM docs WHERE course=?)", c2);
-          for (const table of ["bot_imports", "rounds", "papers", "questions", "docs", "sample_rules", "learner_profiles", "knowledge_maps", "topic_explanations", "question_dialogue", "review_schedule", "bookmarks", "project_lifecycle"])
+          for (const table of ["bot_imports", "practice_notes", "lessons", "rounds", "papers", "questions", "docs", "sample_rules", "learner_profiles", "knowledge_maps", "topic_explanations", "question_dialogue", "review_schedule", "bookmarks", "project_lifecycle"])
             run("DELETE FROM " + table + " WHERE course=?", c2);
           run("DELETE FROM courses WHERE id=?", c2);
         }
@@ -1799,6 +1923,7 @@ function openStore(dir, ctx) {
       }
       case "fillBank":
         return expandBank(c, p, signal, onProgress, commit);
+      case "practiceVariant":
       case "bankVariant": {
         const existing = records(c).questions;
         const base = required(existing.find((q) => q.id === p.q), "\u672C\u9879\u76EE\u627E\u4E0D\u5230\u8BE5\u9898");
@@ -1813,7 +1938,13 @@ function openStore(dir, ctx) {
         }, signal);
         return commit(() => {
           if (records(c).questions.some((q) => norm(q.stem) === norm(rows[0].stem))) throw Error("\u9898\u5E72\u91CD\u590D\uFF0C\u8BF7\u91CD\u8BD5");
-          return { id: saveQuestions(c, rows)[0] };
+          const id = saveQuestions(c, rows)[0];
+          if (p.action === "practiceVariant") {
+            const round = start(c, "", "\u540C\u8003\u70B9\u68C0\u9A8C \xB7 " + base.topic, "variant", [id]);
+            run("INSERT INTO lessons VALUES(?,?,?)", c, round, json({ topic: base.topic, started: Date.now() }));
+            return { id, round };
+          }
+          return { id };
         });
       }
       case "drawBank":
@@ -1895,11 +2026,9 @@ function openStore(dir, ctx) {
       case "retry":
       case "strengthen": {
         const state = records(c);
-        const paper = required(
-          state.papers.find((r) => r.id === p.paper) || !p.paper && state.papers[0],
-          "\u8BF7\u5148\u751F\u6210\u8BD5\u5377"
-        );
-        let ids = paper.ids, title = paper.title;
+        const paper = p.paper ? state.papers.find((r) => r.id === p.paper) : state.papers[0];
+        if (p.paper || p.action === "start") required(paper, "\u8BF7\u5148\u751F\u6210\u8BD5\u5377");
+        let ids = paper?.ids, title = paper?.title;
         if (p.action === "retry") {
           ids = state.mistakes.filter((m) => m.pending && (!p.topic || p.topic === m.topic)).map((m) => m.id);
           title = "\u9519\u9898\u91CD\u7EC3";
@@ -1913,14 +2042,14 @@ function openStore(dir, ctx) {
           );
           ids = state.questions.filter((q) => q.topic === topic && !done.has(q.id)).map((q) => q.id).slice(0, 3);
           if (!ids.length) {
-            const base = state.questions.find((q) => q.topic === topic);
+            const base = required(state.questions.find((q) => q.topic === topic), "\u672C\u9879\u76EE\u627E\u4E0D\u5230\u8BE5\u8003\u70B9");
             const originPaper = state.papers.find((s) => s.ids.includes(base?.id)) || paper;
-            const content = base ? questionContent(c, base, originPaper.config) : contents(c, originPaper.config);
+            const content = questionContent(c, base, originPaper?.config ?? sourceConfig([base]));
             const matching = new Set(
               state.questions.filter((q) => q.topic === topic).map((q) => q.source.key)
             );
             let sources = content.sources.filter((s) => matching.has(s.key));
-            if (!sources.length && base) sources = contents(c, sourceConfig([base])).sources;
+            if (!sources.length) sources = contents(c, sourceConfig([base])).sources;
             const rows = await generate2(
               c,
               {
@@ -1937,7 +2066,7 @@ function openStore(dir, ctx) {
               id: commit(
                 () => start(
                   c,
-                  originPaper.id,
+                  originPaper?.id ?? "",
                   title,
                   p.action,
                   saveQuestions(c, rows)
@@ -1946,8 +2075,56 @@ function openStore(dir, ctx) {
             };
           }
         }
-        return { id: start(c, paper.id, title, p.action, ids) };
+        return { id: start(c, paper?.id ?? "", title, p.action, ids) };
       }
+      case "topicPractice":
+        return commit(() => {
+          const state = records(c);
+          const topic = required(coaching({ ...state, dueIds: dueQuestions(c) }).byTopic.get(p.topic), "\u672C\u9879\u76EE\u627E\u4E0D\u5230\u8BE5\u8003\u70B9");
+          const unfinished2 = state.rounds.find((r) => r.mode === "topicPractice" && r.lesson?.topic === topic.topic && r.ids.some((id2) => r.answers[id2]?.correct == null));
+          if (unfinished2) return { id: unfinished2.id };
+          const ids = topic.rows.slice(0, 3).map((q) => q.id);
+          const id = start(c, "", "\u8003\u70B9\u7EC3\u4E60 \xB7 " + topic.topic, p.action, ids);
+          run("INSERT INTO lessons VALUES(?,?,?)", c, id, json({ topic: topic.topic, started: Date.now() }));
+          return { id };
+        });
+      case "daily":
+      case "weekly":
+        return commit(() => {
+          const plan = coaching({ ...records(c), dueIds: dueQuestions(c) })[p.action];
+          required(plan, "\u6682\u65E0\u53EF\u7528\u7684\u4E13\u9879\u7EC3\u4E60");
+          if (plan.round) return { id: plan.round };
+          const { ids, ...info } = plan;
+          const title = (p.action === "daily" ? "\u6BCF\u65E5\u4E13\u9879" : "\u6BCF\u5468\u5C0F\u6D4B") + " \xB7 " + info.topic;
+          const id = start(c, "", title, p.action, ids);
+          run("INSERT INTO lessons VALUES(?,?,?)", c, id, json({ ...info, started: Date.now() }));
+          return { id };
+        });
+      case "hint":
+        return commit(() => {
+          const row = one("SELECT ids FROM rounds WHERE course=? AND id=? AND mode='daily'", c, p.round);
+          const ids = row ? JSON.parse(row.ids) : [];
+          const answers = new Map(all("SELECT q,correct FROM answers WHERE round=?", p.round).map((a) => [a.q, a.correct]));
+          const current = ids.find((id) => answers.get(id) == null);
+          if (!current || p.q !== current || answers.has(current)) throw Error("\u4EC5\u53EF\u4E3A\u5F53\u524D\u672A\u63D0\u4EA4\u7684\u4E13\u9879\u9898\u8BB0\u5F55\u63D0\u793A");
+          const note = one("SELECT steps,manual FROM practice_notes WHERE round=? AND q=?", p.round, current);
+          const { steps = 0, manual = 0 } = note || {};
+          if (p.manual !== true) {
+            if (current === ids.at(-1)) throw Error("\u72EC\u7ACB\u68C0\u9A8C\u4E0D\u63D0\u4F9B\u63D0\u793A");
+            const q = JSON.parse(one("SELECT data FROM questions WHERE course=? AND id=?", c, current).data);
+            if (steps >= prompts(q).length) throw Error("\u5DF2\u770B\u5B8C\u6240\u6709\u63D0\u793A");
+          }
+          const help = { steps: steps + Number(p.manual !== true), manual: manual + Number(p.manual === true) };
+          run(
+            "INSERT OR REPLACE INTO practice_notes(course,round,q,steps,manual) VALUES(?,?,?,?,?)",
+            c,
+            p.round,
+            current,
+            help.steps,
+            help.manual
+          );
+          return help;
+        });
       case "toggleBookmark": {
         required(one("SELECT id FROM questions WHERE id=? AND course=?", p.q, c), "\u9898\u76EE\u4E0D\u5B58\u5728");
         return commit(() => {
@@ -1995,12 +2172,20 @@ function openStore(dir, ctx) {
           );
           function updateSchedule(isCorrect) {
             const now = Date.now();
+            run(
+              "INSERT INTO practice_notes(course,round,q,at) VALUES(?,?,?,?) ON CONFLICT(round,q) DO UPDATE SET at=excluded.at",
+              c,
+              p.round,
+              p.q,
+              now
+            );
+            const { hints } = one("SELECT steps+manual AS hints FROM practice_notes WHERE round=? AND q=?", p.round, p.q);
             const prev = one("SELECT reps,interval_days,ease FROM review_schedule WHERE course=? AND q=?", c, p.q);
             const prevReps = prev?.reps ?? 0;
             const prevInterval = prev?.interval_days ?? 0;
             const prevEase = prev?.ease ?? 2.3;
             let reps, intervalDays, ease, dueAt;
-            if (!isCorrect) {
+            if (!isCorrect || hints) {
               reps = 0;
               intervalDays = 0;
               ease = Math.max(1.3, prevEase - 0.2);
@@ -2015,13 +2200,15 @@ function openStore(dir, ctx) {
           }
           function receipt() {
             const a = one(
-              "SELECT * FROM answers WHERE round=? AND q=?",
+              "SELECT a.*, n.at,n.steps+n.manual AS hints FROM answers a LEFT JOIN practice_notes n ON n.round=a.round AND n.q=a.q WHERE a.round=? AND a.q=?",
               p.round,
               p.q
             );
             return {
               dueIds: dueQuestions(c),
               seq: a.seq,
+              at: a.at,
+              hints: a.hints || 0,
               value: JSON.parse(a.value),
               correct: a.correct === null ? null : !!a.correct,
               checks: JSON.parse(a.checks ?? "null")

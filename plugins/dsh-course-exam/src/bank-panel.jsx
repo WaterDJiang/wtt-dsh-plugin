@@ -2,6 +2,7 @@ import { useId, useMemo, useState } from 'react';
 import { defaultDraw, expansionCounts, expansionPlan, validPattern, inventory } from './bank.mjs';
 import { inferCounts, types, validCounts } from './exam.mjs';
 import { Btn } from './controls.jsx';
+import { Cover, Recent, ReviewLinks } from './study-desk.jsx';
 import { FollowUp, Source } from './practice.jsx';
 
 function pattern(sample) {
@@ -35,7 +36,7 @@ function initialDraw(course, state, stock) {
   return counts;
 }
 
-export function ExamStart({ course, state, act, enterRound, finish, setup }) {
+export function ExamStart({ course, state, act, enterRound, finish, setup, scores, enter, records, review, attempt }) {
   const stock = inventory(state.questions);
   const [counts, setCounts] = useState(() => initialDraw(course, state, stock));
   const total = Object.values(counts).reduce((a, b) => a + b, 0);
@@ -48,20 +49,39 @@ export function ExamStart({ course, state, act, enterRound, finish, setup }) {
     if (startNow) await enterRound(result.round);
     else await finish(result.id);
   });
-  return <section className="ex-box ex-exam-start ex-stack">
-    <h2>抽题考试</h2>
-    {state.questions.length ? <>
-      <p className="ex-metric"><strong>{total}</strong> 题</p>
-      <p>{Object.keys(types).filter((t) => counts[t] > 0).map((t) => types[t] + ' ' + counts[t] + ' 题').join('　·　')}</p>
-      <div><Btn primary disabled={!ready} onClick={() => draw(true)}>开始考试</Btn></div>
-      <details open={customize} onToggle={(e) => setCustomize(e.currentTarget.open)}><summary>自定义组卷</summary>
-        <div className="ex-stack"><CountFields counts={counts} setCounts={setCounts} stock={stock} />
-          <small>{!validCounts(counts) ? '每卷限 1–60 题，请输入非负整数。' : missing.length ? missing.map((t) => types[t] + '缺 ' + (counts[t] - stock[t]) + ' 题').join(' · ') : '优先抽取历次考试中出现较少的题目。'}</small>
-          <div><Btn disabled={!ready} onClick={() => draw(false)}>只生成试卷</Btn></div>
+  const unfinished = state.rounds.find(r => r.mode === 'start' && !scores.get(r.id).complete);
+  const resume = unfinished && !customize;
+  const breakdown = Object.keys(types).filter(t => counts[t] > 0).map(t => types[t] + ' ' + counts[t]).join('　');
+  if (!state.questions.length) return <Cover>
+    <h2>准备第一场考试</h2>
+    <Btn primary onClick={setup}>{state.docs.some(d => d.role === 'course' && d.markdown.trim()) ? '去题库生成题目' : '去知识库导入课程'}</Btn>
+    <button type="button" className="ex-cover-link" onClick={records}>试卷与记录</button>
+  </Cover>;
+  return <div className="ex-stack">
+    <div className="ex-desk">
+      <Cover>
+        <small>{resume ? '上次未完成' : '抽题考试'}</small>
+        <h2>{resume ? unfinished.title : total + ' 题自测'}</h2>
+        <p>{resume ? '已完成 ' + scores.get(unfinished.id).graded + ' / ' + unfinished.ids.length + ' 题' : breakdown || '请选择题型和数量'}</p>
+        <div className="ex-actions">
+          {resume ? <Btn primary onClick={() => enter(unfinished)}>继续考试</Btn> :
+            <Btn primary disabled={!ready} onClick={() => draw(true)}>开始考试</Btn>}
+          <button type="button" aria-expanded={customize} className="ex-cover-link" onClick={() => setCustomize(!customize)}>
+            {customize ? '收起设置' : resume ? '另开一卷' : '自定义组卷'}
+          </button>
         </div>
-      </details>
-    </> : <><p>题库暂无题目。</p><div><Btn primary onClick={setup}>{state.docs.some((d) => d.role === 'course' && d.markdown.trim()) ? '去题库生成题目' : '去知识库导入课程'}</Btn></div></>}
-  </section>;
+      </Cover>
+      <ReviewLinks state={state} go={review} due={() => attempt('dueReview')} />
+    </div>
+    {customize && <section className="ex-box ex-stack">
+      <CountFields counts={counts} setCounts={setCounts} stock={stock} />
+      <div className="ex-row">
+        <small aria-live="polite">{!validCounts(counts) ? '每卷限 1–60 题，题数须为非负整数。' : missing.length ? missing.map(t => types[t] + '缺 ' + (counts[t] - stock[t]) + ' 题').join(' · ') : '共 ' + total + ' 题，优先抽取较少练过的题目。'}</small>
+        <Btn disabled={!ready} onClick={() => draw(false)}>只生成试卷</Btn>
+      </div>
+    </section>}
+    <Recent state={state} scores={scores} enter={enter} records={records} start={id => attempt('start', id)} />
+  </div>;
 }
 
 export function BankPanel({ state, act, model, refresh, library }) {

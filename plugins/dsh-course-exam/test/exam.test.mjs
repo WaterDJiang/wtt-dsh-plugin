@@ -694,6 +694,13 @@ test('项目题库增量至百题，分批恢复、原文变式、抽卷轮换�
   const v = (await act('state')).questions.find((r)=>r.id===variant.id);
   assert.equal(v.type,'judge');assert.equal(v.topic,q.topic);assert.equal(v.source.key,q.source.key);
   assert.notEqual(v.stem,q.stem);
+  const practice = await act('practiceVariant', {q:q.id,type:'judge'});
+  const updated = await act('state');
+  const practiceRound = updated.rounds.find(r => r.id === practice.round);
+  assert.equal(practiceRound.lesson.topic, q.topic);
+  assert.deepEqual(practiceRound.ids,[practice.id]);
+  assert.notEqual(practice.id,variant.id);
+  assert.equal(updated.questions.find(x => x.id === practice.id).source.key,q.source.key);
   assert.deepEqual((await act('state')).papers.find((p)=>p.id===orig.id).ids,before.ids);
   await assert.rejects(act('drawBank',{counts:{...counts,essay:1}}),/议论需要/);
   const other=await call('create',{name:'OPC'});

@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
+import { prompts } from './coaching.mjs';
 import { types } from './exam.mjs';
 import { Btn } from './controls.jsx';
 import { CourseMarkdown } from './markdown.jsx';
@@ -60,16 +61,16 @@ export function FollowUp({ q, round, act }) {
       setPending(false);
     }
   }
-  async function send() {
-    if (pending || !draft.trim() || !turns) return;
+  async function send(message = draft.trim()) {
+    if (pending || !message || !turns) return;
     setPending(true);
     setError('');
     try {
       const answer = await act.call('followUp', {
-        q: q.id, round, message: draft.trim(), after: turns.at(-1)?.turn ?? 0,
+        q: q.id, round, message, after: turns.at(-1)?.turn ?? 0,
       });
       setTurns([...turns, answer]);
-      setDraft('');
+      if (message === draft.trim()) setDraft('');
     } catch (e) {
       setError(e.message);
     } finally {
@@ -96,6 +97,7 @@ export function FollowUp({ q, round, act }) {
           {error && <div role="alert" className="ex-actions">
             <span>{error}</span><Btn onClick={load}>刷新对话</Btn>
           </div>}
+          {turns && <Btn disabled={pending} onClick={() => send('请按读题、提取已知条件、逐步推理、检验结论四步拆解本题。指出最容易误读的限制词，结合我的作答解释卡点，最后给一句下次可用的自问。')}>AI 分步拆题</Btn>}
           {turns && <textarea ref={input} aria-label="追问本题" placeholder={turns.length ? '继续追问…' : '对这道题还有什么疑问？'}
             rows={2} maxLength={1000} value={draft} readOnly={pending}
             onChange={(e) => setDraft(e.target.value)}
@@ -107,7 +109,7 @@ export function FollowUp({ q, round, act }) {
             }} />}
           <div className="ex-actions" role="status">
             {pending && <small>{turns && draft.trim() ? '正在查阅课程并回答…' : '正在读取对话…'}</small>}
-            {turns && <Btn primary disabled={pending || !draft.trim()} onClick={send}>发送</Btn>}
+            {turns && <Btn primary disabled={pending || !draft.trim()} onClick={() => send()}>发送</Btn>}
           </div>
         </div>}
       </div>
@@ -121,6 +123,9 @@ export function Question({
   q,
   round,
   saved,
+  mode,
+  help,
+  hint,
   act,
   profile,
   bookmarked,
@@ -131,10 +136,26 @@ export function Question({
   position,
   total,
   points,
+  reviewing,
 }) {
   const [value, setValue] = useState(q.type === 'essay' ? '' : []),
     [checks, setChecks] = useState(q.rubric.map(() => false));
   const selection = saved?.value ?? value;
+  const guided = mode === 'daily' && position < total - 1;
+  const steps = help?.steps || 0;
+  const manual = help?.manual || 0;
+  const heading = useRef(null);
+  const feedback = useRef(null);
+  useEffect(() => {
+    heading.current?.focus({ preventScroll: true });
+  }, []);
+  useEffect(() => {
+    if (!saved || reviewing) return;
+    const el = feedback.current;
+    const panel = el?.closest('.wtt-exam');
+    if (panel && el.getBoundingClientRect().top > panel.getBoundingClientRect().bottom - 230)
+      el.scrollIntoView({ block: 'start' });
+  }, [saved, reviewing]);
   const differences = [];
   if (saved && q.type === 'multi' && !saved.correct) {
     const missing = q.answer.filter((i) => !selection.includes(i));
@@ -149,6 +170,11 @@ export function Question({
       if (e.target?.closest?.('.ex-follow, [contenteditable]')) return;
       if (e.key === 'Enter' && e.target?.closest?.('button, a, summary')) return;
       const tag = e.target?.tagName;
+      if (tag === 'INPUT' && e.target.name === 'ex-answer' && e.key === 'Enter' && !saved && value.length) {
+        e.preventDefault();
+        submit(value);
+        return;
+      }
       if (tag === 'TEXTAREA' || tag === 'INPUT' || tag === 'SELECT') return;
       if (!saved && q.type !== 'essay') {
         const key = e.key.toUpperCase();
@@ -178,18 +204,25 @@ export function Question({
   }, [q, saved, value, submit, next]);
 
   return (
-    <section className="ex-box ex-question">
+    <section className="ex-box ex-question ex-solving">
+      <div className="ex-progress-track" role="progressbar" aria-label="答题进度" aria-valuemin={0} aria-valuemax={total}
+        aria-valuenow={position + Number(saved?.correct != null)}>
+        <div className="ex-progress-fill" style={{ width: (position + Number(saved?.correct != null)) * 100 / total + '%' }} />
+      </div>
       <div className="ex-row">
-        <small className="ex-num">
-          第 {position + 1} / {total} 题　·　{types[q.type]}题　·　已得 {points} / 100 分
-        </small>
+        <div className="ex-actions">
+          <b className="ex-kicker">{types[q.type]}题</b>
+          <small>第 {position + 1} / {total} 题{reviewing && '　回看'}</small>
+        </div>
         {onToggleBookmark && (
           <Btn onClick={onToggleBookmark}>
             {bookmarked ? '★ 已收藏' : '☆ 收藏'}
           </Btn>
         )}
       </div>
-      <h2>{q.stem}</h2>
+      {mode === 'daily' && <b className="ex-kicker">{guided ? '引导练习 · 共 8 分钟' : '独立检验 · 4 分钟'}</b>}
+      {mode === 'weekly' && <b className="ex-kicker">每周小测 · 独立作答</b>}
+      <h2 tabIndex={-1} ref={heading}>{q.stem}</h2>
       {q.type === 'essay' ? (
         <textarea
           aria-label="你的作答"
@@ -233,33 +266,32 @@ export function Question({
                   )
                 }
               />
-              <span>
-                {String.fromCharCode(65 + i)}. {o}
-              </span>
+              <span className="ex-letter">{String.fromCharCode(65 + i)}</span>
+              <span>{o}</span>
               {tag && <b>{tag}</b>}
             </label>
           );
         })
       )}
-      {!saved ? (
-        <Btn
-          primary
-          disabled={
-            !value.length || (typeof value === 'string' && !value.trim())
-          }
-          onClick={() => submit(value)}
-        >
-          提交本题
-        </Btn>
-      ) : (
-        <div className="ex-feedback" aria-live="polite">
+      {!saved && mode === 'daily' && <div className="ex-coach-note" aria-live="polite">
+        {prompts(q).slice(0, steps).map((text,i) => <p key={i}>{i+1}. {text}</p>)}
+        <div className="ex-actions">
+          {guided && steps < prompts(q).length &&
+            <Btn onClick={() => hint(false)}>{steps ? '下一条提示' : '给我一点提示'}</Btn>}
+          <Btn onClick={() => hint(true)}>记录陪练提示 +1</Btn>
+          <small>{steps + manual ? '已用 ' + (steps + manual) + ' 次提示' : '使用提示后答对仍需独立复习'}</small>
+        </div>
+      </div>}
+      {saved && (
+        <div ref={feedback} className="ex-feedback" aria-live="polite">
           <h3 className={saved.correct === false && q.type !== 'essay' ? 'ex-incorrect' : ''}>
             {q.type === 'essay'
               ? '参考答案'
               : saved.correct
-                ? '答对了'
+                ? saved.hints ? '提示后答对' : mode === 'daily' ? '独立答对' : '答对了'
                 : ['回答错误', ...differences].join(' · ')}
           </h3>
+          {!!saved.hints && <p>本题使用 {saved.hints} 次提示，已安排独立复习。</p>}
           {saved.correct === false && q.type !== 'essay' && (
             <p>你的答案　{letters(selection)}　·　已加入错题集</p>
           )}
@@ -269,16 +301,6 @@ export function Question({
               : '正确答案　' + letters(q.answer)}
           </p>
           <p>{q.explanation}</p>
-          <Source q={q} act={act} />
-          <FollowUp q={q} round={round} act={act} />
-          <TopicExplainer
-            topic={q.topic || '本题知识点'}
-            questionId={q.id}
-            sourceKeys={q.source?.key ? [q.source.key] : []}
-            profile={profile}
-            act={act}
-            compact
-          />
           {q.type === 'essay' && (
             <>
               <h4>自评已覆盖的要点</h4>
@@ -295,24 +317,39 @@ export function Question({
                   {s}
                 </label>
               ))}
-              {saved.correct === null ? (
-                <Btn primary onClick={() => self(checks)}>
-                  保存自评
-                </Btn>
-              ) : (
-                <p>
-                  {saved.correct ? '要点已全部覆盖' : '未覆盖要点已列入复习'}
-                </p>
+              {saved.correct !== null && (
+                <p>{saved.correct ? '要点已全部覆盖' : '未覆盖要点已列入复习'}</p>
               )}
             </>
           )}
-          {saved.correct !== null && (
-            <Btn primary onClick={next}>
-              {position + 1 === total ? '查看练习结果' : '下一题'}
-            </Btn>
-          )}
+          <Source q={q} act={act} />
+          <div className="ex-help-tools">
+          <FollowUp q={q} round={round} act={act} />
+          <TopicExplainer
+            topic={q.topic || '本题知识点'}
+            questionId={q.id}
+            sourceKeys={q.source?.key ? [q.source.key] : []}
+            profile={profile}
+            act={act}
+            compact
+          />
+          </div>
         </div>
       )}
+      <div className="ex-solve-bar">
+        <small>{!saved && q.type === 'multi' ? '已选 ' + value.length + ' 项，全部选对才得分' :
+          saved?.correct === null ? '请对照要点自评' : '已得 ' + points + ' / 100 分'}</small>
+        {!saved ? (
+          <Btn primary disabled={!value.length || (typeof value === 'string' && !value.trim())}
+            onClick={() => submit(value)}>提交本题</Btn>
+        ) : saved.correct === null ? (
+          <Btn primary onClick={() => self(checks)}>保存自评</Btn>
+        ) : (
+          <Btn primary onClick={next}>
+            {position + 1 === total ? '查看练习结果' : '下一题'}
+          </Btn>
+        )}
+      </div>
     </section>
   );
 }

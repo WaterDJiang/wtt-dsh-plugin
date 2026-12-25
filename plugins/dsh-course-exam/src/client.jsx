@@ -3,6 +3,9 @@ import { Btn } from './controls.jsx';
 import { BankPanel, ExamStart } from './bank-panel.jsx';
 import { Imports, Composer } from './materials.jsx';
 import { CourseMarkdown } from './markdown.jsx';
+import { DailyPanel, Example, LessonResult } from './coaching.jsx';
+import { coaching } from './coaching.mjs';
+import { AnswerSheet } from './study-desk.jsx';
 import { Question, Source } from './practice.jsx';
 import { ProfileBar, LearningMapPanel } from './learning-map.jsx';
 import { MODEL_BATCH_SIZE, types, progress, roundScore } from './exam.mjs';
@@ -73,6 +76,12 @@ function App({ ctx, useMobile, useDocumentPortal, botTarget }) {
     }
   });
   const lock = useRef(false);
+  const panelRef = useRef(null);
+  const focused = ['quiz','example','result'].includes(page);
+  const [reviewing, setReviewing] = useState(false);
+  useEffect(() => {
+    panelRef.current?.scrollTo(0, 0);
+  }, [page, tab, examView, reviewView, rid, pos, course]);
   const run = async (fn) => {
     if (lock.current) return;
     lock.current = true;
@@ -89,8 +98,8 @@ function App({ ctx, useMobile, useDocumentPortal, botTarget }) {
     }
   };
   const call = (action, fields = {}) => {
-    const generating = ['generate', 'fillBank', 'bankVariant'].includes(action) || (action === 'reusePaper' && fields.mode === 'fresh');
-    if ((generating || ['dialogue', 'followUp'].includes(action) || (action === 'drawBank' && fields.startNow)) && state?.hostVersion !== manifest.version)
+    const generating = ['generate', 'fillBank', 'bankVariant', 'practiceVariant'].includes(action) || (action === 'reusePaper' && fields.mode === 'fresh');
+    if ((generating || ['dialogue', 'followUp', 'daily', 'weekly', 'hint', 'topicPractice'].includes(action) || (action === 'drawBank' && fields.startNow)) && state?.hostVersion !== manifest.version)
       throw Error('桌面出题服务仍在运行旧版。请完全退出 DSH 后重新打开，再生成试卷。');
     const large = generating && Object.values(fields.counts ?? {}).reduce((a, b) => a + b, 0) > MODEL_BATCH_SIZE;
     return api(action, { course, selection, ...fields }, large || action === 'fillBank' ? setGenerationStatus : undefined);
@@ -135,7 +144,7 @@ function App({ ctx, useMobile, useDocumentPortal, botTarget }) {
   useEffect(() => {
     if (!botTarget?.paperId || lock.current || busy || botTarget.ticket === visited.current) return;
     visited.current = botTarget.ticket;
-    if (creating || ['quiz','compose','copyFiles','reuse'].includes(page)) {
+    if (creating || ['quiz','example','compose','copyFiles','reuse'].includes(page)) {
       E('请先完成当前操作，再从小瓦打开试卷。');
       return;
     }
@@ -175,14 +184,22 @@ function App({ ctx, useMobile, useDocumentPortal, botTarget }) {
     P('home');
     E('');
   }
+  const report = tab === '学习' && page === 'home' && state ? coaching(state) : null;
+  function jump(index) {
+    setReviewing(true);
+    I(index);
+    P('quiz');
+  }
   function enter(r) {
-    T('考试');
+    setReviewing(false);
+    T(r.lesson ? '学习' : '考试');
     R(r.id);
     const idx = r.ids.findIndex(
       (id) => !r.answers[id] || r.answers[id].correct === null,
     );
     I(Math.max(0, idx));
-    P(idx < 0 ? 'result' : 'quiz');
+    const showExample = r.lesson?.example && !Object.keys(r.answers).length && !r.help;
+    P(idx < 0 ? 'result' : showExample ? 'example' : 'quiz');
   }
   async function start(action, paper, topic) {
     const { id } = await call(action, { paper, topic });
@@ -202,13 +219,10 @@ function App({ ctx, useMobile, useDocumentPortal, botTarget }) {
         return { ...prev, dueIds: dueIds ?? prev.dueIds, rounds, ...progress(prev.questions, rounds) };
       });
     });
-  const review = round && (
+  const review = round && !round.lesson && (
     <div className="ex-actions">
       <Btn
-        onClick={() => {
-          I(0);
-          P('quiz');
-        }}
+        onClick={() => jump(0)}
       >
         回看本轮
       </Btn>
@@ -250,8 +264,8 @@ function App({ ctx, useMobile, useDocumentPortal, botTarget }) {
       .includes(searchPaper.trim().toLocaleLowerCase()),
   );
   return (
-    <main className="wtt-exam">
-      <header className="ex-head">
+    <main ref={panelRef} className={'wtt-exam' + (focused ? ' ex-focus' : '')}>
+      {!focused && <header className="ex-head">
         <div className="ex-brand">
           <Brand />
           <h1 title={state && `界面 v${manifest.version} · 出题服务 ${state.hostVersion || "旧版"}`}>{displayName}</h1>
@@ -286,7 +300,7 @@ function App({ ctx, useMobile, useDocumentPortal, botTarget }) {
             </Btn>
           )}
         </div>
-      </header>
+      </header>}
       {error && (
         <div className="ex-error" role="alert">
           {error}{' '}
@@ -396,13 +410,18 @@ function App({ ctx, useMobile, useDocumentPortal, botTarget }) {
                   type="button"
                   key={t}
                   aria-current={tab === t ? 'page' : undefined}
-                  onClick={() => nav(t)}
+                  onClick={() => { if (t === '考试') setExamView('开始'); nav(t); }}
                 >
                   {t}
                 </button>
               ))}
-            </nav> : <div className="ex-back"><button type="button" className="ex-link" onClick={() => nav(tab)}>‹ 返回{tab}</button></div>}
-            {tab === '考试' && page === 'home' && <div className="ex-switch" role="group" aria-label="考试功能">
+            </nav> : <div className="ex-back">
+              <button type="button" className="ex-link" onClick={() => reviewing && page === 'quiz' ? P('result') : nav(tab)}>
+                ‹ 返回{reviewing && page === 'quiz' ? '答题卡' : tab}
+              </button>
+              {focused && <small>{catalog.courses.find(c => c.id === course)?.name}</small>}
+            </div>}
+            {tab === '考试' && page === 'home' && examView !== '开始' && <div className="ex-switch" role="group" aria-label="考试功能">
               {['开始', '试卷与记录', '复习'].map((v) => <button type="button" key={v} aria-pressed={examView === v} onClick={() => setExamView(v)}>{v}</button>)}
             </div>}
             {tab === '考试' && examView === '复习' && page === 'home' && <div className="ex-actions ex-review-links">
@@ -503,10 +522,20 @@ function App({ ctx, useMobile, useDocumentPortal, botTarget }) {
                   );
                 })}
               </section>
+            ) : page === 'example' && round ? (
+              <Example q={qs.get(round.lesson.example)} act={act} next={() => P('quiz')} />
             ) : page === 'quiz' && round ? (
               <Question
                 key={rid + ':' + pos}
                 round={rid}
+                mode={round.mode}
+                help={round.help?.[round.ids[pos]]}
+                hint={(manual) => run(async () => {
+                  const q = round.ids[pos];
+                  const help = await call('hint', { round: rid, q, manual });
+                  S(prev => ({ ...prev, rounds: prev.rounds.map(r => r.id === rid ?
+                    { ...r, help: { ...r.help, [q]: help } } : r) }));
+                })}
                 q={qs.get(round.ids[pos])}
                 saved={round.answers[round.ids[pos]]}
                 act={act}
@@ -521,6 +550,7 @@ function App({ ctx, useMobile, useDocumentPortal, botTarget }) {
                 position={pos}
                 total={round.ids.length}
                 points={scores.get(rid).points}
+                reviewing={reviewing}
                 submit={(value) =>
                   mutation('submit', { round: rid, q: round.ids[pos], value })
                 }
@@ -532,38 +562,18 @@ function App({ ctx, useMobile, useDocumentPortal, botTarget }) {
                 }
               />
             ) : page === 'result' && round ? (
-              <section className="ex-box ex-stack">
-                <small>{round.title}</small>
-                <h2>练习结果</h2>
-                <strong className="ex-score">{round.mode === 'start' ? '整卷得分' : '本轮得分'}　{scores.get(rid).points} / 100 分</strong>
-                <p>
-                  客观题答对{' '}
-                  {
-                    round.ids.filter(
-                      (id) =>
-                        qs.get(id).type !== 'essay' &&
-                        round.answers[id]?.correct,
-                    ).length
-                  }{' '}
-                  /{' '}
-                  {round.ids.filter((id) => qs.get(id).type !== 'essay').length}
-                  　·　议论题{' '}
-                  {
-                    round.ids.filter((id) => qs.get(id).type === 'essay').length
-                  }{' '}
-                  道
-                </p>
-                {state.topics.map((t) => (
-                  <div className="ex-row" key={t.topic}>
-                    <b>{t.topic}</b>
-                    <span>新题首答　{pct(t.right, t.first)}</span>
-                  </div>
-                ))}
+              <section className="ex-box ex-stack ex-result">
+                <AnswerSheet round={round} qs={qs} score={scores.get(rid)} jump={jump} />
+                {round.lesson && <LessonResult round={round} qs={qs} act={act} refresh={refresh} enter={enter} back={() => nav('学习')} />}
                 {review}
               </section>
-            ) : tab === '学习' ? (
+            ) : report ? (
+              <div className="ex-stack">
+              {hasCourse || state.questions.length ? <DailyPanel report={report} qs={qs} state={state} attempt={attempt}
+                act={act} refresh={refresh} bank={() => nav('题库')} /> : null}
               <section className="ex-box ex-stack">
-                <LearningMapPanel
+                <LearningMapPanel topicStats={report.byTopic} topics={report.topics}
+                  practiceLocal={topic => attempt('topicPractice', undefined, topic)}
                   key={course}
                   state={state}
                   act={act}
@@ -573,6 +583,7 @@ function App({ ctx, useMobile, useDocumentPortal, botTarget }) {
                   onPracticeTopic={(topic) => attempt('strengthen', undefined, topic)}
                 />
               </section>
+              </div>
             ) : tab === '题库' ? (
               <BankPanel key={course} state={state} act={act} model={modelControl} refresh={refresh}
                 library={() => nav('知识库')} />
@@ -593,6 +604,9 @@ function App({ ctx, useMobile, useDocumentPortal, botTarget }) {
               </section>
             ) : examView === '开始' ? (
               <ExamStart key={course} state={state} course={course} act={act} finish={finishPaper}
+                scores={scores} enter={enter} attempt={attempt}
+                records={() => setExamView('试卷与记录')}
+                review={view => { M('待复习'); setReviewView(view); setExamView('复习'); }}
                 setup={() => nav(hasCourse ? '题库' : '知识库')}
                 enterRound={async (id) => { const updated = await refresh(); enter(updated.rounds.find((r) => r.id === id)); }} />
             ) : examView === '复习' && reviewView === '错题集' ? (
@@ -610,6 +624,8 @@ function App({ ctx, useMobile, useDocumentPortal, botTarget }) {
                 )}
                 <div className="ex-row">
                   <h2>错题集</h2>
+                  {filter === '待复习' && state.mistakes.some(m => m.pending) &&
+                    <Btn primary onClick={() => attempt('retry')}>开始错题重练</Btn>}
                   <select
                     aria-label="订正状态"
                     value={filter}
@@ -632,11 +648,6 @@ function App({ ctx, useMobile, useDocumentPortal, botTarget }) {
                       </small>
                     </div>
                   ))}
-                {state.mistakes.some((m) => m.pending) && (
-                  <Btn primary onClick={() => attempt('retry')}>
-                    开始错题重练
-                  </Btn>
-                )}
               </section>
             ) : examView === '复习' && reviewView === '收藏夹' ? (
               <section className="ex-box ex-stack">

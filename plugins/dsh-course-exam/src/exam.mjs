@@ -295,7 +295,7 @@ export function progress(questions, rounds) {
         retry: 0,
         corrected: 0,
       });
-  for (const { id, correct, mode, seq } of responses) {
+  for (const { id, correct, mode, seq, hints } of responses) {
     const q = byId.get(id);
     if (!q || correct === null) continue;
     const t = topics.get(q.topic);
@@ -315,7 +315,7 @@ export function progress(questions, rounds) {
         id,
         topic: q.topic,
         errors: (prev?.errors || 0) + Number(!correct),
-        pending: !correct,
+        pending: !correct || (!!hints && !!prev?.pending),
         seq,
       });
     }

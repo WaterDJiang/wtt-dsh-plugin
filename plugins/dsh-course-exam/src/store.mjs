@@ -1,3 +1,4 @@
+import { coaching, prompts } from './coaching.mjs';
 import { examProvider } from './bot-bridge.mjs';
 import manifest from '../package.json' with { type: 'json' };
 import { DatabaseSync } from 'node:sqlite';
@@ -100,6 +101,8 @@ export function openStore(dir, ctx) {
     CREATE TABLE IF NOT EXISTS question_dialogue(course TEXT,q TEXT,turn INTEGER,message TEXT NOT NULL,content TEXT NOT NULL,citations TEXT NOT NULL,PRIMARY KEY(course,q,turn));
     CREATE TABLE IF NOT EXISTS review_schedule(course TEXT,q TEXT,reps INTEGER NOT NULL,interval_days REAL NOT NULL,ease REAL NOT NULL,due_at INTEGER NOT NULL,PRIMARY KEY(course,q));
     CREATE TABLE IF NOT EXISTS bookmarks(course TEXT,q TEXT,created_at INTEGER NOT NULL,PRIMARY KEY(course,q));
+    CREATE TABLE IF NOT EXISTS lessons(course TEXT,round TEXT PRIMARY KEY,plan TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS practice_notes(course TEXT,round TEXT,q TEXT,steps INTEGER DEFAULT 0,manual INTEGER DEFAULT 0,at INTEGER,PRIMARY KEY(round,q));
     CREATE TABLE IF NOT EXISTS answers(seq INTEGER PRIMARY KEY,round TEXT,q TEXT,value TEXT,correct INTEGER,checks TEXT,UNIQUE(round,q));`);
   const one = (sql, ...args) => db.prepare(sql).get(...args);
   const all = (sql, ...args) => db.prepare(sql).all(...args);
@@ -158,12 +161,19 @@ export function openStore(dir, ctx) {
       c,
     ).map((r) => ({ ...r, ids: JSON.parse(r.ids), answers: {} }));
     const map = new Map(rounds.map((r) => [r.id, r]));
+    for (const row of all('SELECT round,plan FROM lessons WHERE course=?', c)) {
+      map.get(row.round).lesson = JSON.parse(row.plan);
+    }
+    for (const note of all('SELECT round,q,steps,manual FROM practice_notes WHERE course=? AND steps+manual>0', c)) {
+      const r = map.get(note.round);
+      (r.help ??= {})[note.q] = { steps: note.steps, manual: note.manual };
+    }
     for (const a of all(
-      'SELECT a.* FROM answers a JOIN rounds r ON r.id=a.round WHERE r.course=? ORDER BY a.seq',
+      'SELECT a.*,n.steps+n.manual AS hints,n.at FROM answers a JOIN rounds r ON r.id=a.round LEFT JOIN practice_notes n ON n.round=a.round AND n.q=a.q WHERE r.course=? ORDER BY a.seq',
       c,
     )) {
       map.get(a.round).answers[a.q] = {
-        seq: a.seq,
+        seq: a.seq, at: a.at, hints: a.hints || 0,
         value: JSON.parse(a.value),
         correct: a.correct === null ? null : !!a.correct,
         checks: JSON.parse(a.checks ?? 'null'),
@@ -443,7 +453,7 @@ export function openStore(dir, ctx) {
           run(`DELETE FROM material_copies WHERE target=? OR source_version IN
             (SELECT v.id FROM versions v JOIN docs d ON d.id=v.doc WHERE d.course=?)`, c, c);
           run('DELETE FROM versions WHERE doc IN (SELECT id FROM docs WHERE course=?)', c);
-          for (const table of ['bot_imports', 'rounds', 'papers', 'questions', 'docs', 'sample_rules', 'learner_profiles', 'knowledge_maps', 'topic_explanations', 'question_dialogue', 'review_schedule', 'bookmarks', 'project_lifecycle'])
+          for (const table of ['bot_imports', 'practice_notes', 'lessons', 'rounds', 'papers', 'questions', 'docs', 'sample_rules', 'learner_profiles', 'knowledge_maps', 'topic_explanations', 'question_dialogue', 'review_schedule', 'bookmarks', 'project_lifecycle'])
             run('DELETE FROM ' + table + ' WHERE course=?', c);
           run('DELETE FROM courses WHERE id=?', c);
         }
@@ -771,6 +781,7 @@ export function openStore(dir, ctx) {
       }
       case 'fillBank':
         return expandBank(c, p, signal, onProgress, commit);
+      case 'practiceVariant':
       case 'bankVariant': {
         const existing = records(c).questions;
         const base = required(existing.find((q) => q.id === p.q), '本项目找不到该题');
@@ -782,7 +793,13 @@ export function openStore(dir, ctx) {
         }, signal);
         return commit(() => {
           if (records(c).questions.some((q) => norm(q.stem) === norm(rows[0].stem))) throw Error('题干重复，请重试');
-          return { id: saveQuestions(c, rows)[0] };
+          const id = saveQuestions(c, rows)[0];
+          if (p.action === 'practiceVariant') {
+            const round = start(c, '', '同考点检验 · ' + base.topic, 'variant', [id]);
+            run('INSERT INTO lessons VALUES(?,?,?)', c, round, json({ topic: base.topic, started: Date.now() }));
+            return { id, round };
+          }
+          return { id };
         });
       }
       case 'drawBank':
@@ -864,13 +881,10 @@ export function openStore(dir, ctx) {
       case 'retry':
       case 'strengthen': {
         const state = records(c);
-        const paper = required(
-          state.papers.find((r) => r.id === p.paper) ||
-            (!p.paper && state.papers[0]),
-          '请先生成试卷',
-        );
-        let ids = paper.ids,
-          title = paper.title;
+        const paper = p.paper ? state.papers.find(r => r.id === p.paper) : state.papers[0];
+        if (p.paper || p.action === 'start') required(paper, '请先生成试卷');
+        let ids = paper?.ids,
+          title = paper?.title;
         if (p.action === 'retry') {
           ids = state.mistakes
             .filter((m) => m.pending && (!p.topic || p.topic === m.topic))
@@ -889,17 +903,17 @@ export function openStore(dir, ctx) {
             .map((q) => q.id)
             .slice(0, 3);
           if (!ids.length) {
-            const base = state.questions.find((q) => q.topic === topic);
+            const base = required(state.questions.find(q => q.topic === topic), '本项目找不到该考点');
             const originPaper =
               state.papers.find((s) => s.ids.includes(base?.id)) || paper;
-            const content = base ? questionContent(c, base, originPaper.config) : contents(c, originPaper.config);
+            const content = questionContent(c, base, originPaper?.config ?? sourceConfig([base]));
             const matching = new Set(
               state.questions
                 .filter((q) => q.topic === topic)
                 .map((q) => q.source.key),
             );
             let sources = content.sources.filter((s) => matching.has(s.key));
-            if (!sources.length && base) sources = contents(c, sourceConfig([base])).sources;
+            if (!sources.length) sources = contents(c, sourceConfig([base])).sources;
             const rows = await generate(
               c,
               {
@@ -918,7 +932,7 @@ export function openStore(dir, ctx) {
               id: commit(() =>
                 start(
                   c,
-                  originPaper.id,
+                  originPaper?.id ?? '',
                   title,
                   p.action,
                   saveQuestions(c, rows),
@@ -927,8 +941,51 @@ export function openStore(dir, ctx) {
             };
           }
         }
-        return { id: start(c, paper.id, title, p.action, ids) };
+        return { id: start(c, paper?.id ?? '', title, p.action, ids) };
       }
+      case 'topicPractice':
+        return commit(() => {
+          const state = records(c);
+          const topic = required(coaching({ ...state, dueIds: dueQuestions(c) }).byTopic.get(p.topic), '本项目找不到该考点');
+          const unfinished = state.rounds.find(r => r.mode === 'topicPractice' && r.lesson?.topic === topic.topic &&
+            r.ids.some(id => r.answers[id]?.correct == null));
+          if (unfinished) return { id: unfinished.id };
+          const ids = topic.rows.slice(0, 3).map(q => q.id);
+          const id = start(c, '', '考点练习 · ' + topic.topic, p.action, ids);
+          run('INSERT INTO lessons VALUES(?,?,?)', c, id, json({ topic: topic.topic, started: Date.now() }));
+          return { id };
+        });
+      case 'daily':
+      case 'weekly':
+        return commit(() => {
+          const plan = coaching({ ...records(c), dueIds: dueQuestions(c) })[p.action];
+          required(plan, '暂无可用的专项练习');
+          if (plan.round) return { id: plan.round };
+          const { ids, ...info } = plan;
+          const title = (p.action === 'daily' ? '每日专项' : '每周小测') + ' · ' + info.topic;
+          const id = start(c, '', title, p.action, ids);
+          run('INSERT INTO lessons VALUES(?,?,?)', c, id, json({ ...info, started: Date.now() }));
+          return { id };
+        });
+      case 'hint':
+        return commit(() => {
+          const row = one("SELECT ids FROM rounds WHERE course=? AND id=? AND mode='daily'", c, p.round);
+          const ids = row ? JSON.parse(row.ids) : [];
+          const answers = new Map(all('SELECT q,correct FROM answers WHERE round=?', p.round).map(a => [a.q, a.correct]));
+          const current = ids.find(id => answers.get(id) == null);
+          if (!current || p.q !== current || answers.has(current)) throw Error('仅可为当前未提交的专项题记录提示');
+          const note = one('SELECT steps,manual FROM practice_notes WHERE round=? AND q=?', p.round, current);
+          const { steps = 0, manual = 0 } = note || {};
+          if (p.manual !== true) {
+            if (current === ids.at(-1)) throw Error('独立检验不提供提示');
+            const q = JSON.parse(one('SELECT data FROM questions WHERE course=? AND id=?', c, current).data);
+            if (steps >= prompts(q).length) throw Error('已看完所有提示');
+          }
+          const help = { steps: steps + Number(p.manual !== true), manual: manual + Number(p.manual === true) };
+          run('INSERT OR REPLACE INTO practice_notes(course,round,q,steps,manual) VALUES(?,?,?,?,?)',
+            c, p.round, current, help.steps, help.manual);
+          return help;
+        });
       case 'toggleBookmark': {
         required(one('SELECT id FROM questions WHERE id=? AND course=?', p.q, c), '题目不存在');
         return commit(() => {
@@ -977,12 +1034,15 @@ export function openStore(dir, ctx) {
           );
           function updateSchedule(isCorrect) {
             const now = Date.now();
+            run('INSERT INTO practice_notes(course,round,q,at) VALUES(?,?,?,?) ON CONFLICT(round,q) DO UPDATE SET at=excluded.at',
+              c, p.round, p.q, now);
+            const { hints } = one('SELECT steps+manual AS hints FROM practice_notes WHERE round=? AND q=?', p.round, p.q);
             const prev = one('SELECT reps,interval_days,ease FROM review_schedule WHERE course=? AND q=?', c, p.q);
             const prevReps = prev?.reps ?? 0;
             const prevInterval = prev?.interval_days ?? 0;
             const prevEase = prev?.ease ?? 2.3;
             let reps, intervalDays, ease, dueAt;
-            if (!isCorrect) {
+            if (!isCorrect || hints) {
               reps = 0;
               intervalDays = 0;
               ease = Math.max(1.3, prevEase - 0.2);
@@ -997,13 +1057,13 @@ export function openStore(dir, ctx) {
           }
           function receipt() {
             const a = one(
-              'SELECT * FROM answers WHERE round=? AND q=?',
+              'SELECT a.*, n.at,n.steps+n.manual AS hints FROM answers a LEFT JOIN practice_notes n ON n.round=a.round AND n.q=a.q WHERE a.round=? AND a.q=?',
               p.round,
               p.q,
             );
             return {
               dueIds: dueQuestions(c),
-              seq: a.seq,
+              seq: a.seq, at: a.at, hints: a.hints || 0,
               value: JSON.parse(a.value),
               correct: a.correct === null ? null : !!a.correct,
               checks: JSON.parse(a.checks ?? 'null'),

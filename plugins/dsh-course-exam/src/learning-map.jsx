@@ -33,7 +33,7 @@ export function ProfileBar({ profile, act, refresh }) {
         </select>
         <input
           aria-label="自定义需求补充"
-          placeholder="选填：如“三年级孩子，喜欢恐龙”或“非技术财务人员”"
+          placeholder="选填：年级、教材版本、常错点或学习目标"
           value={note}
           maxLength={300}
           onChange={(e) => { setNote(e.target.value); setSavedHint(false); }}
@@ -113,16 +113,39 @@ export function TopicExplainer({ topic, questionId, sourceKeys, profile, act, co
 }
 
 function masteryBadge(stat) {
-  if (!stat || !stat.first) return { status: 'idle', label: '○ 未开始', cls: 'ex-badge-idle' };
-  const rate = stat.right / stat.first;
+  if (!stat || !stat.practiced) return { status: 'idle', label: '○ 未开始', cls: 'ex-badge-idle' };
+  const rate = stat.independent / stat.practiced;
   if (rate >= 0.8) return { status: 'good', label: `✓ 已掌握 · ${Math.round(rate * 100)}%`, cls: 'ex-badge-good' };
   return { status: 'warn', label: `● 待巩固 · ${Math.round(rate * 100)}%`, cls: 'ex-badge-warn' };
 }
 
-export function LearningMapPanel({ state, act, model, refresh, onImport, onPracticeTopic }) {
+function LocalTopics({ topics, state, practice }) {
+  const [search, setSearch] = useState('');
+  const [limit, setLimit] = useState(5);
+  const pending = new Set(state.rounds.filter(r => r.mode === 'topicPractice' &&
+    r.ids.some(id => r.answers[id]?.correct == null)).map(r => r.lesson?.topic));
+  const rows = topics.filter(t => t.topic.toLowerCase().includes(search.trim().toLowerCase()));
+  return <div className="ex-topic-list">
+    {topics.length > 5 && <input aria-label="搜索考点" type="search" placeholder="搜索考点" value={search}
+      onChange={e => { setLimit(5); setSearch(e.target.value); }} />}
+    {!rows.length && <small>没找到匹配的考点，换个关键词试试。</small>}
+    {rows.slice(0, limit).map(t => <div className="ex-history" key={t.topic}>
+      <div>
+        <b>{t.topic}</b>
+        <small>{t.rows.length} 道题　{t.pending ? '待订正' : t.assisted ? '需独立复习' :
+          t.practiced ? '独立答对 ' + t.independent + ' / ' + t.practiced + ' 道客观题' : '未练客观题'}</small>
+      </div>
+      <Btn aria-label={'练习考点 ' + t.topic} onClick={() => practice(t.topic)}>
+        {pending.has(t.topic) ? '继续练习' : '练 ' + Math.min(t.rows.length, 3) + ' 题'}
+      </Btn>
+    </div>)}
+    {rows.length > limit && <button className="ex-link" type="button" onClick={() => setLimit(limit + 10)}>查看更多考点（剩余 {rows.length-limit}）</button>}
+  </div>;
+}
+
+export function LearningMapPanel({ topicStats, topics, practiceLocal, state, act, model, refresh, onImport, onPracticeTopic }) {
   const hasCourse = state.docs.some((d) => d.role === 'course' && d.markdown.trim());
   const map = state.knowledgeMap;
-  const topicStats = new Map(state.topics.map((t) => [t.topic, t]));
   const questionCountByTopic = new Map();
   for (const q of state.questions) {
     if (q.topic) questionCountByTopic.set(q.topic, (questionCountByTopic.get(q.topic) || 0) + 1);
@@ -137,13 +160,12 @@ export function LearningMapPanel({ state, act, model, refresh, onImport, onPract
     <div className="ex-stack">
       <div className="ex-row">
         <div>
-          <h2>学习地图</h2>
-          <small>按单元梳理知识点，先听懂再微练，掌握度与考试记录自动联动</small>
+          <h2>{!map && topics.length ? '按考点练习' : '学习地图'}</h2>
+          <small>{map ? '按已练客观题最近一次独立答对的比例计算掌握度' : topics.length ? '共 ' + topics.length + ' 个考点，薄弱项优先' : '按课程梳理考点，逐个讲解和练习'}</small>
         </div>
-        <div className="ex-actions">
+        {hasCourse && <div className="ex-actions">
           {model}
           <Btn
-            primary
             disabled={!hasCourse}
             onClick={() =>
               act.run(async () => {
@@ -152,9 +174,9 @@ export function LearningMapPanel({ state, act, model, refresh, onImport, onPract
               })
             }
           >
-            {map ? '重新生成地图' : '生成学习地图'}
+            {map ? '重新生成地图' : 'AI 生成学习地图'}
           </Btn>
-        </div>
+        </div>}
       </div>
       {!hasCourse && (
         <div className="ex-empty">
@@ -162,9 +184,7 @@ export function LearningMapPanel({ state, act, model, refresh, onImport, onPract
           {onImport && <Btn primary onClick={onImport}>去导入课程资料</Btn>}
         </div>
       )}
-      {hasCourse && !map && (
-        <p>点击「生成学习地图」，由模型将当前课程拆解为单元与知识点，并关联你的题库掌握度。</p>
-      )}
+      {!map && topics.length > 0 && <LocalTopics topics={topics} state={state} practice={practiceLocal} />}
       {!!allPoints.length && (
         <div className="ex-mastery-summary" aria-label="课程掌握进度">
           <div className="ex-row">
@@ -179,7 +199,7 @@ export function LearningMapPanel({ state, act, model, refresh, onImport, onPract
         </div>
       )}
       {map?.units?.map((unit, ui) => (
-        <details className="ex-unit" key={ui} open>
+        <details className="ex-unit" key={ui} open={ui === 0}>
           <summary className="ex-unit-head">
             <div>
               <strong>{unit.title}</strong>
