@@ -1597,8 +1597,8 @@
         "en": "WTT Knowledge & Memory"
       },
       "description": {
-        "zh": "导入资料、连接本地 Wiki。按项目检索原文，为 WTT Bot 保存机器人专属记忆和群记忆。",
-        "en": "Import documents and connect a local Wiki. Retrieve project sources and store per-bot or group memories for WTT Bot."
+        "zh": "独立管理 Wiki、文件和结构化资料。按工作区和资料逐条授权给插件，可随时撤销。",
+        "en": "Manage documents, wikis and structured records. Grant and revoke per-plugin access to individual records in each workspace."
       },
       "author": "Wattter (WTT)",
       "homepage": "https://github.com/WaterDJiang/wtt-dsh-plugin/tree/main/plugins/dsh-knowledge",
@@ -1627,6 +1627,19 @@
         "sortKeys": {}
       },
       "versions": [
+        {
+          "version": "0.7.0",
+          "publishTimestamp": 1798216670,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/WaterDJiang/wtt-dsh-plugin",
+            "commit": "3b2bb88c6b0ab9ec98760ba0fbabb5aeaaead376",
+            "path": "plugins/dsh-knowledge"
+          },
+          "engines": {
+            "dsh": ">=0.3.0-rc.2"
+          }
+        },
         {
           "version": "0.6.0",
           "publishTimestamp": 1798083256,
@@ -1727,8 +1740,8 @@
         "en": "WTT Bot"
       },
       "description": {
-        "zh": "小瓦调度机器人与插件，支持私聊和群聊。群主负责分工、核验和交付，可点名成员执行。",
-        "en": "Chat with bots and delegate tasks to plugins. Group owners coordinate members, check results and deliver the work."
+        "zh": "小瓦统筹团队与插件，内置机器人和群记忆。可手动沉淀偏好并引用已授权的结构化资料。",
+        "en": "Coordinate bots and tasks with independent private and group memory. Optionally use approved knowledge records."
       },
       "author": "Wattter (WTT)",
       "homepage": "https://github.com/WaterDJiang/wtt-dsh-plugin/tree/main/plugins/dsh-bot",
@@ -1783,6 +1796,19 @@
         "sortKeys": {}
       },
       "versions": [
+        {
+          "version": "0.30.0",
+          "publishTimestamp": 1798216670,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/WaterDJiang/wtt-dsh-plugin",
+            "commit": "3b2bb88c6b0ab9ec98760ba0fbabb5aeaaead376",
+            "path": "plugins/dsh-bot"
+          },
+          "engines": {
+            "dsh": ">=0.3.0-rc.2"
+          }
+        },
         {
           "version": "0.29.0",
           "publishTimestamp": 1798134637,
