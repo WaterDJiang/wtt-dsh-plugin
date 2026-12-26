@@ -326,7 +326,19 @@ const Post = React.memo(function Post({
         )}
         {row.operations?.map((op, i) => (
           <small key={i}>
-            {op.plugin} · {op.action} · 已返回
+            {op.plugin === 'agents'
+              ? (op.name || '团队') +
+                ' · ' +
+                ({
+                  list_agents: '成员列表',
+                  ask_agent: '咨询',
+                  delegate_agent: '委派',
+                  wait_agent: '结果',
+                  review_result: '复核',
+                  send_agent_message: '返工',
+                }[op.action] || '协作')
+              : op.plugin + ' · ' + op.action}{' '}
+            · 已返回
           </small>
         ))}
         {busy && !row.approval && (

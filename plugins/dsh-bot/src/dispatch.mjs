@@ -90,6 +90,7 @@ export function dispatcher(ctx, settings, services, rules) {
       const a = matches.sort((a, b) => b.name.length - a.name.length)[0]
       if (!a || matches.filter((b) => b.name === a.name).length !== 1)
         throw Error('找不到唯一的助手 @' + token + '，请核对工作区和名称')
+      if (final?.id === a.id && people.includes(a)) continue
       if (
         people.includes(a) &&
         writable(a, kind) &&

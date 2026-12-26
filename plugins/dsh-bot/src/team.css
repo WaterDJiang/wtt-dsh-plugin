@@ -67,8 +67,6 @@
   padding: 10px 12px;
   gap: 8px;
 }
-.wt-layout .wt-head,
-.wt-modal .wt-head,
 .wt-section,
 .wt-row,
 .wt-person,
@@ -85,19 +83,9 @@
   min-width: 0;
   gap: 9px;
 }
-.wt-head,
 .wt-section,
 .wt-form .wt-row {
   justify-content: space-between;
-}
-.wt-head {
-  height: 36px;
-  padding-inline: 9px 1px;
-  flex: none;
-}
-.wt-head strong {
-  font-weight: 600;
-  font-size: 15px;
 }
 .wt-directory {
   display: flex;
@@ -825,20 +813,6 @@
 }
 
 /* 目录与搜索共用一个滚动区域。 */
-.wt-sidebar .wt-head {
-  padding: 0;
-  gap: 5px;
-}
-.wt-sidebar .wt-start {
-  flex: 1;
-  justify-content: flex-start;
-  gap: 8px;
-  height: 34px;
-  background: var(--wt-tint);
-  color: var(--wt-ink);
-  font-weight: 550;
-}
-.wt-sidebar .wt-start:hover { background: var(--wt-hover); }
 .wt-sidebar .wt-search input::placeholder { color: var(--wt-secondary); opacity: 1; }
 .wt-search { display: flex; align-items: center; gap: 2px; flex: none; min-width: 0; }
 .wt-search > :first-child, .wt-search input { width: 100%; min-width: 0; box-sizing: border-box; }
@@ -1140,3 +1114,38 @@
 .wt-turn-task .wt-result[data-chat] {max-height:none;overflow:visible}
 .wt-turn-task .wt-result .wt-text-preview {max-height:min(52vh,560px);overflow:auto}
 .wt-turn-task .wt-result .wt-actions {gap:8px;margin-top:8px}
+
+.wt-earlier {
+  flex: none;
+  min-width: 0;
+  color: var(--wt-secondary);
+}
+.wt-earlier-bar, .wt-transcript-topic {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+.wt-earlier-bar button { gap: 6px; font-size: 12px; color: inherit; }
+.wt-transcript {
+  max-height: min(38vh, 440px);
+  overflow-y: auto;
+  overflow-anchor: none;
+  overscroll-behavior: contain;
+  border-bottom: 1px solid var(--wt-rule);
+  padding: 0 max(16px, (100% - 760px) / 2) 8px;
+  scrollbar-width: thin;
+}
+.wt-transcript-topic {
+  position: sticky;
+  top: 0;
+  background: var(--wt-base);
+  justify-content: space-between;
+  padding: 4px 0;
+  font-size: 13px;
+}
+.wt-transcript-topic span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.wt-transcript-topic button { flex: none; }
+.wt-transcript-line { color: var(--wt-ink); padding: 8px 0; }
+.wt-transcript-line small { color: var(--wt-secondary); margin-left: 10px; }
+.wt-transcript-line div { white-space: pre-wrap; overflow-wrap: anywhere; margin-top: 4px; }

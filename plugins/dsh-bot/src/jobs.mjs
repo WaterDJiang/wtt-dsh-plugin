@@ -10,7 +10,8 @@ import {
   mayDelegate,
 } from './delegation.mjs'
 import { recentChatDraft } from './chat-draft.mjs'
-import { chief } from './team-routing.mjs'
+import { chief, namedRequest } from './team-routing.mjs'
+import { taskKinds } from './profiles.mjs'
 import { routeFor } from './generation.mjs'
 import { dispatcher, operation } from './dispatch.mjs'
 import { orchestrator } from './orchestrator.mjs'
@@ -933,8 +934,18 @@ export function jobs(ctx, db, sessions, services, settings, matchesIM) {
         Number.isSafeInteger(turn)
       if (file && (group || !delegated || file.revision !== live.revision))
         throw Error('会话授权已变化，请重新引用项目背景')
+      const named =
+        !group && !file && !intent && Number.isSafeInteger(turn)
+          ? namedRequest(text, settings.profiles(workspace))
+          : null
+      const assigned =
+        named &&
+        !canvasRequested(text) &&
+        taskKinds(named.bot).includes('writer') &&
+        delegatedText(named.goal)
       const direct =
         file?.task ||
+        (assigned?.kind === 'writer' && assigned) ||
         (!group && Number.isSafeInteger(turn) ? personalTask(sessionId, text, turn, live) : null)
       const batch =
         !group && !file && Number.isSafeInteger(turn) && !canvasRequested(text) && videoBatch(text)
@@ -959,6 +970,15 @@ export function jobs(ctx, db, sessions, services, settings, matchesIM) {
       const chosen =
         (!needsDestination && candidate) ||
         (await coordinator.decide(sessionId, workspace, text, turn, signal, group))
+      if (
+        named &&
+        chosen?.kind === 'writer' &&
+        !chosen.delegation?.previous &&
+        !chosen.questions &&
+        taskKinds(named.bot).includes('writer')
+      ) {
+        chosen.lead = { id: named.bot.id, revision: named.bot.revision }
+      }
       if (!group && chosen?.kind === 'writer' && !chosen.project && !chosen.questions) {
         if (!canvasRequested(chosen.goal) || chosen.delegation?.chatOnly) {
           chosen.chatOnly = true

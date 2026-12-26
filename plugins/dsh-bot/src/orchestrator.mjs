@@ -1,3 +1,4 @@
+import { namedRequest, conversationText } from './team-routing.mjs'
 import { round } from './execution.mjs'
 import { memoryOptOut } from './delegated-memory.mjs'
 import { delegatedConsultation, requestedPrompts } from './delegation.mjs'
@@ -108,7 +109,11 @@ export function orchestrator(ctx, db, settings, services, rules, team) {
       current &&
       !/^(取消|别|停止|不做|不用|算了|先不|换个话题|你好|谢谢)|[?？]$|吗$/.test(current) &&
       (continuation.test(current) ||
-        (!projectCandidate(text) && turn === previous.turn + 1 && current.length <= 700))
+        (!projectCandidate(text) &&
+          turn === previous.turn + 1 &&
+          current.length <= 700 &&
+          !/[@＠]|组织大家|一起讨论|团队研讨|换个任务|新任务/.test(conversationText(current)) &&
+          !namedRequest(current, settings.profiles(workspace))))
     if (!follow && !projectCandidate(text)) {
       if (previous && turn > previous.turn) remove.run(session)
       return

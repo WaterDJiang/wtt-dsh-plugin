@@ -85,7 +85,9 @@ export function conversationText(text) {
 
 function delegation(request, members) {
   const action = request.replace(/^(?:请你?|麻烦你?)?(?:帮我|给我|替我)?\s*/, '')
-  const match = action.match(/^(?:让|请|叫|找|邀请|叫上|交给|安排|委托|转给|派)\s*(.+)$/su)
+  const match = action.match(
+    /^(?:调用|调动|指派|请来|叫上|请|让|叫|找|邀请|交给|安排|委托给?|转给|派)\s*(.+)$/su,
+  )
   if (!match && !/^(?:请|麻烦)/u.test(request)) return []
   const names = (match?.[1] || action).replace(/^一下\s*/, '')
   const selected = []
@@ -101,12 +103,33 @@ function delegation(request, members) {
     rest = rest.slice(1).trimStart()
   }
   if (
-    !/^[，,：: ]*(?:来|一起|各自|分别|帮|给|请|回|评|说|写|做|出|拟|看|审|改|设计|整理|制作|生成|分析|讨论|检查|总结|提供|看看|解释|负责|参与|加入|补充)/u.test(
+    !/^[，,：: ]*(?:来|为|替|按|根据|针对|面向|用|先|负责|创作|撰写|起草|编写|一起|各自|分别|帮|给|请|回|评|说|写|做|出|拟|看|审|改|设计|整理|制作|生成|分析|讨论|检查|总结|提供|看看|解释|负责|参与|加入|补充)/u.test(
       rest,
     )
   )
     return []
   return selected
+}
+
+// 只拆当前用户明确写在句首的单人指派。保留原始正文，避免把引号内的示例当成点名。
+export function namedRequest(text, roster) {
+  const request = text
+    .trim()
+    .replace(/^(?:[@＠]?小瓦[，,、：:\s]*)?(?:请你?|麻烦你?)?(?:帮我|给我|替我)?\s*/u, '')
+  const match = request.match(
+    /^(?:(?:调用|调动|指派|请来|叫上|请|让|叫|找|邀请|交给|安排|委托给?|转给|派)\s*(?:一下)?\s*[@＠]?|[@＠])\s*(.+)$/su,
+  )
+  if (!match) return
+  const bot = [...roster]
+    .sort((a, b) => b.name.length - a.name.length)
+    .find((b) => match[1].startsWith(b.name))
+  if (!bot || bot.id === chief.id) return
+  const goal = match[1]
+    .slice(bot.name.length)
+    .replace(/^[，,：:\s]+/u, '')
+    .replace(/^(?:来|负责)\s*/u, '')
+  if (!goal || /^(?:和|与|、|及)/u.test(goal) || /[@＠]/u.test(goal)) return
+  return { bot, goal }
 }
 
 function specialty(request) {

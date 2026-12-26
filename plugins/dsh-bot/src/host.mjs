@@ -1,8 +1,10 @@
+import { agentGuide } from './agent-link.mjs'
 import { memoryIntent } from './dialogue-memory.mjs'
 import { delegatedText, outlineFileRequest } from './delegation.mjs'
 import { readDelegatedFile } from './delegated-file.mjs'
 import { projectCandidate } from './routes.mjs'
 import { discover } from './capabilities.mjs'
+import { transcriptPage } from './history.mjs'
 import { initRooms } from './team.mjs'
 import { dialogueStyle } from './team-model.mjs'
 import { controller } from './controller.mjs'
@@ -33,6 +35,7 @@ export async function identify(
   capabilities,
   support,
   memory,
+  begin,
 ) {
   const result = await next()
   if (
@@ -120,6 +123,8 @@ export async function identify(
     (await invite?.({ agent, turn, signal }, incoming[0]))
   )
     return { ...result, messages: [] }
+  if (!started && !intent && messages.length === 1 && incoming.length === 1)
+    begin?.(agent, turn, incoming[0], signal)
   const status = started?.error
     ? '团队任务未开始。请告知原因：' + started.error
     : started
@@ -128,7 +133,9 @@ export async function identify(
   const guidance = incoming.length === 1 ? await support?.(agent.id, goal, signal, !!started) : ''
   const text = [
     identity,
+    agentGuide,
     dialogueStyle,
+    '同一个聊天窗口可以处理多件事。用户另交新任务时，按本次目标独立处理，不沿用上一件事的临时要求、对象或操作许可。只有明确接续时才关联对应交付。',
     capabilitiesNow?.delegated &&
       '本会话用户选择全权委托。明确交办的任务，在现有授权和预算内调用合适的机器人、技能和插件，自行决定可逆内容选择并核对完整成品。支持自动模式的技能仅限本次任务使用，合并不可推断的关键事实一次问清。不要假冒本人批准或把问卷当成交付。仍需尊重只讨论、只预览、用户明确保留的审核、不可代理的人工门、新增费用、外发、覆盖删除和权限变更。',
     '记忆操作由宿主回执单独显示。不得以文字声称已记住、已保存或重试保存。只处理剩余问题。',
@@ -215,30 +222,73 @@ export function registry(ctx, db) {
     save.run(sessionId, key)
     return sessionId
   }
+  async function available(key, signal) {
+    const { items } = await ctx.sessionController.list({}, signal)
+    const space = workspaces.get(key)
+    if (!space) throw Error('工作区不可用')
+    const active = new Set(space.sessionIds)
+    for (const id of workspaces.archivedSessionIds) active.delete(id)
+    const live = new Map(
+      items
+        .filter(
+          (item) => active.has(item.sessionId) && !item.parentSessionId && item.cwd === space.path,
+        )
+        .map((item) => [item.sessionId, item]),
+    )
+    return history
+      .all(key)
+      .map((row) => live.get(row.id))
+      .filter(Boolean)
+  }
+
   async function open(key, fresh, signal, preferred) {
-    const workspace = workspaces.get(key)
-    if (!workspace) throw Error('工作区不可用，请重新选择')
-    const ids = history.all(key)
-    if (!fresh && ids.length) {
-      const { items } = await ctx.sessionController.list({}, signal)
-      const archived = new Set(workspaces.archivedSessionIds)
-      const attached = new Set(workspace.sessionIds)
-      const live = new Set(
-        items
-          .filter(
-            (item) =>
-              !archived.has(item.sessionId) &&
-              attached.has(item.sessionId) &&
-              item.cwd === workspace.path,
-          )
-          .map((item) => item.sessionId),
-      )
-      if (live.has(preferred) && ids.some((row) => row.id === preferred)) return preferred
-      const last = ids.find((row) => live.has(row.id))
-      if (last) return last.id
+    if (!workspaces.get(key)) throw Error('工作区不可用，请重新选择')
+    if (!fresh && history.get(key)) {
+      const live = await available(key, signal)
+      const chosen = live.find((item) => item.sessionId === preferred)
+      if (chosen && (!chosen.blank || chosen.running)) return chosen.sessionId
+      const latest = live
+        .filter((item) => !item.blank || item.running)
+        .sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0))[0]
+      const target = latest ?? chosen ?? live[0]
+      if (target) return target.sessionId
     }
     signal.throwIfAborted()
     return create(key)
+  }
+
+  async function earlier(current, target, before, signal) {
+    const key = workspace(current)
+    const valid = () =>
+      key &&
+      current !== target &&
+      workspace(current) === key &&
+      workspace(target) === key &&
+      !isTeam.get(current) &&
+      !isTeam.get(target)
+    const invalid = '只能查看本工作区小瓦未归档的对话'
+    if (!valid()) throw Error(invalid)
+    if (before !== undefined && (!Number.isSafeInteger(before) || before <= 0))
+      throw Error('翻页位置无效')
+    const live = await available(key, signal)
+    if (![current, target].every((id) => live.some((item) => item.sessionId === id)) || !valid())
+      throw Error(invalid)
+    const controller = ctx.sessionController
+    const read = controller.events ?? controller.page
+    if (!read) throw Error('当前 DSH 暂不支持回看，请通过搜索打开原对话')
+    const path = workspaces.get(key).path
+    const page = await read.call(
+      controller,
+      {
+        address: { kind: 'session', sessionId: target },
+        maxMessages: 16,
+        ...(before === undefined ? {} : { beforeSeq: before }),
+      },
+      signal,
+    )
+    signal.throwIfAborted()
+    if (!valid() || workspaces.get(key).path !== path) throw Error(invalid)
+    return transcriptPage(page, before)
   }
   const lookup = workspace
   const groups = db.prepare(
@@ -294,7 +344,8 @@ export function registry(ctx, db) {
     },
     createRoom,
     workspace,
-    async run({ action, workspace = '', sessionId, recent }, signal) {
+    async run({ action, workspace = '', sessionId, recent, target, before }, signal) {
+      if (action === 'earlier') return earlier(sessionId, target, before, signal)
       if (action === 'owns' && typeof sessionId === 'string') {
         const key = lookup(sessionId)
         return { owned: !!key, workspace: key }
@@ -355,6 +406,8 @@ export function apply(ctx) {
   const hub = controller(ctx, db, sessions, undefined, local)
   hub.startLearning()
   ctx.inject(['tools'], (c) => c.effect(() => c.tools.register(hub.services.plugins.tool)))
+  ctx.inject(['tools'], (c) => c.effect(() => c.tools.register(hub.agentTool)))
+  ctx.on('agent/turn-stopping', hub.stopping)
   ctx.provide('wttBotSessions', { owns: sessions.owns, allowsStep: hub.allowsStep })
   ctx.provide('wttBotReceiverV1', hub.receiver)
   const { register, list, execute } = hub.operations
@@ -391,6 +444,7 @@ export function apply(ctx) {
         },
         hub.support,
         hub.services.memory,
+        hub.begin,
       ),
     { prepend: true },
   )
@@ -442,7 +496,9 @@ export function apply(ctx) {
               ![null, 'same-origin', 'none'].includes(req.headers.get('sec-fetch-site')))
           )
             return Response.json({ error: '请从 WTT Bot 本机界面操作' }, { status: 403 })
-          const actor = ['entry', 'init', 'list', 'new', 'open', 'owns'].includes(input.action)
+          const actor = ['entry', 'init', 'list', 'new', 'open', 'owns', 'earlier'].includes(
+            input.action,
+          )
             ? sessions
             : hub
           const result = await actor.run(input, req.signal)

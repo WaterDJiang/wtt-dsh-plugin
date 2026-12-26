@@ -405,6 +405,9 @@ export function controller(ctx, db, sessions, skillHome, local) {
     dispatch: tasks.dispatch,
     allowsStep: tasks.allowsStep,
     invite: chats.invite,
+    begin: chats.begin,
+    stopping: chats.stopping,
+    agentTool: chats.agentTool,
     receiver: channel.bridge,
     restore: im.restore,
     startLearning() {

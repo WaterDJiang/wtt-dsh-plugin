@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { conversations, dayLabel } from '../src/history.mjs'
+import { conversations, dayLabel, transcriptPage } from '../src/history.mjs'
 
 test('历史使用会话摘要，隔离空白、子会话、其他目录、未登记和已移出项', () => {
   const keys = [
@@ -75,4 +75,38 @@ test('冷启动只在目录确认会话后恢复，超时解除订阅', async ()
   assert.equal(listeners.size, 0)
   await assert.rejects(waitForSession(sessions, 'missing', 10), /暂时无法打开/)
   assert.equal(listeners.size, 0)
+})
+
+test('旧消息翻页只返回正文，隐藏工具、内部消息、思考和替换事件，拒绝无进展的游标', () => {
+  const record = (seq, type, data, surfaceOp = 'append') => ({
+    event: { seq, time: 123, type, data, surfaceOp },
+  })
+  const content = [
+    { type: 'thinking', text: '内部推理' },
+    { type: 'text', text: '正文' },
+    { type: 'tool-call', text: '工具' },
+  ]
+  const user = { source: { kind: 'user' }, content }
+  const records = [
+    record(10, 'turn/start', {}),
+    record(11, 'user/message', user),
+    record(12, 'user/message', { content, source: { kind: 'system' } }),
+    record(13, 'assistant/message', { message: { content } }),
+    record(14, 'assistant/message', { message: { content } }, 'replace'),
+    record(15, 'tool/result', user),
+  ]
+  const page = { records, hasMore: true }
+  assert.deepEqual(transcriptPage(page, 16), {
+    next: 10,
+    messages: [
+      { seq: 11, time: 123, user: true, text: '正文' },
+      { seq: 13, time: 123, user: false, text: '正文' },
+    ],
+  })
+  assert.throws(() => transcriptPage(page, 10), /无法继续读取/)
+  assert.throws(() => transcriptPage({ records: [], hasMore: true }), /无法继续读取/)
+  content[1].text = '长'.repeat(17000)
+  const last = transcriptPage({ records, hasMore: false })
+  assert.equal(last.next, null)
+  assert.equal(last.messages[0].text, '长'.repeat(16000) + '…（完整内容见原对话）')
 })

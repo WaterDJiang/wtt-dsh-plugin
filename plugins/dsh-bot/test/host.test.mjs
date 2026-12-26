@@ -134,3 +134,64 @@ test('小瓦优先恢复最近访问的旧会话，跨区、改目录或归档�
   assert.deepEqual(bot.conversationIds('a'), [second])
   assert.notEqual(await enter(second, 'new'), second)
 })
+
+test('小瓦跳过旧版空白入口，保留显式选择和运行中的会话，不重复创建', async (t) => {
+  const { bot, items, open } = harness(t)
+  const first = await open('a')
+  const latest = await open('a', 'new')
+  const empty = await open('a', 'new')
+  const entry = async (recent) =>
+    (await bot.run({ action: 'entry', workspace: 'a', recent }, new AbortController().signal)).sessionId
+  items[1].updatedAt = 1
+  items[2].updatedAt = 2
+  Object.assign(items[3], { blank: true, updatedAt: 3 })
+  assert.equal(await entry(empty), latest)
+  assert.equal(await open('a'), latest)
+  assert.equal(await entry(first), first)
+  items[3].running = true
+  assert.equal(await entry(empty), empty)
+  items[3].running = false
+  items[1].blank = items[2].blank = true
+  assert.equal(await entry(first), first)
+  assert.equal(items.length, 4)
+})
+
+test('往期正文只读两端均有效的主聊，翻页校验，读取中归档不返回正文', async (t) => {
+  const { bot, ctx, db, items, open, workspaces } = harness(t)
+  const current = await open('a')
+  const old = await open('a', 'new')
+  const other = await open('b')
+  const room = await open('a', 'new')
+  db.prepare("INSERT INTO bot_room VALUES(?, 'dm', '私聊', 'xiaowa', '[]', 1)").run(room)
+  const signal = new AbortController().signal
+  const read = (target, before, sessionId = current) =>
+    bot.run({ action: 'earlier', sessionId, target, before }, signal)
+  const calls = []
+  ctx.sessionController.events = async (req, s) => {
+    assert.equal(s, signal)
+    calls.push(req)
+    return { records: [], hasMore: false }
+  }
+  for (const id of [room, other, 'existing', current, undefined]) {
+    await assert.rejects(read(id), /只能查看/)
+  }
+  await assert.rejects(read(old, undefined, room), /只能查看/)
+  await assert.rejects(read(old, -1), /翻页位置无效/)
+  const row = items.find((item) => item.sessionId === old)
+  row.parentSessionId = current
+  await assert.rejects(read(old), /只能查看/)
+  delete row.parentSessionId
+  row.cwd = '/b'
+  await assert.rejects(read(old), /只能查看/)
+  row.cwd = '/a'
+  assert.equal(calls.length, 0)
+  assert.deepEqual(await read(old, 24), { messages: [], next: null })
+  assert.deepEqual(calls, [
+    { address: { kind: 'session', sessionId: old }, maxMessages: 16, beforeSeq: 24 },
+  ])
+  ctx.sessionController.events = async () => {
+    workspaces.archivedSessionIds.push(old)
+    return { records: [], hasMore: false }
+  }
+  await assert.rejects(read(old), /只能查看/)
+})

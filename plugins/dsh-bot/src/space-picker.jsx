@@ -539,7 +539,7 @@ export function SpacePicker({
                     checked={defaulted}
                     onChange={(e) => makeDefault(e.target.checked)}
                   />
-                  设为新对话默认工作区
+                  设为默认工作区
                 </label>
                 {once && (
                   <Button

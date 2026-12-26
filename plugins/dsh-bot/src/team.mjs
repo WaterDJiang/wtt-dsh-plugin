@@ -1,3 +1,4 @@
+import { agentLink, agentTool, canConsult } from './agent-link.mjs'
 import { memoryIntent } from './dialogue-memory.mjs'
 import { taskFeedback } from './task-feedback.mjs'
 import { recentChatDraft } from './chat-draft.mjs'
@@ -317,6 +318,146 @@ export function team(ctx, db, sessions, services, settings, tasks) {
     }
     return history
   }
+  const links = new WeakMap()
+  function linkFor(session, workspace, room, bot, question, check, onReply, budget) {
+    if (!canConsult(question) && room.type !== 'chief') return
+    const all = botList(workspace)
+    const stamp = scopeKey(room, all)
+    const roster = room.type === 'group' ? membersFor(room, all) : all
+    const verify = () => {
+      check()
+      if (scopeKey(room, botList(workspace)) !== stamp)
+        throw Error('机器人或授权已变化，已停止交接')
+    }
+    return agentLink({
+      roster,
+      owner: bot.id,
+      question,
+      check: verify,
+      budget,
+      async reply(target, request, signal) {
+        const result = await respond(
+          ctx,
+          services,
+          {
+            workspace,
+            bot: target,
+            signal,
+            stage: 'contribute',
+            room: { type: 'group' },
+            chiefStyle:
+              target.id === chief.id && personaPrompt(settings.defaults(workspace).persona, 'team'),
+            checkClaims: true,
+            data: {
+              question,
+              history: [],
+              assignment: request,
+              participants: [{ name: bot.name, role: bot.kind }],
+            },
+          },
+          () => {},
+          verify,
+        )
+        verify()
+        if (!result.guard && !result.memoryUsed?.length && !result.needsSource)
+          onReply?.(target, result)
+        return result
+      },
+    })
+  }
+  function begin(agent, turn, message, signal) {
+    links.delete(agent)
+    if (
+      !sessions.native(agent.id) ||
+      !valid(turn) ||
+      message?.source?.kind !== 'user' ||
+      !message.source.rpcId ||
+      message.content?.length !== 1 ||
+      message.content[0].type !== 'text'
+    )
+      return
+    const session = agent.id,
+      workspace = sessions.workspace(session)
+    const question = message.content[0].text
+    if (
+      !workspace ||
+      (!canConsult(question) && !/团队|成员|助手|机器人|[Aa]gent/.test(question)) ||
+      memoryIntent(question)
+    )
+      return
+    const rows = []
+    const check = () => {
+      guard(session, workspace)
+      if (links.get(agent)?.turn !== turn || !sessions.native(session))
+        throw Error('本轮委托已结束')
+    }
+    const link = linkFor(
+      session,
+      workspace,
+      { type: 'chief', revision: 0, session },
+      chief,
+      question,
+      check,
+      (bot, result) => {
+        rows.push({
+          bot: bot.id,
+          name: bot.name,
+          created: Date.now(),
+          stage: 'contribute',
+          status: 'done',
+          ...result,
+        })
+      },
+    )
+    links.set(agent, { turn, link, rows, rpc: message.source.rpcId })
+    signal?.addEventListener(
+      'abort',
+      () => {
+        if (links.get(agent)?.turn === turn) links.delete(agent)
+      },
+      { once: true },
+    )
+  }
+  async function stopping({ agent, turn, signal }) {
+    const state = links.get(agent)
+    if (!state || state.turn !== turn) return
+    const { link, rows, rpc } = state
+    try {
+      if (!link.used) {
+        const events = agent.session.snapshotEvents()
+        const start = events.findLastIndex((e) => e.type === 'turn/start' && e.data.turn === turn)
+        const eventsNow = start === -1 ? [] : events.slice(start + 1)
+        if (eventsNow.some((e) => e.type === 'tool/result')) return
+        const last = eventsNow.findLast(
+          (e) => e.type === 'assistant/message' && e.surfaceOp === 'append',
+        )
+        const text = last?.data.message.content
+          .filter((c) => c.type === 'text')
+          .map((c) => c.text)
+          .join('\n')
+        if (text && /[@＠]/.test(text)) await link.relay(text, signal)
+      }
+    } catch (e) {
+      if (!signal.aborted)
+        rows.push({
+          bot: chief.id,
+          name: chief.name,
+          created: Date.now(),
+          stage: 'answer',
+          status: 'error',
+          error: String(e.message).slice(0, 200),
+        })
+    } finally {
+      links.delete(agent)
+      if (!closed && !signal.aborted && rows.length && sessions.native(agent.id))
+        db.prepare('INSERT OR IGNORE INTO bot_invite VALUES(?,?,?,?)').run(
+          agent.id,
+          turn,
+          rpc,
+          JSON.stringify(rows),
+        )
+    }
+  }
   async function invite({ agent, turn, signal }, message) {
     if (
       !valid(turn) ||
@@ -378,6 +519,7 @@ export function team(ctx, db, sessions, services, settings, tasks) {
       save()
       return true
     }
+    const budget = { left: 8 }
     const participants = plan.selected.map((b) => ({ name: b.name, role: b.kind }))
     const data = {
       room: {
@@ -405,6 +547,19 @@ export function team(ctx, db, sessions, services, settings, tasks) {
           {
             workspace,
             pluginContext: { session, agent, group: true },
+            agents:
+              !plan.together &&
+              plan.selected.length === 1 &&
+              linkFor(
+                session,
+                workspace,
+                { ...room, session },
+                bot,
+                question,
+                check,
+                undefined,
+                budget,
+              ),
             room: { type: 'group' },
             bot,
             chiefStyle: bot === chief && personaPrompt(persona, 'team'),
@@ -1201,6 +1356,7 @@ export function team(ctx, db, sessions, services, settings, tasks) {
       question: intent?.task || text,
       receipts: channel || plan.invited || scope.guest ? '' : tasks.report(session),
     }
+    const linkBudget = { left: 8 }
     const canRelay =
       localGroup &&
       !plan.together &&
@@ -1266,6 +1422,16 @@ export function team(ctx, db, sessions, services, settings, tasks) {
                     readOnly: !!details.relay || !!plan.together,
                   }
                 : null,
+            agents:
+              !channel &&
+              !quote &&
+              !scope.guest &&
+              !work &&
+              !intent &&
+              stage === 'answer' &&
+              !plan.together &&
+              plan.selected.length === 1 &&
+              linkFor(session, workspace, room, bot, text, validate, undefined, linkBudget),
             memoryInput: !!intent,
             sharedSession:
               !channel && !plan.invited && !scope.guest && room.type === 'group' ? session : null,
@@ -1905,6 +2071,9 @@ export function team(ctx, db, sessions, services, settings, tasks) {
     run,
     close,
     invite,
+    begin,
+    stopping,
+    agentTool: agentTool(links),
     discussion,
     busy: () => live.size > 0,
     restoringMember: (workspace, id) => restoring.get(workspace)?.members.includes(id),

@@ -10,7 +10,7 @@ import {
 import { Glyph, Face, rememberWorkspace, recentConversation, Management } from './entry.jsx'
 import { chief, limit, membersFor, validateGroup } from './team-routing.mjs'
 import { taskPanel, panels } from './routes.mjs'
-import { Conversations } from './conversations.jsx'
+import { Conversations, EarlierMessages } from './conversations.jsx'
 import { Chat, Invitations } from './team-chat.jsx'
 
 function GroupForm({ initial, roster, submit, remove, hasDraft, close }) {
@@ -239,7 +239,6 @@ function DeletedGroups({ groups, restore, close }) {
 
 function Directory({
   history,
-  fresh,
   data,
   current,
   pick,
@@ -350,23 +349,6 @@ function Directory({
     )
   return (
     <>
-      <div className="wt-head">
-        <Button
-          size="sm"
-          className="wt-start"
-          onClick={() => {
-            search(null)
-            fresh()
-          }}
-          disabled={disabled}
-        >
-          <Glyph name="add" size={17} />
-          新建对话
-        </Button>
-        <Button size="sm" aria-label="收起团队" title="收起团队" onClick={close}>
-          <Panel size={17} />
-        </Button>
-      </div>
       <div className="wt-search">
         <Input
           aria-label="搜索对话和团队"
@@ -384,7 +366,18 @@ function Directory({
             }
           }}
         />
-        {searching && (
+        {!searching ? (
+          <Button
+            data-modal-autofocus=""
+            size="sm"
+            variant="ghost"
+            aria-label="收起团队"
+            title="收起团队"
+            onClick={close}
+          >
+            <Panel size={17} />
+          </Button>
+        ) : (
           <Button
             size="sm"
             variant="ghost"
@@ -686,16 +679,15 @@ function Team({
       fail(e.message)
     }
   }
-  async function select(bot, target, fresh = false) {
+  async function select(bot, target) {
     if (busy) return
     show(null)
     if (target?.session === sessionId || (bot?.id === chief.id && !room)) return
     fail('')
     lock(true)
     try {
-      const result = fresh
-        ? await api('new', { workspace })
-        : bot?.id === chief.id
+      const result =
+        bot?.id === chief.id
           ? await api('open', { workspace, recent: recentConversation(workspace) })
           : target
             ? { workspace, sessionId: target.session }
@@ -758,7 +750,6 @@ function Team({
     <Directory
       key={workspace}
       history={{ ctx, api, sessionId, workspace, activate, dismiss: () => show(null) }}
-      fresh={() => select(null, null, true)}
       {...{ data, read, current: room, pick: select, disabled: busy }}
       close={() => (modal ? show(null) : toggle(true))}
       create={() => show('create')}
@@ -852,6 +843,12 @@ function Team({
         ) : (
           <>
             {!sidebar && data && <div className="wt-opener">{trigger}</div>}
+            {data.conversations?.length > 1 && (
+              <EarlierMessages
+                {...{ ctx, sessionId, api, workspace, activate }}
+                ids={data.conversations}
+              />
+            )}
             <Invitations.Provider value={{ sessionId, data, call, open, api, reload }}>
               {children}
             </Invitations.Provider>
