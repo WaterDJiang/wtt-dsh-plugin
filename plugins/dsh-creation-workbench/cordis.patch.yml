@@ -64,7 +64,6 @@
                   thresholdRatio: 0.65
                   retainRatio: 0.25
                   maxTokens: 4096
-                  compactionRetries: 0
               - id: compact-command
                 name: '@deepseek-ai/dsh-command-compact'
               - id: prune

@@ -21337,7 +21337,8 @@ function registry(ctx, db) {
     const workspace2 = workspaces.get(key3);
     if (!workspace2) throw Error("\u5DE5\u4F5C\u533A\u4E0D\u53EF\u7528\uFF0C\u8BF7\u91CD\u65B0\u9009\u62E9");
     const agents = ctx.get?.("agents");
-    if (!agents?.create || !workspace2.attachSession)
+    const sessionData = agents?.createFromData && ctx.get("sessionData");
+    if (!workspace2.attachSession || (agents?.createFromData ? !sessionData?.create : !agents?.create))
       throw Error("\u5BBF\u4E3B\u4E0D\u652F\u6301\u72EC\u7ACB\u56E2\u961F\u4F1A\u8BDD\uFF0C\u8BF7\u5347\u7EA7 DSH");
     const sessionId = randomUUID12(), time = Date.now();
     const seed = [
@@ -21348,7 +21349,8 @@ function registry(ctx, db) {
       },
       { type: "turn/end", data: { turn: 1, reason: { kind: "completed" } } }
     ].map((e, seq) => ({ ...e, seq, time }));
-    const handle = await agents.create({ sessionId, meta: { cwd: workspace2.path }, seed, signal });
+    const meta = { cwd: workspace2.path };
+    const handle = agents.createFromData ? await agents.createFromData(await sessionData.create(sessionId, meta, { seed, signal }), { signal }) : await agents.create({ sessionId, meta, seed, signal });
     await handle.dispose();
     await workspace2.attachSession(sessionId);
     save.run(sessionId, key3);

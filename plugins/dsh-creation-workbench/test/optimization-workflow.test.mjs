@@ -188,3 +188,11 @@ test('selected local course directory drives dependency checks and clearing it r
   service.applyLocalSkillPaths([]);
   assert.equal(service.creationTypes('outline')[0].available, false);
 });
+
+test('工作台节省上下文预设只传入跨版本兼容的压缩参数', () => {
+  const patch = readFileSync(new URL('../cordis.patch.yml', import.meta.url), 'utf8');
+  const config = patch.match(/name: ['"]?@deepseek-ai\/dsh-compaction-basic['"]?\s+config:\s*\n((?:[ \t]+\w+: [^\n]+\n)+)/)?.[1];
+  assert.ok(config, '缺少压缩模块配置');
+  const values = Object.fromEntries(config.trim().split('\n').map(line => line.trim().split(/:\s*/)));
+  assert.deepEqual(values, { auto: 'true', thresholdRatio: '0.65', retainRatio: '0.25', maxTokens: '4096' });
+});

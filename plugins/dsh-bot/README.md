@@ -1,5 +1,9 @@
 # WTT Bot
 
+## 0.32.1 · DSH 0.4 兼容
+
+在 DSH 0.4 中首次打开微信接待、私聊或群聊时，使用新接口创建会话。已有对话继续沿用。
+
 ## 0.32.0 · 持续对话与机器人协作
 
 - 打开小瓦接着聊，旧版空白对话不再挡住最近的消息。上翻回看往期正文，点「打开原对话」继续原话题。
@@ -325,7 +329,7 @@ dsh plugin --profile desktop add 'github:WaterDJiang/wtt-dsh-plugin#bot-stable&p
 
 | 按需安装 | 支持联动的版本 | 正式分支 |
 | --- | --- | --- |
-| [创作工作台](https://github.com/WaterDJiang/wtt-dsh-plugin/tree/main/plugins/dsh-creation-workbench) | 0.75.0 | workbench-stable |
+| [创作工作台](https://github.com/WaterDJiang/wtt-dsh-plugin/tree/main/plugins/dsh-creation-workbench) | 0.75.1 | workbench-stable |
 | [股票分析](https://github.com/WaterDJiang/wtt-dsh-plugin/tree/main/plugins/dsh-wanalysis) | 0.6.0 | stock-stable |
 | [题库](https://github.com/WaterDJiang/wtt-dsh-plugin/tree/main/plugins/dsh-course-exam) | 0.10.0 | exam-stable |
 | [记忆知识库](https://github.com/WaterDJiang/wtt-dsh-plugin/tree/main/plugins/dsh-knowledge) | 0.6.0 | knowledge-stable |

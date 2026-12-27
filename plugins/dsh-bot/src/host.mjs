@@ -204,7 +204,8 @@ export function registry(ctx, db) {
     const workspace = workspaces.get(key)
     if (!workspace) throw Error('工作区不可用，请重新选择')
     const agents = ctx.get?.('agents')
-    if (!agents?.create || !workspace.attachSession)
+    const sessionData = agents?.createFromData && ctx.get('sessionData')
+    if (!workspace.attachSession || (agents?.createFromData ? !sessionData?.create : !agents?.create))
       throw Error('宿主不支持独立团队会话，请升级 DSH')
     const sessionId = randomUUID(),
       time = Date.now()
@@ -216,7 +217,10 @@ export function registry(ctx, db) {
       },
       { type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } },
     ].map((e, seq) => ({ ...e, seq, time }))
-    const handle = await agents.create({ sessionId, meta: { cwd: workspace.path }, seed, signal })
+    const meta = { cwd: workspace.path }
+    const handle = agents.createFromData
+      ? await agents.createFromData(await sessionData.create(sessionId, meta, { seed, signal }), { signal })
+      : await agents.create({ sessionId, meta, seed, signal })
     await handle.dispose()
     await workspace.attachSession(sessionId)
     save.run(sessionId, key)

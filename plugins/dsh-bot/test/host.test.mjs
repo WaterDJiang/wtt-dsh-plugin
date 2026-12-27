@@ -195,3 +195,39 @@ test('往期正文只读两端均有效的主聊，翻页校验，读取中归�
   }
   await assert.rejects(read(old), /只能查看/)
 })
+
+test('DSH 0.4 专属房间用会话数据创建，失败时不重建或登记', async (t) => {
+  const { ctx, bot, workspaces } = harness(t)
+  const space = workspaces.get('a')
+  const signal = new AbortController().signal
+  space.attachSession = async (id) => space.sessionIds.push(id)
+  let count = 0, disposed = 0
+  const services = {
+    sessionData: {
+      async create(id, meta, options) {
+        count++
+        assert.equal(meta.cwd, space.path)
+        assert.equal(options.signal, signal)
+        assert.deepEqual(options.seed.map((e) => e.type), ['turn/start', 'session/title', 'turn/end'])
+        assert.equal(options.seed[1].data.title, 'WTT · 小瓦 · 微信')
+        return { id }
+      },
+    },
+    agents: {
+      create() { assert.fail('不得用空白会话接口写入历史') },
+      async createFromData(data, options) {
+        assert.equal(options.signal, signal)
+        assert.ok(data.id)
+        return { async dispose() { disposed++ } }
+      },
+    },
+  }
+  ctx.get = (name) => services[name]
+  const id = await bot.createRoom('a', '小瓦 · 微信', signal)
+  assert.equal(disposed, 1)
+  assert.equal(bot.workspace(id), 'a')
+  services.agents.createFromData = async () => { throw Error('挂载失败') }
+  await assert.rejects(bot.createRoom('a', '小瓦 · 微信', signal), /挂载失败/)
+  assert.deepEqual(space.sessionIds, [id])
+  assert.equal(count, 2)
+})
