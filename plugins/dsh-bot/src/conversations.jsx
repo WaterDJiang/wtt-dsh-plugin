@@ -7,7 +7,8 @@ import React, {
   useState,
   useSyncExternalStore,
 } from 'react'
-import { Button, Input, Menu, Modal } from '@deepseek-ai/dsh-client-ui-primitives'
+import { createPortal } from 'react-dom'
+import { Button, Input, MarkdownText, Menu, Modal } from '@deepseek-ai/dsh-client-ui-primitives'
 import { Glyph } from './entry.jsx'
 import { conversations, dayLabel } from './history.mjs'
 
@@ -294,15 +295,16 @@ export function EarlierMessages({ ctx, sessionId, workspace, ids, api, activate 
         .sort((a, b) => b.time - a.time),
     [ids, workspace, spaces, sessions, sessionId],
   )
-  const scope = JSON.stringify(others.map((row) => row.id))
+  const scope = JSON.stringify([workspace, sessionId, ...others.map((row) => row.id)])
   return others.length ? (
     <Transcript key={scope} {...{ api, sessionId, workspace, others, activate }} />
   ) : null
 }
 
 function Transcript({ api, sessionId, workspace, others, activate }) {
-  const bar = useRef(null)
-  const panel = useRef(null)
+  const marker = useRef(null)
+  const [{ mount, view }, connectView] = useState({})
+  const position = useRef(0)
   const request = useRef(null)
   const anchor = useRef(null)
   const [pages, setPages] = useState([])
@@ -312,55 +314,128 @@ function Transcript({ api, sessionId, workspace, others, activate }) {
   const index = first ? first.index + (first.next == null ? 1 : 0) : 0
   const before = first?.next ?? undefined
   const target = others[index]
-  const load = useCallback(async () => {
-    if (!target || request.current) return
-    const abort = (request.current = new AbortController())
-    lock(true)
-    fail('')
-    try {
-      const result = await api('earlier', { sessionId, target: target.id, before }, abort.signal)
-      if (abort.signal.aborted) return
-      const view = panel.current
-      anchor.current = view ? view.scrollHeight - view.scrollTop : 0
-      setPages((old) => [{ index, ...result }, ...old])
-    } catch (e) {
-      if (!abort.signal.aborted) fail(e.message || '读取失败')
-    } finally {
-      if (request.current === abort) {
+  const load = useCallback(
+    async (distance = 0) => {
+      if (!target || request.current) return
+      const abort = (request.current = new AbortController())
+      lock(true)
+      fail('')
+      try {
+        const result = await api('earlier', { sessionId, target: target.id, before }, abort.signal)
+        if (abort.signal.aborted || !mount?.isConnected) return
+        anchor.current = { height: mount.offsetHeight, top: view.scrollTop, distance }
+        setPages((old) => [{ index, ...result }, ...old])
+      } catch (e) {
+        if (!abort.signal.aborted) fail(e.message || '读取失败')
+      } finally {
+        if (request.current === abort) {
+          request.current = null
+          lock(false)
+        }
+      }
+    },
+    [target, api, sessionId, before, index, mount, view],
+  )
+
+  // 只在原生消息列前挂自己的节点。滚动、定位及输入框仍由 DSH 管理。
+  useLayoutEffect(() => {
+    const main = marker.current.parentElement
+    let slot
+    function connect() {
+      if (slot && main.contains(slot) && slot.nextElementSibling?.matches('[data-chat-flow]'))
+        return
+      slot?.remove()
+      const flow = main.querySelector('[data-chat-flow]')
+      if (!flow) return
+      // 0.3 在消息列父节点滚动，0.4 在会话外层滚动。
+      let scroll = flow.parentElement
+      while (
+        scroll &&
+        scroll !== main &&
+        !/^(auto|scroll)$/.test(getComputedStyle(scroll).overflowY)
+      )
+        scroll = scroll.parentElement
+      if (!scroll || scroll === main) return
+      slot = document.createElement('div')
+      flow.before(slot)
+      position.current = scroll.scrollTop
+      connectView({ mount: slot, view: scroll })
+    }
+    connect()
+    const observer = new MutationObserver(connect)
+    observer.observe(main, { childList: true, subtree: true })
+    return () => {
+      observer.disconnect()
+      request.current?.abort()
+      slot?.remove()
+    }
+  }, [])
+
+  useLayoutEffect(() => {
+    const previous = anchor.current
+    if (!view) return
+    if (!previous) {
+      position.current = view.scrollTop
+      return
+    }
+    anchor.current = null
+    // 续页保持阅读位置；在绝对顶部上翻时，将刚才的滚动带入新页。
+    const added = mount.offsetHeight - previous.height
+    const reveal = previous.top <= 1 ? Math.min(added, previous.distance, view.clientHeight / 2) : 0
+    view.scrollTop = previous.top + added - reveal
+    position.current = view.scrollTop
+  }, [pages, mount, view])
+
+  useEffect(() => {
+    if (!view) return
+    function move(delta) {
+      const top = view.scrollTop
+      if (delta < 0 && top <= 48 && !busy && !error) {
+        const history = mount.nextElementSibling?.querySelector('[data-chat-history]')
+        if (
+          history?.querySelector('button:enabled') ||
+          ['loading', 'processing'].includes(history?.dataset.chatHistory)
+        )
+          return
+        load(-delta)
+      }
+      if (
+        delta > 0 &&
+        (first || request.current || error) &&
+        top + view.clientHeight >= view.scrollHeight - 1
+      ) {
+        request.current?.abort()
         request.current = null
+        anchor.current = null
+        setPages([])
         lock(false)
+        fail('')
       }
     }
-  }, [target, api, sessionId, before, index])
-  useLayoutEffect(() => {
-    const view = panel.current
-    if (view && anchor.current !== null) view.scrollTop = view.scrollHeight - anchor.current
-    anchor.current = null
-  }, [pages])
-  useEffect(() => () => request.current?.abort(), [])
-  useEffect(() => {
-    // 原生消息仍有上一页时交还宿主。只响应主动上翻，避免首次渲染和切换会话时读取正文。
-    if (first || error || busy) return
-    const main = bar.current.parentElement
-    function wheel(e) {
-      if (e.deltaY >= 0 || e.ctrlKey) return
-      const flow = main.querySelector('[data-chat-flow]')
-      const scroll = flow?.parentElement
-      if (!scroll?.contains(e.target) || scroll.scrollTop > 1) return
-      const earlier = flow.querySelector('[data-chat-history] button')
-      if (earlier && !earlier.disabled) return
-      load()
+    function scroll() {
+      const delta = view.scrollTop - position.current
+      position.current = view.scrollTop
+      move(delta)
     }
-    main.addEventListener('wheel', wheel, { passive: true })
-    return () => main.removeEventListener('wheel', wheel)
-  }, [load, first, error, busy])
-  function close() {
-    request.current?.abort()
-    request.current = null
-    setPages([])
-    lock(false)
-    fail('')
-  }
+    function wheel(e) {
+      if (!e.ctrlKey && Math.abs(e.deltaY) > Math.abs(e.deltaX)) move(e.deltaY)
+    }
+    function key(e) {
+      if (e.target.closest('input,textarea,[contenteditable=true]')) return
+      if (e.key === 'PageUp') move(-view.clientHeight)
+      if (e.key === 'ArrowUp') move(-40)
+      if (e.key === 'End' || e.key === 'PageDown' || e.key === 'ArrowDown') move(1)
+    }
+    view.addEventListener('scroll', scroll)
+    view.addEventListener('wheel', wheel, { passive: true })
+    view.addEventListener('keydown', key)
+    return () => {
+      view.removeEventListener('scroll', scroll)
+      view.removeEventListener('wheel', wheel)
+      view.removeEventListener('keydown', key)
+    }
+  }, [mount, view, first, load, busy, error])
+
   async function visit(id) {
     if (request.current) return
     const abort = (request.current = new AbortController())
@@ -380,35 +455,21 @@ function Transcript({ api, sessionId, workspace, others, activate }) {
       }
     }
   }
-  return (
-    <section ref={bar} className="wt-earlier" aria-label="小瓦往期消息">
-      <div className="wt-earlier-bar">
-        {target && (
-          <Button size="sm" variant="ghost" disabled={busy} onClick={load}>
-            <Glyph name="history" size={14} />
-            {busy ? '读取中…' : first ? '加载更早消息' : '查看往期消息'}
-          </Button>
-        )}
-        {(first || error || busy) && (
-          <Button size="sm" variant="ghost" onClick={close}>
-            回到当前
-          </Button>
-        )}
-      </div>
-      {error && <div role="alert">{error}</div>}
+  const content = mount && (first || busy || error) && (
+    <section className="wt-earlier" aria-label="小瓦往期消息">
+      {busy && <div role="status">读取中…</div>}
+      {error && (
+        <div role="alert">
+          {error}
+          {target && (
+            <Button size="sm" variant="ghost" onClick={() => load(160)}>
+              重试
+            </Button>
+          )}
+        </div>
+      )}
       {first && (
-        <div
-          className="wt-transcript"
-          ref={panel}
-          tabIndex={0}
-          aria-label="往期消息正文"
-          onWheel={(e) => {
-            if (e.deltaY < 0 && e.currentTarget.scrollTop <= 1 && !e.ctrlKey && !error) load()
-          }}
-          onScroll={(e) => {
-            if (e.currentTarget.scrollTop <= 1 && !busy && !error) load()
-          }}
-        >
+        <div className="wt-transcript" aria-label="往期消息正文">
           {pages.map(({ index, messages }, i) => {
             const row = others[index]
             const end = pages[i + 1]?.index !== index
@@ -423,10 +484,23 @@ function Transcript({ api, sessionId, workspace, others, activate }) {
                   </div>
                 )}
                 {messages.map((m) => (
-                  <div key={m.seq} className="wt-transcript-line">
-                    <strong>{m.user ? '我' : '小瓦'}</strong>
-                    <small>{new Date(m.time).toLocaleString('zh-CN')}</small>
-                    <div>{m.text}</div>
+                  <div key={m.seq} className="wt-transcript-line" data-user={m.user}>
+                    <small>
+                      {m.user ? '我' : '小瓦'} · {new Date(m.time).toLocaleString('zh-CN')}
+                    </small>
+                    {m.user ? (
+                      <div className="wt-bubble">{m.text}</div>
+                    ) : (
+                      <MarkdownText
+                        labels={{
+                          code: { copyLabel: '复制代码', copiedLabel: '已复制' },
+                          footnotes: '注释',
+                        }}
+                        streaming={false}
+                        omitHtml
+                        text={m.text.replace(/!\[/g, '[')}
+                      />
+                    )}
                   </div>
                 ))}
                 {!messages.length && end && <p>此段没有可显示的文字，可打开原对话查看。</p>}
@@ -436,5 +510,11 @@ function Transcript({ api, sessionId, workspace, others, activate }) {
         </div>
       )}
     </section>
+  )
+  return (
+    <>
+      <span hidden ref={marker} />
+      {content && createPortal(content, mount)}
+    </>
   )
 }

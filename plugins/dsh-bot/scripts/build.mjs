@@ -20,7 +20,7 @@ const panel = await build({
   jsx: 'automatic',
   write: false,
   loader: { '.png': 'dataurl' },
-  external: ['react', 'react/jsx-runtime', '@deepseek-ai/dsh-client-ui-primitives'],
+  external: ['react', 'react-dom', 'react/jsx-runtime', '@deepseek-ai/dsh-client-ui-primitives'],
 })
 const css = (
   await Promise.all(['panel', 'team'].map((file) => readFile('src/' + file + '.css', 'utf8')))

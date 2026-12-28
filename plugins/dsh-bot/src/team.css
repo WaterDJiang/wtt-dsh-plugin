@@ -460,10 +460,6 @@
 .wt-reply {
   justify-content: space-between;
 }
-.wt-older {
-  display: flex;
-  margin: auto;
-}
 .wt-foot {
   flex: none;
   position: relative;
@@ -1116,39 +1112,29 @@
 .wt-turn-task .wt-result .wt-actions {gap:8px;margin-top:8px}
 
 .wt-earlier {
-  flex: none;
-  min-width: 0;
+  position: relative;
+  max-width: var(--dsh-chat-content-width, 760px);
+  margin-inline: auto;
   color: var(--wt-secondary);
+  overflow-anchor: none;
 }
-.wt-earlier-bar, .wt-transcript-topic {
+.wt-earlier > [role] { text-align: center; font-size: 13px; }
+.wt-earlier > [role=status] { position: absolute; inset: 0 0 auto; pointer-events: none; }
+.wt-transcript { border-bottom: 1px solid var(--wt-rule); padding-bottom: 12px; }
+.wt-transcript-topic {
   display: flex;
   align-items: center;
-  justify-content: center;
-  gap: 8px;
-}
-.wt-earlier-bar button { gap: 6px; font-size: 12px; color: inherit; }
-.wt-transcript {
-  max-height: min(38vh, 440px);
-  overflow-y: auto;
-  overflow-anchor: none;
-  overscroll-behavior: contain;
-  border-bottom: 1px solid var(--wt-rule);
-  padding: 0 max(16px, (100% - 760px) / 2) 8px;
-  scrollbar-width: thin;
-}
-.wt-transcript-topic {
-  position: sticky;
-  top: 0;
-  background: var(--wt-base);
   justify-content: space-between;
+  gap: 8px;
   padding: 4px 0;
   font-size: 13px;
 }
 .wt-transcript-topic span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .wt-transcript-topic button { flex: none; }
-.wt-transcript-line { color: var(--wt-ink); padding: 8px 0; }
-.wt-transcript-line small { color: var(--wt-secondary); margin-left: 10px; }
-.wt-transcript-line div { white-space: pre-wrap; overflow-wrap: anywhere; margin-top: 4px; }
+.wt-transcript-line { color: var(--wt-ink); padding: 10px 0; overflow-wrap: anywhere; }
+.wt-transcript-line small { display: block; margin-bottom: 6px; color: var(--wt-secondary); }
+.wt-transcript-line[data-user=true] { width: fit-content; max-width: 85%; margin-left: auto; }
+.wt-transcript-line[data-user=true] small { text-align: right; }
 
 .wt-modal.wt-agent-map {
   width: min(520px, 94vw);

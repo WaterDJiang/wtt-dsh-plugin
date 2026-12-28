@@ -68,7 +68,8 @@ function usePosts(call, sessionId, reload, roster, last) {
   const [more, show] = useState(false)
   const loadedEarlier = useRef(false)
   const [version, refresh] = useState(0)
-  const [previous, loading] = useState(false)
+  const paging = useRef(false)
+  const lastTop = useRef(0)
   const scroll = useRef(null),
     pinned = useRef(true),
     anchor = useRef(null)
@@ -161,6 +162,8 @@ function usePosts(call, sessionId, reload, roster, last) {
   function readPosition() {
     const el = scroll.current
     if (!el) return
+    if (el.scrollTop < lastTop.current && el.scrollTop <= 48) older()
+    lastTop.current = el.scrollTop
     pinned.current = el.scrollHeight - el.clientHeight - el.scrollTop < 65
     setAway(!pinned.current)
   }
@@ -187,19 +190,20 @@ function usePosts(call, sessionId, reload, roster, last) {
     return () => observer.disconnect()
   }, [])
   async function older() {
-    if (previous) return
-    loading(true)
+    if (paging.current || !more || !list?.length || error) return
+    paging.current = true
     try {
       const result = await call('history', { before: list[0]?.seq })
       if (!scroll.current) return
       anchor.current = { height: scroll.current.scrollHeight, top: scroll.current.scrollTop }
+      if (scroll.current.scrollTop < 65) pinned.current = false
       loadedEarlier.current = true
       show(result.more)
       update((old) => [...result.items.filter((it) => it.seq < old[0].seq), ...old])
     } catch (e) {
       fail(e.message)
     } finally {
-      loading(false)
+      paging.current = false
     }
   }
   return {
@@ -207,9 +211,7 @@ function usePosts(call, sessionId, reload, roster, last) {
     questions,
     active,
     error,
-    more,
     older,
-    previous,
     sync,
     scroll,
     bottom,
@@ -891,16 +893,17 @@ export function Chat({
         data-away={posts.away}
         ref={posts.scroll}
         onScroll={posts.readPosition}
+        onWheel={(e) => {
+          if (!e.ctrlKey && e.deltaY < 0 && e.currentTarget.scrollTop <= 1) posts.older()
+        }}
+        onKeyDown={(e) => {
+          if (['PageUp', 'ArrowUp'].includes(e.key) && e.currentTarget.scrollTop <= 1) posts.older()
+        }}
         tabIndex={0}
         role="region"
         aria-label="聊天记录"
       >
         <div className="wt-width">
-          {posts.more && (
-            <Button className="wt-older" size="sm" disabled={posts.previous} onClick={posts.older}>
-              加载更早消息
-            </Button>
-          )}
           {!list && !posts.error && <p role="status">正在打开对话…</p>}
           {list && !list.length && !pending && (
             <div className="wt-empty">
