@@ -14405,6 +14405,7 @@ var MODEL_SLOT = "conversation.input.model";
 var noSubscription = () => () => {
 };
 var noSnapshot = () => null;
+var useDraftProjection = (_key, select) => select(void 0);
 var renderDraftModelLabel = (_slot, _props, options) => options?.fallback ?? null;
 function createNativeModelSeat(slots, locale) {
   if (!locale) return void 0;
@@ -14446,6 +14447,7 @@ function NativeModelSelection({ Component, seat, catalog, current, model, loadin
       locked: !onChange,
       available: true,
       directory,
+      useProjection: useDraftProjection,
       useMobile: seat.useMobile,
       useDocumentPortal: seat.useDocumentPortal,
       load: () => {

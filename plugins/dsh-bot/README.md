@@ -1,5 +1,9 @@
 # WTT Bot
 
+## 0.33.1 · DSH 0.4 模型选择
+
+修复机器人管理和记忆复盘中选择「单独设置」后模型列表无法显示的问题。
+
 ## 0.33.0 · 团队能力
 
 - 在「管理 → 团队能力」查看成员的职责、交付类型、优先技能、角色操作和本会话近期任务。群聊协作限当前成员。
@@ -326,7 +330,7 @@
 
 ## 安装和更新
 
-`@wtt/dsh-bot` 0.28.0，DSH 0.3.0-rc.2 起，Node.js 24.19 起。可单独安装，无需 DS Bot。跨插件功能需要在同一个宿主启用相应插件。未安装或版本不支持的功能会提示缺少的能力。制作课件还需要工作台使用的 Python 环境可导入 `python-pptx`。
+`@wtt/dsh-bot` 0.33.1，DSH 0.3.0-rc.2 起，Node.js 24.19 起。可单独安装，无需 DS Bot。跨插件功能需要在同一个宿主启用相应插件。未安装或版本不支持的功能会提示缺少的能力。制作课件还需要工作台使用的 Python 环境可导入 `python-pptx`。
 
 退出桌面应用后执行对应命令，再打开 DSH。更新时使用同一分支。也可以在 DSH「发现」中添加 [WTT 市场索引](https://raw.githubusercontent.com/WaterDJiang/wtt-dsh-plugin/main/market/index.json)，按版本安装。
 
@@ -334,11 +338,11 @@
 dsh plugin --profile desktop add 'github:WaterDJiang/wtt-dsh-plugin#bot-stable&path:/plugins/dsh-bot'
 ```
 
-| 按需安装 | 支持联动的版本 | 正式分支 |
+| 按需安装 | 本次验证版本 | 正式分支 |
 | --- | --- | --- |
-| [创作工作台](https://github.com/WaterDJiang/wtt-dsh-plugin/tree/main/plugins/dsh-creation-workbench) | 0.75.1 | workbench-stable |
-| [股票分析](https://github.com/WaterDJiang/wtt-dsh-plugin/tree/main/plugins/dsh-wanalysis) | 0.6.0 | stock-stable |
-| [题库](https://github.com/WaterDJiang/wtt-dsh-plugin/tree/main/plugins/dsh-course-exam) | 0.10.0 | exam-stable |
-| [记忆知识库](https://github.com/WaterDJiang/wtt-dsh-plugin/tree/main/plugins/dsh-knowledge) | 0.6.0 | knowledge-stable |
+| [创作工作台](https://github.com/WaterDJiang/wtt-dsh-plugin/tree/main/plugins/dsh-creation-workbench) | 0.75.2 | workbench-stable |
+| [股票分析](https://github.com/WaterDJiang/wtt-dsh-plugin/tree/main/plugins/dsh-wanalysis) | 0.6.1 | stock-stable |
+| [题库](https://github.com/WaterDJiang/wtt-dsh-plugin/tree/main/plugins/dsh-course-exam) | 0.13.1 | exam-stable |
+| [记忆知识库](https://github.com/WaterDJiang/wtt-dsh-plugin/tree/main/plugins/dsh-knowledge) | 0.7.0 | knowledge-stable |
 
 [全部安装命令与更新说明](https://github.com/WaterDJiang/wtt-dsh-plugin#长期安装与更新)

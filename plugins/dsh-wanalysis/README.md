@@ -2,6 +2,10 @@
 
 # WTT 股票分析
 
+## 0.6.1 · DSH 0.4 模型选择
+
+修复新建或编辑指标时策略生成模型菜单无法显示的问题。
+
 ## 0.6.0 · Agent 调用
 
 WTT Bot 0.18.0 可查询本地快照、财务和指标，管理自选。联网更新、模型调用及保存策略逐次确认。
@@ -89,7 +93,7 @@ npm pack --ignore-scripts
 将生成的 `.tgz` 复制到目标电脑。在安装包所在目录执行下方命令（文件名以实际生成的为准）。Web 版将 `desktop` 换为 `web`。
 
 ```sh
-dsh plugin --profile desktop add "$PWD/wtt-dsh-wanalysis-0.6.0.tgz"
+dsh plugin --profile desktop add "$PWD/wtt-dsh-wanalysis-0.6.1.tgz"
 ```
 
 ### 安装后第一次打开

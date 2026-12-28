@@ -3300,6 +3300,7 @@ var import_jsx_runtime4 = require("react/jsx-runtime");
 var slot = "conversation.input.model";
 var noop = () => () => {
 };
+var useDraftProjection = (_key, select) => select(void 0);
 function ModelControl({ ctx, useMobile, useDocumentPortal, selection, choose: choose2, load }) {
   const Menu3 = (0, import_react4.useSyncExternalStore)(
     (fn) => ctx.slots.subscribe(slot, fn),
@@ -3343,6 +3344,7 @@ function ModelControl({ ctx, useMobile, useDocumentPortal, selection, choose: ch
         available: true,
         locked: false,
         directory,
+        useProjection: useDraftProjection,
         useMobile,
         useDocumentPortal,
         load: reload,

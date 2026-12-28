@@ -2670,6 +2670,7 @@ var import_jsx_runtime11 = require("react/jsx-runtime");
 var slot = "conversation.input.model";
 var noop = () => () => {
 };
+var useDraftProjection = (_key, select) => select(void 0);
 function ModelControl({ ctx, useMobile, useDocumentPortal, selection, defaultModel, choose, load }) {
   const Menu = (0, import_react7.useSyncExternalStore)(
     (fn) => ctx.slots.subscribe(slot, fn),
@@ -2713,6 +2714,7 @@ function ModelControl({ ctx, useMobile, useDocumentPortal, selection, defaultMod
         available: true,
         locked: false,
         directory,
+        useProjection: useDraftProjection,
         useMobile,
         useDocumentPortal,
         load: reload,
@@ -2733,7 +2735,7 @@ function ModelControl({ ctx, useMobile, useDocumentPortal, selection, defaultMod
 // package.json
 var package_default = {
   name: "@wtt/dsh-course-exam",
-  version: "0.13.0",
+  version: "0.13.1",
   private: true,
   description: "\u628A\u8BB2\u4E49\u548C\u53EF\u9009\u6837\u9898\u505A\u6210\u9898\u5E93\uFF0C\u6309\u9700\u62BD\u5377\u3001\u7EED\u8003\u3001\u590D\u4E60\u9519\u9898\u3002\u5BF9\u7167\u539F\u6587\u770B AI \u8BB2\u89E3\uFF0C\u5207\u6362\u8BB2\u6CD5\u3001\u56DE\u770B\u65E7\u7248\uFF0C\u4E5F\u80FD\u56F4\u7ED5\u5355\u9898\u7EE7\u7EED\u8FFD\u95EE\u3002",
   type: "module",

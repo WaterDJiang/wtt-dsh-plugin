@@ -7,6 +7,8 @@ import './model-selection.css'
 const MODEL_SLOT = 'conversation.input.model'
 const noSubscription = () => () => {}
 const noSnapshot = () => null
+// DSH 0.4 的原生菜单读取 agentTeam，独立草稿不绑定聊天会话。
+const useDraftProjection = (_key, select) => select(undefined)
 const renderDraftModelLabel = (_slot, _props, options) => options?.fallback ?? null
 
 export function createNativeModelSeat(slots, locale) {
@@ -48,6 +50,7 @@ function NativeModelSelection({ Component, seat, catalog, current, model, loadin
   }
   return <div className="wcc-native-model-selection">
     <Component locked={!onChange} available directory={directory}
+      useProjection={useDraftProjection}
       useMobile={seat.useMobile} useDocumentPortal={seat.useDocumentPortal}
       load={() => { if (!loading) void onRefresh?.() }} select={select}
       t={seat.t} resolveText={seat.resolveText} renderSlot={renderDraftModelLabel} />

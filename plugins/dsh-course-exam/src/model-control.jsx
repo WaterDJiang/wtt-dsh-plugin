@@ -7,6 +7,8 @@ import React, {
 } from 'react';
 const slot = 'conversation.input.model';
 const noop = () => () => {};
+// DSH 0.4 的原生菜单读取 agentTeam，独立草稿不绑定聊天会话。
+const useDraftProjection = (_key, select) => select(undefined);
 export function ModelControl({ ctx, useMobile, useDocumentPortal, selection, defaultModel, choose, load }) {
   const Menu = useSyncExternalStore(
     (fn) => ctx.slots.subscribe(slot, fn),
@@ -55,6 +57,7 @@ export function ModelControl({ ctx, useMobile, useDocumentPortal, selection, def
           available
           locked={false}
           directory={directory}
+          useProjection={useDraftProjection}
           useMobile={useMobile}
           useDocumentPortal={useDocumentPortal}
           load={reload}
