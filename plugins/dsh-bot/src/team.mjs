@@ -1,3 +1,4 @@
+import { agentCards, routingHint } from './agent-registry.mjs'
 import { agentLink, agentTool, canConsult } from './agent-link.mjs'
 import { memoryIntent } from './dialogue-memory.mjs'
 import { taskFeedback } from './task-feedback.mjs'
@@ -335,6 +336,9 @@ export function team(ctx, db, sessions, services, settings, tasks) {
       question,
       check: verify,
       budget,
+      directory:
+        services.directory &&
+        ((people, signal) => services.directory(session, workspace, people, signal)),
       async reply(target, request, signal) {
         const result = await respond(
           ctx,
@@ -365,7 +369,7 @@ export function team(ctx, db, sessions, services, settings, tasks) {
       },
     })
   }
-  function begin(agent, turn, message, signal) {
+  async function begin(agent, turn, message, signal) {
     links.delete(agent)
     if (
       !sessions.native(agent.id) ||
@@ -417,6 +421,7 @@ export function team(ctx, db, sessions, services, settings, tasks) {
       },
       { once: true },
     )
+    return routingHint(await link.prepare(signal))
   }
   async function stopping({ agent, turn, signal }) {
     const state = links.get(agent)
@@ -472,9 +477,21 @@ export function team(ctx, db, sessions, services, settings, tasks) {
       workspace = sessions.workspace(session)
     const question = message.content[0].text.trim()
     const room = { type: 'chief', owner: chief.id, revision: 0 }
-    const choose = () => planTurn(room, botList(workspace), question)
+    const roster = botList(workspace)
+    let rated
+    const choose = () =>
+      planTurn(
+        room,
+        botList(workspace).map((b) => {
+          const item = rated?.find((v) => v.id === b.id && v.revision === b.revision)
+          return item ? { ...b, availableSkills: item.availableSkills, recent: item.recent } : b
+        }),
+        question,
+      )
     let plan, error, status
     try {
+      if (services.directory && canConsult(question) && !/[@＠]/.test(question))
+        rated = await services.directory(session, workspace, roster, signal)
       plan = choose()
       if (!plan.invited) {
         status = tasks.conversationStatus(session, question)
@@ -1630,14 +1647,20 @@ export function team(ctx, db, sessions, services, settings, tasks) {
         !plan.together &&
         /你来分工|安排|分派|派人|找人|交给团队/u.test(requestText)
       ) {
+        const authors = roster.filter(
+          (b) => work.members.includes(b.id) && taskKinds(b).includes('writer'),
+        )
+        const creators = agentCards(
+          services.directory
+            ? await services.directory(session, workspace, authors, signal)
+            : authors,
+          requestText,
+        )
+        check()
         await say(plan.owner, 'handoff', {
           question: requestText,
-          creators: roster
-            .filter((b) => work.members.includes(b.id) && taskKinds(b).includes('writer'))
-            .map(({ id, name }) => ({ id, name })),
-          candidates: roster
-            .filter((b) => work.members.includes(b.id) && taskKinds(b).includes('writer'))
-            .map((b) => b.name),
+          creators,
+          candidates: creators.map((b) => b.name),
         })
         check()
       }

@@ -767,11 +767,11 @@ function Team({
         show(null)
         open(taskPanel, { view: 'learning' })
       }}
-      capabilities={async () => {
-        show('capabilities')
+      capabilities={async (view) => {
+        show(view)
         setPlugins(null)
         try {
-          setPlugins(await api('capabilities', { sessionId }))
+          setPlugins(await api('capabilities', { sessionId, team: view === 'agents' }))
         } catch (e) {
           setPlugins({ error: e.message })
         }
@@ -866,6 +866,46 @@ function Team({
           <nav aria-label="团队会话" className="wt-sidebar">
             {dir}
           </nav>
+        </Modal>
+      )}
+      {modal === 'agents' && (
+        <Modal open title="团队能力" className="wt-modal wt-agent-map" onClose={() => show(null)}>
+          {!plugins ? (
+            <p role="status">正在读取…</p>
+          ) : plugins.error ? (
+            <p role="alert">{plugins.error}</p>
+          ) : !plugins.agents?.length ? (
+            <p>当前工作区没有启用的成员</p>
+          ) : (
+            <>
+              <p>本工作区 · {plugins.agents.length} 位成员</p>
+              {plugins.agents.map((c) => (
+                <details key={c.id}>
+                  <summary>
+                    <strong>{c.name}</strong>
+                    <small>
+                      {c.recent?.busy ? '本会话执行中 · ' : ''}
+                      {c.outputs.join('、') || '对话咨询'}
+                    </small>
+                  </summary>
+                  <p>{c.mission}</p>
+                  <dl>
+                    <dt>优先技能{c.inherits ? ' · 跟随小瓦' : ''}</dt>
+                    <dd>{c.skills.join('、') || '按任务匹配'}</dd>
+                    <dt>角色操作</dt>
+                    <dd>{c.operations.join('、') || '暂无匹配操作'}</dd>
+                    <dt>绑定资料库</dt>
+                    <dd>{c.sources} 个</dd>
+                    <dt>本会话近期任务</dt>
+                    <dd>
+                      完成 {c.recent.done} · 返修 {c.recent.reworked}
+                    </dd>
+                  </dl>
+                </details>
+              ))}
+              <small>通用操作见「插件状态」。实际执行时核对授权。</small>
+            </>
+          )}
         </Modal>
       )}
       {modal === 'capabilities' && (

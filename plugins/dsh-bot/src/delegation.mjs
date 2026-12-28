@@ -56,7 +56,7 @@ export function requestedPrompts(text) {
 const outline = /大纲|提纲|课程结构|教学纲要/u
 const deck = /课件|PPTX?|幻灯片/iu
 const document =
-  /开场白|文稿|稿子|文案|讲稿|报告|文章|周报|方案|策划书|策划案|发言稿|演讲稿|教案|培训手册|白皮书|通知稿|邮件|故事|随笔|小说|推文|计划书|会议纪要|行动清单|公众号正文/u
+  /开场白|文稿|稿子|文案|讲稿|报告|文章|周报|方案|策划书|策划案|发言稿|演讲稿|教案|培训手册|白皮书|通知稿|邮件|故事|随笔|小说|推文|计划书|会议纪要|行动清单|公众号正文|简报|对照表|评估表|复盘总结|调研问卷|产品说明书|操作指南|项目提案|检查清单/u
 
 // 只剔除局部限制。其余否定、外发、费用等仍按原文判断，不能因“仅预览”而放宽。
 const noWrite =
@@ -249,7 +249,12 @@ export function delegatedText(raw) {
     '',
   )
   const phrase = stripPrefix(stripPrefix(verb, intro), polite)
+  const sequential =
+    /^先(?:梳理|提炼|归纳|列出|提取|整理|比较|对比|设计|总结).{1,40}(?:再|然后|最后|接着).{0,100}(?:输出|形成|撰写|整理|交付|完成|写)/u.test(
+      visible,
+    )
   if (
+    !sequential &&
     !action.test(phrase) &&
     !actionAfterSubject.test(phrase) &&
     !/^(?:一份|一个|一篇|一套).{0,100}(?:大纲|提纲|方案|报告|文章|稿子|课件|PPT|幻灯片)/iu.test(

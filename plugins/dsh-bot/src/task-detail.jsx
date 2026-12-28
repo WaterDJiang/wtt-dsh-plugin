@@ -302,6 +302,11 @@ export function Detail({
             )}
           </div>
         </details>
+        {job.dispatch?.selection && (
+          <small>
+            {job.botName} · {job.dispatch.selection}
+          </small>
+        )}
         {job.dispatch?.steps.length > 0 && (
           <section className="wb-steps" aria-label={(job.groupOwner || '小瓦') + '分工'}>
             <strong>

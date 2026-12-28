@@ -1,3 +1,4 @@
+import { capabilityGuide, shortlist } from './agent-registry.mjs'
 import { withoutMentions } from './team-routing.mjs'
 import { routeFor } from './generation.mjs'
 import { retrieve } from './catalog.mjs'
@@ -163,7 +164,7 @@ export async function respond(ctx, services, task, update, check) {
     services.plugins
   const catalog = plugins?.catalog?.() || {}
   const agents = !guard && !reused.size && !needsSource && task.agents
-  if (agents) payload.agents = agents.list()
+  if (agents) payload.agents = shortlist(await agents.prepare(signal))
   const enabled = !!agents || Object.keys(catalog).length > 0
   if ((task.memoryInput || room.type === 'group') && catalog.knowledge)
     catalog.knowledge = catalog.knowledge.filter(
@@ -176,6 +177,7 @@ export async function respond(ctx, services, task, update, check) {
         JSON.stringify(catalog)
       : '',
     prompt,
+    agents && capabilityGuide,
     agents &&
       '需要其他专业判断时可调用本轮 agents 内成员，输出 {"wtt":{"plugin":"agents","action":"ask_agent","agentId":"成员id","message":"具体分工"}}。delegate_agent 委派，ask_agent 请教，wait_agent 按 ticket 取结果，review_result 指定其他 agentId 和 ticket 复核，send_agent_message 指定 ticket 和 message 返工。直接整合结果，不转发隐私或用文字假装交接。',
     data.assignment &&

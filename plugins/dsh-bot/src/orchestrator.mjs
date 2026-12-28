@@ -1,3 +1,4 @@
+import { agentCards, capabilityGuide } from './agent-registry.mjs'
 import { namedRequest, conversationText } from './team-routing.mjs'
 import { round } from './execution.mjs'
 import { memoryOptOut } from './delegated-memory.mjs'
@@ -166,6 +167,16 @@ export function orchestrator(ctx, db, settings, services, rules, team) {
         (p) => !group || (group.members.includes(p.id) && (!group.lead || group.lead.id === p.id)),
       )
     if (group && !writers.length) throw Error('当前群中没有可接单的创作成员')
+    const pool =
+      services.directory && !group?.guest
+        ? await services.directory(
+            session,
+            workspace,
+            writers.map((w) => settings.profile(workspace, w.id, w.revision)),
+            signal,
+          )
+        : []
+    const cards = agentCards(pool, goal)
     const context = group?.context || ''
     const delegated =
       !!owner || (captured.delegated && !captured.readOnly && !captured.reviewTeam && !group?.guest)
@@ -179,6 +190,7 @@ export function orchestrator(ctx, db, settings, services, rules, team) {
           : instruction,
         (!owner || owner.id === 'xiaowa') &&
           personaPrompt(settings.defaults(workspace).persona, 'plan'),
+        cards.length && capabilityGuide,
         chatOnly &&
           '只需在当前对话交付文字。不需要项目、画布或存放位置。指定按本人记忆、人设或偏好时由写手使用获准的相关记忆，不能要求用户先填写人设问卷。写视频提示词不制作视频。',
         context &&
@@ -197,7 +209,7 @@ export function orchestrator(ctx, db, settings, services, rules, team) {
         ...(reuse && {
           continuationSource: '同一画布已交付的剧本版本，由服务核对，无需用户重述原稿',
         }),
-        writers: writers.map(({ id, name }) => ({ id, name })),
+        writers: cards.length ? cards : writers.map(({ id, name }) => ({ id, name })),
         goal,
         latest: resume ? goal : current,
         ...(context && { topicContext: context }),
@@ -278,7 +290,9 @@ export function orchestrator(ctx, db, settings, services, rules, team) {
     const lead =
       group?.lead ||
       writers.find((p) => p.id === result.writerId) ||
-      (group && !result.writerId ? writers[0] : undefined)
+      (group && !result.writerId
+        ? writers.find((w) => w.id === cards[0]?.id) || writers[0]
+        : undefined)
     if (result.writerId && !lead) throw Error('所选创作机器人不可用，未派发任务')
     if (chatOnly) {
       const task = chatWriter(goal, lead, promptCount)

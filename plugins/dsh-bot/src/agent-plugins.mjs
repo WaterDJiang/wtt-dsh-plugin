@@ -1,3 +1,4 @@
+import { workspaceDirectory } from './workspace-directory.mjs'
 import { randomUUID } from 'node:crypto'
 
 const risks = {
@@ -127,7 +128,9 @@ export function agentPlugins(ctx, services, sessions, settings) {
     const native = !workspace
     const ws =
       workspace ||
-      ctx.workspaceRegistry.list().find((w) => w.sessionIds.includes(session) && w.path === cwd)?.id
+      (cwd && ctx.workspaceRegistry.list().find(
+        (w) => w.sessionIds.includes(session) && workspaceDirectory(ctx.workspaceRegistry, w) === cwd,
+      )?.id)
     const b = workspace ? settings.binding(session) : {}
     const chief = bot.id === 'xiaowa'
     const right = (r) => chief || bot.rights?.includes(r)

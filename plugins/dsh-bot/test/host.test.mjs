@@ -231,3 +231,23 @@ test('DSH 0.4 专属房间用会话数据创建，失败时不重建或登记', 
   assert.deepEqual(space.sessionIds, [id])
   assert.equal(count, 2)
 })
+
+test('DSH 0.4 用默认环境主目录恢复主聊和建立团队房间，禁止无目录会话', async (t) => {
+  const { ctx, bot, open, workspaces } = harness(t)
+  const current = await open('a')
+  const space = workspaces.get('a')
+  delete space.path
+  space.defaultEnvironmentId = 'environment-a'
+  workspaces.environments = {
+    mainDirectory: (id) => (id === 'environment-a' ? '/a' : undefined),
+  }
+  assert.equal(await open('a'), current)
+  space.attachSession = async (id) => space.sessionIds.push(id)
+  ctx.get = (key) =>
+    key === 'agents'
+      ? { createFromData: async (data) => ({ dispose() { assert.equal(data.cwd, '/a') } }) }
+      : { create: async (_id, meta) => meta }
+  assert.ok(await bot.createRoom('a', '课件设计师', new AbortController().signal))
+  space.defaultEnvironmentId = 'missing'
+  await assert.rejects(bot.createRoom('a', '错误目录', new AbortController().signal), /主目录/)
+})

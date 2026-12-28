@@ -1,3 +1,4 @@
+import { workspaceDirectory } from './workspace-directory.mjs'
 import { agentGuide } from './agent-link.mjs'
 import { memoryIntent } from './dialogue-memory.mjs'
 import { delegatedText, outlineFileRequest } from './delegation.mjs'
@@ -123,8 +124,10 @@ export async function identify(
     (await invite?.({ agent, turn, signal }, incoming[0]))
   )
     return { ...result, messages: [] }
-  if (!started && !intent && messages.length === 1 && incoming.length === 1)
-    begin?.(agent, turn, incoming[0], signal)
+  const candidates =
+    !started && !intent && messages.length === 1 && incoming.length === 1
+      ? await begin?.(agent, turn, incoming[0], signal)
+      : ''
   const status = started?.error
     ? '团队任务未开始。请告知原因：' + started.error
     : started
@@ -134,6 +137,7 @@ export async function identify(
   const text = [
     identity,
     agentGuide,
+    candidates,
     dialogueStyle,
     '同一个聊天窗口可以处理多件事。用户另交新任务时，按本次目标独立处理，不沿用上一件事的临时要求、对象或操作许可。只有明确接续时才关联对应交付。',
     capabilitiesNow?.delegated &&
@@ -205,7 +209,10 @@ export function registry(ctx, db) {
     if (!workspace) throw Error('工作区不可用，请重新选择')
     const agents = ctx.get?.('agents')
     const sessionData = agents?.createFromData && ctx.get('sessionData')
-    if (!workspace.attachSession || (agents?.createFromData ? !sessionData?.create : !agents?.create))
+    if (
+      !workspace.attachSession ||
+      (agents?.createFromData ? !sessionData?.create : !agents?.create)
+    )
       throw Error('宿主不支持独立团队会话，请升级 DSH')
     const sessionId = randomUUID(),
       time = Date.now()
@@ -217,9 +224,13 @@ export function registry(ctx, db) {
       },
       { type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } },
     ].map((e, seq) => ({ ...e, seq, time }))
-    const meta = { cwd: workspace.path }
+    const cwd = workspaceDirectory(workspaces, workspace)
+    if (!cwd) throw Error('当前工作区没有可用主目录，请检查工作区设置')
+    const meta = { cwd }
     const handle = agents.createFromData
-      ? await agents.createFromData(await sessionData.create(sessionId, meta, { seed, signal }), { signal })
+      ? await agents.createFromData(await sessionData.create(sessionId, meta, { seed, signal }), {
+          signal,
+        })
       : await agents.create({ sessionId, meta, seed, signal })
     await handle.dispose()
     await workspace.attachSession(sessionId)
@@ -230,12 +241,14 @@ export function registry(ctx, db) {
     const { items } = await ctx.sessionController.list({}, signal)
     const space = workspaces.get(key)
     if (!space) throw Error('工作区不可用')
+    const cwd = workspaceDirectory(workspaces, space)
+    if (!cwd) throw Error('当前工作区没有可用主目录，请检查工作区设置')
     const active = new Set(space.sessionIds)
     for (const id of workspaces.archivedSessionIds) active.delete(id)
     const live = new Map(
       items
         .filter(
-          (item) => active.has(item.sessionId) && !item.parentSessionId && item.cwd === space.path,
+          (item) => active.has(item.sessionId) && !item.parentSessionId && item.cwd === cwd,
         )
         .map((item) => [item.sessionId, item]),
     )
@@ -280,7 +293,7 @@ export function registry(ctx, db) {
     const controller = ctx.sessionController
     const read = controller.events ?? controller.page
     if (!read) throw Error('当前 DSH 暂不支持回看，请通过搜索打开原对话')
-    const path = workspaces.get(key).path
+    const path = workspaceDirectory(workspaces, workspaces.get(key))
     const page = await read.call(
       controller,
       {
@@ -291,7 +304,7 @@ export function registry(ctx, db) {
       signal,
     )
     signal.throwIfAborted()
-    if (!valid() || workspaces.get(key).path !== path) throw Error(invalid)
+    if (!valid() || workspaceDirectory(workspaces, workspaces.get(key)) !== path) throw Error(invalid)
     return transcriptPage(page, before)
   }
   const lookup = workspace

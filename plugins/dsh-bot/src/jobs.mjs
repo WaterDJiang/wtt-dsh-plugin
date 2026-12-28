@@ -1012,6 +1012,7 @@ export function jobs(ctx, db, sessions, services, settings, matchesIM) {
       if (group) {
         group.check()
         chosen.members = group.members
+        chosen.guest = !!group.guest
         chosen.roomRevision = group.roomRevision
         if (delegated) {
           chosen.supervisor = group.supervisor
@@ -1382,6 +1383,7 @@ export function jobs(ctx, db, sessions, services, settings, matchesIM) {
       ...(job.team &&
         !blocked && {
           dispatch: {
+            selection: job.team.selection,
             auto: job.team.auto,
             automatic: !!job.automatic,
             steps: job.team.steps.map(

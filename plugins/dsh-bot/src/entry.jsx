@@ -168,6 +168,7 @@ export function Entry({ api, activate }) {
 
 const management = [
   { id: 'manage', label: '机器人管理', icon: <Glyph name="bots" /> },
+  { id: 'agents', label: '团队能力', icon: <Glyph name="bots" /> },
   { id: 'learning', label: '记忆与学习', icon: <Glyph name="history" /> },
   { id: 'channels', label: '第三方连接', icon: <Link size={16} /> },
 ]
@@ -199,7 +200,7 @@ export function Management({
     if (key === 'channels') return channels()
     if (key === 'create') return addBot()
     if (key === 'manage') return manage()
-    if (key === 'capabilities') return capabilities()
+    if (key === 'capabilities' || key === 'agents') return capabilities(key)
     if (busy) return
     lock(true)
     notify('')

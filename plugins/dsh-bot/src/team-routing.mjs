@@ -1,3 +1,5 @@
+import { secret } from './delegated-memory.mjs'
+import { instruction, pickAgent } from './agent-registry.mjs'
 // 预告和服务端采用同一套点名规则。只解析用户本次输入，历史、引用和模型回复都不参与调度。
 export const chief = {
   id: 'xiaowa',
@@ -220,8 +222,26 @@ export function planTurn(room, roster, text, collaborate, channel = false) {
       }
     }
     if (!tagged.length && main) {
-      const id = specialty(request)
-      if (id) tagged = members.filter((b) => b.id === id && b.enabled)
+      const goal = instruction(request)
+      const kind = specialty(goal)
+      const customText =
+        !kind &&
+        /^(?:帮我|替我|请|给我|为我)?(?:写|编写|拟|整理|设计|起草|撰写|生成).{1,100}(?:手册|清单|指南|简报|纪要|总结|摘要|说明书|策划案|对照表|分析表|评估表|问卷|提案|案例|教程|评语|方案)[。！!]*$/u.test(
+          goal,
+        ) &&
+        !/[？?]|怎么|如何|不要|不用|示例|如果|假设|能否|是否|取消|付费|发给|画布|联网|附件|知识库|文件|讨论/.test(
+          goal,
+        )
+      if (
+        (kind || customText) &&
+        !secret.test(raw) &&
+        !/只讨论|先讨论|只聊|仅讨论|不要执行|只给建议|暂停|取消|示例|先别|授权|密码|密钥|上传|外发|发布|删除|覆盖|付款|付费|不调用|你自己|只让小瓦/.test(
+          request,
+        )
+      ) {
+        const best = pickAgent(members, goal, kind || 'writer')
+        if (best && (!customText || best.score >= 9)) tagged = [best.bot]
+      }
     }
   }
   const named = tagged.some((b) => b !== owner)

@@ -1149,3 +1149,23 @@
 .wt-transcript-line { color: var(--wt-ink); padding: 8px 0; }
 .wt-transcript-line small { color: var(--wt-secondary); margin-left: 10px; }
 .wt-transcript-line div { white-space: pre-wrap; overflow-wrap: anywhere; margin-top: 4px; }
+
+.wt-modal.wt-agent-map {
+  width: min(520px, 94vw);
+  overflow-wrap: anywhere;
+}
+.wt-agent-map details {
+  border-top: 1px solid var(--wt-rule);
+}
+.wt-agent-map summary {
+  cursor: pointer;
+  padding: 12px 0;
+}
+.wt-agent-map summary small { margin-inline-start: 12px; }
+.wt-agent-map small, .wt-agent-map dt { color: var(--wt-secondary); }
+.wt-agent-map dl {
+  display: grid;
+  grid-template-columns: minmax(6em, 30%) 1fr;
+  gap: 8px;
+}
+.wt-agent-map dd { margin: 0; }

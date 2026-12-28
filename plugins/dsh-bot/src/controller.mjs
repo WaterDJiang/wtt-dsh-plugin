@@ -1,3 +1,5 @@
+import { teamDirectory } from './team-directory.mjs'
+import { agentCards } from './agent-registry.mjs'
 import { randomUUID } from 'node:crypto'
 import { personaPrompt, portraitCategory } from './persona.mjs'
 import { secret, memoryOptOut } from './delegated-memory.mjs'
@@ -52,6 +54,7 @@ export function controller(ctx, db, sessions, skillHome, local) {
   }
   const places = spaces(db, services, settings, sessions)
   const tasks = jobs(ctx, db, sessions, services, settings, (job) => im.matches(job))
+  services.directory = teamDirectory(db, settings, services, sessions)
   const chats = team(ctx, db, sessions, services, settings, tasks)
   const nativeBusy = new Set()
   const learn = learning(
@@ -74,7 +77,16 @@ export function controller(ctx, db, sessions, skillHome, local) {
     if (action === 'team.memory') return services.memory.manage(p, signal)
     if (action === 'team.pluginDecision') return services.plugins.decide(sessionId, p.id, p.allow)
     if (action?.startsWith('im.')) return im.manage(p, workspace, signal)
-    if (action === 'capabilities') return operations.list(sessionId, p.botId)
+    if (action === 'capabilities') {
+      if (p.botId || !p.team) return operations.list(sessionId, p.botId)
+      const people = await services.directory(
+        sessionId,
+        workspace,
+        settings.profiles(workspace),
+        signal,
+      )
+      return { agents: agentCards(people) }
+    }
     if (['space.list', 'space.select', 'space.permission'].includes(action)) {
       const canDelegate = chats.canDelegate(sessionId)
       if (action === 'space.list' && p.initialize)

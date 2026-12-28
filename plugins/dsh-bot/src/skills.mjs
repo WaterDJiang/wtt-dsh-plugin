@@ -1,3 +1,4 @@
+import { workspaceDirectory } from './workspace-directory.mjs'
 // 只接收目录中已登记的标识。客户端不能传入路径或正文。
 import { homedir } from 'node:os'
 import { join, dirname, resolve } from 'node:path'
@@ -26,7 +27,10 @@ const allowed = (s) =>
 const key = (s) =>
   'dsh:' + createHash('sha256').update(s.path).digest('hex').slice(0, 16) + ':' + s.name
 export function skillDirectory(ctx, settings, home = homedir()) {
-  const opts = (workspace, signal) => ({ cwd: ctx.workspaceRegistry?.get(workspace)?.path, signal })
+  const opts = (workspace, signal) => ({
+    cwd: workspaceDirectory(ctx.workspaceRegistry, ctx.workspaceRegistry?.get(workspace)),
+    signal,
+  })
   // 仅承认本机统一安装器创建的同名映射，绝不沿用任意目录链接。
   async function skillFolder(root, name) {
     const dir = join(root, name)
@@ -352,6 +356,11 @@ export function skillDirectory(ctx, settings, home = homedir()) {
 }
 // 用请求的成果类型消除同词歧义。没有明确成果时保留通用分词检索。
 function skillFocus(query) {
+  if (/(?:代码|编程|程序化).{0,8}(?:短?视频|动画)|(?:remotion|hyperframes|code-video)/i.test(query))
+    return [
+      /code-video|remotion|hyperframes|代码视频|程序化视频/i,
+      ...(/脚本|剧本/.test(query) ? [videoRoles.脚本] : []),
+    ]
   if (
     /(python|javascript|shell|powershell|编程|代码).{0,10}脚本|脚本.{0,8}(编程|自动化)/i.test(query)
   )
