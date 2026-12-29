@@ -1,3 +1,5 @@
+import { unmetFormat } from './delivery-plan.mjs'
+import { deliverFiles, verifyFiles } from './delivery-files.mjs'
 import { videoBatch } from './group-work.mjs'
 import { memoryOptOut } from './delegated-memory.mjs'
 import {
@@ -142,12 +144,21 @@ function summary(job) {
       ...(job.delegation.diagnosis && { diagnosis: job.delegation.diagnosis }),
       amended: !!(job.delegation.previous || job.delegation.chatSeq),
       outputTitle: job.draft?.title,
+      ...(job.delegation.checklist && { checklist: job.delegation.checklist }),
+      ...(job.delegation.outputs && {
+        outputs: job.delegation.outputs.map(({ label, state }) => ({
+          label,
+          done: state === 'done',
+        })),
+      }),
       clarification: !!job.clarification,
       memoryIssue: job.memoryIssue,
     }),
     ...(job.team?.approved && { ownerApproved: true }),
     ...(job.chatOnly && { chatOnly: true, chatReadOnly: job.chatReadOnly }),
     ...(job.chatDelivered && { chatDelivered: true }),
+    ...(job.deliverySource && { resumeFiles: true }),
+    ...(job.execution?.remoteRepair && { remoteRepair: true }),
     groupOwner: job.groupOwner,
     ...((job.groupOwner || job.chatOnly) && { usedSkills: job.usedSkills }),
     ...(job.execution && { rounds: job.execution.steps, checked: job.execution.checked === true }),
@@ -664,14 +675,22 @@ export function jobs(ctx, db, sessions, services, settings, matchesIM) {
       monitor(job, 250)
       continue
     }
-    if (job.project && ['registered', 'ready'].includes(delivery?.state)) {
+    const resumeFiles =
+      job.deliverySource &&
+      job.delegation?.outputs &&
+      !job.project &&
+      !job.target &&
+      !job.channel &&
+      job.phase === 'generating'
+    if (resumeFiles || (job.project && ['registered', 'ready'].includes(delivery?.state))) {
       queueMicrotask(() => {
         if (closed || running.has(job.id)) return
         const latest = read(job)
         if (latest.revision !== job.revision || latest.phase !== 'generating') return
         try {
-          coordinator.guard(latest)
-          mark(latest, 'generating', '正在恢复尚未发出的委托')
+          if (resumeFiles) rules.check(latest, new AbortController().signal)
+          else coordinator.guard(latest)
+          mark(latest, 'generating', resumeFiles ? '正在恢复附件制作' : '正在恢复尚未发出的委托')
           launch(latest)
         } catch (e) {
           if (read(job).revision === job.revision)
@@ -725,6 +744,8 @@ export function jobs(ctx, db, sessions, services, settings, matchesIM) {
   }
   function delegatedIntent(session, text, roomRevision, turn) {
     const live = settings.binding(session)
+    const task = delegatedText(text)
+    if (task?.delegation?.outputs) return task
     if (!mayDelegate(text)) return
 
     if (feedbackTurn(text)) {
@@ -760,7 +781,7 @@ export function jobs(ctx, db, sessions, services, settings, matchesIM) {
       )
         return reviseText(old, text)
     }
-    return delegatedText(text)
+    return task
   }
   function personalTask(session, text, turn, live) {
     const waiting = db.prepare('SELECT * FROM bot_delegate_question WHERE session=?').get(session)
@@ -952,7 +973,11 @@ export function jobs(ctx, db, sessions, services, settings, matchesIM) {
       if (batch?.delegation?.chatOnly) batch.chatOnly = true
       if (delegated && !group && !direct && delegatedConsultation(text)) return
       const candidate =
-        file || direct?.delegation.previous || direct?.delegation.clarified
+        file ||
+        direct?.delegation.checklist ||
+        direct?.delegation.outputs ||
+        direct?.delegation.previous ||
+        direct?.delegation.clarified
           ? direct
           : intent ||
             (batch?.chatOnly ? batch : null) ||
@@ -978,6 +1003,16 @@ export function jobs(ctx, db, sessions, services, settings, matchesIM) {
         taskKinds(named.bot).includes('writer')
       ) {
         chosen.lead = { id: named.bot.id, revision: named.bot.revision }
+      }
+      if (
+        chosen?.kind === 'writer' &&
+        !chosen.project &&
+        !chosen.delegation?.outputs &&
+        !canvasRequested(chosen.goal) &&
+        !chosen.market
+      ) {
+        const gap = unmetFormat(chosen.goal)
+        if (gap) throw Error(gap)
       }
       if (!group && chosen?.kind === 'writer' && !chosen.project && !chosen.questions) {
         if (!canvasRequested(chosen.goal) || chosen.delegation?.chatOnly) {
@@ -1176,26 +1211,53 @@ export function jobs(ctx, db, sessions, services, settings, matchesIM) {
           if (current()) progress(job, state)
           return
         }
-        if (job.delegation && job.phase !== 'publishing' && !job.delegation.previous?.markdown)
+        if (
+          !job.deliverySource &&
+          job.delegation &&
+          job.phase !== 'publishing' &&
+          !job.delegation.previous?.markdown
+        )
           await prepareDelegation(job, signal)
         if (job.phase === 'publishing') {
           const receipt = await rules.publish(job, signal)
           if (current()) complete(job, receipt)
         } else {
-          const draft = await (job.team ? team : rules).generate(
-            job,
-            signal,
-            (step) => {
-              signal.throwIfAborted()
-              if (job.step !== step) mark(job, 'generating', step)
-            },
-            checkpoint,
-          )
+          const draft =
+            job.deliverySource ??
+            (await (job.team ? team : rules).generate(
+              job,
+              signal,
+              (step) => {
+                signal.throwIfAborted()
+                if (job.step !== step) mark(job, 'generating', step)
+              },
+              checkpoint,
+            ))
           await checkpoint()
           if (!current()) return
           await rules.verifyEvidence(job, signal)
           await checkpoint()
           if (!current()) return
+          if (job.delegation?.outputs) {
+            if (job.target || job.channel || job.kind !== 'writer')
+              throw Error('附件仅可交付到当前对话')
+            job.deliverySource = draft
+            job.execution.checked = false
+            await deliverFiles(
+              job,
+              async (step) => {
+                await checkpoint()
+                rules.check(job, signal)
+                mark(job, 'generating', step)
+              },
+              signal,
+            )
+            await rules.verifyEvidence(job, signal)
+            await checkpoint()
+            if (!current()) return
+            job.execution.checked = true
+            delete job.deliverySource
+          }
           job.draft = draft
           const live = settings.binding(job.sessionId)
           if (
@@ -1328,7 +1390,16 @@ export function jobs(ctx, db, sessions, services, settings, matchesIM) {
             original.clarification = true
             return mark(original, 'failed', '等待补充关键信息', errorText(e))
           }
-          mark(original, 'failed', original.draft ? '写入未完成' : '未生成可用预览', errorText(e))
+          mark(
+            original,
+            'failed',
+            original.deliverySource
+              ? '附件尚未齐全'
+              : original.draft
+                ? '写入未完成'
+                : '未生成可用预览',
+            errorText(e),
+          )
         }
       } finally {
         if (running.get(job.id) === abort) {
@@ -1354,6 +1425,8 @@ export function jobs(ctx, db, sessions, services, settings, matchesIM) {
         headVersionId = rules.currentHead(job)
         if (job.phase === 'completed' && !job.chatDelivered && !rules.receipt(job))
           throw Error('原交付回执不可用')
+        if (job.chatDelivered && job.delegation?.outputs)
+          verifyFiles(job.delegation.outputs, job.deliveryFiles)
       }
     } catch (e) {
       blocked = errorText(e)
@@ -1387,8 +1460,9 @@ export function jobs(ctx, db, sessions, services, settings, matchesIM) {
             auto: job.team.auto,
             automatic: !!job.automatic,
             steps: job.team.steps.map(
-              ({ person, step, output, model, loaded, review, parentStep, attempt }) => ({
+              ({ person, step, output, model, loaded, review, parentStep, attempt, decision }) => ({
                 name: person.name,
+                decision,
                 model,
                 loaded,
                 review,
@@ -1419,7 +1493,18 @@ export function jobs(ctx, db, sessions, services, settings, matchesIM) {
       readOnly: !!settings.binding(job.sessionId).readOnly,
       headVersionId,
       ...(job.privateContext ? { privateContext: true } : {}),
-      ...(blocked ? { pointers } : { draft, evidence, receipt, query, preview: job.preview }),
+      ...(blocked
+        ? { pointers }
+        : {
+            draft:
+              job.chatDelivered && job.deliveryFiles
+                ? { ...draft, files: job.deliveryFiles }
+                : draft,
+            evidence,
+            receipt,
+            query,
+            preview: job.preview,
+          }),
     }
   }
   async function run(data, workspace, signal, channel, platform) {
@@ -1746,6 +1831,8 @@ export function jobs(ctx, db, sessions, services, settings, matchesIM) {
       running.get(id)?.abort()
       resume(id)
       delete job.draft
+      delete job.deliverySource
+      delete job.deliveryFiles
       delete job.assignment
       for (const step of job.team?.steps || []) delete step.output
       return mark(job, 'cancelled', '已取消')
@@ -1753,6 +1840,7 @@ export function jobs(ctx, db, sessions, services, settings, matchesIM) {
     if (data.confirmed !== true) throw Error('需要本人确认本次操作')
     if (
       action === 'locate' &&
+      !job.delegation?.outputs &&
       !job.chatOnly &&
       job.phase === 'review' &&
       job.draft &&
@@ -1791,8 +1879,13 @@ export function jobs(ctx, db, sessions, services, settings, matchesIM) {
       rules.check(job, signal)
       forgetQuestion(job)
       job.attempt++
-      if (job.execution?.steps.length >= 8) throw Error('本项已达 8 轮上限，请根据缺项另行发起')
-      job.evidence = []
+      if (!job.deliverySource && job.execution?.steps.length >= 8)
+        throw Error('本项已达 8 轮上限，请根据缺项另行发起')
+      if (!job.deliverySource) job.evidence = []
+      if (job.execution?.remoteRepair) {
+        job.execution.retryIssue = job.execution.remoteRepair
+        delete job.execution.remoteRepair
+      }
       mark(job, 'generating', '检查输入')
       return launch(job)
     }
@@ -1802,19 +1895,25 @@ export function jobs(ctx, db, sessions, services, settings, matchesIM) {
       ['review', 'interrupted', 'failed'].includes(job.phase)
     ) {
       rules.check(job, signal)
-      if (job.chatOnly) {
+      if (job.chatOnly || job.delegation?.outputs) {
         if (job.chatReadOnly || settings.binding(sessionId).readOnly)
           throw Error('当前对话仅允许预览')
         if (
           job.phase !== 'review' ||
           job.target ||
           !job.draft.markdown ||
-          !sessions.native(sessionId)
+          !(
+            sessions.native(sessionId) ||
+            (job.team?.supervisor &&
+              job.delegation?.outputs &&
+              job.team.binding === settings.binding(sessionId).revision)
+          )
         )
           throw Error('请核对本次对话文稿')
         await rules.verifyEvidence(job, signal)
         rules.check(job, signal)
         if (read(job).revision !== revision) throw Error('任务状态已更新，请重新核对')
+        if (job.delegation?.outputs) verifyFiles(job.delegation.outputs, job.deliveryFiles)
         job.chatDelivered = true
         const result = mark(job, 'completed', '已交付到对话')
         return data.returnDetail === true ? detail(job, signal) : result

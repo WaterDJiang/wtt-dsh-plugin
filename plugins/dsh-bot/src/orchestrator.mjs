@@ -2,7 +2,7 @@ import { agentCards, capabilityGuide } from './agent-registry.mjs'
 import { namedRequest, conversationText } from './team-routing.mjs'
 import { round } from './execution.mjs'
 import { memoryOptOut } from './delegated-memory.mjs'
-import { delegatedConsultation, requestedPrompts } from './delegation.mjs'
+import { delegatedConsultation, delegatedText, requestedPrompts } from './delegation.mjs'
 import { storyInputs, storyLimits } from './story-inputs.mjs'
 import { storyScope, validateScope } from './story-scope.mjs'
 import { routeFor, structured, citationCheck } from './generation.mjs'
@@ -295,6 +295,9 @@ export function orchestrator(ctx, db, settings, services, rules, team) {
         : undefined)
     if (result.writerId && !lead) throw Error('所选创作机器人不可用，未派发任务')
     if (chatOnly) {
+      const requestedTask = delegatedText(goal)
+      if (requestedTask?.delegation?.outputs || requestedTask?.delegation?.checklist)
+        return { ...requestedTask, lead, chatOnly: true }
       const task = chatWriter(goal, lead, promptCount)
       if (priorScript) {
         const last = db

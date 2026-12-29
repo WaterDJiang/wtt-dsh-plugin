@@ -1,3 +1,4 @@
+import { DeliveryFiles } from './delivery-files.jsx'
 import { ProjectCard, deliveryStatus } from './turn-task.jsx'
 import React, { useState } from 'react'
 import { Btn, Block, Toggle, ErrorText, Source, modelLabel, labelFor } from './task-common.jsx'
@@ -127,6 +128,7 @@ function Preview({ job, jump, page, showJob }) {
     return (
       <div className="wb-stack">
         <div className="wb-paper">{draft.markdown}</div>
+        <DeliveryFiles files={draft.files} />
         <CopyText text={draft.markdown} />
         <Citations refs={draft.refs} job={job} jump={jump} />
       </div>
@@ -224,7 +226,7 @@ export function Detail({
   const exam = kind === 'exam',
     lesson = kind === 'lesson',
     done = phase === 'completed'
-  const chatOnly = job.chatOnly && !job.groupOwner
+  const chatOnly = (job.chatOnly && !job.groupOwner) || !!job.outputs
   const readOnly = job.readOnly || (chatOnly && job.chatReadOnly)
   const fresh = source && head && head !== source.versionId
   const post = (action) =>
@@ -280,6 +282,16 @@ export function Detail({
             <small>
               {modelLabel(job.route)} · 第 {job.attempt} 次 · {id.slice(0, 8)}
             </small>
+            {job.dispatch?.steps
+              .filter((s) => s.decision)
+              .map((s) => (
+                <small key={s.step}>负责人答复 · {s.decision}</small>
+              ))}
+            {job.outputs?.map((s) => (
+              <div key={s.label}>
+                {s.done ? '✓' : '·'} {s.label}
+              </div>
+            ))}
             {!!job.rounds?.length && (
               <ol>
                 {job.rounds.map((label, i) => (
@@ -509,7 +521,11 @@ export function Detail({
               )}
             {!stop && !job.pendingWrite && ['failed', 'interrupted'].includes(phase) && (
               <Btn primary disabled={busy} run={() => post('retry')}>
-                重新调用模型
+                {job.resumeFiles
+                  ? '继续制作附件'
+                  : job.remoteRepair
+                    ? '确认用量并返修一次'
+                    : '重新调用模型'}
               </Btn>
             )}
             {stop ? (

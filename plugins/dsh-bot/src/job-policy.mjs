@@ -453,6 +453,7 @@ export function policy(ctx, sessions, services, settings, verifyTeam, matchesIM)
         stage: job.assignment?.step,
         outline: job.delegation.type === 'outline' || job.assignment?.step === '大纲',
         chatOnly: job.chatOnly,
+        outputs: job.assignment?.final ? job.delegation.outputs : undefined,
         promptCount: job.delegation.promptCount,
         videoCount: job.delegation.videoCount,
         videoField: job.delegation.videoField,

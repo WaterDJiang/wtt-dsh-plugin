@@ -91,6 +91,7 @@ export async function identify(
     incoming.length === 1 &&
     (file ||
       !capabilitiesNow?.native ||
+      (!capabilitiesNow.explicit && delegatedText(goal)?.delegation?.outputs) ||
       (!capabilitiesNow.explicit && projectCandidate(goal)) ||
       (capabilitiesNow.delegated &&
         delegatedText(goal) &&

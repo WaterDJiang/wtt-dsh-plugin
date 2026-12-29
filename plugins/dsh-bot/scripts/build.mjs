@@ -46,5 +46,32 @@ await writeFile(
     notices[1],
     'ws (MIT)',
     notices[2],
+    ...(await Promise.all(
+      [
+        'pptxgenjs/LICENSE',
+        'jszip/LICENSE.markdown',
+        'pako/LICENSE',
+        'immediate/LICENSE.txt',
+        'lie/license.md',
+        'setimmediate/LICENSE.txt',
+        'readable-stream/LICENSE',
+        'safe-buffer/LICENSE',
+        'string_decoder/LICENSE',
+        'util-deprecate/LICENSE',
+        'core-util-is/LICENSE',
+        'inherits/LICENSE',
+        'isarray/README.md',
+        'process-nextick-args/license.md',
+      ].map(async (path) => {
+        const body = await readFile('node_modules/' + path, 'utf8')
+        return (
+          path.split('/')[0] +
+          '\n' +
+          (path.startsWith('isarray')
+            ? body.split('## License').at(-1)
+            : body.split('GPL version 3')[0])
+        )
+      }),
+    )),
   ].join('\n\n'),
 )

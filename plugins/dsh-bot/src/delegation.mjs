@@ -1,3 +1,4 @@
+import { fileIntent, textChecklist } from './delivery-plan.mjs'
 import { amount } from './video-revision.mjs'
 
 const englishCounts =
@@ -127,6 +128,7 @@ const negated =
 const conversation =
   /^(?:太好了|很好|挺好|太棒了|太赞了|太感谢|非常好|辛苦了|谢谢|收到|明白了|好的|可以了|没(?:有|啥|什么|别的)?(?:问题|意见|其他|别的|事了|需要|要求|要改|要补充)|没事|不用改|不需要改|没了|算了|知道了|做得好|满意了|没毛病|就这样)(?:了|啦|吧)?[，,。!！…\s]*$/u
 export function delegatedConsultation(text) {
+  if (fileIntent(text) && !risk.test(text) && !pause.test(text) && !negated.test(text)) return false
   if (typeof text !== 'string' || !text.trim() || text.length > 2000) return true
   const request = stripPrefix(delegationDirective(text), polite).replace(
     /(?:其他|其它|其余)(?:的|内容|条目)?(?:都)?(?:不要动|不要改|不动|不改|保持不变)[。！!\s]*$/u,
@@ -228,11 +230,23 @@ function pages(goal) {
 }
 
 export function delegatedText(raw) {
+  const files = fileIntent(raw)
+  if (files && !delegatedConsultation(raw)) return { ...files, preview: previewRequested(raw) }
   if (!mayDelegate(raw)) return
   const goal = raw.trim()
   const visible = delegationDirective(goal)
     .trim()
     .replace(/^[，,、：:\s]+/u, '')
+  const checklist = textChecklist(visible)
+  if (checklist && !deck.test(visible) && !outline.test(visible))
+    return {
+      kind: 'writer',
+      goal,
+      stages: [],
+      preview: previewRequested(goal),
+      library: /知识库|资料库/.test(goal),
+      delegation: { type: 'text', checklist, chatOnly: true },
+    }
   const isOutline = outline.test(visible)
   const isDeck = deck.test(visible)
   if (!isOutline && !document.test(visible) && !isDeck) return
@@ -335,6 +349,17 @@ export function reviseText(previous, text) {
     lead: { id: previous.botId, revision: previous.botRevision },
     delegation: {
       type: previous.delegation.type,
+      ...(previous.delegation.checklist && { checklist: previous.delegation.checklist }),
+      ...(previous.delegation.outputs && {
+        outputs: previous.delegation.outputs.map(({ id, name, label, dependsOn, pages }) => ({
+          id,
+          name,
+          label,
+          dependsOn,
+          pages,
+          state: 'pending',
+        })),
+      }),
       ...(previous.delegation.videoCount && { videoCount: previous.delegation.videoCount }),
       ...(previous.delegation.promptCount && {
         promptCount: requestedPrompts(text) ?? previous.delegation.promptCount,

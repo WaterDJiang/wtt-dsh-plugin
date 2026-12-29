@@ -1155,3 +1155,25 @@
   gap: 8px;
 }
 .wt-agent-map dd { margin: 0; }
+
+.wt-files {
+  display: grid;
+  justify-items: start;
+  gap: 10px;
+  margin-block: 12px;
+}
+.wt-files details { width: 100%; }
+.wt-files summary { cursor: pointer; font-size: 13px; }
+.wt-files details > div { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.wt-files details button {
+  display: grid;
+  gap: 4px;
+  padding: 8px;
+  border: 1px solid color-mix(in srgb, currentColor 20%, transparent);
+  border-radius: 8px;
+  align-content: center;
+  cursor: pointer;
+  font-size: 13px;
+}
+.wt-files details button:hover { background: color-mix(in srgb, currentColor 6%, transparent); }
+.wt-files img { width: 116px; height: 76px; object-fit: contain; }

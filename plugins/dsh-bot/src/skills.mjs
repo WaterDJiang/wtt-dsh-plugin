@@ -190,6 +190,19 @@ export function skillDirectory(ctx, settings, home = homedir()) {
           : stage === '制作可编辑课件'
             ? skillFocus('制作课件')
             : skillFocus(request)
+    if (course && delegation.outputs) {
+      const ids = delegation.outputs.map((s) => s.id)
+      if (ids.includes('讲师手册')) focus.splice(1, 0, /^wtt-course-pptx-instructor-manual$/i)
+      if (ids.includes('学员手册')) focus.splice(1, 0, /^wtt-course-pptx-student-manual$/i)
+      if (ids.includes('slides')) focus.push(/^wtt-course-pptx-generator$/i)
+    }
+    const illustrated =
+      /公众号文章|公众号推文|图文稿|(?:写|创作|生成).{0,80}文章/u.test(request) &&
+      /图文稿|配(?:好|齐|上)?(?:[0-9一二两三四五六七八九十]+张)?图|封面图|插图/u.test(request) &&
+      !video &&
+      !course
+    if (illustrated)
+      focus.unshift(/^wtt-content-studio$/i, /^wtt-nine-image$/i, /文章配图|图文排版|公众号写作/)
     const roleOnly =
       /^(?:角色|人物|主角|人设|设定)(?:就是|是|为|改为|改成|[：:])/u.test(request.trim()) &&
       !focus.length &&
@@ -212,7 +225,8 @@ export function skillDirectory(ctx, settings, home = homedir()) {
         const role = name + ' ' + description.split(/[。；;\n]/, 1)[0].slice(0, 72)
         const named = focus.findIndex((pattern) => pattern.test(name))
         const match = named >= 0 ? named : focus.findIndex((pattern) => pattern.test(role))
-        if ((course || video || stage === '选题') && !explicit && match < 0) return { score: 0 }
+        if ((course || video || illustrated || stage === '选题') && !explicit && match < 0)
+          return { score: 0 }
         // 局部修订的原要求仍列着三项，先辨明技能本职，再按本轮修改字段取舍。
         if (video && !explicit && field && focus[match] !== videoRoles[field]) return { score: 0 }
         if (!explicit && focus.length && match < 0) {
@@ -379,7 +393,7 @@ function skillFocus(query) {
       /(?:pptx?|slides?)[-_ ]?(?:builder|maker|creator)|(?:制作|生成|编辑|设计).{0,6}(?:课件|幻灯片|ppt)|课件制作/,
     )
   if (/视频剪辑|剪辑.{0,5}视频|剪接|剪片/.test(query)) focus.push(/video[-_ ]?edit|剪辑|剪接/)
-  if (/(?:写|创作|起草|生成).{0,10}公众号(?:文章|推文|文案)/.test(query))
+  if (/(?:写|创作|起草|生成).{0,120}公众号(?:文章|推文|文案)/.test(query))
     focus.push(/(?:写|创作|生成|做成).{0,18}公众号|公众号.{0,6}(?:写作|创作)/)
   if (/(?:想|找|推荐|策划|提炼|给).{0,8}选题/.test(query))
     focus.push(/topic[-_ ]?finder|选题(?:策划|挖掘|推荐)|(?:提炼|发现|推荐)选题/)

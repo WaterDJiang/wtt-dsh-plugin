@@ -1,3 +1,4 @@
+import { DeliveryFiles } from './delivery-files.jsx'
 import React, { useState } from 'react'
 import { Button, MarkdownText } from '@deepseek-ai/dsh-client-ui-primitives'
 import { taskPanel } from './routes.mjs'
@@ -18,7 +19,7 @@ export function deliveryStatus(job) {
   if (job.phase !== 'review') return
   if (job.project?.projects) return '待选项目'
   if (job.project?.boards) return '待选画布'
-  if (job.chatOnly && !job.groupOwner)
+  if ((job.chatOnly && !job.groupOwner) || job.outputs)
     return job.chatReadOnly || job.readOnly ? '仅预览' : '待确认交付'
 }
 
@@ -108,7 +109,7 @@ function DelegatedResult({ job, api, sessionId, onPreview }) {
   const [expanded, expand] = useState(false)
   const [long, measure] = useState(false)
   const body = React.useRef(null)
-  const inChat = job.chatOnly && !job.groupOwner
+  const inChat = (job.chatOnly && !job.groupOwner) || !!job.outputs
   React.useLayoutEffect(() => {
     const el = body.current
     if (!inChat || !el || expanded) return
@@ -153,6 +154,7 @@ function DelegatedResult({ job, api, sessionId, onPreview }) {
           text={result.markdown.replace(/!\[/g, '[')}
         />
       </div>
+      <DeliveryFiles files={result.files} />
       <div className={inChat ? 'wt-actions' : undefined}>
         {inChat && (long || expanded) && (
           <Button
@@ -187,7 +189,7 @@ export function TurnTask({ job, open, api, sessionId, reload }) {
   const [busy, lock] = useState(false)
   const [previewRevision, ready] = useState(null)
   const owner = job.groupOwner || '小瓦'
-  const chatOnly = job.chatOnly && !job.groupOwner
+  const chatOnly = (job.chatOnly && !job.groupOwner) || !!job.outputs
   function refresh() {
     window.dispatchEvent(new CustomEvent('wtt-task-updated', { detail: { sessionId, id: job.id } }))
     return reload()
@@ -235,7 +237,15 @@ export function TurnTask({ job, open, api, sessionId, reload }) {
   const { child, follow, phase } = job
   const done = phase === 'completed'
   const target = child || job
-  const label = job.delegated === 'outline' ? '大纲' : job.kind === 'writer' ? '文稿' : '课件'
+  const label = job.outputs
+    ? job.delegated === 'outline'
+      ? '课程资料'
+      : '图文稿'
+    : job.delegated === 'outline'
+      ? '大纲'
+      : job.kind === 'writer'
+        ? '文稿'
+        : '课件'
   const showResult =
     (job.delegated || job.chatDelivered || chatOnly) &&
     job.kind === 'writer' &&
@@ -249,7 +259,7 @@ export function TurnTask({ job, open, api, sessionId, reload }) {
       await api(action, {
         sessionId,
         id: job.id,
-        ...(action === 'approve' && { revision: job.revision, confirmed: true }),
+        ...(['approve', 'retry'].includes(action) && { revision: job.revision, confirmed: true }),
       })
       await refresh()
     } catch (e) {
@@ -300,6 +310,11 @@ export function TurnTask({ job, open, api, sessionId, reload }) {
                   : labels[target.phase])}
         </span>
       </div>
+      {job.outputs && !done && phase !== 'cancelled' && (
+        <small>
+          {job.outputs.filter((s) => s.done).length} / {job.outputs.length} · {job.step}
+        </small>
+      )}
       {job.diagnosis && <small>{job.diagnosis}</small>}
       {job.groupOwner && !showResult && job.outputTitle && <strong>{job.outputTitle}</strong>}
       {showResult && (
@@ -313,6 +328,17 @@ export function TurnTask({ job, open, api, sessionId, reload }) {
       {job.memoryIssue && <small role="alert">{job.memoryIssue}</small>}
       {phase !== 'blocked' && (
         <TaskProcess fold={job.groupOwner || chatOnly}>
+          {job.checklist?.map((name) => (
+            <Step
+              key={name}
+              done={done || phase === 'review'}
+              title={name}
+              run={() => details(job)}
+            />
+          ))}
+          {job.outputs?.map((s) => (
+            <Step key={s.label} done={s.done} title={s.label} run={() => details(job)} />
+          ))}
           {!!job.rounds?.length && (
             <small>
               {job.rounds.length} / 8 轮 · {job.checked ? '内容核验通过' : job.rounds.at(-1)}
@@ -413,6 +439,11 @@ export function TurnTask({ job, open, api, sessionId, reload }) {
           )
         ) : (
           <>
+            {phase === 'failed' && (job.resumeFiles || job.remoteRepair) && (
+              <Button size="sm" variant="primary" disabled={busy} onClick={() => change('retry')}>
+                {job.resumeFiles ? '继续制作附件' : '确认用量并返修一次'}
+              </Button>
+            )}
             {phase === 'generating' && (
               <Button
                 size="sm"

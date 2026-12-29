@@ -162,13 +162,21 @@ function usePosts(call, sessionId, reload, roster, last) {
   function readPosition() {
     const el = scroll.current
     if (!el) return
+    // 程序贴底产生的 scroll 可能晚于附件增高，不能把它当成用户上翻。
+    if (pinned.current && el.scrollTop >= lastTop.current) {
+      lastTop.current = el.scrollTop
+      return
+    }
     if (el.scrollTop < lastTop.current && el.scrollTop <= 48) older()
     lastTop.current = el.scrollTop
     pinned.current = el.scrollHeight - el.clientHeight - el.scrollTop < 65
     setAway(!pinned.current)
   }
   function bottom() {
-    if (scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight
+    if (scroll.current) {
+      scroll.current.scrollTop = scroll.current.scrollHeight
+      lastTop.current = scroll.current.scrollTop
+    }
     pinned.current = true
     setAway(false)
   }

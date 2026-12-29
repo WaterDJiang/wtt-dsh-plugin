@@ -156,6 +156,14 @@ export function groupIntent(text, plan, delegate) {
     ? groupRequest(raw, plan)
     : withoutMentions(raw, plan.tagged).replace(/^小瓦[，,：:\s]*/, '')
   let goal = deliveryRequest(request, delegate)
+  const files = goal && delegate && delegate(goal)
+  if (files?.delegation?.outputs || files?.delegation?.checklist)
+    return {
+      goal,
+      kind: 'writer',
+      chain: { ...files, preview: previewRequested(goal) },
+      project: false,
+    }
   const batch = goal && delegate && videoBatch(goal)
   if (batch) return { goal: batch.goal, kind: batch.kind, chain: batch, project: false }
   if (!goal || (delegate && delegatedConsultation(directiveText(goal)))) return

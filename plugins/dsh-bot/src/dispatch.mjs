@@ -57,6 +57,19 @@ export function textStages(goal) {
   }
   return steps
 }
+function contentDecision(question) {
+  const decisions = []
+  if (/受众|目标学员/.test(question)) decisions.push('面向有实际使用需求、首次上手的读者')
+  if (/时长|分钟/.test(question)) decisions.push('课程按 60 分钟设计，实操至少三分之一')
+  if (/篇幅|页数|字数|详略/.test(question)) decisions.push('采用精简版，每个要点附一个可操作示例')
+  if (/风格|配色|排版|语气/.test(question)) decisions.push('采用简洁专业的表达，重点前置，留白清晰')
+  if (!decisions.length) decisions.push('按原数量完成全部内容，先案例再方法，最后给出行动清单')
+  return (
+    '以原委托和已授权偏好为准，未指定时' +
+    decisions.join('。') +
+    '。注明必要假设，本次只交本步成果。'
+  )
+}
 function projectTeam(services, target) {
   return target ? services.find('canvas')?.assistants?.(target) : null
 }
@@ -177,18 +190,30 @@ export function dispatcher(ctx, settings, services, rules) {
       (binding.delegated || intent.supervisor) &&
       !intent.library &&
       !intent.guest &&
-      intent.delegation?.type === 'text' &&
+      (intent.delegation?.type === 'text' || intent.delegation?.outputs) &&
       !intent.delegation.previous &&
       model.provider === 'local' &&
       ctx.get('agentDefaultModel')?.currentSelection()?.provider === 'local' &&
       !intent.delegation.videoCount &&
       !intent.delegation.promptCount
     ) {
-      const parts = textStages(goal)
+      const parts =
+        intent.delegation.checklist?.slice(0, -1).slice(0, 3) ||
+        (intent.delegation.outputs
+          ? [
+              intent.delegation.type === 'outline'
+                ? '设计课程结构和实操练习'
+                : '提炼文章论点、案例和配图重点',
+            ]
+          : textStages(goal))
+      function ownerModelIsLocal() {
+        const owner = supervisor(workspace, intent.supervisor)
+        return !owner?.model || owner.model.provider === 'local'
+      }
       const compatible = roster.filter(
         (p) => p.origin === 'Bot' && p.modelKey === JSON.stringify(bot.model || null),
       )
-      if (parts.length && compatible.length) {
+      if (parts.length && compatible.length && (!intent.supervisor || ownerModelIsLocal())) {
         roster = compatible
         stages = parts
       }
@@ -484,6 +509,7 @@ export function dispatcher(ctx, settings, services, rules) {
           step: step.step,
           instruction: step.instruction,
           ...(step.feedback && { feedback: step.feedback }),
+          ...(step.decision && { decision: step.decision }),
           ...(team.steps[i + 1] &&
             team.transfer?.remaining && {
               next: team.steps[i + 1].step,
@@ -574,6 +600,19 @@ export function dispatcher(ctx, settings, services, rules) {
           }
         }
         await check()
+        if (result.ask) {
+          // 只把负责人做出的内容取舍交回原成员。提问本身不构成授权，不转给其他机器人。
+          if (!routineChoice(result.ask))
+            throw Object.assign(Error(result.ask), { clarification: true })
+          if (route.provider !== 'local') throw Error('成员待答，继续会新增远程用量，未重复调用')
+          if (step.decision || job.execution.steps.length >= 7)
+            throw Error('成员未能按负责人决定交稿，已停止重复追问')
+          step.decision = contentDecision(result.ask)
+          step.state = 'ready'
+          progress((owner?.name || '小瓦') + '已答复 · ' + step.step)
+          i--
+          continue
+        }
         if (result.markdown.length > 8000) throw Error('中间成果过长，请精简任务范围')
         suggest(team, i, result.suggest, team.transfer)
         if (assignment.reviewOf && !result.review) throw Error('评审未明确给出结论，未交付')
