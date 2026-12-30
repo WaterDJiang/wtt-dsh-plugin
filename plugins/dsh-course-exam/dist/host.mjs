@@ -825,7 +825,7 @@ async function explainTopicWithModel(ctx, { topic, sources, question = null, pro
 // package.json
 var package_default = {
   name: "@wtt/dsh-course-exam",
-  version: "0.13.1",
+  version: "0.14.0",
   private: true,
   description: "\u628A\u8BB2\u4E49\u548C\u53EF\u9009\u6837\u9898\u505A\u6210\u9898\u5E93\uFF0C\u6309\u9700\u62BD\u5377\u3001\u7EED\u8003\u3001\u590D\u4E60\u9519\u9898\u3002\u5BF9\u7167\u539F\u6587\u770B AI \u8BB2\u89E3\uFF0C\u5207\u6362\u8BB2\u6CD5\u3001\u56DE\u770B\u65E7\u7248\uFF0C\u4E5F\u80FD\u56F4\u7ED5\u5355\u9898\u7EE7\u7EED\u8FFD\u95EE\u3002",
   type: "module",

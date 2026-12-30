@@ -88,27 +88,46 @@ export function Recent({ state, enter, scores, records, start }) {
   </section>;
 }
 
-export function AnswerSheet({ round, qs, score, jump }) {
+export function AnswerGrid({ round, qs, current, jump }) {
+  const live = current != null;
+  return <div className="ex-sheet" role="group" aria-label={live ? '回看已答题' : '按题号回看解析'}>
+    {round.ids.map((id, i) => {
+      const answer = round.answers[id];
+      const number = '第 ' + (i + 1) + ' 题';
+      if (i === current || answer?.correct == null) {
+        return <span key={id} aria-current={i === current ? 'step' : undefined}
+          aria-label={number + (i === current ? '，当前题' : '，未答')}>{i+1}</span>;
+      }
+      const [mark, label, icon] = !answer.correct ? ['miss', '待订正', '×']
+        : answer.hints ? ['help', '用过提示', '提示'] : ['right', '答对', '✓'];
+      return <button type="button" key={id} title={qs.get(id).stem}
+        aria-label={number + '，' + label + '，查看解析'} data-mark={mark}
+        onClick={() => jump(i)}>{i+1}<span aria-hidden="true">{icon}</span></button>;
+    })}
+  </div>;
+}
+
+export function AnswerSheet({ round, qs, score, jump, children }) {
   const weak = round.ids.filter(id => !round.answers[id].correct || round.answers[id].hints);
   const objective = round.ids.filter(id => qs.get(id).type !== 'essay');
-  const label = id => !round.answers[id].correct ? '待订正' : round.answers[id].hints ? '用过提示' : '答对';
-  return <div className="ex-stack">
-    <div className="ex-row">
-      <div><small>{round.title}</small><h2>{round.mode === 'start' ? '整卷得分' : '本轮得分'}</h2>
-        {!round.lesson && <small>{objective.length > 0 && '客观题答对 ' + objective.filter(id => round.answers[id].correct).length + ' / ' + objective.length}
-          {objective.length < round.ids.length && '　议论题 ' + (round.ids.length - objective.length) + ' 道'}</small>}
+  return <div className="ex-result-columns">
+    <div className="ex-stack">
+      <div className="ex-row">
+        <div><small>{round.title}</small><h2>{round.mode === 'start' ? '整卷得分' : '本轮得分'}</h2>
+          {!round.lesson && <small>{objective.length > 0 && '客观题答对 ' + objective.filter(id => round.answers[id].correct).length + ' / ' + objective.length}
+            {objective.length < round.ids.length && '　议论题 ' + (round.ids.length - objective.length) + ' 道'}</small>}
+        </div>
+        <div className="ex-grade"><b>{score.points}</b> / 100 分</div>
       </div>
-      <div className="ex-grade"><b>{score.points}</b> / 100 分</div>
+      <div className="ex-row">
+        <strong>{weak.length ? weak.length + ' 题值得回看' : '全部独立答对'}</strong>
+        {weak.length > 0 && <Btn onClick={() => jump(round.ids.indexOf(weak[0]))}>回看薄弱题</Btn>}
+      </div>
+      {children}
     </div>
-    <div className="ex-row">
-      <strong>{weak.length ? weak.length + ' 题值得回看' : '全部独立答对'}</strong>
-      {weak.length > 0 && <Btn onClick={() => jump(round.ids.indexOf(weak[0]))}>回看薄弱题</Btn>}
-    </div>
-    <div className="ex-sheet" role="group" aria-label="按题号回看解析">
-      {round.ids.map((id,i) => <button type="button" key={id} title={qs.get(id).stem}
-        aria-label={'第 ' + (i+1) + ' 题，' + label(id) + '，查看解析'}
-        data-mark={!round.answers[id].correct ? 'miss' : round.answers[id].hints ? 'help' : 'right'}
-        onClick={() => jump(i)}>{i+1}<span aria-hidden="true">{!round.answers[id].correct ? '×' : round.answers[id].hints ? '提示' : '✓'}</span></button>)}
-    </div>
+    <section className="ex-card-pane">
+      <h3>答题卡</h3>
+      <AnswerGrid round={round} qs={qs} jump={jump} />
+    </section>
   </div>;
 }

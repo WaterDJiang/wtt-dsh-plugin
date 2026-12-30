@@ -1,6 +1,6 @@
 {
   "name": "@wtt/dsh-course-exam",
-  "version": "0.13.1",
+  "version": "0.14.0",
   "private": true,
   "description": "把讲义和可选样题做成题库，按需抽卷、续考、复习错题。对照原文看 AI 讲解，切换讲法、回看旧版，也能围绕单题继续追问。",
   "type": "module",

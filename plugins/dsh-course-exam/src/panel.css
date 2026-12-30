@@ -535,7 +535,8 @@
 .wtt-exam.ex-focus { scroll-padding-block: 14px 95px; padding-block: 14px; }
 .wtt-exam.ex-focus :is(.ex-body,.ex-busy,.ex-error) { max-width: 780px; }
 .wtt-exam .ex-solving { padding-bottom: 0; gap: 12px; overflow: clip; }
-.wtt-exam .ex-solving > .ex-row { padding-block: 0; border: 0; }
+.wtt-exam .ex-task { display: grid; grid-template-columns: minmax(0,1fr); gap: 12px; align-content: start; }
+.wtt-exam .ex-task > .ex-row { padding-block: 0; border: 0; }
 .wtt-exam .ex-solving .ex-progress-track { height: 5px; background: var(--ex-line); }
 .wtt-exam .ex-solving h2 { margin-bottom: 6px; }
 .wtt-exam .ex-solving h2:focus { outline: none; }
@@ -560,7 +561,43 @@
 .wtt-exam .ex-solve-bar button { min-width: 115px; height: 44px; font-size: 16px; border-radius: 9px; }
 .wtt-exam .ex-grade { color: var(--ex-muted); }
 .wtt-exam .ex-grade b { font-size: 34px; color: var(--ex-ink); font-weight: 650; }
-.wtt-exam .ex-sheet { display: flex; gap: 8px; flex-wrap: wrap; }
+.wtt-exam .ex-result-columns, .wtt-exam .ex-card-pane {
+  display: grid; grid-template-columns: minmax(0,1fr); gap: 16px; align-content: start;
+}
+.wtt-exam .ex-card-pane h3, .wtt-exam .ex-card-pane p { margin: 0; }
+.wtt-exam .ex-card-pane h3 { font-size: 18px; }
+.wtt-exam .ex-live-sheet { display: none; }
+.wtt-exam .ex-sheet { display: grid; grid-template-columns: repeat(auto-fill,minmax(56px,1fr)); gap: 8px; }
+.wtt-exam .ex-sheet > span {
+  display: grid; place-content: center; min-height: 42px; border: 1px solid var(--ex-line);
+  border-radius: 8px; color: var(--ex-muted); background: var(--ex-bg);
+}
+.wtt-exam .ex-sheet [aria-current] { background: #2455ca; border-color: transparent; color: white; font-weight: 600; }
+@container (min-width: 740px) {
+  .wtt-exam.ex-focus .ex-body:has(.ex-solving, .ex-result) { max-width: 1280px; }
+  .wtt-exam .ex-solving, .wtt-exam .ex-result-columns {
+    --exam-pad: clamp(20px, 2.3cqw, 32px);
+    max-width: none; grid-template-columns: minmax(0, 3fr) minmax(310px, 2fr); gap: 0;
+  }
+  .wtt-exam .ex-solving { padding: 0; }
+  .wtt-exam .ex-task {
+    padding: var(--exam-pad); min-height: min(390px, 53dvh); max-height: max(250px, 100dvh - 160px);
+    overflow: auto; scroll-padding: 12px;
+  }
+  .wtt-exam .ex-task textarea { min-height: 200px; }
+  .wtt-exam .ex-solve-bar { grid-area: 2 / 1; margin-inline: var(--exam-pad); bottom: 0; }
+  .wtt-exam .ex-solving > :is(.ex-live-sheet, .ex-feedback) {
+    display: grid; grid-area: 1 / 2 / 3 / 3; contain: size; overflow: auto;
+    padding: var(--exam-pad); border: 0; border-left: 1px solid var(--ex-line);
+    background: color-mix(in srgb, var(--ex-brand) 3%, var(--ex-bg));
+  }
+  .wtt-exam .ex-card-pane .ex-sheet { overflow: auto; scroll-padding: 4px; }
+  .wtt-exam .ex-sheet button:focus-visible { outline-offset: -3px; }
+  .wtt-exam .ex-result-columns > .ex-stack { padding-right: var(--exam-pad); }
+  .wtt-exam .ex-result-columns .ex-card-pane {
+    border-left: 1px solid var(--ex-line); padding-left: var(--exam-pad); max-height: 65dvh; overflow: auto;
+  }
+}
 .wtt-exam .ex-sheet button { display: flex; align-items: center; justify-content: center; gap: 4px; min-width: 49px; min-height: 42px; font: inherit; color: var(--ex-ink); background: color-mix(in srgb, var(--mark) 9%, var(--ex-bg)); border: 1px solid color-mix(in srgb, var(--mark) 45%, var(--ex-line)); border-radius: 8px; cursor: pointer; }
 .wtt-exam .ex-sheet button:is(:hover,:focus-visible) { border-color: var(--ex-brand); }
 .wtt-exam .ex-sheet [data-mark=miss] { --mark: #da5757; }
@@ -594,7 +631,7 @@
 .wtt-exam .ex-help-tools .ex-explainer { margin: 0; }
 .wtt-exam .ex-help-tools > :is(.ex-follow:has([aria-expanded=true]), .ex-explainer:has(.ex-explainer-body)) { width: 100%; min-width: 0; }
 .wtt-exam .ex-sheet [data-mark=help] span { font-size: 12px; }
-.wtt-exam .ex-sheet [data-mark=help] { padding-inline: 10px; }
+.wtt-exam .ex-sheet [data-mark=help] { padding-inline: 2px; }
 /* 错题集 */
 .wtt-exam .ex-review-links { gap: 8px; font-size: 15px; }
 .wtt-exam .ex-review-links button:first-child { color: var(--ex-muted); padding-inline-start: 0; margin-right: auto; }

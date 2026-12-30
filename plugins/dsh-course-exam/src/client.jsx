@@ -543,8 +543,8 @@ function App({ ctx, useMobile, useDocumentPortal, botTarget }) {
             ) : page === 'quiz' && round ? (
               <Question
                 key={rid + ':' + pos}
-                round={rid}
-                mode={round.mode}
+                round={round}
+                qs={qs}
                 help={round.help?.[round.ids[pos]]}
                 hint={(manual) => run(async () => {
                   const q = round.ids[pos];
@@ -552,8 +552,6 @@ function App({ ctx, useMobile, useDocumentPortal, botTarget }) {
                   S(prev => ({ ...prev, rounds: prev.rounds.map(r => r.id === rid ?
                     { ...r, help: { ...r.help, [q]: help } } : r) }));
                 })}
-                q={qs.get(round.ids[pos])}
-                saved={round.answers[round.ids[pos]]}
                 act={act}
                 profile={state.profile}
                 bookmarked={state.bookmarks?.includes(round.ids[pos])}
@@ -564,7 +562,6 @@ function App({ ctx, useMobile, useDocumentPortal, botTarget }) {
                   })
                 }
                 position={pos}
-                total={round.ids.length}
                 points={scores.get(rid).points}
                 reviewing={reviewing}
                 submit={(value) =>
@@ -579,9 +576,10 @@ function App({ ctx, useMobile, useDocumentPortal, botTarget }) {
               />
             ) : page === 'result' && round ? (
               <section className="ex-box ex-stack ex-result">
-                <AnswerSheet round={round} qs={qs} score={scores.get(rid)} jump={jump} />
+                <AnswerSheet round={round} qs={qs} score={scores.get(rid)} jump={jump}>
+                  {review}
+                </AnswerSheet>
                 {round.lesson && <LessonResult round={round} qs={qs} act={act} refresh={refresh} enter={enter} back={() => nav('学习')} />}
-                {review}
               </section>
             ) : report ? (
               <LearningMapPanel key={course} course={course} report={report} view={studyView}
