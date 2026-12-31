@@ -1,5 +1,11 @@
 import { agentCards, routingHint } from './agent-registry.mjs'
-import { agentLink, agentTool, canConsult } from './agent-link.mjs'
+import {
+  agentLink,
+  agentTool,
+  canConsult,
+  handoffFollowup,
+  previousAttempts,
+} from './agent-link.mjs'
 import { memoryIntent } from './dialogue-memory.mjs'
 import { taskFeedback } from './task-feedback.mjs'
 import { recentChatDraft } from './chat-draft.mjs'
@@ -226,7 +232,15 @@ export function team(ctx, db, sessions, services, settings, tasks) {
     return { brief, replies, summary }
   }
   async function visiblePost(row, roster, workspace, signal) {
-    const { guard: permission, channel: internal, pending, scope, repeat, ...post } = row
+    const {
+      guard: permission,
+      channel: internal,
+      pending,
+      scope,
+      repeat,
+      retryAssignment,
+      ...post
+    } = row
     if (post.status === 'interrupted') post.error = '上次回复中断，未自动重发'
     if (internal) post.external = true
     if (!internal && row.stage === 'user' && row.session)
@@ -320,7 +334,7 @@ export function team(ctx, db, sessions, services, settings, tasks) {
     return history
   }
   const links = new WeakMap()
-  function linkFor(session, workspace, room, bot, question, check, onReply, budget) {
+  function linkFor(session, workspace, room, bot, question, check, onReply, budget, failed) {
     if (!canConsult(question) && room.type !== 'chief') return
     const all = botList(workspace)
     const stamp = scopeKey(room, all)
@@ -339,6 +353,8 @@ export function team(ctx, db, sessions, services, settings, tasks) {
       directory:
         services.directory &&
         ((people, signal) => services.directory(session, workspace, people, signal)),
+      onReply,
+      failed,
       async reply(target, request, signal) {
         const result = await respond(
           ctx,
@@ -353,7 +369,7 @@ export function team(ctx, db, sessions, services, settings, tasks) {
               target.id === chief.id && personaPrompt(settings.defaults(workspace).persona, 'team'),
             checkClaims: true,
             data: {
-              question,
+              question: request.question,
               history: [],
               assignment: request,
               participants: [{ name: bot.name, role: bot.kind }],
@@ -363,8 +379,6 @@ export function team(ctx, db, sessions, services, settings, tasks) {
           verify,
         )
         verify()
-        if (!result.guard && !result.memoryUsed?.length && !result.needsSource)
-          onReply?.(target, result)
         return result
       },
     })
@@ -390,6 +404,7 @@ export function team(ctx, db, sessions, services, settings, tasks) {
     )
       return
     const rows = []
+    const revision = settings.binding(session).revision
     const check = () => {
       guard(session, workspace)
       if (links.get(agent)?.turn !== turn || !sessions.native(session))
@@ -403,6 +418,9 @@ export function team(ctx, db, sessions, services, settings, tasks) {
       question,
       check,
       (bot, result) => {
+        // 同一成员已补交，移除该成员先前的失败提示。
+        for (let i = rows.length - 1; i >= 0; i--)
+          if (rows[i].bot === bot.id && rows[i].status === 'error') rows.splice(i, 1)
         rows.push({
           bot: bot.id,
           name: bot.name,
@@ -410,6 +428,30 @@ export function team(ctx, db, sessions, services, settings, tasks) {
           stage: 'contribute',
           status: 'done',
           ...result,
+        })
+      },
+      undefined,
+      (bot, error, request) => {
+        if (links.get(agent)?.turn !== turn) return
+        const missing = error?.code === 'WTT_REQUIRED_MISS'
+        rows.push({
+          bot: bot.id,
+          name: bot.name,
+          created: Date.now(),
+          stage: 'contribute',
+          status: 'error',
+          error: missing
+            ? '已绑定的必查库没有命中，未生成成员成果。'
+            : '未收到成员成果，请查看工具回执。',
+          ...(missing && {
+            retryAssignment: {
+              workspace,
+              revision,
+              member: bot.revision,
+              question: request.question,
+              instruction: request.instruction,
+            },
+          }),
         })
       },
     )
@@ -463,6 +505,138 @@ export function team(ctx, db, sessions, services, settings, tasks) {
         )
     }
   }
+  function openInvite(agent, turn, message, signal, workspace) {
+    signal.throwIfAborted()
+    const session = agent.id
+    guard(session, workspace)
+    const rpc = message.source.rpcId
+    const insert = db.prepare('INSERT OR IGNORE INTO bot_invite VALUES(?,?,?,?)')
+    if (!insert.run(session, turn, rpc, '[]').changes) return false
+    try {
+      agent.session.append('user/message', message, { surfaceOp: 'append' })
+    } catch (e) {
+      db.prepare('DELETE FROM bot_invite WHERE session=? AND turn=?').run(session, turn)
+      throw e
+    }
+    return true
+  }
+  async function followup(agent, turn, message, signal, workspace, roster, request) {
+    const session = agent.id
+    let previous = []
+    let events
+    for (let n = turn - 1; n >= Math.max(1, turn - 3); n--) {
+      const saved = invited.get(session, n)
+      if (saved) {
+        const rows = JSON.parse(saved.replies)
+        if (rows.length === 1 && rows[0].handoffCheck) continue
+        previous = rows.filter((r) => r.bot !== chief.id && !r.notice)
+      } else {
+        events ??= agent.session.snapshotEvents()
+        previous = previousAttempts(events, n)
+        if (!previous) {
+          previous = []
+          if (!request.retry) continue
+        }
+      }
+      break
+    }
+    const names = roster.filter((b) => b.id !== chief.id && b.enabled && !b.deleted)
+    const exact = names.filter((b) => b.name === request.name)
+    const candidates = exact.length
+      ? exact
+      : names.filter((b) =>
+          request.name
+            ? b.name.replace(/(?:经理|助手|机器人)$/u, '') ===
+              request.name.replace(/(?:经理|助手|机器人)$/u, '')
+            : previous.some((r) => r.bot === b.id),
+        )
+    const bot = candidates.length === 1 && candidates[0]
+    const matches = previous.filter((r) => r.bot === bot?.id)
+    const success = matches.find((r) => r.status === 'done')
+    const retry = matches.length === 1 && matches[0].retryAssignment
+    if (!openInvite(agent, turn, message, signal, workspace)) return true
+    let row
+    const notice = (text) => {
+      row = {
+        bot: chief.id,
+        name: chief.name,
+        status: 'done',
+        notice: true,
+        handoffCheck: true,
+        created: Date.now(),
+        stage: 'answer',
+        text,
+      }
+    }
+    if (!bot || !matches.length) {
+      notice(
+        candidates.length > 1
+          ? '有多位匹配成员，请指定完整名称。'
+          : '当前会话的上一项任务没有可核实的该成员回执。',
+      )
+    } else if (success) {
+      notice(bot.name + '已提交文字回复，可在原回合查看。这条回执不代表已制作文件。')
+    } else if (!request.retry) {
+      notice(
+        '尝试委托过' + bot.name + '，没有收到成果。' + (matches.at(-1).error || '未取得完成回执。'),
+      )
+    } else if (
+      !retry ||
+      retry.workspace !== workspace ||
+      retry.revision !== settings.binding(session).revision ||
+      retry.member !== bot.revision ||
+      !canConsult(retry.question)
+    ) {
+      notice('没有范围一致且唯一可重试的委托。请指定成员和任务。')
+    } else {
+      const check = () => {
+        signal.throwIfAborted()
+        guard(session, workspace)
+        if (!sessions.native(session)) throw Error('会话已变化')
+      }
+      const link = linkFor(
+        session,
+        workspace,
+        { type: 'chief', session, revision: 0 },
+        chief,
+        retry.question,
+        check,
+        (target, result) => {
+          row = {
+            bot: target.id,
+            name: target.name,
+            stage: 'contribute',
+            status: 'done',
+            created: Date.now(),
+            ...result,
+          }
+        },
+      )
+      try {
+        await link.run(
+          { action: 'delegate_agent', agentId: bot.id, message: retry.instruction },
+          signal,
+        )
+        check()
+      } catch (e) {
+        row = {
+          bot: bot.id,
+          name: bot.name,
+          stage: 'contribute',
+          status: 'error',
+          created: Date.now(),
+          error: signal.aborted ? '重试已停止' : e.message,
+        }
+      }
+    }
+    if (!closed && row)
+      db.prepare('UPDATE bot_invite SET replies=? WHERE session=? AND turn=?').run(
+        JSON.stringify([row]),
+        session,
+        turn,
+      )
+    return true
+  }
   async function invite({ agent, turn, signal }, message) {
     if (
       !valid(turn) ||
@@ -478,6 +652,8 @@ export function team(ctx, db, sessions, services, settings, tasks) {
     const question = message.content[0].text.trim()
     const room = { type: 'chief', owner: chief.id, revision: 0 }
     const roster = botList(workspace)
+    const request = handoffFollowup(question)
+    if (request) return followup(agent, turn, message, signal, workspace, roster, request)
     let rated
     const choose = () =>
       planTurn(
@@ -501,20 +677,10 @@ export function team(ctx, db, sessions, services, settings, tasks) {
     } catch (e) {
       error = e.message
     }
-    const rpc = message.source.rpcId
     const persona = settings.defaults(workspace).persona
     const history = error ? [] : recent(agent.session, session, persona?.address)
-    signal.throwIfAborted()
-    guard(session, workspace)
     const rows = []
-    const insert = db.prepare('INSERT OR IGNORE INTO bot_invite VALUES(?,?,?,?)')
-    if (!insert.run(session, turn, rpc, '[]').changes) return true
-    try {
-      agent.session.append('user/message', message, { surfaceOp: 'append' })
-    } catch (e) {
-      db.prepare('DELETE FROM bot_invite WHERE session=? AND turn=?').run(session, turn)
-      throw e
-    }
+    if (!openInvite(agent, turn, message, signal, workspace)) return true
     const save = () =>
       db
         .prepare('UPDATE bot_invite SET replies=? WHERE session=? AND turn=?')

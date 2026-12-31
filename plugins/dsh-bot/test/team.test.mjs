@@ -1773,3 +1773,140 @@ test('BOT-045 · 单条保存未确认可用原回执重试，不影响其余原
   assert.equal((await learn(id, 'review')).queued, 0)
   assert.equal([...notes.values()][0].length, 2)
 })
+
+function courseHandoff(f) {
+  const hub = f.hub()
+  const signal = new AbortController().signal
+  const agent = { id: f.main, session: mainChat(f).session }
+  const question =
+    '@"/home/local-user/Archive12345/' +
+    '课程资料/'.repeat(30) +
+    '《星云 WorkBuddy 进阶实战》①课程大纲.md" 请根据这个大纲，帮我完成制作一个课程的 ppt'
+  const incoming = (text) => ({
+    role: 'user',
+    source: { kind: 'user', rpcId: randomUUID() },
+    content: [{ type: 'text', text }],
+  })
+  const job = {
+    action: 'delegate_agent',
+    agentId: 'lesson',
+    message: '按七个环节组织课件。'.repeat(105),
+  }
+  const call = (args) => hub.agentTool.execute(args, { agent, signal })
+  const send = async (turn, text) => {
+    const messages = [incoming(text)]
+    return identify(
+      { agent, step: 1, turn, signal, messages },
+      async () => ({ kind: 'enter', messages }),
+      f.sessions.native,
+      hub.report,
+      hub.dispatch,
+      hub.invite,
+      () => ({ native: true }),
+      null,
+      null,
+      hub.begin,
+    )
+  }
+  return {
+    job,
+    call,
+    send,
+    question,
+    agent,
+    start: () => hub.begin(agent, 1, incoming(question), signal),
+    end: () => hub.stopping({ agent, turn: 1, signal }),
+    answers: (turn) => f.api('team.answers', { turn }),
+  }
+}
+
+test('主聊长附件委派按主题查双库，仅补查缺项。受保护成稿留在本人卡，撤权后隐藏', async (t) => {
+  const f = await fixture(t)
+  const seen = []
+  f.ctx.wttKnowledgeV1.libraries = () => [1, 2].map((id) => ({ id, enabled: true }))
+  const original = f.ctx.wttKnowledgeV1.search
+  f.ctx.wttKnowledgeV1.search = async (req) => {
+    seen.push([req.lib, req.query])
+    if (req.lib === 2 && req.query !== 'WorkBuddy') return []
+    return (await original()).map((r) => ({ ...r, lib: req.lib }))
+  }
+  await f.api('saveProfile', {
+    profile: {
+      ...lesson,
+      libraries: [
+        { id: 1, mode: 'cite' },
+        { id: 2, mode: 'search' },
+      ],
+    },
+  })
+  const h = courseHandoff(f)
+  await h.start()
+  const response = JSON.parse(await h.call(h.job))
+  assert.equal(response.protected, true)
+  assert.equal(response.text, undefined)
+  assert.deepEqual(seen, [
+    [1, '星云 WorkBuddy 进阶实战'],
+    [2, '星云 WorkBuddy 进阶实战'],
+    [2, 'WorkBuddy'],
+  ])
+  assert.equal(f.calls.length, 1)
+  assert.doesNotMatch(JSON.stringify(f.calls), /Archive12345|local-user/)
+  assert.equal(f.calls[0].assignment.instruction, h.job.message)
+  assert.deepEqual(f.calls[0].assignment.attachments, ['《星云 WorkBuddy 进阶实战》①课程大纲.md'])
+  assert.deepEqual(
+    JSON.parse(await h.call({ action: 'wait_agent', ticket: response.ticket })),
+    response,
+  )
+  await assert.rejects(
+    h.call({ action: 'review_result', ticket: response.ticket, agentId: 'exam' }),
+    /受保护/,
+  )
+  await h.end()
+  const [answer] = await h.answers(1)
+  assert.equal(answer.protected, true)
+  assert.match(answer.text, /原始材料/)
+  assert.doesNotMatch(f.hub().report(f.main, 2), /原始材料|WorkBuddy/)
+  assert.deepEqual((await h.send(2, '你好像没找课件设计师来做？')).messages, [])
+  assert.match((await h.answers(2))[0].text, /已提交文字/)
+  assert.equal(f.calls.length, 1)
+  f.block = true
+  assert.equal((await h.answers(1))[0].status, 'restricted')
+})
+
+test('无命中不绕过必查。只查回执不重派，明确重试复用同一会话唯一已授权的委托', async (t) => {
+  const f = await fixture(t)
+  await f.api('saveProfile', {
+    profile: { ...lesson, name: '课程开发经理', libraries: [{ id: 1, mode: 'search' }] },
+  })
+  const h = courseHandoff(f)
+  f.empty = true
+  await h.start()
+  await assert.rejects(h.call(h.job), /已绑定的必查库没有命中/)
+  await h.end()
+  assert.doesNotMatch(JSON.stringify(await h.answers(1)), /retryAssignment|七个环节|Archive12345/)
+  await h.send(2, '你好像没找课程开发助手来做？')
+  assert.match((await h.answers(2))[0].text, /尝试委托过课程开发经理.*必查库没有命中/)
+  assert.equal(f.calls.length, 0)
+  f.empty = false
+  await h.send(3, '重新派单')
+  assert.equal(f.calls.length, 1)
+  assert.equal((await h.answers(3))[0].bot, 'lesson')
+  assert.equal(f.calls[0].assignment.instruction, h.job.message)
+  await h.send(4, '重新派单')
+  assert.equal(f.calls.length, 1)
+})
+
+test('变更项目后不接续失败分工', async (t) => {
+  const f = await fixture(t)
+  await f.api('saveProfile', { profile: { ...lesson, libraries: [{ id: 1, mode: 'search' }] } })
+  const h = courseHandoff(f)
+  f.empty = true
+  await h.start()
+  await assert.rejects(h.call(h.job), /没有命中/)
+  await h.end()
+  f.empty = false
+  f.db.prepare("INSERT OR REPLACE INTO bot_binding VALUES(?,7,'{}')").run(f.main)
+  await h.send(2, '重试派单')
+  assert.match((await h.answers(2))[0].text, /范围一致/)
+  assert.equal(f.calls.length, 0)
+})

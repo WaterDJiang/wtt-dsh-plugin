@@ -1,6 +1,13 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { agentLink, agentTool, canConsult } from '../src/agent-link.mjs'
+import {
+  agentLink,
+  agentTool,
+  canConsult,
+  handoffFollowup,
+  previousAttempts,
+  assignmentInput,
+} from '../src/agent-link.mjs'
 import { namedRequest, planTurn, chief } from '../src/team-routing.mjs'
 import { delegatedText } from '../src/delegation.mjs'
 
@@ -139,4 +146,71 @@ test('资料保护、记忆、权限变更、敏感信息和闲聊不触发越�
   ]) {
     await assert.rejects(scenario({ question }).run(q), /未委托/)
   }
+})
+
+test('分工长度、敏感信息和缺参分别处理。按本人明确的长任务派单', async () => {
+  const { run, calls } = scenario()
+  const job = { action: 'delegate_agent', agentId: 'lesson' }
+  await run({ ...job, message: '甲'.repeat(1056) })
+  await run({ ...job, message: '乙'.repeat(6000) })
+  await assert.rejects(run({ ...job, message: '丙'.repeat(6001) }), /6000/)
+  await assert.rejects(run({ ...job, message: '密码' + '丁'.repeat(1400) }), /敏感/)
+  await assert.rejects(run({ ...job, message: 123 }), /有效的文字/)
+  assert.equal(calls.length, 2)
+})
+
+test('只清理目录，不改链接和任务内容。普通问句和否定不进入重派流程', () => {
+  const input = assignmentInput(
+    '@"/home/demo/session/专题大纲.md" 帮我制作课件',
+    '对应 https://example.org 手册',
+  )
+  assert.equal(input.instruction, '对应 https://example.org 手册')
+  assert.deepEqual(input.attachments, ['专题大纲.md'])
+  assert.deepEqual(handoffFollowup('你好像没找课程开发助手来做？'), { name: '课程开发助手' })
+  assert.deepEqual(handoffFollowup('重新委托课程开发经理来做。'), {
+    name: '课程开发经理',
+    retry: true,
+  })
+  for (const s of [
+    '请帮我写文章？',
+    '找个地方喝咖啡？',
+    '暂时别重新派单',
+    '“重新派单”',
+    '重新派单并发布',
+    '再找创作助手来做？',
+  ])
+    assert.equal(handoffFollowup(s), undefined, s)
+})
+
+test('旧版派单失败只认同轮同工具真实事件，不按模型自述归因', () => {
+  const call = {
+    type: 'tool/call',
+    data: {
+      turn: 7,
+      name: 'wtt_agents',
+      callId: 'a',
+      arguments: JSON.stringify({
+        action: 'delegate_agent',
+        agentId: 'lesson',
+        message: '字'.repeat(1056),
+      }),
+    },
+  }
+  const result = {
+    type: 'tool/result',
+    data: {
+      turn: 7,
+      message: {
+        role: 'tool',
+        toolCallId: 'a',
+        isError: true,
+        content: [{ text: 'Error: 请提供不含敏感信息的简短要求' }],
+      },
+    },
+  }
+  assert.match(previousAttempts([call, result], 7)[0].error, /800/)
+  assert.deepEqual(previousAttempts([call, result], 8), [])
+  assert.deepEqual(previousAttempts([{ ...call, type: 'assistant/message' }, result], 7), [])
+  result.data.message.toolCallId = 'other'
+  assert.deepEqual(previousAttempts([call, result], 7), [])
 })

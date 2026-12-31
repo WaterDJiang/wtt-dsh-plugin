@@ -244,7 +244,14 @@ export function preferences(db, services) {
   return { profiles, profile, save, binding, bind, defaults, saveDefaults, archive }
 }
 
-export async function retrieve(services, workspace, profile, { query, optional = [] }, signal) {
+export async function retrieve(
+  services,
+  workspace,
+  profile,
+  { query, optional = [] },
+  signal,
+  fallbacks = [],
+) {
   const required = profile.libraries.filter((l) => l.mode !== 'optional')
   if (
     !Array.isArray(optional) ||
@@ -263,13 +270,24 @@ export async function retrieve(services, workspace, profile, { query, optional =
     notes = []
   const batches = await readTogether(
     libraries,
-    (library) => knowledge.search({ workspace, lib: library.id, query }, signal),
+    async (library) => {
+      const queries = required.includes(library) ? [query, ...fallbacks.slice(0, 2)] : [query]
+      for (const q of queries) {
+        signal?.throwIfAborted()
+        if (epoch !== knowledge.revision()) throw Error('资料或记忆授权已变化，请重试')
+        const hits = await knowledge.search({ workspace, lib: library.id, query: q }, signal)
+        if (hits.length) return hits
+      }
+      return []
+    },
     signal,
   )
   for (const [index, library] of libraries.entries()) {
     const hits = batches[index]
     if (!hits.length && required.includes(library))
-      throw Error('必查库没有命中，请核对检索词和资料范围')
+      throw Object.assign(Error('已绑定的必查库没有命中，请核对主题和资料范围'), {
+        code: 'WTT_REQUIRED_MISS',
+      })
     for (const hit of hits.slice(0, 3)) {
       const { lib, library: name, path, hash, title, heading, page, first, last, body } = hit
       evidence.push({

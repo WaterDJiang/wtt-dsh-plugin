@@ -1,5 +1,5 @@
 import { workspaceDirectory } from './workspace-directory.mjs'
-import { agentGuide } from './agent-link.mjs'
+import { agentGuide, handoffFollowup } from './agent-link.mjs'
 import { memoryIntent } from './dialogue-memory.mjs'
 import { delegatedText, outlineFileRequest } from './delegation.mjs'
 import { readDelegatedFile } from './delegated-file.mjs'
@@ -77,6 +77,16 @@ export async function identify(
       incoming[0] = { ...incoming[0], content: [{ type: 'text', text: goal }] }
     }
   }
+  if (
+    !intent &&
+    messages.length === 1 &&
+    incoming.length === 1 &&
+    incoming[0].content.length === 1 &&
+    typeof goal === 'string' &&
+    handoffFollowup(goal) &&
+    (await invite?.({ agent, turn, signal }, incoming[0]))
+  )
+    return { ...result, messages: [] }
   const capabilitiesNow =
     incoming.length === 1 ? capabilities?.(agent, result.messages, goal) : null
   const file =
