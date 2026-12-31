@@ -247,15 +247,15 @@ export function validateQuestions(
       throw Error('生成题型分布与设置不符，请重试');
   return questions;
 }
-export function grade(q, value) {
+export function validateResponse(q, value) {
   if(q.type==='fill'){
     if(typeof value!=='string'||!value.trim()||value.length>300)throw Error('请填写答案（最多 300 字）');
-    return [q.reference,...(q.aliases||[])].some(x=>equivalent(value,x));
+    return;
   }
   if (q.type === 'essay') {
     if (typeof value !== 'string' || !value.trim() || value.length > 20000)
       throw Error('请填写作答（最多 2 万字）');
-    return null;
+    return;
   }
   if (
     !Array.isArray(value) ||
@@ -267,6 +267,12 @@ export function grade(q, value) {
     (q.type !== 'multi' && value.length !== 1)
   )
     throw Error('请选择有效选项');
+}
+
+export function grade(q, value) {
+  validateResponse(q, value);
+  if (q.type === 'fill') return [q.reference,...(q.aliases||[])].some(x => equivalent(value,x));
+  if (q.type === 'essay') return null;
   return (
     q.answer.length === value.length && q.answer.every((i) => value.includes(i))
   );

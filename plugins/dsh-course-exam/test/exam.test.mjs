@@ -1092,3 +1092,80 @@ test('旧资料或要求只作历史回看，生成失败、取消和无效内�
   assert.equal(fresh.versions[0].sourceChanged, false);
   assert.equal((await history()).content, fresh.content);
 });
+
+test('考试乱序改答与重开只保留草稿，交卷才判分、记错题和安排复习', async t => {
+  const { call, reopen } = fixture(t);
+  const { id: course } = await call('demo');
+  const act = (action, fields = {}) => call(action, { course, ...fields });
+  const { papers: [paper] } = await act('state');
+  const [single, multi, judge, essay] = paper.ids;
+  const { id: round } = await act('exam', { paper: paper.id });
+  const draft = { round, revision: 0, position: 3, values: { [essay]: '先登记', [single]: [0] } };
+  assert.deepEqual(await act('saveExam', draft), { revision: 1 });
+  await assert.rejects(act('submit', { round, q: single, value: [0] }), /整卷/);
+  await assert.rejects(act('self', { round, q: essay, checks: [true] }), /请先提交/);
+  await assert.rejects(act('saveExam', draft), /其他窗口/);
+  await assert.rejects(act('saveExam', { ...draft, revision: 1, values: { [single]: [9] } }), /有效选项/);
+  await assert.rejects(act('saveExam', { ...draft, revision: 1, values: { fake: [0] } }), /不在本场/);
+  const other = await call('create', { name: '另一个项目' });
+  await assert.rejects(call('handIn', { course: other.id, round, revision: 1, allowBlanks: true }), /不存在/);
+  reopen();
+  const s = await act('state');
+  assert.deepEqual(s.rounds[0].draft, { revision: 1, position: 3, values: draft.values });
+  assert.deepEqual(s.rounds[0].answers, {});
+  assert.equal(s.mistakes.length + s.dueIds.length, 0);
+  assert(s.topics.every(x => !x.first));
+  await act('saveExam', { round, revision: 1, position: 1, values: { ...draft.values, [single]: [1], [multi]: [0] } });
+  await assert.rejects(act('handIn', { round, revision: 1, allowBlanks: true }), /其他窗口/);
+  await assert.rejects(act('handIn', { round, revision: 2 }), /未作答/);
+  assert.deepEqual((await act('state')).rounds[0].answers, {});
+  const submit = () => act('handIn', { round, revision: 2, allowBlanks: true });
+  await submit();
+  const after = await act('state');
+  const r = after.rounds[0];
+  assert(!r.draft);
+  assert.equal(r.answers[single].correct, true);
+  assert.equal(r.answers[multi].correct, false);
+  assert.deepEqual(r.answers[judge].value, []);
+  assert.equal(r.answers[essay].correct, null);
+  assert.deepEqual(new Set(after.mistakes.map(m => m.id)), new Set([multi, judge]));
+  assert.deepEqual(new Set(after.dueIds), new Set([multi, judge]));
+  await submit();
+  assert.deepEqual((await act('state')).rounds[0], r);
+  await assert.rejects(act('saveExam', draft), /已提交/);
+  await act('self', { round, q: essay, checks: [true, true, false] });
+  assert.deepEqual(roundScore((await act('state')).rounds[0], new Map(s.questions.map(q => [q.id,q]))),
+    { points: 41.7, graded: 4, complete: true });
+  const old = await act('start', { paper: paper.id });
+  assert.equal((await act('submit', { round: old.id, q: single, value: [1] })).correct, true);
+});
+
+test('60 题考试支持首尾跳转、清空、等价分数、整卷提交与草稿清理', async t => {
+  const { call, dir } = fixture(t);
+  const name = '数学考试';
+  const { id: course } = await call('create', { name });
+  const act = (action, fields = {}) => call(action, { course, ...fields });
+  const rows = Array.from({ length: 60 }, (_,i) => ({
+    type:'fill', topic:'分数', stem:'计算 ' + (i+1) + '÷' + (2*i+2),
+    reference:'1/2', explanation:'分母是分子的两倍。',
+  }));
+  await act('saveMath', { title:'分数', rows });
+  const counts = { single:0, multi:0, judge:0, essay:0, fill:60 };
+  const { round, id: paper } = await act('drawBank', { counts, startNow:true, exam:true });
+  const { ids } = (await act('state')).rounds[0];
+  await act('saveExam', { round, position:59, revision:0, values:{ [ids[59]]:'4' } });
+  await act('saveExam', { round, position:0, revision:1, values:{} });
+  assert.deepEqual((await act('state')).rounds[0].draft.values, {});
+  await act('saveExam', { round, position:59, revision:2, values:Object.fromEntries(ids.map(id => [id,'0.5'])) });
+  await act('handIn', { round, revision:3 });
+  const s = await act('state');
+  assert.equal(roundScore(s.rounds[0], new Map()).points, 100);
+  const next = await act('exam', { paper });
+  await act('deleteProject', { name, mode:'keep', archived:false });
+  await act('restoreProject');
+  assert.equal((await act('state')).rounds[0].id, next.id);
+  await act('deleteProject', { name, mode:'purge', archived:false });
+  const db = new DatabaseSync(join(dir, 'course-exam.sqlite'), { readOnly:true });
+  try { assert.equal(db.prepare('SELECT count(*) AS n FROM exam_drafts').get().n, 0); }
+  finally { db.close(); }
+});

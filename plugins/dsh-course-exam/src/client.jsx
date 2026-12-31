@@ -83,6 +83,8 @@ function App({ ctx, useMobile, useDocumentPortal, botTarget }) {
   });
   const lock = useRef(false);
   const panelRef = useRef(null);
+  const flushExam = useRef(null);
+  const [examReload, reloadExam] = useState(0);
   const focused = ['quiz','example','result'].includes(page);
   const [reviewing, setReviewing] = useState(false);
   useEffect(() => {
@@ -105,7 +107,7 @@ function App({ ctx, useMobile, useDocumentPortal, botTarget }) {
   };
   const call = (action, fields = {}, signal) => {
     const generating = ['readMath','mathReview','mathVariant','saveMath','generate', 'fillBank', 'bankVariant', 'practiceVariant'].includes(action) || (action === 'reusePaper' && fields.mode === 'fresh');
-    if ((generating || ['explanationHistory', 'explainTopic', 'dialogue', 'followUp', 'daily', 'weekly', 'hint', 'topicPractice'].includes(action) || (action === 'drawBank' && fields.startNow)) && state?.hostVersion !== manifest.version)
+    if ((generating || ['exam','saveExam','handIn','explanationHistory', 'explainTopic', 'dialogue', 'followUp', 'daily', 'weekly', 'hint', 'topicPractice'].includes(action) || (action === 'drawBank' && fields.startNow)) && state?.hostVersion !== manifest.version)
       throw Error('桌面出题服务仍在运行旧版。请完全退出 DSH 后重新打开，再生成试卷。');
     const large = generating && Object.values(fields.counts ?? {}).reduce((a, b) => a + b, 0) > MODEL_BATCH_SIZE;
     return api(action, { course, selection, ...fields }, large || action === 'fillBank' ? setGenerationStatus : undefined, signal);
@@ -181,7 +183,7 @@ function App({ ctx, useMobile, useDocumentPortal, botTarget }) {
   for (const r of state?.rounds ?? []) {
     const score = roundScore(r, qs);
     scores.set(r.id, score);
-    if (r.mode === 'start' && score.complete && !lastPaperScore.has(r.paper)) {
+    if (['exam','start'].includes(r.mode) && score.complete && !lastPaperScore.has(r.paper)) {
       lastPaperScore.set(r.paper, score.points);
     }
   }
@@ -196,12 +198,26 @@ function App({ ctx, useMobile, useDocumentPortal, botTarget }) {
     I(index);
     P('quiz');
   }
+  function leaveQuiz() {
+    if (page === 'quiz' && reviewing) return P('result');
+    if (page !== 'quiz' || !round?.draft) return nav(tab);
+    run(async () => {
+      await flushExam.current();
+      await refresh();
+      nav(tab);
+    });
+  }
   function enter(r) {
     setReviewing(false);
     T(r.lesson ? '学习' : '考试');
     if (r.mode === 'daily' || r.mode === 'weekly') setStudyView('今日专项');
     if (r.mode === 'topicPractice') setStudyView('学习地图');
     R(r.id);
+    if (r.draft) {
+      I(r.draft.position);
+      P('quiz');
+      return;
+    }
     const idx = r.ids.findIndex(
       (id) => !r.answers[id] || r.answers[id].correct === null,
     );
@@ -325,7 +341,13 @@ function App({ ctx, useMobile, useDocumentPortal, botTarget }) {
             onClick={() =>
               run(async () => {
                 await load();
-                if (course) await refresh();
+                if (course) {
+                  const updated = await refresh();
+                  if (page === 'quiz' && round?.draft) {
+                    reloadExam(n => n + 1);
+                    enter(updated.rounds.find(r => r.id === rid));
+                  }
+                }
               })
             }
           >
@@ -437,7 +459,7 @@ function App({ ctx, useMobile, useDocumentPortal, botTarget }) {
                 </button>
               ))}
             </nav> : <div className="ex-back">
-              <button type="button" className="ex-link" onClick={() => reviewing && page === 'quiz' ? P('result') : nav(tab)}>
+              <button type="button" className="ex-link" onClick={leaveQuiz}>
                 ‹ 返回{reviewing && page === 'quiz' ? '答题卡' : inMistakes && focused ? '错题集' : tab}
               </button>
               {focused && <small>{catalog.courses.find(c => c.id === course)?.name}</small>}
@@ -485,9 +507,8 @@ function App({ ctx, useMobile, useDocumentPortal, botTarget }) {
                   <h2>{paper.title}</h2>
                   <div className="ex-actions">
                     <Btn onClick={() => P('reuse')}>复用试卷</Btn>
-                    <Btn primary onClick={() => attempt('start', paper.id)}>
-                      开始自测
-                    </Btn>
+                    <Btn onClick={() => attempt('start', paper.id)}>开始练习</Btn>
+                    <Btn primary onClick={() => attempt('exam', paper.id)}>开始考试</Btn>
                   </div>
                 </div>
                 <small>满分 100 分，每题等权。多选须全部选对。{paper.ids.some((id) => qs.get(id)?.type === 'essay') && '解答与议论题按自评要点比例得分。'}</small>
@@ -549,7 +570,13 @@ function App({ ctx, useMobile, useDocumentPortal, botTarget }) {
               <Example q={qs.get(round.lesson.example)} act={act} next={() => P('quiz')} />
             ) : page === 'quiz' && round ? (
               <Question
-                key={rid + ':' + pos}
+                key={round.draft ? rid + ':exam:' + examReload : rid + ':' + pos}
+                exitRef={flushExam}
+                move={I}
+                finishExam={async () => {
+                  const updated = await refresh();
+                  enter(updated.rounds.find(r => r.id === rid));
+                }}
                 round={round}
                 qs={qs}
                 help={round.help?.[round.ids[pos]]}
@@ -578,9 +605,10 @@ function App({ ctx, useMobile, useDocumentPortal, botTarget }) {
                 self={(checks) =>
                   mutation('self', { round: rid, q: round.ids[pos], checks })
                 }
-                next={() =>
-                  pos + 1 === round.ids.length ? P('result') : I(pos + 1)
-                }
+                next={() => {
+                  if (round.mode === 'exam' && !reviewing) return enter(round);
+                  pos + 1 === round.ids.length ? P('result') : I(pos + 1);
+                }}
               />
             ) : page === 'result' && round ? (
               <section className="ex-box ex-stack ex-result">
@@ -726,22 +754,25 @@ function App({ ctx, useMobile, useDocumentPortal, botTarget }) {
                         核对试卷
                       </Btn>
 
-                      <Btn onClick={() => attempt('start', p.id)}>开始自测</Btn>
+                      <Btn onClick={() => attempt('start', p.id)}>开始练习</Btn>
+                      <Btn primary onClick={() => attempt('exam', p.id)}>开始考试</Btn>
                     </div>
                   </div>
                 ))}
                 {!!state.rounds.length && (
                   <>
-                    <h3>练习记录</h3>
+                    <h3>作答记录</h3>
                     {state.rounds.map((r) => (
                       <div className="ex-row" key={r.id}>
                         <span>
-                          {r.title} · {scores.get(r.id).complete
+                          {r.title} · {r.mode === 'exam' ? '考试' : '练习'} · {r.draft
+                            ? '已答 ' + Object.keys(r.draft.values).length + ' / ' + r.ids.length + ' 题'
+                            : scores.get(r.id).complete
                             ? `得分 ${scores.get(r.id).points} / 100 分`
                             : `已评 ${scores.get(r.id).graded}/${r.ids.length} 题 · 已得 ${scores.get(r.id).points} 分`}
                         </span>
                         <Btn onClick={() => enter(r)}>
-                          {scores.get(r.id).complete ? '查看结果' : '继续练习'}
+                          {scores.get(r.id).complete ? '查看结果' : r.draft ? '继续考试' : r.mode === 'exam' ? '继续自评' : '继续练习'}
                         </Btn>
                       </div>
                     ))}

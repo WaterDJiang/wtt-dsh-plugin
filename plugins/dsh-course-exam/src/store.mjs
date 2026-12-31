@@ -17,6 +17,7 @@ import {
   types,
   validateQuestions,
   grade,
+  validateResponse,
   progress,
 } from './exam.mjs';
 import { expansionCounts, expansionPlan, validPattern, selectFromBank, sourceConfig } from './bank.mjs';
@@ -95,6 +96,8 @@ export function openStore(dir, ctx) {
     CREATE TABLE IF NOT EXISTS questions(id TEXT PRIMARY KEY,course TEXT,data TEXT);
     CREATE TABLE IF NOT EXISTS papers(id TEXT PRIMARY KEY,course TEXT,title TEXT,ids TEXT,config TEXT);
     CREATE TABLE IF NOT EXISTS rounds(id TEXT PRIMARY KEY,course TEXT,paper TEXT,title TEXT,mode TEXT,ids TEXT);
+    CREATE TABLE IF NOT EXISTS exam_drafts(
+      round TEXT PRIMARY KEY,course TEXT NOT NULL,position INTEGER NOT NULL,revision INTEGER NOT NULL,entries TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS bank_draws(paper TEXT PRIMARY KEY);
     CREATE TABLE IF NOT EXISTS paper_origins(paper TEXT PRIMARY KEY,parent TEXT NOT NULL,mode TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS material_copies(target TEXT,source_version INTEGER,doc TEXT NOT NULL,PRIMARY KEY(target,source_version));
@@ -175,6 +178,9 @@ export function openStore(dir, ctx) {
       c,
     ).map((r) => ({ ...r, ids: JSON.parse(r.ids), answers: {} }));
     const map = new Map(rounds.map((r) => [r.id, r]));
+    for (const d of all('SELECT * FROM exam_drafts WHERE course=?', c)) {
+      map.get(d.round).draft = { position: d.position, revision: d.revision, values: JSON.parse(d.entries) };
+    }
     for (const row of all('SELECT round,plan FROM lessons WHERE course=?', c)) {
       map.get(row.round).lesson = JSON.parse(row.plan);
     }
@@ -321,8 +327,41 @@ export function openStore(dir, ctx) {
       mode,
       json(ids),
     );
+    if (mode === 'exam') run('INSERT INTO exam_drafts VALUES(?,?,0,0,?)', id, c, '{}');
     return id;
   }
+
+  function updateSchedule(c, round, q, isCorrect) {
+    const now = Date.now();
+    run('INSERT INTO practice_notes(course,round,q,at) VALUES(?,?,?,?) ON CONFLICT(round,q) DO UPDATE SET at=excluded.at',
+      c, round, q, now);
+    const { hints } = one('SELECT steps+manual AS hints FROM practice_notes WHERE round=? AND q=?', round, q);
+    const prev = one('SELECT reps,interval_days,ease FROM review_schedule WHERE course=? AND q=?', c, q);
+    const prevReps = prev?.reps ?? 0;
+    const prevInterval = prev?.interval_days ?? 0;
+    const prevEase = prev?.ease ?? 2.3;
+    let reps, intervalDays, ease, dueAt;
+    if (!isCorrect || hints) {
+      reps = 0;
+      intervalDays = 0;
+      ease = Math.max(1.3, prevEase - 0.2);
+      dueAt = now;
+    } else {
+      reps = prevReps + 1;
+      intervalDays = reps === 1 ? 1 : reps === 2 ? 3 : Math.max(4, Math.round(prevInterval * prevEase));
+      ease = Math.min(2.8, prevEase + 0.05);
+      dueAt = now + intervalDays * 86400000;
+    }
+    run('INSERT OR REPLACE INTO review_schedule VALUES(?,?,?,?,?,?)', c, q, reps, intervalDays, ease, dueAt);
+  }
+
+  function recordAnswer(c, round, q, value, blank = false) {
+    const correct = blank ? false : grade(q, value);
+    run('INSERT INTO answers(round,q,value,correct) VALUES(?,?,?,?)',
+      round, q.id, json(value), correct === null ? null : Number(correct));
+    if (correct !== null) updateSchedule(c, round, q.id, correct);
+  }
+
   function demo() {
     if (one('SELECT id FROM active_courses WHERE id=?', 'demo')) return 'demo';
     if (one('SELECT id FROM courses WHERE id=?', 'demo')) throw Error('示例在「已删除项目」中，可到项目管理恢复');
@@ -478,7 +517,7 @@ export function openStore(dir, ctx) {
           run(`DELETE FROM material_copies WHERE target=? OR source_version IN
             (SELECT v.id FROM versions v JOIN docs d ON d.id=v.doc WHERE d.course=?)`, c, c);
           run('DELETE FROM versions WHERE doc IN (SELECT id FROM docs WHERE course=?)', c);
-          for (const table of ['math_media','math_errors','bot_imports', 'practice_notes', 'lessons', 'rounds', 'papers', 'questions', 'docs', 'sample_rules', 'learner_profiles', 'knowledge_maps', 'topic_explanations', 'explanation_versions', 'question_dialogue', 'review_schedule', 'bookmarks', 'project_lifecycle'])
+          for (const table of ['exam_drafts','math_media','math_errors','bot_imports', 'practice_notes', 'lessons', 'rounds', 'papers', 'questions', 'docs', 'sample_rules', 'learner_profiles', 'knowledge_maps', 'topic_explanations', 'explanation_versions', 'question_dialogue', 'review_schedule', 'bookmarks', 'project_lifecycle'])
             run('DELETE FROM ' + table + ' WHERE course=?', c);
           run('DELETE FROM courses WHERE id=?', c);
         }
@@ -939,7 +978,7 @@ export function openStore(dir, ctx) {
           const ids = chosen.map((q) => q.id);
           const id = savePaper(c, title, ids, sourceConfig(chosen));
           run('INSERT INTO bank_draws VALUES(?)', id);
-          return p.startNow ? { id, round: start(c, id, title, 'start', ids) } : { id };
+          return p.startNow ? { id, round: start(c, id, title, p.exam ? 'exam' : 'start', ids) } : { id };
         });
       case 'generate': {
         const config = p.config;
@@ -1005,12 +1044,13 @@ export function openStore(dir, ctx) {
           }),
         };
       }
+      case 'exam':
       case 'start':
       case 'retry':
       case 'strengthen': {
         const state = records(c);
         const paper = p.paper ? state.papers.find(r => r.id === p.paper) : state.papers[0];
-        if (p.paper || p.action === 'start') required(paper, '请先生成试卷');
+        if (p.paper || p.action === 'start' || p.action === 'exam') required(paper, '请先生成试卷');
         let ids = paper?.ids,
           title = paper?.title;
         if (p.action === 'retry') {
@@ -1146,13 +1186,51 @@ export function openStore(dir, ctx) {
         const paper = records(c).papers[0];
         return { id: start(c, paper?.id ?? '', '收藏题练习', 'retry', ids) };
       }
+      case 'saveExam':
+      case 'handIn':
+        return commit(() => {
+          const round = required(one("SELECT ids FROM rounds WHERE id=? AND course=? AND mode='exam'", p.round, c), '考试不存在');
+          const ids = JSON.parse(round.ids);
+          const draft = one('SELECT * FROM exam_drafts WHERE round=? AND course=?', p.round, c);
+          if (!draft) {
+            if (p.action === 'handIn') return { submitted: true };
+            throw Error('试卷已提交，不能再改答');
+          }
+          if (draft.revision !== p.revision) throw Error('作答已在其他窗口更新，请刷新后继续');
+          if (p.action === 'saveExam') {
+            if (!Number.isInteger(p.position) || !ids[p.position] || !p.values ||
+                typeof p.values !== 'object' || Array.isArray(p.values)) throw Error('答题卡无效');
+            const previous = JSON.parse(draft.entries);
+            for (const [id, value] of Object.entries(p.values)) {
+              if (!ids.includes(id)) throw Error('题目不在本场考试中');
+              if (json(value) !== json(previous[id])) {
+                const q = JSON.parse(one('SELECT data FROM questions WHERE id=? AND course=?', id, c).data);
+                validateResponse(q, value);
+              }
+            }
+            run('UPDATE exam_drafts SET entries=?,position=?,revision=revision+1 WHERE round=?',
+              json(p.values), p.position, p.round);
+            return { revision: draft.revision + 1 };
+          }
+          const values = JSON.parse(draft.entries);
+          if (ids.some(id => !Object.hasOwn(values, id)) && p.allowBlanks !== true)
+            throw Error('还有未作答的题，请确认后交卷');
+          for (const id of ids) {
+            const q = JSON.parse(one('SELECT data FROM questions WHERE id=? AND course=?', id, c).data);
+            const empty = q.type === 'essay' || q.type === 'fill' ? '' : [];
+            recordAnswer(c, p.round, q, values[id] ?? empty, !Object.hasOwn(values, id));
+          }
+          run('DELETE FROM exam_drafts WHERE round=?', p.round);
+          return { submitted: true };
+        });
       case 'submit':
       case 'self':
         return commit(() => {
           const r = required(
-            one('SELECT ids FROM rounds WHERE id=? AND course=?', p.round, c),
+            one('SELECT ids,mode FROM rounds WHERE id=? AND course=?', p.round, c),
             '练习不存在',
           );
+          if (r.mode === 'exam' && p.action === 'submit') throw Error('考试请整卷提交');
           if (!JSON.parse(r.ids).includes(p.q))
             throw Error('题目不在本轮练习中');
           const q = JSON.parse(
@@ -1164,29 +1242,6 @@ export function openStore(dir, ctx) {
             p.round,
             p.q,
           );
-          function updateSchedule(isCorrect) {
-            const now = Date.now();
-            run('INSERT INTO practice_notes(course,round,q,at) VALUES(?,?,?,?) ON CONFLICT(round,q) DO UPDATE SET at=excluded.at',
-              c, p.round, p.q, now);
-            const { hints } = one('SELECT steps+manual AS hints FROM practice_notes WHERE round=? AND q=?', p.round, p.q);
-            const prev = one('SELECT reps,interval_days,ease FROM review_schedule WHERE course=? AND q=?', c, p.q);
-            const prevReps = prev?.reps ?? 0;
-            const prevInterval = prev?.interval_days ?? 0;
-            const prevEase = prev?.ease ?? 2.3;
-            let reps, intervalDays, ease, dueAt;
-            if (!isCorrect || hints) {
-              reps = 0;
-              intervalDays = 0;
-              ease = Math.max(1.3, prevEase - 0.2);
-              dueAt = now;
-            } else {
-              reps = prevReps + 1;
-              intervalDays = reps === 1 ? 1 : reps === 2 ? 3 : Math.max(4, Math.round(prevInterval * prevEase));
-              ease = Math.min(2.8, prevEase + 0.05);
-              dueAt = now + intervalDays * 86400000;
-            }
-            run('INSERT OR REPLACE INTO review_schedule VALUES(?,?,?,?,?,?)', c, p.q, reps, intervalDays, ease, dueAt);
-          }
           function receipt() {
             const a = one(
               'SELECT a.*, n.at,n.steps+n.manual AS hints FROM answers a LEFT JOIN practice_notes n ON n.round=a.round AND n.q=a.q WHERE a.round=? AND a.q=?',
@@ -1203,15 +1258,7 @@ export function openStore(dir, ctx) {
           }
           if (p.action === 'submit') {
             if (saved) return receipt();
-            const correct = grade(q, p.value);
-            run(
-              'INSERT INTO answers(round,q,value,correct) VALUES(?,?,?,?)',
-              p.round,
-              p.q,
-              json(p.value),
-              correct === null ? null : Number(correct),
-            );
-            if (correct !== null) updateSchedule(!!correct);
+            recordAnswer(c, p.round, q, p.value);
           } else {
             if (q.type !== 'essay' || !saved) throw Error('请先提交作答');
             if (saved.correct !== null) return receipt();
@@ -1229,7 +1276,7 @@ export function openStore(dir, ctx) {
               p.round,
               p.q,
             );
-            updateSchedule(allChecked);
+            updateSchedule(c, p.round, q.id, allChecked);
           }
           return receipt();
         });

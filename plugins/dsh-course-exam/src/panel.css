@@ -956,3 +956,57 @@
   position:sticky; top:0; z-index:5; background:var(--ex-bg); border:1px solid var(--ex-line);
   border-radius:10px; padding:10px 14px; display:flex; justify-content:space-between; align-items:center;
 }
+
+/* Exam navigation stays available until the entire paper is submitted. */
+.wtt-exam .ex-history > .ex-actions { flex: 0 0 auto; gap: 8px; }
+.wtt-exam .ex-cover .ex-practice-link {
+  padding: 8px 15px; border: 1px solid #91acd6; border-radius: 9px; font-size: 16px;
+}
+.wtt-exam .ex-cover .ex-practice-link:hover { background: #ffffff14; text-decoration: none; }
+.wtt-exam .ex-solving > .ex-exam-card {
+  display: grid; grid-template-rows: auto minmax(0,1fr) auto; align-content: stretch;
+}
+.wtt-exam .ex-exam-card .ex-sheet {
+  overflow: auto; align-content: start; grid-template-columns: repeat(auto-fill,minmax(62px,1fr));
+  gap: 10px; padding: 2px; scrollbar-gutter: stable;
+}
+.wtt-exam .ex-exam-card .ex-sheet button {
+  min-height: 58px; flex-direction: column; line-height: 1.15; font-weight: 600;
+  color: var(--ex-muted); border: 1px solid var(--ex-line); background: var(--ex-bg);
+}
+.wtt-exam .ex-exam-card .ex-sheet button span {
+  font-size: 12px; font-weight: 450; max-width: 100%; overflow: hidden; text-overflow: ellipsis;
+}
+.wtt-exam .ex-exam-card .ex-sheet button[data-filled=true] {
+  background: color-mix(in srgb, var(--ex-brand) 10%, var(--ex-bg));
+  color: var(--ex-brand); border-color: color-mix(in srgb, var(--ex-brand) 48%, var(--ex-line));
+}
+.wtt-exam .ex-exam-card .ex-sheet button[aria-current] {
+  color: white; background: #2455ca; border-color: #2455ca;
+}
+.wtt-exam .ex-exam-card .ex-sheet button:is(:hover,:focus-visible) { box-shadow: inset 0 0 0 2px var(--ex-brand); }
+.wtt-exam .ex-exam-card .ex-desk-tools:last-child {
+  padding-top: 14px; border-top: 1px solid var(--ex-line); flex-wrap: wrap;
+}
+.wtt-exam .ex-exam-card .ex-desk-tools:last-child button { height: 44px; min-width: 110px; font-size: 16px; }
+.wtt-exam .ex-exam-nav button { min-width: 0; }
+.wtt-exam .ex-exam-nav button:not(.ex-link) { padding-inline: clamp(12px,2cqw,26px); }
+.wtt-exam .ex-exam-nav button.ex-link { font-size: 14px; }
+.wtt-exam .ex-exam-nav .ex-link:disabled { visibility: hidden; }
+.wtt-exam .ex-hand-in {
+  width: min(400px, 90vw); padding: 24px; border: 1px solid var(--ex-line); border-radius: 14px;
+  background: var(--ex-bg); color: var(--ex-ink); margin: auto; box-shadow: 0 12px 54px #0003;
+}
+.wtt-exam .ex-hand-in::backdrop { background: rgba(14,22,38,.5); }
+.wtt-exam .ex-hand-in h3 { margin: 0; }
+.wtt-exam .ex-hand-in .ex-actions { justify-content: end; margin-top: 20px; }
+@container exam (max-width: 739.99px) {
+  .wtt-exam .ex-solving > .ex-exam-card { grid-template-rows: auto minmax(0,auto) auto; border-top: 1px solid var(--ex-line); padding-top: 16px; gap: 10px; }
+  .wtt-exam .ex-exam-card .ex-sheet { max-height: 196px; grid-template-columns: repeat(auto-fill,minmax(50px,1fr)); gap: 6px; }
+  .wtt-exam .ex-exam-nav { gap: 6px; bottom: 0; }
+  .wtt-exam .ex-exam-nav button { font-size: 14px; }
+}
+@container exam (min-width: 740px) {
+  .wtt-exam .ex-solving > .ex-exam-card { padding-bottom: 13px; }
+  .wtt-exam .ex-exam-card .ex-desk-tools:last-child { padding-top: 13px; align-items: center; }
+}

@@ -1,6 +1,6 @@
 {
   "name": "@wtt/dsh-course-exam",
-  "version": "0.15.0-rc.1",
+  "version": "0.15.0-rc.2",
   "private": true,
   "description": "导入讲义、试卷或照片，核对图文与公式后入库。按需抽卷，查看分步解析，用 AI 追问或核对手写过程，按知识点和错因强化练习。",
   "type": "module",

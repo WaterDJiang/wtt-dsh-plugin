@@ -44,13 +44,13 @@ export function ExamStart({ course, state, act, enterRound, finish, setup, score
   const missing = Object.keys(types).filter((t) => counts[t] > (stock[t]??0));
   const ready = validCounts(counts) && !missing.length;
   const [customize, setCustomize] = useState(!ready);
-  const draw = (startNow) => act.run(async () => {
-    const result = await act.call('drawBank', { counts, startNow });
+  const draw = (startNow, exam = false) => act.run(async () => {
+    const result = await act.call('drawBank', { counts, startNow, exam });
     localStorage.setItem('wtt-exam-draw-' + course, JSON.stringify(counts));
     if (startNow) await enterRound(result.round);
     else await finish(result.id);
   });
-  const unfinished = state.rounds.find(r => r.mode === 'start' && !scores.get(r.id).complete);
+  const unfinished = state.rounds.find(r => ['exam', 'start'].includes(r.mode) && !scores.get(r.id).complete);
   const resume = unfinished && !customize;
   const breakdown = Object.keys(types).filter(t => counts[t] > 0).map(t => types[t] + ' ' + counts[t]).join('　');
   if (!state.questions.length) return <Cover>
@@ -61,12 +61,16 @@ export function ExamStart({ course, state, act, enterRound, finish, setup, score
   return <div className="ex-stack">
     <div className="ex-desk">
       <Cover>
-        <small>{resume ? '上次未完成' : '抽题考试'}</small>
+        <small>{resume ? '上次未完成' : '考试交卷后看答案 · 练习逐题看解析'}</small>
         <h2>{resume ? unfinished.title : total + ' 题自测'}</h2>
-        <p>{resume ? '已完成 ' + scores.get(unfinished.id).graded + ' / ' + unfinished.ids.length + ' 题' : breakdown || '请选择题型和数量'}</p>
+        <p>{resume ? (unfinished.draft ? '已答 ' + Object.keys(unfinished.draft.values).length : '已评 ' + scores.get(unfinished.id).graded) + ' / ' + unfinished.ids.length + ' 题' : breakdown || '请选择题型和数量'}</p>
         <div className="ex-actions">
-          {resume ? <Btn primary onClick={() => enter(unfinished)}>继续考试</Btn> :
-            <Btn primary disabled={!ready} onClick={() => draw(true)}>开始考试</Btn>}
+          {resume ? <Btn primary onClick={() => enter(unfinished)}>
+            {unfinished.draft ? '继续考试' : unfinished.mode === 'exam' ? '继续自评' : '继续练习'}
+          </Btn> : <>
+            <Btn primary disabled={!ready} onClick={() => draw(true, true)}>开始考试</Btn>
+            <button type="button" className="ex-cover-link ex-practice-link" disabled={!ready} onClick={() => draw(true)}>开始练习</button>
+          </>}
           <button type="button" aria-expanded={customize} className="ex-cover-link" onClick={() => setCustomize(!customize)}>
             {customize ? '收起设置' : resume ? '另开一卷' : '自定义组卷'}
           </button>
@@ -81,7 +85,7 @@ export function ExamStart({ course, state, act, enterRound, finish, setup, score
         <Btn disabled={!ready} onClick={() => draw(false)}>只生成试卷</Btn>
       </div>
     </section>}
-    <Recent state={state} scores={scores} enter={enter} records={records} start={id => attempt('start', id)} />
+    <Recent state={state} scores={scores} enter={enter} records={records} start={attempt} />
   </div>;
 }
 

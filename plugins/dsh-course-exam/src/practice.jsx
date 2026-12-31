@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
+import { ExamSession, ExamCard } from './exam-session.jsx';
 import { prompts } from './coaching.mjs';
 import { types } from './exam.mjs';
 import { AnswerGrid } from './study-desk.jsx';
@@ -186,7 +187,16 @@ function PhotoInput({act,setImage,image}){
   </>;
 }
 
-export function Question({
+export function Question(props) {
+  return props.round.draft ? (
+    <ExamSession {...props}>
+      {exam => <QuestionBody key={props.position} {...props} exam={exam} />}
+    </ExamSession>
+  ) : <QuestionBody {...props} />;
+}
+
+function QuestionBody({
+  exam,
   errorCause,model,refresh,
   qs,
   round,
@@ -207,9 +217,18 @@ export function Question({
   const total = ids.length;
   const q = qs.get(ids[position]);
   const saved = answers[q.id];
-  const [image,setImage]=useState(''),[review,setReview]=useState(null);
-  const [value, setValue] = useState(['essay','fill'].includes(q.type) ? '' : []),
-    [checks, setChecks] = useState(q.rubric.map(() => false));
+  const [image,showImage]=useState(exam?.photos.current[q.id] || ''),[review,setReview]=useState(null);
+  function setImage(url) {
+    if (exam) exam.photos.current[q.id] = url;
+    showImage(url);
+  }
+  const empty = ['essay','fill'].includes(q.type) ? '' : [];
+  const [localValue, setLocalValue] = useState(empty);
+  const value = exam ? exam.values[q.id] ?? empty : localValue;
+  const setValue = exam ? change => exam.change(typeof change === 'function' ? change(value) : change) : setLocalValue;
+  const [checks, setChecks] = useState(q.rubric.map(() => false));
+  const count = exam ? exam.answered : position + Number(saved?.correct != null);
+  const advance = () => position + 1 < total ? exam.jump(position + 1) : exam.check();
   const selection = saved?.value ?? value;
   const guided = mode === 'daily' && position < total - 1;
   const steps = help?.steps || 0;
@@ -237,12 +256,12 @@ export function Question({
   useEffect(() => {
     function onKeyDown(e) {
       if (e.metaKey || e.ctrlKey || e.altKey || e.isComposing || e.repeat || e.defaultPrevented) return;
-      if (e.target?.closest?.('.ex-follow, [contenteditable]')) return;
+      if (e.target?.closest?.('.ex-follow, [contenteditable], dialog, .ex-exam-card, :disabled') || heading.current?.closest('fieldset')?.disabled) return;
       if (e.key === 'Enter' && e.target?.closest?.('button, a, summary')) return;
       const tag = e.target?.tagName;
       if (tag === 'INPUT' && e.target.name === 'ex-answer' && e.key === 'Enter' && !saved && value.length) {
         e.preventDefault();
-        submit(value);
+        exam ? advance() : submit(value);
         return;
       }
       if (tag === 'TEXTAREA' || tag === 'INPUT' || tag === 'SELECT') return;
@@ -262,7 +281,7 @@ export function Question({
         }
         if (e.key === 'Enter' && value.length) {
           e.preventDefault();
-          submit(value);
+          exam ? advance() : submit(value);
         }
       } else if (saved && saved.correct !== null && e.key === 'Enter') {
         e.preventDefault();
@@ -271,18 +290,18 @@ export function Question({
     }
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [q, saved, value, submit, next]);
+  }, [q, saved, value, submit, next, exam]);
 
   return (
     <section className="ex-box ex-question ex-solving">
       <div className="ex-task">
         <div className="ex-progress-track" role="progressbar" aria-label="答题进度" aria-valuemin={0} aria-valuemax={total}
-          aria-valuenow={position + Number(saved?.correct != null)}>
-          <div className="ex-progress-fill" style={{ width: (position + Number(saved?.correct != null)) * 100 / total + '%' }} />
+          aria-valuenow={count}>
+          <div className="ex-progress-fill" style={{ width: count * 100 / total + '%' }} />
         </div>
         <div className="ex-row">
           <div className="ex-actions">
-            <b className="ex-kicker">{types[q.type]}题</b>
+            <b className="ex-kicker">{exam ? '考试 · ' : mode === 'exam' && !reviewing ? '已交卷 · ' : ''}{types[q.type]}题</b>
             <small>第 {position + 1} / {total} 题{reviewing && '　回看'}</small>
           </div>
           {onToggleBookmark && (
@@ -301,7 +320,7 @@ export function Question({
         </label>:
         q.type === 'essay' ? (
           <textarea
-            aria-label="你的作答"
+            aria-label="你的作答" maxLength={20000}
             value={selection}
             disabled={!!saved}
             onChange={(e) => setValue(e.target.value)}
@@ -378,11 +397,11 @@ export function Question({
             </h3>
             {q.type !== 'essay' && <strong>正确答案　<MathText>{q.reference||letters(q.answer)}</MathText></strong>}
             {saved.correct === false && q.type !== 'essay' && (
-              <small>你的答案　<MathText>{letters(selection)}</MathText>　·　已加入错题集</small>
+              <small>你的答案　<MathText>{letters(selection) || '未答'}</MathText>　·　已加入错题集</small>
             )}
           </div>
           {!!saved.hints && <p>本题使用 {saved.hints} 次提示，已安排独立复习。</p>}
-          {q.type === 'essay' && <p><MathText>{q.reference}</MathText></p>}
+          {q.type === 'essay' && <>{!selection && <small>未答 · 已加入错题集</small>}<p><MathText>{q.reference}</MathText></p></>}
           <p><MathText>{q.explanation}</MathText></p>
           {saved.correct===false&&<label className="ex-actions">错因
             <select aria-label="错因" value={errorCause||''} onChange={e=>act.run(async()=>{
@@ -443,7 +462,14 @@ export function Question({
           </div>
         </aside>
       )}
-      <div className="ex-solve-bar">
+      {exam ? <>
+        <ExamCard exam={exam} round={round} qs={qs} position={position}/>
+        <div className="ex-solve-bar ex-exam-nav">
+          <Btn disabled={!position} onClick={() => exam.jump(position - 1)}>上一题</Btn>
+          <button type="button" className="ex-link" disabled={!value.length} onClick={() => setValue(empty)}>清空本题</button>
+          <Btn onClick={advance}>{position + 1 < total ? '下一题' : '检查交卷'}</Btn>
+        </div>
+      </> : <div className="ex-solve-bar">
         <small>{!saved && q.type === 'multi' ? '已选 ' + value.length + ' 项，全部选对才得分' :
           saved?.correct === null ? '请对照要点自评' : '已得 ' + points + ' / 100 分'}</small>
         {!saved ? (
@@ -453,11 +479,13 @@ export function Question({
           <Btn primary onClick={() => self(checks)}>保存自评</Btn>
         ) : (
           <Btn primary onClick={next}>
-            {position + 1 === total ? '查看练习结果' : '下一题'}
+            {mode === 'exam' && !reviewing
+              ? ids.some(id => answers[id]?.correct === null) ? '下一道待自评' : '查看考试结果'
+              : position + 1 === total ? '查看结果' : '下一题'}
           </Btn>
         )}
-      </div>
-      {!saved && <LiveSheet round={round} qs={qs} position={position} />}
+      </div>}
+      {!exam && !saved && <LiveSheet round={round} qs={qs} position={position} />}
     </section>
   );
 }

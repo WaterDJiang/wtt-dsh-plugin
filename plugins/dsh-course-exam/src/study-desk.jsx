@@ -76,13 +76,16 @@ export function Recent({ state, enter, scores, records, start }) {
     {rows.length ? rows.map(r => {
       const score = scores.get(r.id);
       return <div className="ex-history" key={r.id}>
-        <div><b>{r.title}</b><small>{score.complete ? r.ids.length + ' 题' : '已完成 ' + score.graded + ' / ' + r.ids.length + ' 题'}</small></div>
+        <div><b>{r.title}</b><small>{r.draft ? '已答 ' + Object.keys(r.draft.values).length + ' / ' + r.ids.length + ' 题' : score.complete ? r.ids.length + ' 题' : '已完成 ' + score.graded + ' / ' + r.ids.length + ' 题'}</small></div>
         {score.complete && <strong>{score.points} 分</strong>}
-        <Btn onClick={() => enter(r)}>{score.complete ? '查看结果' : '继续练习'}</Btn>
+        <Btn onClick={() => enter(r)}>{score.complete ? '查看结果' : r.draft ? '继续考试' : r.mode === 'exam' ? '继续自评' : '继续练习'}</Btn>
       </div>;
     }) : state.papers.slice(0,3).map(p => <div className="ex-history" key={p.id}>
       <div><b>{p.title}</b><small>{p.ids.length} 题</small></div>
-      <Btn onClick={() => start(p.id)}>开始自测</Btn>
+      <div className="ex-actions">
+        <Btn onClick={() => start('start', p.id)}>练习</Btn>
+        <Btn onClick={() => start('exam', p.id)}>考试</Btn>
+      </div>
     </div>)}
     {!rows.length && !state.papers.length && <small>开考后，试卷会自动保存在这里。</small>}
   </section>;
@@ -113,7 +116,7 @@ export function AnswerSheet({ round, qs, score, jump, children }) {
   return <div className="ex-result-columns">
     <div className="ex-stack">
       <div className="ex-row">
-        <div><small>{round.title}</small><h2>{round.mode === 'start' ? '整卷得分' : '本轮得分'}</h2>
+        <div><small>{round.title}</small><h2>{['exam','start'].includes(round.mode) ? '整卷得分' : '本轮得分'}</h2>
           {!round.lesson && <small>{objective.length > 0 && '客观题答对 ' + objective.filter(id => round.answers[id].correct).length + ' / ' + objective.length}
             {objective.length < round.ids.length && '　自评题 ' + (round.ids.length - objective.length) + ' 道'}</small>}
         </div>
