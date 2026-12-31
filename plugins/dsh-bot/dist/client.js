@@ -9527,10 +9527,13 @@ var Post = import_react21.default.memo(function Post2({
             row.protected && /* @__PURE__ */ (0, import_jsx_runtime20.jsx)("small", { children: "\u4EC5\u4F60\u53EF\u89C1" }),
             /* @__PURE__ */ (0, import_jsx_runtime20.jsx)("time", { dateTime: new Date(row.created).toISOString(), title: row.model, children: time })
           ] }),
-          !!row.skills?.length && /* @__PURE__ */ (0, import_jsx_runtime20.jsxs)("small", { children: [
+          row.skillSteps?.length ? /* @__PURE__ */ (0, import_jsx_runtime20.jsxs)("small", { children: [
+            "\u6280\u80FD\u63A5\u529B \xB7 ",
+            row.skillSteps.join(" \u2192 ")
+          ] }) : row.skills?.length ? /* @__PURE__ */ (0, import_jsx_runtime20.jsxs)("small", { children: [
             "\u5DF2\u52A0\u8F7D\u6280\u80FD \xB7 ",
             row.skills.join("\u3001")
-          ] }),
+          ] }) : null,
           !!row.skippedSkills?.length && /* @__PURE__ */ (0, import_jsx_runtime20.jsxs)("small", { children: [
             "\u672A\u52A0\u8F7D \xB7 ",
             row.skippedSkills.join("\u3001")

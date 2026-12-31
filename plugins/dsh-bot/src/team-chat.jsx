@@ -282,7 +282,11 @@ const Post = React.memo(function Post({
             {time}
           </time>
         </div>
-        {!!row.skills?.length && <small>已加载技能 · {row.skills.join('、')}</small>}
+        {row.skillSteps?.length ? (
+          <small>技能接力 · {row.skillSteps.join(' → ')}</small>
+        ) : row.skills?.length ? (
+          <small>已加载技能 · {row.skills.join('、')}</small>
+        ) : null}
         {!!row.skippedSkills?.length && <small>未加载 · {row.skippedSkills.join('、')}</small>}
         {quote && (
           <blockquote>

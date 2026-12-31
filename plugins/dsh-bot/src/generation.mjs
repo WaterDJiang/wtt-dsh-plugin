@@ -147,7 +147,7 @@ export async function compose(
   ctx,
   route,
   job,
-  { sources, notes, profile, beforeSend, guidance, progress, tools, checks = [] },
+  { sources, notes, profile, beforeSend, guidance, progress, tools, skillArtifacts, checks = [] },
   signal,
 ) {
   const { options, goal, kind, pageCount } = job
@@ -188,6 +188,7 @@ export async function compose(
   const payload = {
     ...(job.assignment && { assignment: job.assignment }),
     ...(brief && { delegation: brief }),
+    ...(skillArtifacts?.length && { skillArtifacts }),
     task: 'wtt-' + kind,
     mission: profile.mission,
     goal,
@@ -421,6 +422,12 @@ export async function structured(ctx, route, maxTokens, instructions, payload, b
     abort.throwIfAborted()
     if (part.type === 'text-delta') out += part.text
     if (out.length > 100000) throw Error('模型输出超出限制，请分批处理')
+    if (
+      (payload.skillArtifacts || payload.task?.startsWith('wtt-skill-')) &&
+      part.type === 'finish' &&
+      part.reason?.kind === 'length'
+    )
+      throw Error('模型输出被截断，未完成技能接力')
     if (part.type === 'finish' && part.reason?.kind === 'error')
       throw Error('模型生成失败，请核对模型连接')
   }

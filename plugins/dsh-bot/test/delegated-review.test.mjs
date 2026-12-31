@@ -222,3 +222,23 @@ test('已授权的选题与写作链保留原有成员与阶段，只向最终�
   assert.equal(s.calls[2].payload.assignment.final, true)
   assert.equal(s.preferences.length, 1)
 })
+
+test('委托文稿先接力再按原规则验收，不把中间稿当交付或另存', async () => {
+  const s = await setup(
+    [
+      { sequence: ['unrelated', 'wtt-course-eight-steps-dev'] },
+      { artifact: '课间产物' },
+      accepted,
+    ],
+    'local',
+    {
+      goal: '依次用 $unrelated 和 $wtt-course-eight-steps-dev 给新主管做一份45分钟会议管理培训大纲',
+      delegation: { type: 'outline' },
+    },
+  )
+  const result = await s.run()
+  assert.equal(s.calls[2].payload.skillArtifacts[0].body, '课间产物')
+  assert.ok(result.markdown.includes(accepted.markdown))
+  assert.equal(s.job.execution.checked, true)
+  assert.doesNotMatch(JSON.stringify(s.job), /课间产物/)
+})

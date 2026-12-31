@@ -33,7 +33,9 @@ export function discover(ctx, agent, messages, goal) {
     native,
     text: [
       native && tools.length ? '本轮工具名：' + tools.slice(0, 80).join('、') : '',
-      native && skills.length ? '可按需加载的技能：' + skills.slice(0, 80).join('、') : '',
+      skills.length && '可按需加载的技能：' + skills.slice(0, 80).join('、'),
+      skills.length &&
+        '交付时按当前目标和相关的流程偏好决定需要的技能。用 skill 按需逐项加载，先形成实际产物，再根据产物选择后续方法。只改一处就复用其余成果。目录、加载记录和计划不能充当执行结果。',
       explicit ? '用户提到本轮可用能力 ' + explicit + '。' : '',
       native
         ? '根据用户所需格式与本轮工具和技能说明选择。只有实际返回并核对过的产物可以传给下一步。无法取得逐页原文或真实版本时需明确说明，不能声称已交接到题库。'

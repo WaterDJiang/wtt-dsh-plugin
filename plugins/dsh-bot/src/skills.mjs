@@ -143,7 +143,7 @@ export function skillDirectory(ctx, settings, home = homedir()) {
       await file.close()
     }
   }
-  async function instructions(workspace, bot, signal, goal = '', delegation) {
+  async function instructions(workspace, bot, signal, goal = '', delegation, select) {
     signal?.throwIfAborted()
     const query = goal.toLowerCase().slice(0, 6000)
     const requiredId = delegation?.requiredSkill
@@ -251,10 +251,24 @@ export function skillDirectory(ctx, settings, home = homedir()) {
       skipped = preferred
         .filter((id) => !items.some((s) => s.id === id))
         .map((id) => id.split(':').at(-1))
+    // 仅把排序作为候选提示。接力时不提前读取其他技能正文。
+    if (select) {
+      const selected = await select({
+        items,
+        preferred,
+        skipped,
+        suggested: ranked
+          .filter((i) => i.score > 4 || i.explicit)
+          .slice(0, 3)
+          .map((i) => i.name),
+      })
+      if (selected) return selected
+    }
     let size = 0
     let requiredLoaded = !requiredId
     const covered = new Set()
     for (const item of ranked) {
+      if (delegation?.exactOnly && item.id !== requiredId) continue
       if (used.includes(item.name)) continue
       // 同一职责只自动选一项。加载失败时把名额留给下一项，用户点名仍优先。
       if (
@@ -366,7 +380,17 @@ export function skillDirectory(ctx, settings, home = homedir()) {
       ...(references.length && { references }),
     }
   }
-  return { catalog, instructions }
+  async function one(workspace, item, signal) {
+    const { items } = await catalog(workspace, signal, true)
+    if (!items.some((s) => s.name === item.name && s.id === item.id))
+      throw Error('技能已停用或来源已变更 · ' + item.name)
+    return instructions(workspace, { skills: [] }, signal, '', {
+      requiredSkill: item.id,
+      chatOnly: true,
+      exactOnly: true,
+    })
+  }
+  return { catalog, instructions, one }
 }
 // 用请求的成果类型消除同词歧义。没有明确成果时保留通用分词检索。
 function skillFocus(query) {

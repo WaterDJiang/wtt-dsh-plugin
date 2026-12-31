@@ -1,3 +1,5 @@
+import { briefFor } from './delegated-review.mjs'
+import { skillWork } from './skill-loop.mjs'
 import { toolsFor } from './execution.mjs'
 import { memoryOptOut } from './delegated-memory.mjs'
 import { allowed, effective, forTask, examScope } from './profiles.mjs'
@@ -443,6 +445,36 @@ export function policy(ctx, sessions, services, settings, verifyTeam, matchesIM)
       if (job.source && currentHead(job) !== job.seenHead) throw Error('原稿已有新版本，需重新核对')
       progress('正在生成')
     }
+    const select =
+      job.delegation &&
+      job.assignment?.final &&
+      kind === 'writer' &&
+      !job.channel &&
+      !job.platform &&
+      !job.team?.guest &&
+      !job.project &&
+      ((initial) =>
+        skillWork({
+          ctx,
+          directory: services.skills,
+          workspace,
+          route,
+          signal,
+          job,
+          initial,
+          check: beforeSend,
+          progress,
+          requiredId: job.delegation.requiredSkill,
+          reserve: job.groupOwner && route.provider === 'local' ? 2 : 1,
+          input: {
+            goal: job.goal,
+            assignment: job.assignment,
+            delegation: briefFor(job),
+            mission: profile.mission,
+            preferences: knowledge.notes.map((n) => n.body),
+            sources: sources.map(({ id, title, text }) => ({ id, title, text })),
+          },
+        }))
     const skills = await services.skills?.instructions(
       workspace,
       profile,
@@ -459,6 +491,7 @@ export function policy(ctx, sessions, services, settings, verifyTeam, matchesIM)
         videoField: job.delegation.videoField,
         requiredSkill: job.delegation.requiredSkill,
       },
+      select,
     )
     if (job.delegation?.requiredSkill && !skills?.used?.length)
       throw Error('指定技能未能加载，未交付。请检查技能设置或可用性。')
@@ -509,6 +542,7 @@ export function policy(ctx, sessions, services, settings, verifyTeam, matchesIM)
         beforeSend,
         guidance,
         progress,
+        skillArtifacts: skills?.artifacts,
         checks: skills?.checks,
         tools: toolsFor(job, skills, services.plugins, profile, signal, () => check(job, signal)),
       },

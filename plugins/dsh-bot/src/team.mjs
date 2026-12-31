@@ -334,7 +334,17 @@ export function team(ctx, db, sessions, services, settings, tasks) {
     return history
   }
   const links = new WeakMap()
-  function linkFor(session, workspace, room, bot, question, check, onReply, budget, failed) {
+  function linkFor(
+    session,
+    workspace,
+    room,
+    bot,
+    question,
+    check,
+    onReply,
+    budget = { left: 8 },
+    failed,
+  ) {
     if (!canConsult(question) && room.type !== 'chief') return
     const all = botList(workspace)
     const stamp = scopeKey(room, all)
@@ -362,6 +372,7 @@ export function team(ctx, db, sessions, services, settings, tasks) {
           {
             workspace,
             bot: target,
+            skillBudget: budget,
             signal,
             stage: 'contribute',
             room: { type: 'group' },
@@ -1615,7 +1626,9 @@ export function team(ctx, db, sessions, services, settings, tasks) {
               !plan.together &&
               plan.selected.length === 1 &&
               linkFor(session, workspace, room, bot, text, validate, undefined, linkBudget),
+            skillBudget: linkBudget,
             memoryInput: !!intent,
+            skipSkillWork: !!(channel || quote || scope.guest || work || plan.together),
             sharedSession:
               !channel && !plan.invited && !scope.guest && room.type === 'group' ? session : null,
             room: plan.invited || target?.group ? { type: 'group' } : room,

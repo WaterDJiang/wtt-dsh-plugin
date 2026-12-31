@@ -1,5 +1,7 @@
 import { capabilityGuide, shortlist } from './agent-registry.mjs'
 import { withoutMentions } from './team-routing.mjs'
+import { repair } from './execution.mjs'
+import { batchIssue, skillWork } from './skill-loop.mjs'
 import { routeFor } from './generation.mjs'
 import { retrieve } from './catalog.mjs'
 
@@ -75,7 +77,8 @@ export function assignmentQueries(question) {
 // 只允许传同群公开发言。用到专属记忆或资料的回答可由本人查看，不交给其他模型。
 export async function respond(ctx, services, task, update, check) {
   const { workspace, room, bot, stage, data } = task
-  const signal = AbortSignal.any([task.signal, AbortSignal.timeout(120000)])
+  const lifetime = AbortSignal.any([task.signal, AbortSignal.timeout(8 * 120000)])
+  let signal = AbortSignal.any([lifetime, AbortSignal.timeout(120000)])
   const profile = room.type === 'group' ? { ...bot, memory: [] } : bot
   const route = await routeFor(ctx, profile)
   check()
@@ -169,8 +172,14 @@ export async function respond(ctx, services, task, update, check) {
       throw Error('无法连接 ' + bot.name + ' 的模型，请查看 DSH 模型配置')
     }
   }
+  const run = {}
   const verify = async () => {
     signal.throwIfAborted()
+    if (run.execution) {
+      const current = await routeFor(ctx, profile)
+      if (current.model !== route.model || current.provider !== route.provider)
+        throw Error('技能接力期间模型已变化，已停止')
+    }
     if (reused.size && (services.resources?.() ?? services.find('knowledge'))?.revision() !== epoch)
       throw Error('群记忆已更新，请重试')
     if (guard) await verifySources(services, workspace, guard, signal, epoch)
@@ -185,7 +194,40 @@ export async function respond(ctx, services, task, update, check) {
     preferences: [...notes, ...shared].map((n) => n.body),
     sources: evidence.map(({ id, title, text, mustCite }) => ({ id, title, text, mustCite })),
   }
-  const skills = await services.skills?.instructions(workspace, bot, signal, data.question)
+  const select =
+    !task.skipSkillWork &&
+    !task.memoryInput &&
+    !data.relay &&
+    !data.discussionBeforeWork &&
+    !needsSource &&
+    ['answer', 'contribute'].includes(stage) &&
+    ((initial) =>
+      skillWork({
+        ctx,
+        directory: services.skills,
+        workspace,
+        route,
+        signal: lifetime,
+        input: payload,
+        initial,
+        check: verify,
+        job: run,
+        budget: task.skillBudget,
+        progress: (label) => {
+          signal = AbortSignal.any([lifetime, AbortSignal.timeout(180000)])
+          update({ text: label + '…', model: route.model })
+        },
+      }))
+  const skills = await services.skills?.instructions(
+    workspace,
+    bot,
+    signal,
+    data.question,
+    undefined,
+    select,
+  )
+  if (skills?.final) signal = AbortSignal.any([lifetime, AbortSignal.timeout(180000)])
+  if (skills?.artifacts?.length) payload.skillArtifacts = skills.artifacts
   const plugins =
     task.pluginContext &&
     !needsSource &&
@@ -253,6 +295,7 @@ export async function respond(ctx, services, task, update, check) {
   const sent = new Set()
   for (let n = 0; ; n++) {
     text = ''
+    if ((run.execution?.steps.length || 0) + n >= 8) throw Error('本项已达 8 轮上限，未继续请求')
     const call = await prepare()
     await verify()
     try {
@@ -264,11 +307,14 @@ export async function respond(ctx, services, task, update, check) {
       })) {
         signal.throwIfAborted()
         if (part.type === 'finish' && part.reason?.kind === 'error') throw Error()
+        if (skills?.final && part.type === 'finish' && part.reason?.kind === 'length')
+          throw Error('模型输出被截断')
         if (part.type !== 'text-delta') continue
         text += part.text
         if (text.length > 40000) throw Error()
         if (
           !task.memoryInput &&
+          !skills?.batch &&
           !guard &&
           !reused.size &&
           !data.relay &&
@@ -289,6 +335,7 @@ export async function respond(ctx, services, task, update, check) {
       !guard &&
       !operations.length &&
       n < 6 &&
+      (run.execution?.steps.length || 0) + n < 7 &&
       !/^\s*(?:```)?\{/.test(text) &&
       /[@＠]/.test(text)
     ) {
@@ -305,8 +352,24 @@ export async function respond(ctx, services, task, update, check) {
         continue
       }
     }
-    if (!enabled || !/^\s*(?:```(?:json)?\s*)?\{\s*"wtt"\s*:/i.test(text)) break
-    if (n >= 6) throw Error('本轮插件调用已达上限，请查看已完成的步骤')
+    if (!enabled || !/^\s*(?:```(?:json)?\s*)?\{\s*"wtt"\s*:/i.test(text)) {
+      const issue = batchIssue(text, skills?.batch)
+      if (!issue) break
+      if (
+        route.provider !== 'local' ||
+        run.execution.steps.length + n >= 7 ||
+        (task.skillBudget && task.skillBudget.left <= 0) ||
+        !repair(run, issue, text, '逐项验收')
+      )
+        throw Error(issue)
+      if (task.skillBudget) task.skillBudget.left--
+      payload.deliveryFeedback = issue
+      signal = AbortSignal.any([lifetime, AbortSignal.timeout(180000)])
+      update({ text: '正在补齐交付内容…' })
+      continue
+    }
+    if (n >= 6 || (run.execution?.steps.length || 0) + n >= 7)
+      throw Error('本轮插件调用已达上限，请查看已完成的步骤')
     let request
     try {
       request = JSON.parse(
@@ -413,6 +476,11 @@ export async function respond(ctx, services, task, update, check) {
   ) {
     text = '这轮没有可核实的新交付。请在任务记录中核对对应计划。'
   }
+  if (
+    skills?.artifacts?.length &&
+    /^(?:OK|已完成|完成|同上|done|待补充)[。！!]?$/i.test(text.trim())
+  )
+    throw Error('技能接力缺少交付正文，请重试')
   if (!text.trim()) throw Error('没有收到正文，请检查所选模型后重试')
   await verify()
   if (refs.length) {
@@ -452,6 +520,7 @@ export async function respond(ctx, services, task, update, check) {
     guard,
     model: route.model,
     needsSource,
+    ...(skills?.artifacts?.length && { skillSteps: skills.used }),
     skills: skills?.used,
     skippedSkills: skills?.skipped,
   }
