@@ -1,3 +1,4 @@
+import {Figure,MathText} from './markdown.jsx';
 import { useId, useMemo, useState } from 'react';
 import { defaultDraw, expansionCounts, expansionPlan, validPattern, inventory } from './bank.mjs';
 import { inferCounts, types, validCounts } from './exam.mjs';
@@ -13,9 +14,9 @@ function CountFields({ counts, setCounts, stock }) {
   const id = useId();
   return <div className="ex-counts">{Object.entries(types).map(([t, label]) =>
     <label key={t}>{label}
-      <input aria-label={label} aria-describedby={stock ? id + t : undefined} type="number" min="0" max={stock ? 60 : undefined} value={counts[t]}
+      <input aria-label={label} aria-describedby={stock ? id + t : undefined} type="number" min="0" max={stock ? 60 : undefined} value={counts[t]??0}
         onChange={(e) => setCounts({ ...counts, [t]: Number(e.target.value) })} />
-      {stock && <small id={id + t}>可用 {stock[t]} 题</small>}
+      {stock && <small id={id + t}>可用 {stock[t]??0} 题</small>}
     </label>)}</div>;
 }
 
@@ -26,10 +27,10 @@ function initialDraw(course, state, stock) {
   } catch {}
   const counts = pattern(state.docs.find((d) => d.role === 'sample' && d.markdown.trim()));
   if (!state.questions.length) return counts;
-  for (const t of Object.keys(types)) counts[t] = Math.min(stock[t], counts[t]);
+  for (const t of Object.keys(types)) counts[t] = Math.min(stock[t]??0, counts[t]??0);
   let remaining = Math.min(15, state.questions.length) - Object.values(counts).reduce((a, b) => a + b, 0);
   for (const t of Object.keys(types)) {
-    const extra = Math.min(remaining, stock[t] - counts[t]);
+    const extra = Math.min(remaining, (stock[t]??0) - counts[t]);
     counts[t] += extra;
     remaining -= extra;
   }
@@ -40,7 +41,7 @@ export function ExamStart({ course, state, act, enterRound, finish, setup, score
   const stock = inventory(state.questions);
   const [counts, setCounts] = useState(() => initialDraw(course, state, stock));
   const total = Object.values(counts).reduce((a, b) => a + b, 0);
-  const missing = Object.keys(types).filter((t) => counts[t] > stock[t]);
+  const missing = Object.keys(types).filter((t) => counts[t] > (stock[t]??0));
   const ready = validCounts(counts) && !missing.length;
   const [customize, setCustomize] = useState(!ready);
   const draw = (startNow) => act.run(async () => {
@@ -76,7 +77,7 @@ export function ExamStart({ course, state, act, enterRound, finish, setup, score
     {customize && <section className="ex-box ex-stack">
       <CountFields counts={counts} setCounts={setCounts} stock={stock} />
       <div className="ex-row">
-        <small aria-live="polite">{!validCounts(counts) ? '每卷限 1–60 题，题数须为非负整数。' : missing.length ? missing.map(t => types[t] + '缺 ' + (counts[t] - stock[t]) + ' 题').join(' · ') : '共 ' + total + ' 题，优先抽取较少练过的题目。'}</small>
+        <small aria-live="polite">{!validCounts(counts) ? '每卷限 1–60 题，题数须为非负整数。' : missing.length ? missing.map(t => types[t] + '缺 ' + (counts[t] - (stock[t]??0)) + ' 题').join(' · ') : '共 ' + total + ' 题，优先抽取较少练过的题目。'}</small>
         <Btn disabled={!ready} onClick={() => draw(false)}>只生成试卷</Btn>
       </div>
     </section>}
@@ -84,7 +85,7 @@ export function ExamStart({ course, state, act, enterRound, finish, setup, score
   </div>;
 }
 
-export function BankPanel({ state, act, model, refresh, library }) {
+export function BankPanel({ math,state, act, model, refresh, library }) {
   const samples = state.docs.filter((d) => d.role === 'sample' && d.markdown.trim());
   const courses = state.docs.filter((d) => d.role === 'course' && d.markdown.trim());
   const [sampleVersion, setSample] = useState(samples[0]?.version ?? '');
@@ -112,10 +113,11 @@ export function BankPanel({ state, act, model, refresh, library }) {
   return <section className="ex-box ex-stack">
     <div className="ex-row"><div><h2>项目题库</h2>
       <small>{questions.length} 道题 · 已覆盖 {courses.filter((d) => cited.has(d.version)).length} / {courses.length} 份课程</small></div>
-      <Btn primary aria-expanded={expand} onClick={() => setExpand(!expand)}>{expand ? '收起扩充设置' : '扩充题库'}</Btn>
+      <div className="ex-actions"><Btn onClick={()=>math()}>录入原题</Btn><Btn primary aria-expanded={expand} onClick={() => setExpand(!expand)}>{expand ? '收起扩充设置' : '扩充题库'}</Btn></div>
     </div>
     {expand && <div className="ex-inset ex-stack">
       {courses.length ? <>
+        {courses.some(d=>d.markdown.includes('](wtt:'))&&<small>含图课程会将对应配图发送至所选模型，图片可能保存在 DSH 附件中。</small>}
         <label>目标总题数<input type="number" min="1" value={target} onChange={(e) => setTarget(Number(e.target.value))} /></label>
         <label>整库题型比例<select value={mode} onChange={(e) => {
           if (e.target.value === 'custom') setCustom({ ...counts });
@@ -153,12 +155,13 @@ export function BankPanel({ state, act, model, refresh, library }) {
     {notice && <small role="status">{notice}</small>}
     {!!questions.length && <input type="search" aria-label="搜索题目" placeholder="搜索题干、知识点或题型" value={search} onChange={(e) => setSearch(e.target.value)} />}
     <div>{visible.map((q) => <div className="ex-file" key={q.id}>
-      <button className="ex-stem" aria-expanded={opened === q.id} onClick={() => setOpened(opened === q.id ? null : q.id)}>{q.stem}</button>
+      <button className="ex-stem" aria-expanded={opened === q.id} onClick={() => setOpened(opened === q.id ? null : q.id)}><MathText>{q.stem}</MathText></button>
       <small>{types[q.type]} · {q.topic} · {q.source.name}</small>
       {opened === q.id && <div className="ex-inset ex-stack">
-        {q.options.map((o, i) => <span key={i}>{String.fromCharCode(65 + i)}. {o}</span>)}
-        <b>参考答案　{q.reference || q.answer.map((i) => String.fromCharCode(65 + i)).join('、')}</b>
-        <p>{q.explanation}</p><Source q={q} act={act} />
+        <Figure id={q.figure}/>
+        {q.options.map((o, i) => <span key={i}>{String.fromCharCode(65 + i)}. <MathText>{o}</MathText></span>)}
+        <b>参考答案　{q.reference ? <MathText>{q.reference}</MathText> : q.answer.map((i) => String.fromCharCode(65 + i)).join('、')}</b>
+        <p><MathText>{q.explanation}</MathText></p><Btn onClick={()=>math(q.id)}>图文变式 · 核对后入库</Btn><Source q={q} act={act} />
         <FollowUp q={q} act={act} />
         <details><summary>出同考点变式</summary><div className="ex-actions"><label>题型 <select value={variantType} onChange={(e) => setVariantType(e.target.value)}>
           {Object.entries(types).map(([t, label]) => <option value={t} key={t}>{label}</option>)}</select></label>{model}

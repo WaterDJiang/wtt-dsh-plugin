@@ -1,3 +1,4 @@
+import {MathText} from './markdown.jsx';
 import { useState } from 'react';
 import { Btn } from './controls.jsx';
 import { MAX_PAPER_SIZE, validCounts, types } from './exam.mjs';
@@ -232,7 +233,7 @@ export function ReusePaper({ paper, questions, act, finish, cancel, model }) {
                   )
                 }
               />
-              {i + 1}. {questions.get(id)?.stem}
+              {i + 1}. <MathText>{questions.get(id)?.stem}</MathText>
             </label>
           ))}
         </div>

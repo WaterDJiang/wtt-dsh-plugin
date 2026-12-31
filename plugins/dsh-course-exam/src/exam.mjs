@@ -1,8 +1,10 @@
+import { equivalent, mathKey } from './math.mjs';
 export const types = {
   single: '单选',
   multi: '多选',
   judge: '判断',
-  essay: '议论',
+  essay: '解答 / 议论',
+  fill: '填空',
 };
 export const RETRY_SIZE = 5;
 export const RETRY_TITLE = '错题小练';
@@ -11,8 +13,8 @@ export const MODEL_BATCH_SIZE = 16;
 
 export function validCounts(counts) {
   if (!counts || typeof counts !== 'object' ||
-      Object.keys(counts).length !== Object.keys(types).length) return false;
-  const values = Object.keys(types).map((key) => counts[key]);
+      Object.keys(counts).some(k=>!Object.hasOwn(types,k))) return false;
+  const values = Object.keys(types).map((key) => key==='fill' && !Object.hasOwn(counts,key) ? 0 : counts[key]);
   const total = values.reduce((n, value) => n + value, 0);
   return values.every((n) => Number.isInteger(n) && n >= 0) &&
     total >= 1 && total <= MAX_PAPER_SIZE;
@@ -23,18 +25,21 @@ export const norm = (text) =>
     .normalize('NFKC')
     .replace(/[\s\p{P}]/gu, '')
     .toLowerCase();
+// 数学题的符号、大小写和配图参与去重，普通题沿用原规则。
+export const stemKey = q => (/[\$^=+−×÷√²³]|\w-\w/.test(q.stem) ? mathKey(q.stem) : norm(q.stem)) + (q.figure||'');
 const labels = {
   single: '单项选择|单选',
   multi: '多项选择|多选',
   judge: '判断|是非',
-  essay: '议论|论述|简答',
+  essay: '议论|论述|简答|解答',
+  fill: '填空',
 };
 export function* questionBatches(counts, sample) {
   const position = (type) => {
     const index = sample.search(new RegExp(labels[type]));
     return index < 0 ? Infinity : index;
   };
-  const order = Object.keys(types).sort((a, b) => position(a) - position(b));
+  const order = Object.keys(types).filter(t=>Object.hasOwn(counts,t)).sort((a, b) => position(a) - position(b));
   const remaining = { ...counts };
   while (order.some((type) => remaining[type] > 0)) {
     const batch = {};
@@ -69,8 +74,8 @@ function unlabelledType(text) {
 
 export function inferCounts(sample = '') {
   const defaults = { single: 3, multi: 2, judge: 0, essay: 0 };
-  const counts = { single: 0, multi: 0, judge: 0, essay: 0 };
-  const typeName = '(单项选择|多项选择|单选|多选|判断|是非|议论|论述|简答)';
+  const counts = { single: 0, multi: 0, judge: 0, essay: 0, ...(/填空/.test(sample)?{fill:0}:{}) };
+  const typeName = '(单项选择|多项选择|单选|多选|判断|是非|议论|论述|简答|解答|填空)';
   const badge = new RegExp('^(?:第\\s*)?\\d+[\\s\\p{P}]*?' + typeName + '题?\\s*(?:\\d+\\s*/\\s*\\d+)?\\s*$', 'u');
   const heading = new RegExp('^(?:[一二三四五六七八九十0-9]+[、.）)]\\s*)?(?:【|\\[)?' + typeName + '题?(?=$|[\\s(【:，,\\]】])');
   let section = null, declared = 0, seen = 0, lines = [];
@@ -155,7 +160,7 @@ export function validateQuestions(
     rows.length !== Object.values(counts).reduce((a, b) => a + b, 0)
   )
     throw Error('生成题数与设置不符，请重试');
-  const seen = new Set(existing.map((q) => norm(q.stem)));
+  const seen = new Set(existing.map(stemKey));
   const actual = {};
   const textField = (value) => typeof value === 'string' && !!value.trim();
   const questions = rows.map((q, i) => {
@@ -172,12 +177,16 @@ export function validateQuestions(
     if (!source)
       fail('的引文无法定位');
     if (focus && q.topic.trim() !== focus) fail('偏离指定知识点');
-    if (seen.has(norm(q.stem))) fail('题干重复');
-    seen.add(norm(q.stem));
+    const key=stemKey({stem:q.stem,figure:source.figure});
+    if (seen.has(key)) fail('题干重复');
+    seen.add(key);
     actual[q.type] = (actual[q.type] || 0) + 1;
-    const options = q.type === 'essay' ? [] : q.options;
+    const options = ['essay','fill'].includes(q.type) ? [] : q.options;
     let answer = [];
-    if (q.type === 'essay') {
+    if (q.type === 'fill') {
+      if (!textField(q.reference) || q.reference.length>300) fail('请填写标准答案');
+      if (q.aliases && (!Array.isArray(q.aliases) || q.aliases.length>12 || q.aliases.some(x=>!textField(x)||x.length>300))) fail('等价答案无效');
+    } else if (q.type === 'essay') {
       if (
         !textField(q.reference) ||
         !Array.isArray(q.rubric) ||
@@ -191,7 +200,7 @@ export function validateQuestions(
         options.length < 2 ||
         options.length > 10 ||
         !options.every(textField) ||
-        new Set(options.map(norm)).size !== options.length
+        new Set(options.map(mathKey)).size !== options.length
       )
         fail('选项不完整或重复');
       if (
@@ -219,7 +228,9 @@ export function validateQuestions(
       options,
       answer,
       explanation: q.explanation,
-      reference: q.type === 'essay' ? q.reference : '',
+      reference: ['essay','fill'].includes(q.type) ? q.reference.trim() : '',
+      ...(q.type==='fill'?{aliases:q.aliases||[]}:{}),
+      ...(source.figure ? {figure:source.figure} : {}),
       rubric: q.type === 'essay' ? q.rubric : [],
       quote: q.quote.trim(),
       source: {
@@ -237,6 +248,10 @@ export function validateQuestions(
   return questions;
 }
 export function grade(q, value) {
+  if(q.type==='fill'){
+    if(typeof value!=='string'||!value.trim()||value.length>300)throw Error('请填写答案（最多 300 字）');
+    return [q.reference,...(q.aliases||[])].some(x=>equivalent(value,x));
+  }
   if (q.type === 'essay') {
     if (typeof value !== 'string' || !value.trim() || value.length > 20000)
       throw Error('请填写作答（最多 2 万字）');

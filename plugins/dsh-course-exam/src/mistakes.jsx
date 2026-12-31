@@ -1,3 +1,5 @@
+import {Figure,MathText} from './markdown.jsx';
+import {causes} from './math.mjs';
 import { useState, useRef } from 'react';
 import { RETRY_SIZE, RETRY_TITLE, types } from './exam.mjs';
 import { Btn } from './controls.jsx';
@@ -13,20 +15,21 @@ function LastError({ q, rounds, act }) {
       last = { ...answer, round: r.id };
   }
   if (!last) return null;
-  const essay = q.type === 'essay';
+  const essay = ['essay','fill'].includes(q.type);
   return <div className="ex-correction">
-    {!essay && q.options.map((text, i) => <div key={i}>{letters([i])}．{text}</div>)}
+    <Figure id={q.figure}/>{!essay && q.options.map((text, i) => <div key={i}>{letters([i])}．<MathText>{text}</MathText></div>)}
     <div className="ex-comparison">
-      <div><small>上次错答</small>{essay ? last.value : letters(last.value)}</div>
-      <div><small>{essay ? '参考答案' : '正确答案'}</small>{essay ? q.reference : letters(q.answer)}</div>
+      <div><small>上次错答</small><MathText>{essay ? last.value : letters(last.value)}</MathText></div>
+      <div><small>{essay ? '参考答案' : '正确答案'}</small><MathText>{essay ? q.reference : letters(q.answer)}</MathText></div>
     </div>
-    <p>{q.explanation}</p>
+    <p><MathText>{q.explanation}</MathText></p>
     <Source q={q} act={act} />
     <FollowUp q={q} round={last.round} act={act} />
   </div>;
 }
 
 export function Mistakes({ state, qs, act, start, enter, back }) {
+  const [cause,setCause]=useState('');
   const all = state.mistakes;
   const pendingIds = new Set(all.filter(m => m.pending).map(m => m.id));
   const pending = pendingIds.size;
@@ -37,7 +40,7 @@ export function Mistakes({ state, qs, act, start, enter, back }) {
   const [open, setOpen] = useState(null);
   const list = useRef(null);
   const query = search.trim().toLowerCase();
-  const matches = all.filter(m => m.pending === todo && qs.has(m.id) &&
+  const matches = all.filter(m => m.pending === todo && (!cause||state.errorCauses?.[m.id]===cause) && qs.has(m.id) &&
     (!query || (qs.get(m.id).stem + ' ' + m.topic).toLowerCase().includes(query)));
   const pages = Math.ceil(matches.length / RETRY_SIZE);
   const offset = page * RETRY_SIZE;
@@ -84,6 +87,12 @@ export function Mistakes({ state, qs, act, start, enter, back }) {
       </Btn>
     </div>
     {!!all.length && <div ref={list} tabIndex={-1} className="ex-error-list" aria-label="错题列表" role="region">
+      {Object.values(state.errorCauses||{}).some(Boolean)&&<div className="ex-actions">
+        <select aria-label="按错因筛选" value={cause} onChange={e=>{setCause(e.target.value);setPage(0);setOpen(null)}}>
+          <option value="">全部错因</option>{causes.map(c=><option key={c}>{c}</option>)}
+        </select>
+        {cause&&todo&&<Btn disabled={!all.some(m=>m.pending&&state.errorCauses[m.id]===cause)} onClick={()=>start(false,cause)}>重练「{cause}」错题</Btn>}
+      </div>}
       <div className="ex-error-tools">
         <div role="group" aria-label="订正状态">
           {[true,false].map(v => <button type="button" key={String(v)} aria-pressed={todo === v}
@@ -112,8 +121,8 @@ export function Mistakes({ state, qs, act, start, enter, back }) {
               });
             }}>
             <span>
-              <strong>{q.stem}</strong>
-              <small>{types[q.type]}题<span>{m.topic || '未分类'}</span>错 {m.errors} 次</small>
+              <strong><MathText>{q.stem}</MathText></strong>
+              <small>{types[q.type]}题<span>{m.topic || '未分类'}</span>错 {m.errors} 次 {state.errorCauses?.[m.id]}</small>
             </span>
             <span className="ex-see-error">{expanded ? '收起' : '看解析'}</span>
             <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none">

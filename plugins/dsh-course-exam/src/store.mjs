@@ -1,3 +1,6 @@
+import { mathRequest } from './model.mjs';
+import { causes, mediaPattern } from './math.mjs';
+import { decodeImage,imageUrl,pdfPage } from './math-media.mjs';
 import { coaching, prompts } from './coaching.mjs';
 import { examProvider } from './bot-bridge.mjs';
 import manifest from '../package.json' with { type: 'json' };
@@ -8,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { basename, extname, join } from 'node:path';
 import { mkdirSync } from 'node:fs';
 import {
-  MODEL_BATCH_SIZE, RETRY_SIZE, RETRY_TITLE, norm,
+  MODEL_BATCH_SIZE, RETRY_SIZE, RETRY_TITLE, stemKey,
   isImageName,
   sections,
   types,
@@ -109,6 +112,8 @@ export function openStore(dir, ctx) {
       FROM topic_explanations WHERE json_valid(cache_key) AND trim(content) <> '' ORDER BY rowid;
     CREATE TABLE IF NOT EXISTS question_dialogue(course TEXT,q TEXT,turn INTEGER,message TEXT NOT NULL,content TEXT NOT NULL,citations TEXT NOT NULL,PRIMARY KEY(course,q,turn));
     CREATE TABLE IF NOT EXISTS review_schedule(course TEXT,q TEXT,reps INTEGER NOT NULL,interval_days REAL NOT NULL,ease REAL NOT NULL,due_at INTEGER NOT NULL,PRIMARY KEY(course,q));
+    CREATE TABLE IF NOT EXISTS math_media(course TEXT,id TEXT,bytes BLOB NOT NULL,PRIMARY KEY(course,id));
+    CREATE TABLE IF NOT EXISTS math_errors(course TEXT,q TEXT,cause TEXT,PRIMARY KEY(course,q));
     CREATE TABLE IF NOT EXISTS bookmarks(course TEXT,q TEXT,created_at INTEGER NOT NULL,PRIMARY KEY(course,q));
     CREATE TABLE IF NOT EXISTS lessons(course TEXT,round TEXT PRIMARY KEY,plan TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS practice_notes(course TEXT,round TEXT,q TEXT,steps INTEGER DEFAULT 0,manual INTEGER DEFAULT 0,at INTEGER,PRIMARY KEY(round,q));
@@ -218,6 +223,15 @@ export function openStore(dir, ctx) {
         warning,
       ).lastInsertRowid,
     );
+  function addMedia(c,url) {
+    const bytes=decodeImage(url);
+    const id=createHash('sha256').update(bytes).digest('hex');
+    run('INSERT OR IGNORE INTO math_media VALUES(?,?,?)',c,id,bytes);
+    return id;
+  }
+  function getMedia(c,id){
+    return required(one('SELECT bytes FROM math_media WHERE course=? AND id=?',c,id),'找不到项目内配图，请重新导入').bytes;
+  }
   function contents(c, config) {
     const sources = [],
       samples = [], sampleVersions = [];
@@ -239,6 +253,8 @@ export function openStore(dir, ctx) {
           if (!entry.sections || entry.sections.includes(s.index))
             sources.push({
               ...s,
+              figure:[...s.text.matchAll(mediaPattern)][0]?.[2],
+              referenceOnly:/!\[(课程原页|原图)\]\(wtt:/.test(s.text),
               version: row.id,
               key: row.id + '#' + s.index,
               name: row.name,
@@ -271,7 +287,7 @@ export function openStore(dir, ctx) {
         return JSON.parse(read().rules);
       });
     }
-    const rows = await generateQuestions(ctx, { ...options, loadRules }, signal);
+    const rows = await generateQuestions(ctx, { ...options, loadRules, readImage:id=>getMedia(c,id) }, signal);
     return rows.map(q => ({ ...q, sampleVersions: versions }));
   }
   function saveQuestions(c, rows) {
@@ -392,9 +408,9 @@ export function openStore(dir, ctx) {
           signal.throwIfAborted();
           const size = commit(() => {
             const current = records(c).questions;
-            const stems = new Set(current.map(q => norm(q.stem)));
+            const stems = new Set(current.map(q => stemKey(q)));
             const room = Math.max(0, p.target - current.length);
-            const fresh = rows.filter(q => !stems.has(norm(q.stem))).slice(0, room);
+            const fresh = rows.filter(q => !stems.has(stemKey(q))).slice(0, room);
             for (const q of fresh) missing[q.type]--;
             saveQuestions(c, fresh);
             prior = current.concat(fresh);
@@ -462,7 +478,7 @@ export function openStore(dir, ctx) {
           run(`DELETE FROM material_copies WHERE target=? OR source_version IN
             (SELECT v.id FROM versions v JOIN docs d ON d.id=v.doc WHERE d.course=?)`, c, c);
           run('DELETE FROM versions WHERE doc IN (SELECT id FROM docs WHERE course=?)', c);
-          for (const table of ['bot_imports', 'practice_notes', 'lessons', 'rounds', 'papers', 'questions', 'docs', 'sample_rules', 'learner_profiles', 'knowledge_maps', 'topic_explanations', 'explanation_versions', 'question_dialogue', 'review_schedule', 'bookmarks', 'project_lifecycle'])
+          for (const table of ['math_media','math_errors','bot_imports', 'practice_notes', 'lessons', 'rounds', 'papers', 'questions', 'docs', 'sample_rules', 'learner_profiles', 'knowledge_maps', 'topic_explanations', 'explanation_versions', 'question_dialogue', 'review_schedule', 'bookmarks', 'project_lifecycle'])
             run('DELETE FROM ' + table + ' WHERE course=?', c);
           run('DELETE FROM courses WHERE id=?', c);
         }
@@ -499,6 +515,70 @@ export function openStore(dir, ctx) {
       return fn();
     });
     switch (p.action) {
+      case 'figure':
+        return {image:imageUrl(getMedia(c,p.id))};
+      case 'pdfPage': {
+        const d=required(one('SELECT bytes FROM docs WHERE course=? AND id=?',c,p.id),'找不到原件');
+        return pdfPage(d.bytes,p.page,signal);
+      }
+      case 'readMath': {
+        if(!['read','transcribe','handwriting'].includes(p.task))throw Error('请选择识别方式');
+        const text=String(p.text||'').trim();
+        if(!p.image&&!text||text.length>45000)throw Error('请提供图片或不超过 45000 字的内容');
+        const refs=p.image?[]:[...new Set([...text.matchAll(mediaPattern)].map(m=>m[2]))];
+        if(refs.length>4)throw Error('每次最多识别 4 幅插图，请分段选择正文');
+        const images=p.image?[decodeImage(p.image)]:refs.map(id=>getMedia(c,id));
+        const result=await mathRequest(ctx,p.task,{text,figureOrder:refs},images,p.selection,signal);
+        return {...result,figureOrder:refs};
+      }
+      case 'mathVariant':
+      case 'mathReview':
+      case 'errorCause': {
+        const question=JSON.parse(required(one('SELECT data FROM questions WHERE course=? AND id=?',c,p.q),'题目不存在').data);
+        if(p.action==='errorCause'){
+          if(p.cause!==''&&!causes.includes(p.cause))throw Error('未知错因');
+          required(one('SELECT 1 FROM answers WHERE q=? AND correct=0',p.q),'尚未答错此题');
+          return commit(()=>{
+            run('INSERT OR REPLACE INTO math_errors VALUES(?,?,?)',c,p.q,p.cause);
+            return {cause:p.cause};
+          });
+        }
+        const images=question.figure?[getMedia(c,question.figure)]:[];
+        if(p.action==='mathVariant')return mathRequest(ctx,'variant',{question,strategy:String(p.strategy||'同类').slice(0,100)},images,p.selection,signal);
+        const saved=required(one('SELECT value FROM answers WHERE round=? AND q=?',p.round,p.q),'请先提交答案');
+        if(p.image)images.push(decodeImage(p.image));
+        return mathRequest(ctx,'review',{question,value:JSON.parse(saved.value),handwriting:!!p.image},images,p.selection,signal);
+      }
+      case 'saveMath':
+        return commit(()=>{
+          const title=String(p.title||'').trim();
+          if(!title||title.length>120)throw Error('请填写 1–120 字的名称');
+          const rows=p.rows;
+          if(!Array.isArray(rows)||!rows.length||rows.length>60)throw Error('一次请核对 1–60 道题');
+          const line=s=>String(s||'').replace(/[\r\n]+/g,' ').trim();
+          const counts={};
+          const body=rows.map((q,i)=>{
+            if(!Object.hasOwn(types,q.type))throw Error('请检查第 '+(i+1)+' 题题型');
+            counts[q.type]=(counts[q.type]||0)+1;
+            const origin=q.origin?doc(q.origin,c).name:'';
+            const figure=q.image?addMedia(c,q.image):'';
+            const choices=(q.options||[]).map((o,j)=>String.fromCharCode(65+j)+'. '+line(o)).join('　');
+            const solution=['fill','essay'].includes(q.type)?line(q.reference):(q.answer||[]).map(j=>String.fromCharCode(65+j)).join('、');
+            return '# '+line(q.topic)+'\n'+(figure?'![题图](wtt:'+figure+') ':'')+(i+1)+'. '+line(q.stem)+' '+choices+'　答案：'+solution+'　解析：'+line(q.explanation)+(origin?'　来源：'+line(origin)+(Number.isInteger(q.page)?' 第 '+q.page+' 页':''):'');
+          }).join('\n\n');
+          if(body.length>2000000)throw Error('请分批保存');
+          const materialId=putOriginal(c,'course',title+'.md',Buffer.from(body));
+          const v=version(materialId,body,'');
+          const {sources}=contents(c,[{version:v}]);
+          let data;
+          try {
+            data=validateQuestions(rows.map((q,i)=>({...q,quote:sources[i].text,source:sources[i].key})),counts,sources,records(c).questions);
+          } catch(e) {
+            throw Error('本批未保存。'+e.message.replace('请重新生成','请修改后重新核对'));
+          }
+          const ids=saveQuestions(c,data);
+          return {id:savePaper(c,title,ids,sourceConfig(data)),ids,materialId};
+        });
       case 'state': {
         const docs = material(c);
         const courseVersions = docs
@@ -514,6 +594,7 @@ export function openStore(dir, ctx) {
           c,
         ).map((r) => r.q);
         return {
+          errorCauses:Object.fromEntries(all('SELECT q,cause FROM math_errors WHERE course=?',c).map(r=>[r.q,r.cause])),
           hostVersion: manifest.version,
           docs,
           profile: profileRow ? { tier: profileRow.tier, note: profileRow.note } : { tier: 'adult', note: '' },
@@ -587,7 +668,7 @@ export function openStore(dir, ctx) {
         const evidence = selectEvidence({ message, previous: last?.message, question, questions, original, sources });
         const profile = one('SELECT tier,note FROM learner_profiles WHERE course=?', c);
         const result = await answerFollowUp(ctx, {
-          question, value, profile, history, message, selection: p.selection, sources: evidence,
+          question, image:question.figure?getMedia(c,question.figure):null, value, profile, history, message, selection: p.selection, sources: evidence,
         }, signal);
         signal.throwIfAborted();
         return commit(() => {
@@ -657,7 +738,7 @@ export function openStore(dir, ctx) {
         }
         const content = await explainTopicWithModel(
           ctx,
-          { topic, sources: picked, question, profile: { tier, note }, selection: p.selection },
+          { topic, sources: picked, question, image:question?.figure?getMedia(c,question.figure):picked[0]?.figure?getMedia(c,picked[0].figure):null, profile: { tier, note }, selection: p.selection },
           signal,
         );
         signal.throwIfAborted();
@@ -700,6 +781,7 @@ export function openStore(dir, ctx) {
               continue;
             }
             const id = putOriginal(c, source.role, source.name, source.bytes);
+            for(const m of source.markdown.matchAll(mediaPattern))addMedia(c,imageUrl(getMedia(from,m[2])));
             version(id, source.markdown, source.warning);
             run('INSERT INTO material_copies VALUES(?,?,?)', c, v, id);
             ids.push(id);
@@ -752,9 +834,19 @@ export function openStore(dir, ctx) {
           throw Error('单份材料限 12 MB');
         const bytes = Buffer.from(p.base64, 'base64'),
           name = basename(String(p.name || '材料.txt')).slice(0, 200);
-        const { markdown, warning } = await convert(bytes, name);
+        const archived=p.examOriginal&&(isImageName(name)||/\.pdf$/i.test(name));
+        let {markdown,warning}=archived?{markdown:'',warning:'试卷原件 · 在「已有题目」中核对入库'}:await convert(bytes,name);
         return commit(() => {
           const id = putOriginal(c, p.role, name, bytes);
+          if(p.image&&p.role==='course'&&isImageName(name))
+            markdown='![课程原页](wtt:'+addMedia(c,p.image)+')\n'+markdown;
+          if(p.figures && /\.md(?:own|x)?$|\.markdown$/i.test(name)){
+            markdown=markdown.replace(/!\[([^\]\n]*)\]\(([^)\n]+)\)/g,(whole,alt,path)=>{
+              const key=path.replace(/^\.\//,'').split('/').at(-1);
+              if(!path.includes(':')&&Object.hasOwn(p.figures,key))return '!['+alt+'](wtt:'+addMedia(c,p.figures[key])+')';
+              return whole;
+            });
+          }
           version(id, markdown, warning);
           return { id, warning };
         });
@@ -797,6 +889,7 @@ export function openStore(dir, ctx) {
             p.id,
           ).id;
           if (last !== p.version) throw Error('材料已有新版本，请刷新后重试');
+          for(const m of p.markdown.matchAll(mediaPattern))getMedia(c,m[2]);
           return { version: version(p.id, p.markdown, '') };
         });
       }
@@ -827,7 +920,7 @@ export function openStore(dir, ctx) {
           selection: p.selection,
         }, signal);
         return commit(() => {
-          if (records(c).questions.some((q) => norm(q.stem) === norm(rows[0].stem))) throw Error('题干重复，请重试');
+          if (records(c).questions.some((q) => stemKey(q) === stemKey(rows[0]))) throw Error('题干重复，请重试');
           const id = saveQuestions(c, rows)[0];
           if (p.action === 'practiceVariant') {
             const round = start(c, '', '同考点检验 · ' + base.topic, 'variant', [id]);
@@ -922,7 +1015,7 @@ export function openStore(dir, ctx) {
           title = paper?.title;
         if (p.action === 'retry') {
           ids = state.mistakes
-            .filter((m) => m.pending && (!p.topic || p.topic === m.topic))
+            .filter((m) => m.pending && (!p.topic || p.topic === m.topic) && (!p.cause||one('SELECT cause FROM math_errors WHERE course=? AND q=?',c,m.id)?.cause===p.cause))
             .map((m) => m.id);
           title = '错题重练';
           if (p.smallGroup === true) {
@@ -1120,7 +1213,7 @@ export function openStore(dir, ctx) {
             );
             if (correct !== null) updateSchedule(!!correct);
           } else {
-            if (q.type !== 'essay' || !saved) throw Error('请先提交议论题');
+            if (q.type !== 'essay' || !saved) throw Error('请先提交作答');
             if (saved.correct !== null) return receipt();
             if (
               !Array.isArray(p.checks) ||

@@ -115,7 +115,7 @@ export function AnswerSheet({ round, qs, score, jump, children }) {
       <div className="ex-row">
         <div><small>{round.title}</small><h2>{round.mode === 'start' ? '整卷得分' : '本轮得分'}</h2>
           {!round.lesson && <small>{objective.length > 0 && '客观题答对 ' + objective.filter(id => round.answers[id].correct).length + ' / ' + objective.length}
-            {objective.length < round.ids.length && '　议论题 ' + (round.ids.length - objective.length) + ' 道'}</small>}
+            {objective.length < round.ids.length && '　自评题 ' + (round.ids.length - objective.length) + ' 道'}</small>}
         </div>
         <div className="ex-grade"><b>{score.points}</b> / 100 分</div>
       </div>

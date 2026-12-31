@@ -1,3 +1,5 @@
+import {MathDesk} from './math-desk.jsx';
+import {MediaContext,Figure,MathText} from './markdown.jsx';
 import React, { useEffect, useRef, useState } from 'react';
 import { Btn } from './controls.jsx';
 import { BankPanel, ExamStart } from './bank-panel.jsx';
@@ -58,6 +60,7 @@ function App({ ctx, useMobile, useDocumentPortal, botTarget }) {
     [studyView, setStudyView] = useState('学习地图'),
     [examView, setExamView] = useState('开始'),
     [reviewView, setReviewView] = useState('错题集'),
+    [variantBase,setVariantBase]=useState(''),
     [materialRole, setMaterialRole] = useState('course'),
     [page, P] = useState('home'),
     [paperId, F] = useState(''),
@@ -68,6 +71,8 @@ function App({ ctx, useMobile, useDocumentPortal, botTarget }) {
     [name, N] = useState(''),
     [creating, C] = useState(false);
   const [generationStatus, setGenerationStatus] = useState('');
+  const readingPages=useRef(null);
+  useEffect(()=>()=>readingPages.current?.abort(),[]);
   const [searchPaper, setSearchPaper] = useState('');
   const [selection, chooseModel] = useState(() => {
     try {
@@ -99,7 +104,7 @@ function App({ ctx, useMobile, useDocumentPortal, botTarget }) {
     }
   };
   const call = (action, fields = {}, signal) => {
-    const generating = ['generate', 'fillBank', 'bankVariant', 'practiceVariant'].includes(action) || (action === 'reusePaper' && fields.mode === 'fresh');
+    const generating = ['readMath','mathReview','mathVariant','saveMath','generate', 'fillBank', 'bankVariant', 'practiceVariant'].includes(action) || (action === 'reusePaper' && fields.mode === 'fresh');
     if ((generating || ['explanationHistory', 'explainTopic', 'dialogue', 'followUp', 'daily', 'weekly', 'hint', 'topicPractice'].includes(action) || (action === 'drawBank' && fields.startNow)) && state?.hostVersion !== manifest.version)
       throw Error('桌面出题服务仍在运行旧版。请完全退出 DSH 后重新打开，再生成试卷。');
     const large = generating && Object.values(fields.counts ?? {}).reduce((a, b) => a + b, 0) > MODEL_BATCH_SIZE;
@@ -164,7 +169,7 @@ function App({ ctx, useMobile, useDocumentPortal, botTarget }) {
       P('preview');
     });
   }, [botTarget, busy]);
-  const act = { call, run };
+  const act = { call, run,course,readingPages,setGenerationStatus };
   const hasCourse = state?.docs.some((d) => d.role === 'course' && d.markdown.trim());
   const qs = new Map(state?.questions.map((q) => [q.id, q]));
   const round = state?.rounds.find((r) => r.id === rid),
@@ -210,7 +215,7 @@ function App({ ctx, useMobile, useDocumentPortal, botTarget }) {
     enter(s.rounds.find((r) => r.id === id));
   }
   const attempt = (action, paper, topic) => run(() => start(action, { paper, topic }));
-  const retry = smallGroup => run(() => start('retry', { smallGroup }));
+  const retry = (smallGroup,cause) => run(() => start('retry', { smallGroup,cause }));
   const mutation = (action, fields) =>
     run(async () => {
       const { dueIds, ...answer } = await call(action, fields);
@@ -276,7 +281,7 @@ function App({ ctx, useMobile, useDocumentPortal, botTarget }) {
       .includes(searchPaper.trim().toLocaleLowerCase()),
   );
   return (
-    <main ref={panelRef} className={'wtt-exam' + (focused ? ' ex-focus' : '')}>
+    <MediaContext.Provider value={act}><main ref={panelRef} className={'wtt-exam' + (focused ? ' ex-focus' : '')}>
       {!focused && <header className="ex-head">
         <div className="ex-brand">
           <Brand />
@@ -331,6 +336,7 @@ function App({ ctx, useMobile, useDocumentPortal, botTarget }) {
       {busy && (
         <div role="status" className="ex-busy">
           {generationStatus || '正在处理…'}
+          {readingPages.current&&<Btn onClick={()=>readingPages.current?.abort()}>停止识别</Btn>}
         </div>
       )}
       <fieldset disabled={busy} className="ex-body">
@@ -484,7 +490,7 @@ function App({ ctx, useMobile, useDocumentPortal, botTarget }) {
                     </Btn>
                   </div>
                 </div>
-                <small>满分 100 分，每题等权。多选须全部选对。{paper.ids.some((id) => qs.get(id)?.type === 'essay') && '议论题按自评要点比例得分。'}</small>
+                <small>满分 100 分，每题等权。多选须全部选对。{paper.ids.some((id) => qs.get(id)?.type === 'essay') && '解答与议论题按自评要点比例得分。'}</small>
                 {!!sampleConfigs.length && (
                   <details>
                     <summary>对照样题格式</summary>
@@ -502,23 +508,24 @@ function App({ ctx, useMobile, useDocumentPortal, botTarget }) {
                   return (
                     <details key={id}>
                       <summary>
-                        {i + 1}. {q.stem}
+                        {i + 1}. <MathText>{q.stem}</MathText>
                       </summary>
                       <p>
                         {types[q.type]} · {q.topic}
                       </p>
+                      <Figure id={q.figure}/>
                       {q.options.map((o, j) => (
                         <p key={j}>
-                          {String.fromCharCode(65 + j)}. {o}
+                          {String.fromCharCode(65 + j)}. <MathText>{o}</MathText>
                         </p>
                       ))}
                       <b>
-                        {q.reference ||
+                        {q.reference ? <MathText>{q.reference}</MathText> :
                           q.answer
                             .map((j) => String.fromCharCode(65 + j))
                             .join('、')}
                       </b>
-                      <p>{q.explanation}</p>
+                      <p><MathText>{q.explanation}</MathText></p>
                       <Source act={act} q={q} />
                       <Btn
                         onClick={() =>
@@ -554,6 +561,7 @@ function App({ ctx, useMobile, useDocumentPortal, botTarget }) {
                 })}
                 act={act}
                 profile={state.profile}
+                model={modelControl} errorCause={state.errorCauses?.[round.ids[pos]]} refresh={refresh}
                 bookmarked={state.bookmarks?.includes(round.ids[pos])}
                 onToggleBookmark={() =>
                   run(async () => {
@@ -590,7 +598,7 @@ function App({ ctx, useMobile, useDocumentPortal, botTarget }) {
                   act={act} refresh={refresh} bank={() => nav('题库')} />
               </LearningMapPanel>
             ) : tab === '题库' ? (
-              <BankPanel key={course} state={state} act={act} model={modelControl} refresh={refresh}
+              <BankPanel math={(id='')=>{setVariantBase(id);setMaterialRole('questions');nav('知识库')}} key={course} state={state} act={act} model={modelControl} refresh={refresh}
                 library={() => nav('知识库')} />
             ) : tab === '知识库' ? (
               <section className="ex-box ex-stack">
@@ -601,11 +609,13 @@ function App({ ctx, useMobile, useDocumentPortal, botTarget }) {
                 <div className="ex-switch" role="group" aria-label="资料分类">
                   {[
                     ['course', '课程资料 · ' + state.docs.filter((d) => d.role === 'course').length],
+                    ['questions','已有题目'],
                     ['sample', '样题格式 · ' + state.docs.filter((d) => d.role === 'sample').length],
                   ].map(([role, label]) => <button key={role}
-                    aria-pressed={materialRole === role} onClick={() => setMaterialRole(role)}>{label}</button>)}
+                    aria-pressed={materialRole === role} onClick={() => {setVariantBase("");setMaterialRole(role)}}>{label}</button>)}
                 </div>
-                <Imports key={course + materialRole} docs={state.docs} role={materialRole} act={act} refresh={refresh} />
+                {materialRole==='questions'?<MathDesk key={course} state={state} act={act} model={modelControl} refresh={refresh} finish={finishPaper} initial={variantBase}/>:
+                <Imports key={course + materialRole} docs={state.docs} role={materialRole} act={act} refresh={refresh} />}
               </section>
             ) : examView === '开始' ? (
               <ExamStart key={course} state={state} course={course} act={act} finish={finishPaper}
@@ -633,7 +643,7 @@ function App({ ctx, useMobile, useDocumentPortal, botTarget }) {
                   return (
                     <div className="ex-row" key={id}>
                       <div>
-                        <b>{q.stem}</b>
+                        <b><MathText>{q.stem}</MathText></b>
                         <small>{q.topic || '未分类'} · {types[q.type]}题</small>
                       </div>
                       <Btn onClick={() => run(async () => { await call('toggleBookmark', { q: id }); await refresh(); })}>
@@ -742,7 +752,7 @@ function App({ ctx, useMobile, useDocumentPortal, botTarget }) {
           </>
         )}
       </fieldset>
-    </main>
+    </main></MediaContext.Provider>
   );
 }
 function Sample({ version, act }) {

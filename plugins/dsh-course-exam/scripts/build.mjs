@@ -10,6 +10,7 @@ await build({
   target: 'node24',
   outfile: 'dist/host.mjs',
 });
+await copyFile('node_modules/katex/LICENSE','dist/katex-LICENSE.txt');
 await copyFile('src/convert.py', 'dist/convert.py');
 const css = await readFile('src/panel.css', 'utf8');
 const client = await build({

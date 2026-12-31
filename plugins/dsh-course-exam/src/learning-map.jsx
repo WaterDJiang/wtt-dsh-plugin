@@ -126,7 +126,16 @@ export function TopicExplainer({ topic, questionId, sourceKeys, profile, act, co
     if (explanation.current) explanation.current.scrollTop = 0;
   }, [result?.versionId]);
   useLayoutEffect(() => {
-    if (compact && open) lessonPanel.current?.scrollIntoView({ block: 'start' });
+    const lesson = lessonPanel.current;
+    if (!compact || !open || !lesson) return;
+    const pane = lesson.closest('.ex-feedback');
+    if (pane && pane.scrollHeight > pane.clientHeight) {
+      const bounds = pane.getBoundingClientRect();
+      const top = lesson.getBoundingClientRect().top;
+      // Keep the verdict in view when the first part of the lesson already fits.
+      if (top >= bounds.top && bounds.bottom - top >= Math.min(lesson.offsetHeight, 280)) return;
+    }
+    lesson.scrollIntoView({ block: 'start' });
   }, [compact, open, result?.versionId]);
 
   async function load({ target = tier, generate = false, versionId } = {}) {

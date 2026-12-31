@@ -1,3 +1,4 @@
+import {photo} from './diagrams.mjs';
 import { useRef, useState } from 'react';
 import { MAX_PAPER_SIZE, validCounts, types, sections, inferCounts, isImageName } from './exam.mjs';
 import { Btn } from './controls.jsx';
@@ -40,7 +41,14 @@ export function Imports({ docs, role, act, refresh }) {
     try {
       for (const f of files) {
         if (f.size > 12 * 1024 * 1024) throw Error(f.name + ' 超过 12 MB');
+        const figures={};
+        if(/\.(md|markdown|mdx)$/i.test(f.name)){
+          const text=await f.text();
+          for(const other of files)if(isImageName(other.name)&&text.includes(other.name))figures[other.name]=await photo(other);
+        }
         await act.call('import', {
+          figures,
+          image:role==='course'&&/\.(png|jpe?g|webp)$/i.test(f.name)?await photo(f):undefined,
           role,
           name: f.name,
           base64: await encode(f),
@@ -54,7 +62,7 @@ export function Imports({ docs, role, act, refresh }) {
     <section className="ex-library" aria-label={role === 'course' ? '课程资料文件' : '样题文件'}>
       <div className="ex-actions">
         <Btn onClick={() => file.current.click()}>导入文件</Btn>
-        <Btn onClick={() => setPaste(!paste)}>粘贴文本</Btn>
+        <Btn onClick={() => setPaste(!paste)}>粘贴文本</Btn><small>带图 Markdown 请同时选择本地配图</small>
       </div>
       <input
         type="file"
@@ -111,7 +119,7 @@ export function Imports({ docs, role, act, refresh }) {
           </small>
       {d?.id === item.id && (
         <div className="ex-stack">
-          <label>
+          <CourseMarkdown text={draft}/><label>
             Markdown 正文
             <textarea
               value={draft}
@@ -269,6 +277,7 @@ export function Composer({ docs, act, finish, model, refresh }) {
         ))}
       </div>
       </details>
+      {picked.some(d=>d.markdown.includes('](wtt:'))&&<small>命题会向所选模型发送相关课程图文，图片可能保存在 DSH 附件中。</small>}
       <div className="ex-counts">
         {Object.entries(types).map(([key, label]) => (
           <label key={key}>
@@ -278,7 +287,7 @@ export function Composer({ docs, act, finish, model, refresh }) {
               type="number"
               min="0"
               max={MAX_PAPER_SIZE}
-              value={counts[key]}
+              value={counts[key]??0}
               onChange={(e) =>
                 setCounts({ ...counts, [key]: Number(e.target.value) })
               }

@@ -1,3 +1,4 @@
+import { Figure,MathText } from './markdown.jsx';
 import { Cover } from './study-desk.jsx';
 import { Btn } from './controls.jsx';
 import { outcomes, prompts } from './coaching.mjs';
@@ -5,8 +6,13 @@ import { worksheet, solution } from './worksheet.mjs';
 import { CourseMarkdown } from './markdown.jsx';
 import { FollowUp, Source } from './practice.jsx';
 
-function download(plan, qs, guide) {
-  const html = worksheet(plan.topic, plan.ids.map(id => qs.get(id)), guide);
+async function download(plan, qs, guide, act) {
+  const images={};
+  for(const id of plan.ids){
+    const figure=qs.get(id).figure;
+    if(figure&&!images[figure])images[figure]=(await act.call('figure',{id:figure})).image;
+  }
+  const html = worksheet(plan.topic, plan.ids.map(id => qs.get(id)), guide, images);
   const url = URL.createObjectURL(new Blob([html], { type: 'text/html;charset=utf-8' }));
   const link = document.createElement('a');
   link.href = url;
@@ -65,8 +71,8 @@ export function DailyPanel({ report, qs, state, attempt, act, refresh, bank }) {
       <details className="ex-print">
         <summary>导出 A4 练习</summary>
         <div className="ex-actions">
-          <Btn onClick={() => download(daily, qs, false)}>学员卷</Btn>
-          <Btn onClick={() => download(daily, qs, true)}>陪练指南</Btn>
+          <Btn onClick={() => act.run(()=>download(daily, qs, false, act))}>学员卷</Btn>
+          <Btn onClick={() => act.run(()=>download(daily, qs, true, act))}>陪练指南</Btn>
           <small>下载后用浏览器打开并打印</small>
         </div>
       </details>
@@ -81,8 +87,8 @@ export function DailyPanel({ report, qs, state, attempt, act, refresh, bank }) {
 export function Example({ q, act, next }) {
   return <section className="ex-box ex-question">
     <strong className="ex-kicker">拆解例题　·　3 分钟　·　不计分</strong>
-    <h2>{q.stem}</h2>
-    <div>{q.options.map((o,i) => <p key={i}>{String.fromCharCode(65+i)}. {o}</p>)}</div>
+    <h2><MathText>{q.stem}</MathText></h2><Figure id={q.figure}/>
+    <div>{q.options.map((o,i) => <p key={i}>{String.fromCharCode(65+i)}. <MathText>{o}</MathText></p>)}</div>
     <div className="ex-coach-note"><b>先读题</b><p>{prompts(q)[0]}</p></div>
     <details className="ex-example">
       <summary>看解题思路</summary>
@@ -91,7 +97,7 @@ export function Example({ q, act, next }) {
         <CourseMarkdown text={q.quote} />
         <b>推导答案</b>
         <CourseMarkdown text={q.explanation} />
-        <p>核对答案　{solution(q)}</p>
+        <p>核对答案　<MathText>{solution(q)}</MathText></p>
         <Source q={q} act={act} />
         <FollowUp q={q} act={act} />
       </div>

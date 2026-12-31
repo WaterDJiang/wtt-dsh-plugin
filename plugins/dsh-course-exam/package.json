@@ -1,8 +1,8 @@
 {
   "name": "@wtt/dsh-course-exam",
-  "version": "0.14.0",
+  "version": "0.15.0-rc.1",
   "private": true,
-  "description": "把讲义和可选样题做成题库，按需抽卷、续考、复习错题。对照原文看 AI 讲解，切换讲法、回看旧版，也能围绕单题继续追问。",
+  "description": "导入讲义、试卷或照片，核对图文与公式后入库。按需抽卷，查看分步解析，用 AI 追问或核对手写过程，按知识点和错因强化练习。",
   "type": "module",
   "engines": {
     "node": ">=24",
@@ -41,7 +41,8 @@
     "test": "node --test test/*.test.mjs"
   },
   "devDependencies": {
-    "esbuild": "0.25.12"
+    "esbuild": "0.25.12",
+    "katex": "0.16.47"
   },
   "repository": {
     "type": "git",

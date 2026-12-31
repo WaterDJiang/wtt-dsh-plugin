@@ -4,21 +4,22 @@ export const defaultDraw = { single: 10, multi: 5, judge: 0, essay: 0 };
 
 export function inventory(questions) {
   const counts = { single: 0, multi: 0, judge: 0, essay: 0 };
-  for (const q of questions) counts[q.type]++;
+  for (const q of questions) counts[q.type]=(counts[q.type]??0)+1;
   return counts;
 }
 
 export function validPattern(pattern) {
-  if (!pattern || Object.keys(pattern).length !== Object.keys(types).length) return false;
-  const weights = Object.keys(types).map(type => pattern[type]);
+  if (!pattern || Object.keys(pattern).some(k=>!Object.hasOwn(types,k))) return false;
+  const weights = Object.keys(types).map(type => type==='fill' && !Object.hasOwn(pattern,type)?0:pattern[type]);
   return weights.every(n => Number.isSafeInteger(n) && n >= 0)
     && Number.isSafeInteger(weights.reduce((a, b) => a + b, 0)) && weights.some(n => n > 0);
 }
 
 // Keep overrepresented stock. Divide the remaining places among eligible types.
 export function expansionPlan(questions, pattern, amount) {
-  const stock = inventory(questions);
+  const stock = {fill:0,...inventory(questions)};
   const added = inventory([]);
+  if(pattern?.fill!=null) added.fill=0;
   if (!Number.isSafeInteger(amount) || amount <= 0 || !validPattern(pattern)) return added;
   let eligible = Object.keys(types).filter(t => pattern[t] > 0);
   let places = amount + eligible.reduce((n, t) => n + stock[t], 0);
@@ -43,8 +44,9 @@ export function expansionPlan(questions, pattern, amount) {
 
 // Add the types furthest below the desired proportions in the whole bank.
 export function expansionCounts(questions, pattern, amount) {
-  const current = inventory(questions);
+  const current = {fill:0,...inventory(questions)};
   const added = inventory([]);
+  if(pattern?.fill!=null) added.fill=0;
   const eligible = Object.keys(types).filter((k) => pattern[k] > 0);
   const total = eligible.reduce((sum, k) => sum + pattern[k], 0);
   for (let i = 1; i <= amount; i++) {

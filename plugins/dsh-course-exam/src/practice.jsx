@@ -3,7 +3,9 @@ import { prompts } from './coaching.mjs';
 import { types } from './exam.mjs';
 import { AnswerGrid } from './study-desk.jsx';
 import { Btn } from './controls.jsx';
-import { CourseMarkdown } from './markdown.jsx';
+import {causes} from './math.mjs';
+import {photo} from './diagrams.mjs';
+import { MathText,Figure,CourseMarkdown } from './markdown.jsx';
 import { TopicExplainer } from './learning-map.jsx';
 
 export function Source({ q, source = q?.source, act }) {
@@ -86,6 +88,7 @@ export function FollowUp({ q, round, act }) {
       }}>{open ? '收起追问' : '追问 AI'}</Btn>
       <div id={id} hidden={!open}>
         {open && <div className="ex-follow-body ex-stack">
+          {q.figure&&<small>追问会随题目发送配图，图片可能保存在 DSH 附件中。</small>}
           {turns?.map((item, index) => (
             <div className="ex-turn" key={item.turn} ref={index === turns.length - 1 ? latest : null}>
               <div className="ex-prompt">{item.message}</div>
@@ -99,6 +102,7 @@ export function FollowUp({ q, round, act }) {
             <span>{error}</span><Btn onClick={load}>刷新对话</Btn>
           </div>}
           {turns && <Btn disabled={pending} onClick={() => send('请按读题、提取已知条件、逐步推理、检验结论四步拆解本题。指出最容易误读的限制词，结合我的作答解释卡点，最后给一句下次可用的自问。')}>AI 分步拆题</Btn>}
+          {turns&&<Btn disabled={pending} onClick={()=>send('换一种解法，说明各步依据，并验证结果。如果没有其他适合的解法，请说明原因。')}>换种解法</Btn>}
           {turns && <textarea ref={input} aria-label="追问本题" placeholder={turns.length ? '继续追问…' : '对这道题还有什么疑问？'}
             rows={2} maxLength={1000} value={draft} readOnly={pending}
             onChange={(e) => setDraft(e.target.value)}
@@ -118,7 +122,7 @@ export function FollowUp({ q, round, act }) {
   );
 }
 
-const letters = (items) => items.map((i) => String.fromCharCode(65 + i)).join('、');
+const letters = (items) => typeof items==="string"?items:items.map((i) => String.fromCharCode(65 + i)).join('、');
 
 function LiveSheet({ round, qs, position }) {
   const [preview, setPreview] = useState(null);
@@ -153,12 +157,12 @@ function LiveSheet({ round, qs, position }) {
         <h3>回看第 {preview + 1} 题</h3>
         <button type="button" className="ex-link" onClick={() => setPreview(null)}>返回答题卡</button>
       </div>
-      <strong>{question.stem}</strong>
-      {question.type === 'essay' ? <p>{question.reference}</p> : <>
+      <strong><MathText>{question.stem}</MathText></strong><Figure id={question.figure}/>
+      {question.reference ? <><small>你的答案　<MathText>{round.answers[question.id].value}</MathText></small><p>参考答案　<MathText>{question.reference}</MathText></p></> : <>
         <small>你的答案　{letters(round.answers[question.id].value)}</small>
-        <p>正确答案　{question.answer.map(i => String.fromCharCode(65 + i) + ' · ' + question.options[i]).join('、')}</p>
+        <p>正确答案　<MathText>{question.answer.map(i => String.fromCharCode(65 + i) + ' · ' + question.options[i]).join('、')}</MathText></p>
       </>}
-      <p>{question.explanation}</p>
+      <p><MathText>{question.explanation}</MathText></p>
     </> : <>
       <div className="ex-desk-tools">
         <h3>答题卡</h3>
@@ -170,7 +174,20 @@ function LiveSheet({ round, qs, position }) {
   </aside>;
 }
 
+function PhotoInput({act,setImage,image}){
+  const input=useRef(null);
+  return <>
+    <input type="file" hidden accept="image/png,image/jpeg,image/webp" ref={input} onChange={e=>{
+      const f=e.target.files[0];e.target.value='';
+      if(f)act.run(async()=>setImage(await photo(f)));
+    }}/>
+    <Btn onClick={()=>input.current.click()}>{image?'更换照片':'添加手写过程'}</Btn>
+    {image&&<Btn onClick={()=>setImage('')}>移除照片</Btn>}
+  </>;
+}
+
 export function Question({
+  errorCause,model,refresh,
   qs,
   round,
   help,
@@ -190,7 +207,8 @@ export function Question({
   const total = ids.length;
   const q = qs.get(ids[position]);
   const saved = answers[q.id];
-  const [value, setValue] = useState(q.type === 'essay' ? '' : []),
+  const [image,setImage]=useState(''),[review,setReview]=useState(null);
+  const [value, setValue] = useState(['essay','fill'].includes(q.type) ? '' : []),
     [checks, setChecks] = useState(q.rubric.map(() => false));
   const selection = saved?.value ?? value;
   const guided = mode === 'daily' && position < total - 1;
@@ -275,8 +293,13 @@ export function Question({
         </div>
         {mode === 'daily' && <b className="ex-kicker">{guided ? '引导练习 · 共 8 分钟' : '独立检验 · 4 分钟'}</b>}
         {mode === 'weekly' && <b className="ex-kicker">每周小测 · 独立作答</b>}
-        <h2 tabIndex={-1} ref={heading}>{q.stem}</h2>
-        {q.type === 'essay' ? (
+        <h2 tabIndex={-1} ref={heading}><MathText>{q.stem}</MathText></h2>
+        <Figure id={q.figure}/>
+        {q.type==='fill'?<label className="ex-fill">你的答案
+          <input aria-label="填空答案" name="ex-answer" maxLength={300} value={selection} disabled={!!saved}
+            onChange={e=>setValue(e.target.value)} autoComplete="off" placeholder="数值、分数或表达式，例如 1/2"/>
+        </label>:
+        q.type === 'essay' ? (
           <textarea
             aria-label="你的作答"
             value={selection}
@@ -291,7 +314,7 @@ export function Question({
               ? chosen && !correct
                 ? '误选'
                 : !chosen && correct
-                  ? '漏选'
+                  ? q.type==='multi'?'漏选':'正确项'
                   : correct
                     ? '正确项'
                     : ''
@@ -320,12 +343,19 @@ export function Question({
                   }
                 />
                 <span className="ex-letter">{String.fromCharCode(65 + i)}</span>
-                <span>{o}</span>
+                <MathText>{o}</MathText>
                 {tag && <b>{tag}</b>}
               </label>
             );
           })
         )}
+        {!saved&&q.type==='essay'&&<div className="ex-stack">
+          <div className="ex-actions"><PhotoInput act={act} image={image} setImage={setImage}/>
+          {image&&<Btn onClick={()=>act.run(async()=>{
+            const result=await act.call('readMath',{task:'handwriting',image});setValue(v=>(v+'\n'+result.markdown).trim());
+          })}>识别并追加到作答</Btn>}</div>
+          {image&&<><Figure image={image} alt="手写过程"/>{model}<small>识别会将照片发送给当前模型，可能保存在 DSH 附件中。提交前请核对文字。</small></>}
+        </div>}
         {!saved && mode === 'daily' && <div className="ex-coach-note" aria-live="polite">
           {prompts(q).slice(0, steps).map((text,i) => <p key={i}>{i+1}. {text}</p>)}
           <div className="ex-actions">
@@ -338,19 +368,46 @@ export function Question({
       </div>
       {saved && (
         <aside ref={feedback} className="ex-feedback" aria-label="本题解析" aria-live="polite">
-          <h3 className={saved.correct === false && q.type !== 'essay' ? 'ex-incorrect' : ''}>
-            {q.type === 'essay'
-              ? '参考答案'
-              : saved.correct
-                ? saved.hints ? '提示后答对' : mode === 'daily' ? '独立答对' : '答对了'
-                : ['回答错误', ...differences].join(' · ')}
-          </h3>
+          <div className="ex-verdict">
+            <h3 className={saved.correct === false && q.type !== 'essay' ? 'ex-incorrect' : ''}>
+              {q.type === 'essay'
+                ? '参考答案'
+                : saved.correct
+                  ? saved.hints ? '提示后答对' : mode === 'daily' ? '独立答对' : '答对了'
+                  : ['回答错误', ...differences].join(' · ')}
+            </h3>
+            {q.type !== 'essay' && <strong>正确答案　<MathText>{q.reference||letters(q.answer)}</MathText></strong>}
+            {saved.correct === false && q.type !== 'essay' && (
+              <small>你的答案　<MathText>{letters(selection)}</MathText>　·　已加入错题集</small>
+            )}
+          </div>
           {!!saved.hints && <p>本题使用 {saved.hints} 次提示，已安排独立复习。</p>}
-          {saved.correct === false && q.type !== 'essay' && (
-            <small>你的答案　{letters(selection)}　·　已加入错题集</small>
-          )}
-          {q.type === 'essay' ? <p>{q.reference}</p> : <strong>正确答案　{letters(q.answer)}</strong>}
-          <p>{q.explanation}</p>
+          {q.type === 'essay' && <p><MathText>{q.reference}</MathText></p>}
+          <p><MathText>{q.explanation}</MathText></p>
+          {saved.correct===false&&<label className="ex-actions">错因
+            <select aria-label="错因" value={errorCause||''} onChange={e=>act.run(async()=>{
+              await act.call('errorCause',{q:q.id,cause:e.target.value});await refresh();
+            })}>
+              <option value="">未标记</option>{causes.map(c=><option key={c}>{c}</option>)}
+            </select>
+          </label>}
+          {(q.figure||q.type==='essay'||q.type==='fill')&&<details className="ex-math-check">
+            <summary>AI 核对解题过程</summary>
+            <div className="ex-stack">
+              <div className="ex-actions"><PhotoInput act={act} setImage={v=>{setImage(v);setReview(null)}} image={image}/></div>
+              {image&&<Figure image={image} alt="手写过程"/>}
+              {model}
+              <small>当前模型将收到题图、已提交答案及所选照片，可能留存附件并消耗额度。建议不计入分数。</small>
+              <Btn onClick={()=>act.run(async()=>setReview(await act.call('mathReview',{q:q.id,round:round.id,image})))}>逐步核对</Btn>
+              {review&&<>
+                {review.transcript&&<MathText>{review.transcript}</MathText>}
+                <ol>{review.steps.map((step,i)=><li key={i}><MathText>{step}</MathText></li>)}</ol>
+                {review.cause&&review.cause!=='无'&&<b>建议错因 · {review.cause}</b>}
+                <MathText>{review.advice}</MathText>
+                {!!review.checks?.length&&saved.correct===null&&<Btn onClick={()=>setChecks(review.checks)}>填入建议，核对后自评</Btn>}
+              </>}
+            </div>
+          </details>}
           {q.type === 'essay' && (
             <div>
               <h4>自评已覆盖的要点</h4>
@@ -364,7 +421,7 @@ export function Question({
                       setChecks(checks.map((x, j) => (i === j ? !x : x)))
                     }
                   />
-                  {s}
+                  <MathText>{s}</MathText>
                 </label>
               ))}
               {saved.correct !== null && (
